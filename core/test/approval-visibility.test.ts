@@ -55,6 +55,11 @@ test('a waiting person finds themselves, so their home and following pages load'
   for (const path of ['/timeline?followed_by=cheap-pills', '/users/cheap-pills/follows', '/users/cheap-pills/stats']) {
     expect([path, (await t.send('GET', path, spammer)).status]).toEqual([path, 200])
   }
+  const other = await t.register('other@x.test')
+  await t.me(other) // a signed-in reader with an account of their own, not an anonymous one
+  for (const path of ['/timeline?followed_by=cheap-pills', '/users/cheap-pills/follows', '/users/cheap-pills/stats']) {
+    expect([path, (await t.send('GET', path, other)).status]).toEqual([path, 404])
+  }
 })
 
 test('feeds, OPML and API keys open only with approval', async () => {
@@ -65,11 +70,35 @@ test('feeds, OPML and API keys open only with approval', async () => {
     const imp = await t.app.request('/me/follows/opml', { method: 'POST', headers: { cookie: spammer, origin: 'http://web.test', 'x-rsc-command-id': `o${n}` }, body: opml })
     const key = await t.send('POST', '/me/api-keys', spammer, { name: 'k', permissions: { posts: ['write'] } })
     const rest = await t.send('POST', '/api/auth/api-key/create', spammer, { configId: 'user', name: 'k' })
-    return [sub.status, imp.status, key.status, rest.status]
+    return [sub, imp, key, rest]
   }
-  expect(await tries('1')).toEqual([403, 403, 403, 403])
+  const NOT_YET = 'available once your account is approved'
+  for (const res of await tries('1')) {
+    expect(res.status).toBe(403)
+    expect(await res.text()).toContain(NOT_YET)
+  }
+  // the key route for subscribing: a key can predate approval, so mint it in-process
+  const session = await t.auth.api.getSession({ headers: new Headers({ cookie: spammer }) })
+  const { key } = await (t.auth.api as unknown as { createApiKey(i: unknown): Promise<{ key: string }> })
+    .createApiKey({ body: { configId: 'user', userId: session!.user.id, permissions: { follows: ['write'] } } })
+  const keyed = await t.app.request('/me/api-subscriptions', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ url: 'https://203.0.113.10/keyed.xml', commandId: 'k1' }),
+  })
+  expect(keyed.status).toBe(403)
+  expect(await keyed.text()).toContain(NOT_YET)
   t.repo.people.stampApproved((await t.me(spammer)).user.id, new Date().toISOString())
-  expect(await tries('2')).toEqual([201, 200, 201, 200])
+  expect((await tries('2')).map((r) => r.status)).toEqual([201, 200, 201, 200])
+})
+
+test('an OPML outline naming a hidden local person counts as unavailable, never a remote feed', async () => {
+  const { t } = await world()
+  const reader = await t.admin()
+  const opml = `<opml version="2.0"><body><outline type="rss" xmlUrl="${PUB}/users/cheap-pills/feed.xml"/></body></opml>`
+  const res = await t.app.request('/me/follows/opml', { method: 'POST', headers: { cookie: reader, origin: 'http://web.test', 'x-rsc-command-id': 'o1' }, body: opml })
+  expect(res.status).toBe(200)
+  expect(await res.json()).toMatchObject({ localFollowed: 0, active: 0, pending: 0, unavailable: 1 })
+  expect(t.repo.raw.prepare('SELECT count(*) FROM remote_sources_v2').pluck().get()).toBe(0)
 })
 
 test('a deletion still being announced does not name a waiting person', async () => {

@@ -231,7 +231,7 @@ export function renderFirehoseRss(items: LogicalItemDto[], ctx: FeedContext): st
         ...(d.permalink !== null ? { link: d.permalink } : {}),
         pubDate: d.publishedAt,
         // RSS core <source>: the item's author and their personal feed. A removal
-        // announced for a deleted account has neither.
+        // announced for a deleted account, or a person waiting for approval, has neither.
         ...(ctx.publicUrl && authorOf(d).handle ? { source: { title: authorOf(d).displayName, url: feedUrls(ctx.publicUrl, authorOf(d).handle).xml } } : {}),
         ...(d.updatedAt ? { atom: { updated: d.updatedAt } } : {}),
         ...itemContentFields(d),
