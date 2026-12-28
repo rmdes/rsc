@@ -1,11 +1,7 @@
-FROM cloudron/base:5.1.0@sha256:1c0666c9abe9e2090d33686826d4e97769b799124573118d41e0d7485135748e
-
-# Node 22.x — core runs .ts via native type stripping (needs >=22.18).
-ARG NODE_VERSION=22.22.2
-RUN mkdir -p /usr/local/node-$NODE_VERSION && \
-    curl -fsSL https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.gz \
-      | tar zxf - --strip-components 1 -C /usr/local/node-$NODE_VERSION
-ENV PATH="/usr/local/node-$NODE_VERSION/bin:$PATH"
+# Node 24 on Ubuntu 26.04, Node already on PATH at /usr/local/node. A newer Node comes
+# with a newer dated tag; pin tag AND digest. core runs .ts through native type
+# stripping (needs >=22.18).
+FROM cloudron/node-base:24-20261218@sha256:99147b46f45a6bb8f0cc394e96aedf7c17f14963ce5254f6fd929697b5a8c389
 
 RUN mkdir -p /app/code /app/pkg /app/data
 WORKDIR /app/code
@@ -31,8 +27,8 @@ COPY render/package.json render/package.json
 # registry tarball — `npm i -g npm` upgrading itself from 10→12 corrupts its own
 # tree mid-reify ("Cannot find module 'promise-retry'", reproduced in this build).
 RUN curl -fsSL https://registry.npmjs.org/npm/-/npm-12.0.2.tgz | tar zxf - -C /tmp && \
-    rm -rf /usr/local/node-$NODE_VERSION/lib/node_modules/npm && \
-    mv /tmp/package /usr/local/node-$NODE_VERSION/lib/node_modules/npm
+    rm -rf /usr/local/node/lib/node_modules/npm && \
+    mv /tmp/package /usr/local/node/lib/node_modules/npm
 RUN chown -R cloudron:cloudron /app/code && \
     gosu cloudron:cloudron npm ci
 

@@ -6,23 +6,22 @@ the `localstorage` addon; email via the `sendmail` addon. See the design at
 
 ## Build & install
 
-    # from the repo root — every step, no symlink dance
-    cloudron build -f cloudron/Dockerfile
-    cloudron install --image <registry>/rsc:<tag> --location <domain>
-    cloudron update --app <id/location> --image <registry>/rsc:<tag>
+    # from the repo root
+    IMG=<registry>/rsc:$(date -u +%Y%m%d-%H%M%S)-$(git rev-parse --short=9 HEAD)
+    docker build -f cloudron/Dockerfile -t $IMG . && docker push $IMG
+    cloudron install --image $IMG --location <domain>                 # first time
+    cloudron --server <my.example.com> update --app <domain> --image $IMG
 
-`cloudron build` needs a build service configured once per checkout —
-`cloudron build --build-service-url <url> --build-service-token <token>`
-for the Cloudron Build Service, or nothing at all if local Docker is already
-set up (`cloudron build info` shows the cached config; verified working here
-with `Build service type: local`). No `--set-build-service` flag exists on
-this CLI version — don't reach for it.
+The CLI (9.x) has no `cloudron build` any more. `cloudron builder build` replaces it
+and needs its own `cloudron builder login`; plain Docker does the same with the
+registry login this machine already has. Without `--image`, `cloudron update` uploads
+the source and builds on the server.
 
-`cloudron build`/`install`/`update` all read `CloudronManifest.json` from the
+`cloudron install`/`update` read `CloudronManifest.json` from the
 current working directory — there's no flag to point them elsewhere — so it
 (and `logo.png`, which the manifest's `icon: file://logo.png` resolves
 relative to) live at the **repo root**, not in `cloudron/`. Always run every
-`cloudron` command from the repo root, always with `-f cloudron/Dockerfile`
+`cloudron` command from the repo root, and build with `-f cloudron/Dockerfile`
 (the Dockerfile's own `COPY` paths assume the whole workspace as build
 context, so it stays put alongside `nginx.conf`/`proxy_params`/`start.sh`).
 

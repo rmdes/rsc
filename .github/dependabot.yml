@@ -27,14 +27,12 @@ updates:
           - patch
           - minor
 
-  # Base images. cloudron/Dockerfile is digest-pinned
-  # (`FROM cloudron/base:5.1.0@sha256:...`) which Dependabot updates tag+digest
-  # together; docker/Dockerfile.{core,web} track node:24-bookworm-slim.
+  # Base images. cloudron/Dockerfile is pinned by tag AND digest
+  # (`FROM cloudron/node-base:24-YYYYMMDD@sha256:...`); Node comes with the image.
+  # docker/Dockerfile.{core,web} track node:24-bookworm-slim.
   #
-  # KNOWN GAP, not an oversight: `ARG NODE_VERSION=22.22.2` in
-  # cloudron/Dockerfile is fetched as a tarball, not a FROM, so NO bot tracks
-  # it — Dependabot cannot, and Renovate could not either without a custom
-  # manager it never had. Bump it by hand when Node 22.x moves.
+  # Not yet seen: whether Dependabot follows the dated `24-YYYYMMDD` tags. If no PR
+  # appears for a newer one, check https://hub.docker.com/r/cloudron/node-base/tags.
   - package-ecosystem: docker
     directories:
       - /cloudron
