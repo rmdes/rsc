@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { postLimit } from '../src/api/post-limit.ts'
+import { createWriteLimits } from '../src/api/post-limit.ts'
 import { Hono } from 'hono'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
@@ -30,7 +30,7 @@ async function setupPersonal() {
   authApp.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
   const cookie = await registeredSession(authApp, 'capped@x.test', repo)
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
   return { app, cookie, repo }
 }
 

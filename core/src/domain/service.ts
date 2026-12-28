@@ -5,6 +5,7 @@ import type { NewLocalUser, PostWithAuthor, User, Post } from './types.ts'
 import type { LogicalStore } from '../logical/store.ts'
 import { PostRemovedError, type RemovalActor } from '../logical/local.ts'
 import type { Cursor } from './source-repository.ts'
+import { hasReservedWord } from './reserved-names.ts'
 
 // The local-write commands the service drives — all it calls on the store.
 export type LocalWriteStore = Pick<LogicalStore,
@@ -111,7 +112,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     setAuthUserId(userId: string, authUserId: string) {
       return repo.setAuthUserId(userId, authUserId)
     },
-    updateUserProfile(userId: string, patch: { handle?: string; displayName?: string }) {
+    async updateUserProfile(userId: string, patch: { handle?: string; displayName?: string }, opts: { isAdmin?: boolean } = {}) {
       const normalized = {
         ...patch,
         ...(patch.handle !== undefined ? { handle: normalizeHandle(patch.handle) } : {}),
@@ -120,6 +121,14 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
           if (!trimmed) throw new DomainError('displayName must not be blank')
           return trimmed
         })() } : {}),
+      }
+      if (!opts.isAdmin) {
+        const cur = await repo.getUser(userId)
+        for (const field of ['handle', 'displayName'] as const) {
+          const v = normalized[field]
+          // Only a value that changes: the settings form always sends both.
+          if (v !== undefined && v !== cur?.[field] && hasReservedWord(v)) throw new DomainError('that name is reserved')
+        }
       }
       // v2-on: the update and its one Personal reset commit in one atomic write.
       return logical.updateUserProfile(userId, normalized)

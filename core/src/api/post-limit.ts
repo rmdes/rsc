@@ -9,27 +9,24 @@ const PER_GUEST = 5
 const ALL_GUESTS = 30
 const PER_ACCOUNT = 30
 
-// The gate on writing content: creating or editing a post or reply. ONE instance,
-// mounted after auth on the cookie routes AND the key routes, so they share a budget.
-export function postLimit(service: Pick<Service, 'getSetting'>): MiddlewareHandler {
-  const perGuest = fixedWindow(WINDOW_MS, PER_GUEST)
-  const allGuests = fixedWindow(WINDOW_MS, ALL_GUESTS)
-  const perAccount = fixedWindow(WINDOW_MS, PER_ACCOUNT)
+interface WriteLimit { windowMs: number; perGuest: number; allGuests: number; perAccount: number; error: string }
+
+// Slots are taken before the write, not counted after it, so parallel requests cannot
+// all pass the check first. A refused write gives its slots back.
+function writeLimit(l: WriteLimit): MiddlewareHandler {
+  const perGuest = fixedWindow(l.windowMs, l.perGuest)
+  const allGuests = fixedWindow(l.windowMs, l.allGuests)
+  const perAccount = fixedWindow(l.windowMs, l.perAccount)
   return async (c, next) => {
+    const id = c.get('coreUser').id
     // Unset on key-authed routes: only registered users can hold a key.
     const guest = c.get('sessionIsAnonymous') === true
-    if (guest && (await service.getSetting('guest_posting')) === 'off') {
-      return c.json({ error: 'guest posting is off on this site; log in to post' }, 403)
-    }
-    const id = c.get('coreUser').id
     const taken: [FixedWindow, string][] = []
     const release = () => { for (const [w, key] of taken) w.release(key) }
-    // Taken before the write, not counted after it, so parallel requests cannot
-    // all pass the check first. A refused write gives its slot back.
     for (const [w, key] of (guest ? [[perGuest, id], [allGuests, '']] : [[perAccount, id]]) as [FixedWindow, string][]) {
       if (!w.take(key)) {
         release()
-        return c.json({ error: 'too many posts; try again in a few minutes' }, 429)
+        return c.json({ error: l.error }, 429)
       }
       taken.push([w, key])
     }
@@ -37,3 +34,22 @@ export function postLimit(service: Pick<Service, 'getSetting'>): MiddlewareHandl
     if (!c.res.ok) release()
   }
 }
+
+const HOUR_MS = 60 * 60_000
+
+// ONE set per app, mounted on the cookie routes AND the key routes, so they share a
+// budget. Follows and renames each make every open page reload its timeline.
+export function createWriteLimits(service: Pick<Service, 'getSetting'>) {
+  const posts = writeLimit({ windowMs: WINDOW_MS, perGuest: PER_GUEST, allGuests: ALL_GUESTS, perAccount: PER_ACCOUNT, error: 'too many posts; try again in a few minutes' })
+  return {
+    posts: (async (c, next) => {
+      if (c.get('sessionIsAnonymous') === true && (await service.getSetting('guest_posting')) === 'off') {
+        return c.json({ error: 'guest posting is off on this site; log in to post' }, 403)
+      }
+      return posts(c, next)
+    }) as MiddlewareHandler,
+    renames: writeLimit({ windowMs: HOUR_MS, perGuest: 5, allGuests: 60, perAccount: 5, error: 'too many name changes; try again in an hour' }),
+    follows: writeLimit({ windowMs: HOUR_MS, perGuest: 60, allGuests: 60, perAccount: 60, error: 'too many follows; try again in an hour' }),
+  }
+}
+export type WriteLimits = ReturnType<typeof createWriteLimits>

@@ -4,7 +4,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { sessionAuth, registeredOnly, requireAdmin, bearerAuth } from './auth.ts'
 import type { UserDirectory } from './auth.ts'
-import { postLimit } from './post-limit.ts'
+import { createWriteLimits } from './post-limit.ts'
 import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
@@ -205,7 +205,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   const pollSeconds = deps.pollSeconds ?? 60
   const app = new Hono()
   const authed = sessionAuth(deps.auth, deps.users, adminEmails)
-  const limitPosts = postLimit(service)
+  const limits = createWriteLimits(service)
 
   app.onError((err, c) => {
     if (err instanceof DomainError) return c.json({ error: err.message }, 400)
@@ -264,7 +264,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds })
 
   // --- key-authed personal API (phase 2) ---
-  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limitPosts })
+  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limits })
 
   // F-2: without a configured mailer, refuse the routes that would create an
   // unverifiable account (or send mail we cannot send) — up front, so no
@@ -277,7 +277,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw))
 
-  app.post('/posts', authed, limitPosts, jsonWrite, async (c) => {
+  app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content, inReplyTo } = body
@@ -298,7 +298,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ post: result.post }, 201)
   })
 
-  app.patch('/posts/:id', authed, limitPosts, jsonWrite, async (c) => {
+  app.patch('/posts/:id', authed, limits.posts, jsonWrite, async (c) => {
     const me = c.get('coreUser')
     const post = await service.getPost(c.req.param('id'))
     if (!post) return c.json({ error: 'unknown post' }, 404)
@@ -380,7 +380,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   const v2 = sources.service
   const v2repo = sources.repo
 
-  app.post('/me/subscriptions', authed, registeredOnly(), jsonWrite, async (c) => {
+  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { url, commandId } = body
@@ -430,7 +430,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   // 1 MB bound for an OPML import; the command id travels as a header because
   // the body is XML, not JSON.
-  app.post('/me/follows/opml', authed, registeredOnly(), bodyLimit({ maxSize: 1024 * 1024, onError: rejectOversized }), async (c) => {
+  app.post('/me/follows/opml', authed, registeredOnly(), limits.follows, bodyLimit({ maxSize: 1024 * 1024, onError: rejectOversized }), async (c) => {
     const commandId = c.req.header('x-rsc-command-id')
     if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
     const result = await v2.importOpml(c.get('coreUser'), await c.req.text(), commandId)
@@ -685,7 +685,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ ok: true }, 200)
   })
 
-  app.patch('/me', authed, jsonWrite, async (c) => {
+  app.patch('/me', authed, limits.renames, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { handle, displayName } = body
@@ -696,7 +696,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       const user = await service.updateUserProfile(c.get('coreUser').id, {
         ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
         ...(displayName !== undefined ? { displayName } : {}),
-      })
+      }, { isAdmin: c.get('isAdmin') })
       return c.json({ user })
     } catch (err) {
       if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)
@@ -704,7 +704,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     }
   })
 
-  app.post('/me/follows', authed, jsonWrite, async (c) => {
+  app.post('/me/follows', authed, limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body || !isString(body.handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
     const target = await resolvePublicUser(c, body.handle)

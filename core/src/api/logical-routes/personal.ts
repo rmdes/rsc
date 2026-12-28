@@ -1,4 +1,4 @@
-import type { Hono, Context, MiddlewareHandler } from 'hono'
+import type { Hono, Context } from 'hono'
 import { jsonWrite, isBadSourceUrl, NOT_YET } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
@@ -7,6 +7,7 @@ import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
 import { apiKeyAuth } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
+import type { WriteLimits } from '../post-limit.ts'
 import type { SourceService } from '../../domain/source-service.ts'
 import { isString, readJsonBody, clampLimit, decodeBeforeCursor, MAX_API_KEYS_PER_USER } from './shared.ts'
 import type { ApiKeyCreation } from './shared.ts'
@@ -29,7 +30,7 @@ export interface PersonalApiDeps {
   users: UserDirectory
   service: Service
   sourceService: SourceService
-  limitPosts: MiddlewareHandler // app.ts's own instance: cookie and key writes share one budget
+  limits: WriteLimits // app.ts's own instances: cookie and key writes share one budget
 }
 
 // Whitelisted to exactly what apiKeyAuth actually gates somewhere in this
@@ -66,7 +67,7 @@ const SUB_NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 const SUB_IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
 
 export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
-  const { store, auth, users, service, sourceService, limitPosts } = deps
+  const { store, auth, users, service, sourceService, limits } = deps
   const apiKeyCreateApi = auth.api as unknown as ApiKeyCreation
 
   function accountOf(c: Context): PublicLocalAccount {
@@ -105,7 +106,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // (post.source !== 'local' || post.authorId !== me.id -> 403), checked
   // BEFORE calling deletePost so a remote post is refused the same way for
   // every caller, not just its (nonexistent) local owner.
-  app.post('/me/posts', apiKeyAuth(auth, users, { posts: ['write'] }), limitPosts, jsonWrite, async (c) => {
+  app.post('/me/posts', apiKeyAuth(auth, users, { posts: ['write'] }), limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content, inReplyTo } = body
@@ -123,7 +124,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     return c.json({ post: result.post }, 201)
   })
 
-  app.patch('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), limitPosts, jsonWrite, async (c) => {
+  app.patch('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), limits.posts, jsonWrite, async (c) => {
     const me = c.get('coreUser')
     const post = await service.getPost(c.req.param('id'))
     if (!post) return c.json({ error: 'unknown post' }, 404)
@@ -161,7 +162,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // make this registration unreachable (Hono matches method+path on one
   // instance) — the `api-` infix disambiguates, same naming spirit as
   // `POST /me/api-keys` above (a different underlying collision, same fix).
-  app.post('/me/api-follows', apiKeyAuth(auth, users, { follows: ['write'] }), jsonWrite, async (c) => {
+  app.post('/me/api-follows', apiKeyAuth(auth, users, { follows: ['write'] }), limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body || !isString(body.handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
     const target = await service.getPublicUser(body.handle.toLowerCase())
@@ -193,7 +194,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // construction (see auth.ts's registeredOnly() comment), and stacking
   // registeredOnly() after apiKeyAuth would unconditionally 403 every
   // request since apiKeyAuth never sets sessionIsAnonymous.
-  app.post('/me/api-subscriptions', apiKeyAuth(auth, users, { follows: ['write'] }), jsonWrite, async (c) => {
+  app.post('/me/api-subscriptions', apiKeyAuth(auth, users, { follows: ['write'] }), limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { url, commandId } = body
@@ -248,7 +249,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // claims that exact method+path pair for its cookie-authed route, so
   // reusing it here would make this registration unreachable — same `api-`
   // disambiguation as api-follows/api-subscriptions above.
-  app.patch('/me/api-profile', apiKeyAuth(auth, users, { profile: ['write'] }), jsonWrite, async (c) => {
+  app.patch('/me/api-profile', apiKeyAuth(auth, users, { profile: ['write'] }), limits.renames, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { handle, displayName } = body

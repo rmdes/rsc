@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { postLimit } from '../src/api/post-limit.ts'
+import { createWriteLimits } from '../src/api/post-limit.ts'
 import { Hono } from 'hono'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
@@ -41,7 +41,7 @@ async function setup() {
   const key = (await apiKeyApi.createApiKey({ body: { configId: 'user', userId: authUserId, permissions: { timeline: ['read'], posts: ['read'] } } })).key!
 
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
   return { app, key, service, repo, authUserId, me }
 }
 
@@ -103,7 +103,7 @@ async function freshApp(email: string) {
   authApp.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
   const cookie = await registeredSession(authApp, email, repo)
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
   return { app, cookie, auth, service, repo }
 }
 
@@ -127,7 +127,7 @@ test('POST /me/api-keys rejects an anonymous/guest session (spec scopes self-ser
   authApp.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
   const cookie = await anonSession(authApp)
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
   const res = await app.request('/me/api-keys', {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie },
@@ -251,7 +251,7 @@ test('a key with only timeline:read cannot reach /me/posts (posts:read required)
   const apiKeyApi = auth.api as unknown as ApiKeyCreation
   const key = (await apiKeyApi.createApiKey({ body: { configId: 'user', userId: session!.user.id, permissions: { timeline: ['read'] } } })).key!
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
   const res = await app.request('/me/posts', { headers: { 'x-api-key': key } })
   expect(res.status).toBe(401)
 })
@@ -313,7 +313,7 @@ test("PATCH /me/posts/:id edits only the key owner's own post", async () => {
   const keyA = await mintKey(auth, sessionA!.user.id, { posts: ['write'] })
   const keyB = await mintKey(auth, sessionB!.user.id, { posts: ['write'] })
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
 
   const ownerA = await ensureCoreUser(repo, sessionA!.user.id)
   const post = await service.createLocalPostAs(ownerA.handle, ownerA.displayName, 'original content')
@@ -366,7 +366,7 @@ test("DELETE /me/posts/:id deletes only the key owner's own post, never another 
   const keyA = await mintKey(auth, sessionA!.user.id, { posts: ['write'] })
   const keyB = await mintKey(auth, sessionB!.user.id, { posts: ['write'] })
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limits: createWriteLimits(service), sourceService: createSourceService(repo, null) })
 
   const ownerA = await ensureCoreUser(repo, sessionA!.user.id)
   const post = await service.createLocalPostAs(ownerA.handle, ownerA.displayName, 'do not delete me yet')
