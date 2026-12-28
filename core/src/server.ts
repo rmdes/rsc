@@ -19,6 +19,7 @@ import { createAcquisition } from './logical/acquisition.ts'
 import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
 import { sweepHousekeeping } from './housekeeping.ts'
+import { mailReview } from './review-mail.ts'
 
 const config = loadConfig()
 
@@ -119,6 +120,11 @@ async function sweepLoop() {
     if (deadSourcesSwept > 0) console.log(`swept ${deadSourcesSwept} source(s) whose feed has never resolved`)
   } catch (err) {
     console.error('housekeeping sweep failed:', err instanceof Error ? err.message : err)
+  }
+  try {
+    await mailReview({ people: repo.people, settings: repo, mailer, adminEmails: config.adminEmails, webOrigin: config.webOrigin, now: Date.now() })
+  } catch (err) {
+    console.error('review mail failed:', err instanceof Error ? err.message : err)
   }
   sweepTimer = setTimeout(sweepLoop, 3600_000) // ponytail: fixed hourly cadence; config knob only if an operator ever asks
 }
