@@ -8,6 +8,7 @@ import { createWriteLimits } from './post-limit.ts'
 import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
+import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
@@ -620,6 +621,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       maxRemoteItemsPerSource: Number(await service.getSetting('max_remote_items_per_source') ?? '0'),
       maxRemoteItemAgeDays: Number(await service.getSetting('max_remote_item_age_days') ?? '0'),
       feedItemLimit: Number(await service.getSetting('feed_item_limit') ?? '50'),
+      fetchHistoryDays: fetchHistoryDays(await service.getSetting('fetch_history_days')),
       ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
     }))
@@ -627,7 +629,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, guestPosting, registrationOpen, approvalRequired } = body
+    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, fetchHistoryDays: historyDays, guestPosting, registrationOpen, approvalRequired } = body
     // maxSubsPerUser: 0 disables subscribing entirely (existing convention).
     if (!(typeof maxSubsPerUser === 'number' && Number.isInteger(maxSubsPerUser) && maxSubsPerUser >= 0)) {
       return c.json({ error: 'maxSubsPerUser invalid' }, 400)
@@ -645,7 +647,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!(typeof feedItemLimit === 'number' && Number.isInteger(feedItemLimit) && feedItemLimit >= 1)) {
       return c.json({ error: 'feedItemLimit invalid' }, 400)
     }
-    // Optional, like the tab fields: absent leaves the switch as it is.
+    // Optional, like the tab fields: absent leaves the setting as it is.
+    if (historyDays !== undefined && !(typeof historyDays === 'number' && Number.isInteger(historyDays)
+      && historyDays >= FETCH_HISTORY_DAYS.min && historyDays <= FETCH_HISTORY_DAYS.max)) return c.json({ error: 'fetchHistoryDays invalid' }, 400)
     if (guestPosting !== undefined && typeof guestPosting !== 'boolean') return c.json({ error: 'guestPosting invalid' }, 400)
     if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
     if (approvalRequired !== undefined && typeof approvalRequired !== 'boolean') return c.json({ error: 'approvalRequired invalid' }, 400)
@@ -657,6 +661,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     await service.setSetting('max_remote_items_per_source', String(maxRemoteItemsPerSource))
     await service.setSetting('max_remote_item_age_days', String(maxRemoteItemAgeDays))
     await service.setSetting('feed_item_limit', String(feedItemLimit))
+    if (historyDays !== undefined) await service.setSetting('fetch_history_days', String(historyDays))
     if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')

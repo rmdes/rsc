@@ -50,7 +50,7 @@ test('GET /admin/settings: admin sees the seeded default', async () => {
   const cookie = await registeredSession(app, 'boss@x.test', repo)
   const res = await app.request('/admin/settings', { headers: { cookie } })
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
+  expect(await res.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, fetchHistoryDays: 7, ...OPEN, ...NULL_TABS })
 })
 
 test('PATCH /admin/settings: admin updates the cap, GET reflects it, and it is enforced on the next subscribe', async () => {
@@ -65,7 +65,7 @@ test('PATCH /admin/settings: admin updates the cap, GET reflects it, and it is e
   expect(patch.status).toBe(200)
 
   const get = await app.request('/admin/settings', { headers: { cookie } })
-  expect(await get.json()).toEqual({ maxSubsPerUser: 1, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
+  expect(await get.json()).toEqual({ maxSubsPerUser: 1, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, fetchHistoryDays: 7, ...OPEN, ...NULL_TABS })
   await repo.setSetting('approval', 'off') // alice is a newcomer; the cap is what is under test
 
   // v2 subscribe body: {url, commandId} — no `type` field (P4).
@@ -98,7 +98,7 @@ test('PATCH /admin/settings: rejects non-integer and negative values', async () 
   }
   // untouched by the rejected attempts
   const get = await app.request('/admin/settings', { headers: { cookie } })
-  expect(await get.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
+  expect(await get.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, fetchHistoryDays: 7, ...OPEN, ...NULL_TABS })
 })
 
 test('PATCH /admin/settings: accepts zero (disables subscribing)', async () => {
@@ -110,7 +110,7 @@ test('PATCH /admin/settings: accepts zero (disables subscribing)', async () => {
     body: JSON.stringify({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50 }),
   })
   expect(res.status).toBe(200)
-  expect(await (await app.request('/admin/settings', { headers: { cookie } })).json()).toEqual({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
+  expect(await (await app.request('/admin/settings', { headers: { cookie } })).json()).toEqual({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, fetchHistoryDays: 7, ...OPEN, ...NULL_TABS })
 })
 
 test('GET /admin/settings: includes the retention defaults (unlimited)', async () => {
@@ -232,4 +232,14 @@ test('GET/PATCH /admin/settings gate: non-admin 403, anon 403, no session 401', 
   expect((await app.request('/admin/settings', patchInit(peon))).status).toBe(403)
   expect((await app.request('/admin/settings', patchInit(guest))).status).toBe(403)
   expect((await app.request('/admin/settings', patchInit())).status).toBe(401)
+})
+
+test('fetchHistoryDays: 1 to 30, optional, and kept when absent', async () => {
+  const { app, repo } = await makeApp()
+  const cookie = await registeredSession(app, 'boss@x.test', repo)
+  const now = async () => ((await (await app.request('/admin/settings', { headers: { cookie } })).json()) as { fetchHistoryDays: number }).fetchHistoryDays
+  for (const bad of [0, 31, 1.5, '7', null]) expect((await patchTabs(app, cookie, { fetchHistoryDays: bad })).status).toBe(400)
+  expect((await patchTabs(app, cookie, { fetchHistoryDays: 30 })).status).toBe(200)
+  expect((await patchTabs(app, cookie, {})).status).toBe(200)
+  expect(await now()).toBe(30)
 })

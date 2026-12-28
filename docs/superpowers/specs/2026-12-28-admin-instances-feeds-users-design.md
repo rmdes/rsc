@@ -1,6 +1,6 @@
 # Admin: instances, feeds and users — design
 
-**Status:** rev 2 (code review folded in), awaiting rmdes · **Date:** 2026-12-28 · **Code read at:** `6e11c99`
+**Status:** implemented · **Date:** 2026-12-28 · **Code read at:** `6e11c99`
 **Replaces the page from:** `2026-07-30-admin-source-management-redesign.md`
 **Works with:** `2026-12-28-approval-and-bans-design.md` (Users page, bans)
 
@@ -156,6 +156,14 @@ The automatic cleanup after the last unsubscribe keeps its own rules.
 **Blocked addresses.** Deleted-and-blocked addresses are listed in a closed section at
 the foot of the Feeds list. Unblock lets an address be added again. Several can be ticked,
 since blocking an instance records each of its authors separately.
+
+**Fetch history.** On a copy of a live database the largest instance took 5.2 s to delete:
+every fetch ever made was on record, 880,000 for 1,645 posts. Records older than "Keep
+fetch history for" (Admin -> Settings, 1 to 30 days, default 7) are now cleared a little at
+each scheduler pass (`core/src/logical/fetch-history.ts`). Kept regardless: the fetch a post
+arrived in, without which the post would vanish, and each source's newest fetch and newest
+parsed one, which holds its push endpoint. At the same scale the delete then takes 0.09 s,
+or 0.6 s with 30 days. The first clean-up of such a database takes about 7 hours.
 
 ## 4. Deleting a user
 

@@ -49,6 +49,8 @@ export const actions: Actions = {
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'invalid input' })
 		}
+		const history = form.get('fetchHistoryDays')
+		if (history !== null && !/^([1-9]|[12]\d|30)$/.test(String(history).trim())) return fail(400, { error: 'Fetch history must be 1 to 30 days' })
 		const tabLabels = collectTabFields(form, 'tab_label_')
 		const tabSubtitles = collectTabFields(form, 'tab_subtitle_')
 		try {
@@ -58,6 +60,7 @@ export const actions: Actions = {
 				maxRemoteItemsPerSource,
 				maxRemoteItemAgeDays,
 				feedItemLimit,
+				...(history === null ? {} : { fetchHistoryDays: Number(history) }),
 				...(form.has('switches') ? { guestPosting: form.has('guestPosting'), registrationOpen: form.has('registrationOpen'), approvalRequired: form.has('approvalRequired') } : {}),
 				...(Object.keys(tabLabels).length ? { tabLabels } : {}),
 				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {})

@@ -37,6 +37,11 @@
 		<input id="feed-item-limit" name="feedItemLimit" type="number" min="1" required value={data.settings.feedItemLimit} />
 		<p class="field-hint">How many items each RSS/JSON feed renders. Default 50.</p>
 	</div>
+	<div class="field">
+		<label for="fetch-history">Keep fetch history for (days)</label>
+		<input id="fetch-history" name="fetchHistoryDays" type="number" min="1" max="30" required value={data.settings.fetchHistoryDays} />
+		<p class="field-hint">How far back a feed's run history goes, 1 to 30. Default 7. More makes deleting an instance slower. Posts are never affected.</p>
+	</div>
 	<h3>Who can take part</h3>
 	<p class="field-hint">Turn these off to stop a spam attack. Existing accounts can always log in and post.</p>
 	<!-- An unchecked box submits nothing, so this marks the form as carrying all three. -->

@@ -54,3 +54,16 @@ test('save sends the switches only when the form carries them; an unchecked box 
 	expect(await sent({ switches: '1', approvalRequired: 'on' })).toEqual({ guestPosting: false, registrationOpen: false, approvalRequired: true })
 	expect(await sent({})).toEqual({ guestPosting: undefined, registrationOpen: undefined, approvalRequired: undefined })
 })
+
+test('fetch history is sent when the form has it, and must be 1 to 30 days', async () => {
+	const save = async (days: string) => {
+		const fetch = vi.fn(async () => new Response('{}'))
+		return { res: await actions.save(saveEvent({ ...numeric, fetchHistoryDays: days }, fetch) as never), calls: fetch.mock.calls as unknown as [string, RequestInit][] }
+	}
+	expect(JSON.parse(String((await save('30')).calls[0][1].body)).fetchHistoryDays).toBe(30)
+	for (const bad of ['0', '31', '', '1.5']) {
+		const { res, calls } = await save(bad)
+		expect(res, bad).toMatchObject({ status: 400 })
+		expect(calls).toEqual([])
+	}
+})

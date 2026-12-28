@@ -221,6 +221,7 @@ export interface AdminSettings {
 	maxSubsPerUser: number
 	maxRemoteItemsPerSource: number
 	maxRemoteItemAgeDays: number
+	fetchHistoryDays: number
 	feedItemLimit: number
 	guestPosting: boolean
 	registrationOpen: boolean
@@ -241,6 +242,7 @@ export async function patchAdminSettings(
 		maxSubsPerUser: number
 		maxRemoteItemsPerSource: number
 		maxRemoteItemAgeDays: number
+		fetchHistoryDays?: number
 		feedItemLimit: number
 		guestPosting?: boolean
 		registrationOpen?: boolean

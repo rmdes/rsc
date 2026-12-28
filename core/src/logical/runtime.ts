@@ -23,6 +23,7 @@ import type { Manifest } from '../migration/preflight.ts'
 import { runConversion } from '../migration/convert.ts'
 import type { ConversionCounts } from '../migration/convert.ts'
 import { trimSourceToCap } from './tombstones.ts'
+import { createFetchHistoryPruner, fetchHistoryDays } from './fetch-history.ts'
 
 // Startup activation and worker composition (spec §7.1-7.2). This is the module
 // that REPLACES Task 2's temporary fail-closed guard: on every boot the runtime
@@ -406,6 +407,7 @@ export function createLogicalRuntime(input: {
   // and never on a request path. Production posture matches acquisition
   // (server.ts): default global fetch, no injected DNS lookup.
   const verificationRunner = createVerificationRunner({ db, store, now })
+  const pruneHistory = createFetchHistoryPruner()
   const drainVerification = async (): Promise<void> => {
     await drainReconciliationAsync({
       store, now,
@@ -413,6 +415,9 @@ export function createLogicalRuntime(input: {
     })
     drainOrphans()
     hint()
+    // Read live, like the retention settings below.
+    const days = fetchHistoryDays(await input.getSetting?.('fetch_history_days'))
+    db.write((tx) => pruneHistory(tx, { days, now: now() }))
   }
 
   // Wrap the acquisition engine so every committed acquisition (scheduled OR admin
