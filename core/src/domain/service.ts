@@ -185,8 +185,10 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
       // v2-on: terminal deletion of every post under ONE reset barrier (spec §2.6).
+      const wasPublic = repo.people.isVisible(user.id)
       destroyAccount(user)
-      bus.emitNewPost({ authorId: user.id, handle: user.handle }) // peers drop the account's posts too
+      // Peers drop the account's posts too. Never-public people: a ping would hand out their handle.
+      if (wasPublic) bus.emitNewPost({ authorId: user.id, handle: user.handle })
       return { ok: true }
     },
     async deletePerson(userId: string): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {

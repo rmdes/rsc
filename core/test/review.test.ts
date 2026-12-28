@@ -92,7 +92,7 @@ test('delete removes person and posts; clearing guests spares registered and app
   const admin = await t.admin(); await t.me(admin)
   const u = await t.register('u@x.test'); await t.send('POST', '/posts', u, { content: 'reg' })
   for (let i = 0; i < 3; i++) await t.send('POST', '/posts', await t.guest(), { content: `g${i}` })
-  const [, , , approved] = (await list(t, admin)).items
+  const approved = (await list(t, admin)).items.find((e) => e.posts[0]?.content === 'g2')!
   await approve(t, admin, approved)
   expect(await (await t.send('DELETE', '/admin/review/guests', admin)).json()).toEqual({ deleted: 2 })
   const left = (await list(t, admin)).items
@@ -142,4 +142,70 @@ test('a reply to a post hidden meanwhile is dropped: it would have published whi
   t.repo.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(new Date().toISOString(), target)
   expect(await (await approve(t, admin, b)).json()).toEqual({ published: 0, dropped: 1 })
   expect((await list(t, admin)).total).toBe(0)
+})
+
+test('deleting someone who was never public tells no peer; a public person is announced', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin(); await t.me(admin)
+  const waiting = (await t.me(await t.register('w@x.test'))).user.id
+  const u = await t.register('a@x.test'); await t.send('POST', '/posts', u, { content: 'hi' })
+  const e = (await list(t, admin)).items.find((i) => i.email === 'a@x.test')!
+  await approve(t, admin, e)
+  let pings = 0
+  t.bus.onNewPost(() => { pings++ })
+  await t.send('DELETE', `/admin/people/${waiting}`, admin)
+  expect(pings).toBe(0)
+  await t.send('DELETE', `/admin/people/${e.id}`, admin)
+  expect(pings).toBe(1)
+})
+
+test('a failed approval changes nothing: posts stay held, nobody is approved, no peer is told', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  const u = await t.register('u@x.test')
+  for (const c of ['one', 'two']) await t.send('POST', '/posts', u, { content: c })
+  const [e] = (await list(t, admin)).items
+  t.repo.raw.exec(`CREATE TEMP TRIGGER boom BEFORE INSERT ON posts WHEN NEW.content = 'two' BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+  let pings = 0
+  t.bus.onNewPost(() => { pings++ })
+  expect((await approve(t, admin, e)).status).toBe(500)
+  expect((await list(t, admin)).items[0].posts.map((p) => p.content)).toEqual(['one', 'two'])
+  expect(t.repo.raw.prepare('SELECT approved_at FROM users WHERE id = ?').pluck().get(e.id)).toBeNull()
+  expect(await river(t)).toEqual([])
+  expect(pings).toBe(0)
+})
+
+test('a failed login delete keeps the person and their posts', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  const u = await t.register('u@x.test'); await t.send('POST', '/posts', u, { content: 'hi' })
+  const [e] = (await list(t, admin)).items
+  await approve(t, admin, e)
+  t.repo.raw.exec(`CREATE TEMP TRIGGER boom BEFORE DELETE ON user BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+  let pings = 0
+  t.bus.onNewPost(() => { pings++ })
+  expect((await t.send('DELETE', `/admin/people/${e.id}`, admin)).status).toBe(500)
+  expect((await t.send('GET', '/me', u)).status).toBe(200)
+  expect(await river(t)).toEqual(['hi'])
+  expect(pings).toBe(0)
+})
+
+test('the list pages oldest first with limit and cursor', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  for (const name of ['a', 'b', 'c']) await t.me(await t.register(`${name}@x.test`))
+  // distinct join times, so the expected order does not rest on the random id
+  const at = t.repo.raw.prepare(`UPDATE users SET created_at = ? WHERE auth_user_id = (SELECT id FROM user WHERE email = ?)`)
+  for (const [i, name] of ['c', 'a', 'b'].entries()) at.run(`2026-01-0${i + 1}T00:00:00.000Z`, `${name}@x.test`)
+  const first = (await list(t, admin, '?limit=2')) as Awaited<ReturnType<typeof list>> & { nextCursor: string }
+  expect([first.items.map((e) => e.email), first.total]).toEqual([['c@x.test', 'a@x.test'], 3])
+  const second = await list(t, admin, `?limit=2&cursor=${encodeURIComponent(first.nextCursor)}`)
+  expect(second.items.map((e) => e.email)).toEqual(['b@x.test'])
+})
+
+test('a bad approve body is a 400; deleting an unknown person is a 404', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  expect((await t.send('POST', '/admin/review/nobody/approve', admin, { handle: 'h', displayName: 'n', postIds: [1] })).status).toBe(400)
+  expect((await t.send('DELETE', '/admin/people/nobody', admin)).status).toBe(404)
 })
