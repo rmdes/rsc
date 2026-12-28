@@ -3,7 +3,7 @@ import { parseFeed } from 'feedsmith'
 import type { DatabaseContext, WriteTx, ReadTx } from './database.ts'
 import { checkFetchHop } from '../domain/push-guard.ts'
 import type { LookupFn } from '../domain/push-guard.ts'
-import { parseFeedWithMeta, mergeDiscovery } from '../domain/ingest.ts'
+import { atomText, parseFeedWithMeta, mergeDiscovery } from '../domain/ingest.ts'
 import { discoverFeed } from '../domain/discovery.ts'
 import { choosePushTarget } from './push.ts'
 import { isTombstoned } from './tombstones.ts'
@@ -227,12 +227,12 @@ function extractRawItems(doc: string, pageUrl: string): { adapter: ParseResult['
       return {
         opaqueId: str(it.id),
         link: str(alt),
-        title: str(it.title),
-        content: str(it.content) ?? str(it.summary) ?? '',
+        title: atomText(it.title),
+        content: atomText(it.content) ?? atomText(it.summary) ?? '',
         rawDate: str(it.published) ?? str(it.updated) ?? '',
         updatedAt: str(it.updated),
         inReplyTo: it.thr?.inReplyTos?.[0]?.ref ?? it.thr?.inReplyTos?.[0]?.href ?? null,
-        sourceName: str(parsed.feed.title),
+        sourceName: atomText(parsed.feed.title),
         enclosures: encs.map((l) => ({ url: l.href as string, mimeType: str(l.type ?? null), title: null, sizeBytes: typeof l.length === 'number' ? l.length : null, durationSeconds: null })),
       }
     })
