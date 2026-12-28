@@ -1,6 +1,6 @@
 # Approval, bans and reserved names — design
 
-**Status:** rev 4, implemented on feat/spam-limits · **Date:** 2026-12-28
+**Status:** rev 4, implemented and live · **Date:** 2026-12-28
 **Builds on:** `2026-12-28-spam-limits-design.md` (branch `feat/spam-limits`),
 `2026-12-28-deleted-means-deleted-design.md`
 
