@@ -18,3 +18,10 @@ test('collapses whitespace left by block tags', () => {
 test('plain text passes through untouched', () => {
 	expect(plaintext('à lire…malheureusement…')).toBe('à lire…malheureusement…')
 })
+
+test('hostile input neither throws nor stalls', () => {
+	expect(plaintext('a &#9999999; &#xFFFFFFF; b')).toBe('a \ufffd \ufffd b')
+	const start = performance.now()
+	plaintext('<!--' + '<'.repeat(200_000))
+	expect(performance.now() - start).toBeLessThan(1000) // was 8 s
+})

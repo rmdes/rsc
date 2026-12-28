@@ -206,13 +206,24 @@ test('markup beyond the budget shows as escaped text with its line breaks', () =
 test('a long ordinary article and a big table keep their formatting', () => {
   const article = 'The quick brown fox jumps over [the lazy dog](https://a.test) and **runs**.\n\n'.repeat(250) // ~20 000 characters
   expect(renderMarkdown(article).match(/<strong>/g)).toHaveLength(250)
+  expect(renderMarkdown('- one\n  - two\n    - three\n\n> > > quoted').match(/<(ul|blockquote)>/g)).toHaveLength(6)
+  expect(renderMarkdown('# Title\n\n' + '- '.repeat(40) + '\n\n**bold**')).toMatch(/<h1>.*<strong>/s) // a drawn rule, not nesting
+  const hindi = '**किताब** नमस्ते दुनिया, यह एक लंबा लेख है। '.repeat(700) // vowel signs are letters here, not markup
+  expect(renderMarkdown(hindi)).toContain('<strong>')
   const table = '| a | b | c |\n|---|---|---|\n' + '| 1 | 2 | 3 |\n'.repeat(200)
   expect(renderMarkdown(table).match(/<tr>/g)).toHaveLength(201)
 })
 
 test('hostile 100 000-character posts all render within seconds, and repeats are free', () => {
-  const shapes = ['|a|b|\n', '**a*', '- a\n', '[^a]', '[a](', '_a', '>', 'a@b.c ', '`a ']
+  const shapes = ['|a|b|\n', '**a*', '- a\n', '[^a]', '[a](', '_a', '>', 'a@b.c ', '`a ', '1\ta\r', 'a\r\r']
   const posts = shapes.map((u) => u.repeat(Math.floor(100_000 / u.length)))
+  // nesting multiplied by length: tiny in markup, seconds to parse
+  posts.push(
+    '* '.repeat(4000) + ' '.repeat(80_000) + 'a',
+    '1. '.repeat(1000) + 'a\n' + (' '.repeat(38) + '\n').repeat(2400),
+    '- '.repeat(600) + 'a\n' + (' '.repeat(39) + 'b\n').repeat(2400),
+    Array.from({ length: 300 }, (_, i) => ' '.repeat(i * 2) + '- a\n').join(''),
+  )
   const start = performance.now()
   for (const p of posts) renderMarkdown(p)
   expect(performance.now() - start).toBeLessThan(5000) // was over a minute
@@ -222,6 +233,14 @@ test('hostile 100 000-character posts all render within seconds, and repeats are
   for (let i = 0; i < 300; i++) renderMarkdown(costly)
   expect(performance.now() - again).toBeLessThan(5000) // was ~30 s
 }, 120_000)
+
+test('one huge document does not push everything else out of the cache', () => {
+  const time = (md: string) => { const t = performance.now(); renderMarkdown(md); return performance.now() - t }
+  const costly = '**a*'.repeat(1150)
+  const first = time(costly) // ~100 ms
+  renderMarkdown('&'.repeat(900_000)) // more HTML than the whole cache holds
+  expect(time(costly)).toBeLessThan(first / 3)
+}, 20_000)
 
 test('a post the parser cannot handle leaves every feed working', async () => {
   const t = await makeTestApp()

@@ -17,11 +17,14 @@ const NAMED: Record<string, string> = {
 	ndash: '–'
 }
 
+// Feed content can name a code point that does not exist; fromCodePoint would throw.
+const codePoint = (n: number): string => (n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd')
+
 export function plaintext(html: string): string {
 	return html
-		.replace(/<[^>]*>/g, ' ')
-		.replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-		.replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+		.replace(/<[^<>]*>/g, ' ') // stops at the next '<': no rescans of an unclosed one
+		.replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => codePoint(parseInt(hex, 16)))
+		.replace(/&#(\d+);/g, (_, dec) => codePoint(Number(dec)))
 		.replace(/&([a-z]+);/g, (m, name: string) => NAMED[name] ?? m)
 		.replace(/\s+/g, ' ')
 		.trim()

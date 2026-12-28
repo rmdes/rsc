@@ -87,33 +87,38 @@ const pipeline = unified()
   .use(rehypeHighlight) // detect stays default-off: unlabeled fences render plain
   .use(rehypeStringify)
 
-// Parser cost grows with the SQUARE of the markup in some shapes (100 000 characters
-// of `**a*` or table rows take ~30 s) and this runs, sync, on every read. Prose is
-// cheap at any length, so the budget counts punctuation and line breaks, not size.
-// Measured: the worst shapes take ~0.15 s at the budget, and the busiest real post on
-// two live instances had 420. Beyond either limit a document shows as plain text.
+// This runs, sync, on every read, and the parser is quadratic in some markup and in
+// nesting: 100 000 characters of `**a*` took 30 s, and ~2 KB of `>` overflowed the
+// stack. Prose is cheap at any length, so what is limited is markup (punctuation and
+// line breaks; combining marks are letters), nesting and, last, size. Beyond a limit a
+// document shows as plain text. The busiest real post on two live instances had 420.
+// ponytail: worst shapes left inside the limits take under a second, once (cached).
 const MARKUP_MAX = 5_000
-const MARKDOWN_MAX_CHARS = 200_000
+const MARKDOWN_MAX_CHARS = 100_000
+const MARKUP = /[^\p{L}\p{M}\p{N}\s]|\n/gu
+// A line opening 20 quotes or lists at once, or indented as deep as 100 of them. A
+// drawn rule (`- - - -`) is one line of one character and nests nothing.
+const DEEP = /^(?![ ]{0,3}([-*])(?:[ \t]*\1)*[ \t]*$)(?:[ \t]{200}|(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])){20})/m
 
 function overBudget(markdown: string): boolean {
-  if (markdown.length > MARKDOWN_MAX_CHARS) return true
-  return (markdown.match(/[^\p{L}\p{N}\s]|\n/gu)?.length ?? 0) > MARKUP_MAX
+  return markdown.length > MARKDOWN_MAX_CHARS || (markdown.match(MARKUP)?.length ?? 0) > MARKUP_MAX || DEEP.test(markdown)
 }
 
 // The same words, no markup: paragraphs and line breaks only.
 function plainHtml(text: string): string {
-  // A form sent without JavaScript has CRLF line ends.
-  const escaped = text.replaceAll('\r\n', '\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   return escaped.split(/\n{2,}/).map((p) => `<p>${p.replaceAll('\n', '<br />')}</p>`).join('\n')
 }
 
-function render(markdown: string): string {
+function render(source: string): string {
+  // CR and CRLF end a line in markdown too; one spelling, so none slips past the count.
+  const markdown = source.replace(/\r\n?/g, '\n')
   if (!overBudget(markdown)) {
     try {
       return sanitizeHtml(String(pipeline.processSync(markdown)), SANITIZE_CONFIG)
     } catch {
-      // The parser recurses per nesting level: ~2 KB of `>` overflows the stack. One
-      // such post must not take down every page and feed that lists it.
+      // Whatever the limits miss, one post must not take down every page and feed
+      // that lists it.
     }
   }
   return sanitizeHtml(plainHtml(markdown), SANITIZE_CONFIG)
@@ -122,6 +127,7 @@ function render(markdown: string): string {
 // Rendering is pure and the same posts are read over and over, so each is paid for
 // once. Bounded by total characters held; the least recently used goes first.
 const CACHE_MAX_CHARS = 5_000_000
+const CACHE_ENTRY_MAX_CHARS = 500_000 // a huge one would push everything else out
 const cache = new Map<string, string>()
 let cachedChars = 0
 
@@ -129,6 +135,7 @@ let cachedChars = 0
 export function renderMarkdown(markdown: string): string {
   const hit = cache.get(markdown)
   const html = hit ?? render(markdown)
+  if (markdown.length + html.length > CACHE_ENTRY_MAX_CHARS) return html
   if (hit !== undefined) cache.delete(markdown) // re-added below as the newest
   else cachedChars += markdown.length + html.length
   cache.set(markdown, html)

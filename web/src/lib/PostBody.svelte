@@ -36,7 +36,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="body" onclick={toggleClamp} use:markClipped>
-	{#if post.contentHtml}
+	<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
+	{#if post.contentHtml !== undefined}
 		{@html post.contentHtml}
 	{:else}
 		<p>{plaintext(post.content)}</p>
