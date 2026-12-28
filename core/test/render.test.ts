@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest'
 import { renderMarkdown, sanitize } from '@rsc/render/src/render.ts'
+import { makeTestApp } from './approval-helper.ts'
 
 // The XSS gate's own suite (render/src/render.ts, @rsc/render). It runs in
 // core's suite because render/ has no runner of its own: vitest does not hoist
@@ -180,4 +181,76 @@ test('highlight budget is per DOCUMENT: two 6KB fences highlight exactly once (I
   expect(html.match(/class="hljs language-js"/g)?.length ?? 0).toBe(1) // first fence fits the budget
   expect(html).toContain('<pre><code class="language-js">') // second renders plain
   expect(html).not.toContain('no-highlight')
+})
+
+// --- one post must not take the site down (2026-12-28) -----------------------
+// The parser recurses per nesting level and is quadratic in some markup, on every
+// read, in a single-threaded process.
+
+test('nesting deep enough to overflow the parser shows as text instead of throwing', () => {
+  for (const s of ['>'.repeat(3000) + ' deep', '- '.repeat(3000) + 'deep']) {
+    const html = renderMarkdown(s)
+    expect(html).toContain('deep')
+    expect(html).not.toContain('<blockquote>')
+  }
+})
+
+test('markup beyond the budget shows as escaped text with its line breaks', () => {
+  const html = renderMarkdown('one <img src=x onerror=alert(1)> & "two"\nthree\n\nfour ' + '**a*'.repeat(2000))
+  expect(html).toMatch(/^<p>one &lt;img src=x onerror=alert\(1\)&gt; &amp; "two"<br \/>three<\/p>/)
+  expect(html).toContain('<p>four **a***a*')
+  expect(html).not.toMatch(/<(img|strong|em)/)
+  expect(renderMarkdown('a\r\nb\r\n\r\nc ' + '|'.repeat(6000))).toMatch(/^<p>a<br \/>b<\/p>\n<p>c \|/)
+})
+
+test('a long ordinary article and a big table keep their formatting', () => {
+  const article = 'The quick brown fox jumps over [the lazy dog](https://a.test) and **runs**.\n\n'.repeat(250) // ~20 000 characters
+  expect(renderMarkdown(article).match(/<strong>/g)).toHaveLength(250)
+  expect(renderMarkdown('- one\n  - two\n    - three\n\n> > > quoted').match(/<(ul|blockquote)>/g)).toHaveLength(6)
+  expect(renderMarkdown('# Title\n\n' + '- '.repeat(40) + '\n\n**bold**')).toMatch(/<h1>.*<strong>/s) // a drawn rule, not nesting
+  const hindi = '**किताब** नमस्ते दुनिया, यह एक लंबा लेख है। '.repeat(700) // vowel signs are letters here, not markup
+  expect(renderMarkdown(hindi)).toContain('<strong>')
+  const table = '| a | b | c |\n|---|---|---|\n' + '| 1 | 2 | 3 |\n'.repeat(200)
+  expect(renderMarkdown(table).match(/<tr>/g)).toHaveLength(201)
+})
+
+test('hostile 100 000-character posts all render within seconds, and repeats are free', () => {
+  const shapes = ['|a|b|\n', '**a*', '- a\n', '[^a]', '[a](', '_a', '>', 'a@b.c ', '`a ', '1\ta\r', 'a\r\r']
+  const posts = shapes.map((u) => u.repeat(Math.floor(100_000 / u.length)))
+  // nesting multiplied by length: tiny in markup, seconds to parse
+  posts.push(
+    '* '.repeat(4000) + ' '.repeat(80_000) + 'a',
+    '1. '.repeat(1000) + 'a\n' + (' '.repeat(38) + '\n').repeat(2400),
+    '- '.repeat(600) + 'a\n' + (' '.repeat(39) + 'b\n').repeat(2400),
+    Array.from({ length: 300 }, (_, i) => ' '.repeat(i * 2) + '- a\n').join(''),
+  )
+  const start = performance.now()
+  for (const p of posts) renderMarkdown(p)
+  expect(performance.now() - start).toBeLessThan(5000) // was over a minute
+
+  const costly = '**a*'.repeat(1200) // inside the budget: ~100 ms to render
+  const again = performance.now()
+  for (let i = 0; i < 300; i++) renderMarkdown(costly)
+  expect(performance.now() - again).toBeLessThan(5000) // was ~30 s
+}, 120_000)
+
+test('one huge document does not push everything else out of the cache', () => {
+  const time = (md: string) => { const t = performance.now(); renderMarkdown(md); return performance.now() - t }
+  const costly = '**a*'.repeat(1150)
+  const first = time(costly) // ~100 ms
+  renderMarkdown('&'.repeat(900_000)) // more HTML than the whole cache holds
+  expect(time(costly)).toBeLessThan(first / 3)
+}, 20_000)
+
+test('a post the parser cannot handle leaves every feed working', async () => {
+  const t = await makeTestApp()
+  const cookie = await t.admin()
+  await t.send('PATCH', '/me', cookie, { handle: 'boss' })
+  await t.send('POST', '/posts', cookie, { content: 'still here' })
+  await t.send('POST', '/posts', cookie, { content: '>'.repeat(3000) + ' deep' })
+  for (const path of ['/users/rss.xml', '/users/boss/feed.xml', '/users/boss/feed.json']) {
+    const res = await t.app.request(path)
+    expect([path, res.status]).toEqual([path, 200])
+    expect(await res.text()).toContain('still here')
+  }
 })
