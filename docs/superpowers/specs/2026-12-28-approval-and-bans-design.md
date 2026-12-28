@@ -243,6 +243,8 @@ free to create, so all guests together also share 60 of each an hour, like
   restart.
 - Reserved names do not cover look-alike letters from other alphabets, or `adm1n`.
   Review shows the name before approval; a later rename is not reviewed.
+- Someone whose login was revoked while a page was open posts as a new guest instead
+  of getting an error. The "waiting for review" notice is their only hint.
 
 ## Left out
 
