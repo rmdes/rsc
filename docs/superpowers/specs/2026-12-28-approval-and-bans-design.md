@@ -1,6 +1,6 @@
 # Approval, bans and reserved names — design
 
-**Status:** rev 2 (code review folded in), awaiting rmdes · **Date:** 2026-12-28
+**Status:** rev 3 (two reviews folded in), awaiting rmdes · **Date:** 2026-12-28
 **Builds on:** `2026-12-28-spam-limits-design.md` (branch `feat/spam-limits`),
 `2026-12-28-deleted-means-deleted-design.md`
 
@@ -29,7 +29,9 @@ deleting an account leaves no record, so the same address can register again.
 ## 1. Data (migration 28)
 
 - `users.approved_at TEXT NULL`. The migration sets it for every existing local
-  person except guests who have no post.
+  person, guest or registered, who has a public post. Everyone else waits, including
+  registered people who never posted: they may be sleeper accounts. They keep the
+  feeds and API keys they already have. Admins are approved when they next sign in.
 - `held_posts (id, author_id, content, in_reply_to_id, created_at)`. `author_id`
   references `users` with `ON DELETE CASCADE` and is indexed, so account deletion and
   the guest sweep clear it. `in_reply_to_id` has no foreign key: a waiting reply must
@@ -95,24 +97,35 @@ hourly sweep deletes it. Until then it has no auth user: it is not listed, and A
 refuses it. (Published, its posts would no longer count as a guest's and would
 federate.)
 
+A filter shows registered people only. "Delete all waiting guests" empties the rest in
+one confirmed step: the posting limit still admits about 4,300 guest posts a day.
+
 Actions, by user id, single or bulk:
 
-- **Approve:** in one transaction, set `approved_at`, publish the waiting posts oldest
-  first through `createLocalPost`, and empty their queue. Each post gets the approval
-  time plus one millisecond per position, since equal times sort by random id. Peers
-  are notified once. A reply whose target is gone is dropped, and the result says how
-  many were. Whether a post federates is decided at publication by the existing rule,
-  so posts written as a guest and approved after registration do.
+- **Approve** covers only what the admin saw. The form submits the handle, display name
+  and waiting-post ids it showed. If the name differs or there is a post it did not
+  show, core refuses with `409` and the page shows the person again. A post the person
+  has deleted meanwhile is no reason to refuse. In bulk, each person succeeds or fails
+  alone.
+
+  In one transaction it sets `approved_at`, publishes the waiting posts oldest first
+  through `createLocalPost`, and empties the queue. Each post gets the approval time
+  plus one millisecond per position, since equal times sort by random id. Peers are
+  notified once. Each reply's target is checked again with `itemOrdinaryVisible`, which
+  `createLocalPost` does not do itself: a reply to a deleted or hidden post is dropped,
+  and the result says how many were. Whether a post federates is decided at publication
+  by the existing rule, so posts written as a guest and approved after registration do.
 - **Delete:** the existing account deletion.
 - **Delete and ban:** section 5.
 
 The admin menu shows the number waiting.
 
-**Email.** The existing hourly sweep mails the admin addresses when the list is not
-empty and a flag in `instance_settings` is unset, then sets it. The flag is set only
-after a successful send, and cleared whenever the sweep or a Review action leaves the
-list empty. So: one mail per filled list, up to an hour late. Without a mailer or
-admin addresses, nothing is sent.
+**Email.** The existing hourly sweep mails the admin addresses when anyone is on the
+list and the last such mail is at least 24 hours old, then stores the time in
+`instance_settings`, only after a successful send. So: at most one mail a day, repeated
+while someone is waiting. It keeps no "already mailed" flag, because every path that
+empties the list would have to clear it, and one person left undecided would silence it
+for good. Without a mailer or admin addresses, nothing is sent.
 
 **Setting.** "New people need approval", on by default, in the "Who can take part"
 section. While it is off, posts publish directly, and that approves their author.
@@ -124,12 +137,15 @@ not posted yet wait again.
 "Delete and ban" records the ban and deletes the account, core and auth rows, in one
 transaction. Plain account deletion moves into one transaction too: today a crash
 between its two steps leaves a working login. A guest has no address, so for a guest
-it only deletes. An admin cannot be banned (`409`). A checkbox also bans the whole
-domain; bulk actions do not offer it.
+it only deletes. An admin cannot be banned (`409`). A checkbox, "Also block
+everyone at example.com", names the domain it would ban. It is not offered for large
+mail providers (Gmail, Outlook/Hotmail, Yahoo, iCloud, Proton) or in bulk; such a
+domain can still be banned on the Bans page.
 
 Adding a ban, from either page, also deletes matching sign-ups that were never
-verified. Otherwise someone who signed up as `a+1`, `a+2` and `a+3` loses one and
-verifies the next.
+verified (never guests, which carry a placeholder address). Otherwise someone who signed up as `a+1`, `a+2` and `a+3` loses one and
+verifies the next. Verified accounts that match are not deleted; the result lists them
+by handle, so the admin can deal with each.
 
 **Matching.** Lower-case, drop `+tag`; for `gmail.com` and `googlemail.com` also drop
 dots and treat the two domains as one. A domain ban covers its subdomains.
@@ -168,7 +184,9 @@ name before approval; afterwards this is a known gap.
 Per person, shared by web and API key: 5 renames an hour, 60 follows an hour. Same
 `fixedWindow` counter as posting. Subscribing by URL counts as a follow, an OPML
 import as one; both can create follows. Each new follow makes every open page reload
-its timeline, which is why it is worth limiting.
+its timeline, and so does each rename, which is why they are worth limiting. Guests are
+free to create, so all guests together also share 60 of each an hour, like
+`ALL_GUESTS` for posting.
 
 ## Clients
 
@@ -180,28 +198,34 @@ its timeline, which is why it is worth limiting.
 - "Your lens" is hidden while waiting.
 - **MCP:** `rsc_post` reports "Waiting for review" instead of "Posted. id=unknown",
   and its description stops promising that every post is public.
-- `API.md` documents the `202`.
+- `API.md` documents the `202`. `core/src/smoke.ts` expects a `201` from a guest post;
+  it and any walkthrough that repeats it accept the `202`.
 
 ## Testing
 
 - A waiting person's text and name appear on no public surface: timeline, thread,
   every feed, stream, firehose, profile, stats, follows, OPML, handle lookup. One test
   walks the list.
-- Approve publishes in order, once, and drops replies to deleted posts.
+- Approve publishes in order, once, and drops replies to deleted or hidden posts. It
+  refuses when a post or a rename arrived after the page was shown.
 - A newcomer's home page loads and shows their own waiting posts.
 - Guest registers before and after approval; a guest left behind by a login cannot be
   approved.
 - Posting while the setting is off approves; the setting off, then on again.
 - Ban variants, subdomain, early magic link, unverified sign-ups, lift, admin refusal.
-- The sweep mails once per filled list, again after the list was emptied and refilled
-  between two sweeps, and retries after a failed send.
+- The sweep mails at most once in 24 hours, again the next day while someone waits, and
+  retries after a failed send.
+- "Delete all waiting guests" leaves registered and approved people alone.
 - Migration 28 on a populated version-27 database.
 
 ## Rollout
 
-1. Delete Ailoot and any other spam account first: the migration approves everyone who
-   has already posted, including the few guests who have.
-2. Merge `feat/spam-limits` and this together, then deploy rsc.rmendes.net first.
+1. Merge `feat/spam-limits` and this together; deploy rsc.rmendes.net first.
+2. Remove remaining spam accounts with "Delete and ban", so the address is recorded.
+   (Ailoot, koivo and luroastudio were deleted on 2026-12-28, before bans existed. If
+   they return, they wait for approval like anyone new. The kavel account is left, with
+   no posts, so it will be waiting.)
+3. Approve the genuine registered people who have never posted.
 
 ## Left out
 
