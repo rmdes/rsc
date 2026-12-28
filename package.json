@@ -3,5 +3,6 @@
   "private": true,
   "type": "module",
   "workspaces": ["core", "web", "mcp", "render"],
-  "engines": { "node": ">=22.18" }
+  "engines": { "node": ">=22.18" },
+  "overrides": { "fast-xml-parser": "^5.12.1" }
 }
