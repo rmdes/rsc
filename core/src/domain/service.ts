@@ -6,6 +6,7 @@ import type { LogicalStore } from '../logical/store.ts'
 import { PostRemovedError, type RemovalActor } from '../logical/local.ts'
 import type { Cursor } from './source-repository.ts'
 import { hasReservedWord } from './reserved-names.ts'
+import type { ApproveInput, ApproveResult } from '../storage/people-sqlite.ts'
 
 // The local-write commands the service drives — all it calls on the store.
 export type LocalWriteStore = Pick<LogicalStore,
@@ -39,6 +40,15 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       }
     }
     throw new DomainError('handle lookup raced') // unreachable in practice
+  }
+
+  // The one way a local account goes away: core rows and login in one transaction, so
+  // a crash cannot leave a working login behind.
+  function destroyAccount(user: { id: string; authUserId: string | null }): void {
+    repo.people.write(() => {
+      logical.deleteLocalAccount({ accountId: user.id, actorId: user.id, now: new Date().toISOString() })
+      if (user.authUserId) repo.deleteAuthRows(user.authUserId)
+    })
   }
 
   const service = {
@@ -174,12 +184,27 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const user = await repo.getUserByHandle(normalizeHandle(handle))
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
-      // v2-on: terminal deletion of every post under ONE reset barrier, plus the
-      // account rows, in one atomic write (spec §2.6). Auth rows stay a separate step.
-      logical.deleteLocalAccount({ accountId: user.id, actorId: user.id, now: new Date().toISOString() })
-      if (user.authUserId) repo.deleteAuthRows(user.authUserId)
+      // v2-on: terminal deletion of every post under ONE reset barrier (spec §2.6).
+      destroyAccount(user)
       bus.emitNewPost({ authorId: user.id, handle: user.handle }) // peers drop the account's posts too
       return { ok: true }
+    },
+    async deletePerson(userId: string): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
+      const user = await repo.getUser(userId)
+      return user ? service.deleteLocalAccount(user.handle) : { error: 'unknown' }
+    },
+    async approvePerson(input: Omit<ApproveInput, 'now' | 'publicUrl'>): Promise<ApproveResult> {
+      const result = repo.people.approve({ ...input, now: new Date().toISOString(), publicUrl })
+      if (result.kind === 'approved' && result.published > 0) bus.emitNewPost({ authorId: input.userId, handle: input.handle })
+      return result
+    },
+    // Nothing of theirs is public, so peers need no notice.
+    deleteWaitingGuests(): number {
+      return repo.people.write(() => {
+        const guests = repo.people.waitingGuests()
+        for (const g of guests) destroyAccount(g)
+        return guests.length
+      })
     },
     // The bus event drives outbound WebSub/rssCloud (the feeds now announce the
     // deletion) and wakes open streams. The author is read before the delete.

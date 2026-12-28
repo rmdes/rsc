@@ -7,6 +7,7 @@ import type { UserDirectory } from './auth.ts'
 import { createWriteLimits } from './post-limit.ts'
 import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
 import type { LogicalRouteDeps } from './logical-routes.ts'
+import { mountReviewRoutes } from './review-routes.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
@@ -353,6 +354,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // construction, so a new one can't ship ungated by forgetting the guard. Must
   // precede the /admin/* handlers to run before them.
   app.use('/admin/*', authed, requireAdmin())
+  mountReviewRoutes(app, { service, adminEmails })
 
   // Registered AFTER the /admin/* gate above, not merged into the
   // mountPersonalApiRoutes call earlier in this function — Hono's

@@ -1,10 +1,24 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from './person-visible.ts'
+import type { Cursor } from '../domain/source-repository.ts'
+import { clampLimit, splitPage } from '../domain/source-repository.ts'
+import type { Page, User } from '../domain/types.ts'
+import { createLocalPost } from '../logical/local.ts'
+import { itemOrdinaryVisible } from '../logical/projector.ts'
 
 export const MAX_HELD = 10
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; posts: HeldPost[] }
+export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; now: string; publicUrl: string | null }
+export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
+
+// Who belongs on the review page (spec §4). The inner join drops a guest left behind
+// by a login: with no auth row its posts would no longer count as a guest's.
+const REVIEW_FROM = `FROM users u JOIN user au ON au.id = u.auth_user_id
+  WHERE u.kind = 'local' AND (EXISTS (SELECT 1 FROM held_posts h WHERE h.author_id = u.id)
+    OR (au.isAnonymous IS NOT 1 AND NOT ${personVisibleSql('u')}))`
 
 // People and their standing: approval, posts waiting for it, review, bans.
 export class SqlitePeople {
@@ -55,5 +69,61 @@ export class SqlitePeople {
 
   deleteHeld(authorId: string, id: string): boolean {
     return this.raw.prepare(`DELETE FROM held_posts WHERE id = ? AND author_id = ?`).run(id, authorId).changes > 0
+  }
+
+  countReview(): number {
+    return this.raw.prepare(`SELECT count(*) ${REVIEW_FROM}`).pluck().get() as number
+  }
+
+  listReview(input: { cursor?: Cursor; limit: number; registeredOnly: boolean }): Page<ReviewEntry> {
+    const lim = clampLimit(input.limit)
+    const after = input.cursor
+    const rows = this.raw.prepare(
+      `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.created_at AS created_at, au.email AS email, au.isAnonymous AS anon
+       ${REVIEW_FROM} ${input.registeredOnly ? 'AND au.isAnonymous IS NOT 1' : ''}
+       ${after ? 'AND (u.created_at > ? OR (u.created_at = ? AND u.id > ?))' : ''}
+       ORDER BY u.created_at, u.id LIMIT ?`,
+    ).all(...(after ? [after.createdAt, after.createdAt, after.id] : []), lim + 1) as { id: string; handle: string; displayName: string; created_at: string; email: string; anon: number | null }[]
+    const { page, nextCursor } = splitPage(rows, lim)
+    return {
+      items: page.map((r) => ({
+        id: r.id, handle: r.handle, displayName: r.displayName, createdAt: r.created_at,
+        isGuest: r.anon === 1, email: r.anon === 1 ? null : r.email, posts: this.listHeld(r.id),
+      })),
+      nextCursor,
+    }
+  }
+
+  // Approves what the admin SAW: a post or a name that arrived after the page was
+  // rendered refuses the whole thing. A post deleted meanwhile does not.
+  approve(input: ApproveInput): ApproveResult {
+    return this.write(() => {
+      const u = this.raw.prepare(
+        `SELECT u.id, u.handle, u.display_name AS displayName, u.created_at AS createdAt, u.auth_user_id AS authUserId
+         FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND u.kind = 'local'`,
+      ).get(input.userId) as Pick<User, 'id' | 'handle' | 'displayName' | 'createdAt' | 'authUserId'> | undefined
+      if (!u) return { kind: 'unknown' }
+      const held = this.listHeld(u.id)
+      if (u.handle !== input.handle || u.displayName !== input.displayName || held.some((h) => !input.postIds.includes(h.id))) return { kind: 'changed' }
+      this.stampApproved(u.id, input.now)
+      const author: User = { ...u, kind: 'local', feedUrl: null }
+      const base = Date.parse(input.now)
+      let published = 0, dropped = 0
+      for (const h of held) {
+        if (h.inReplyToId && !itemOrdinaryVisible(this.raw, h.inReplyToId)) { dropped++; continue }
+        // One millisecond apart: equal times would sort by random id.
+        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl })
+        published++
+      }
+      this.raw.prepare(`DELETE FROM held_posts WHERE author_id = ?`).run(u.id)
+      return { kind: 'approved', published, dropped }
+    })
+  }
+
+  waitingGuests(): { id: string; authUserId: string }[] {
+    return this.raw.prepare(
+      `SELECT u.id AS id, au.id AS authUserId FROM users u JOIN user au ON au.id = u.auth_user_id
+       WHERE au.isAnonymous = 1 AND u.approved_at IS NULL AND EXISTS (SELECT 1 FROM held_posts h WHERE h.author_id = u.id)`,
+    ).all() as { id: string; authUserId: string }[]
   }
 }
