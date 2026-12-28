@@ -3,9 +3,7 @@ import {
 	createPost,
 	getMe,
 	getAdminOverview,
-	listAdminUsers,
 	editPost,
-	deleteLocalAccount,
 	deletePost,
 	listDeviceSessions,
 	getActiveAuthUserId,
@@ -61,20 +59,6 @@ test('getAdminOverview returns the snapshot and GETs /admin/overview', async () 
 	expect((await getAdminOverview(f as unknown as typeof fetch)).counts.remoteFeeds).toBe(2)
 	expect(f).toHaveBeenCalledWith('http://localhost:8787/admin/overview')
 })
-test('listAdminUsers returns {items, nextCursor} and GETs /admin/users', async () => {
-	const f = vi.fn(async () => new Response(JSON.stringify({ items: [{ id: 'u1', handle: 'a', displayName: 'A', kind: 'local', emailVerified: true, createdAt: '', feedUrl: null }], nextCursor: null }), { status: 200 }))
-	const page = await listAdminUsers(f as unknown as typeof fetch)
-	expect(page.items[0].handle).toBe('a')
-	expect(page.nextCursor).toBeNull()
-	expect(f).toHaveBeenCalledWith('http://localhost:8787/admin/users')
-})
-
-test('listAdminUsers encodes the cursor as a query param', async () => {
-	const f = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: 'next 1' }), { status: 200 }))
-	const page = await listAdminUsers(f as unknown as typeof fetch, 'cur sor')
-	expect(page.nextCursor).toBe('next 1')
-	expect(f).toHaveBeenCalledWith('http://localhost:8787/admin/users?cursor=cur%20sor')
-})
 test('getAdminOverview surfaces the core error message', async () => {
 	const f = vi.fn(async () => new Response(JSON.stringify({ error: 'admin only' }), { status: 403 }))
 	await expect(getAdminOverview(f as unknown as typeof fetch)).rejects.toThrow('admin only')
@@ -87,15 +71,6 @@ test('editPost PATCHes /posts/:id with the content', async () => {
 	expect(JSON.parse(String((f.mock.calls[0][1] as RequestInit).body))).toEqual({ content: 'new body' })
 })
 
-test('deleteLocalAccount DELETEs the url-encoded handle', async () => {
-	const f = vi.fn(async (..._a: unknown[]) => new Response(null, { status: 200 }))
-	await deleteLocalAccount(f as unknown as typeof fetch, 'a b')
-	expect(f).toHaveBeenCalledWith('http://localhost:8787/admin/users/a%20b', { method: 'DELETE' })
-})
-test('deleteLocalAccount surfaces the core error', async () => {
-	const f = vi.fn(async () => new Response(JSON.stringify({ error: 'not a local account' }), { status: 409 }))
-	await expect(deleteLocalAccount(f as unknown as typeof fetch, 'x')).rejects.toThrow('not a local account')
-})
 // Core's DELETE /admin/posts/:id REQUIRES a JSON body ({category, note?}) —
 // sending none 400s "category invalid" (the Critical this test pins).
 test('deletePost DELETEs /admin/posts/:id WITH the category body when asAdmin', async () => {

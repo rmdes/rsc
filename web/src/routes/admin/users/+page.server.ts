@@ -1,62 +1,50 @@
-import { fail } from '@sveltejs/kit'
+import { fail, redirect } from '@sveltejs/kit'
 import { authedFetch, cookieHeader } from '$lib/server/session'
-import { listAdminUsers, deleteLocalAccount, banPerson } from '$lib/api'
-import type { Actions, PageServerLoad } from './$types'
+import { listPeople, getPersonDetail, deletePerson, banPerson } from '$lib/api'
+import { plaintext } from '$lib/plaintext'
+import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
-export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
-	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
-	const cursor = url.searchParams.get('cursor') ?? undefined
-	const page = await listAdminUsers(f, cursor)
-	return { users: page.items, cursor, nextCursor: page.nextCursor }
+const fetcher = (e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
+const message = (err: unknown) => (err instanceof Error ? err.message : 'failed')
+
+export const load: PageServerLoad = async (event) => {
+	const f = fetcher(event)
+	const [q, cursor, open] = ['q', 'cursor', 'open'].map((k) => event.url.searchParams.get(k))
+	const [list, detail] = await Promise.all([listPeople(f, { q, cursor }), open ? getPersonDetail(f, open).catch(() => null) : null])
+	return {
+		q, cursor, list: list.items, nextCursor: list.nextCursor, missing: open !== null && detail === null,
+		detail: detail && { ...detail, posts: detail.posts.map((p) => ({ ...p, content: plaintext(p.content).slice(0, 120) || '(no text)' })) },
+		deleted: event.url.searchParams.has('deleted')
+	}
+}
+
+// verb: delete | ban. By id: a handle can be renamed between the page and the click.
+async function remove(f: typeof fetch, id: string, form: FormData): Promise<string | null> {
+	const feeds = form.get('feeds') === '1'
+	if (form.get('verb') !== 'ban') { await deletePerson(f, id, feeds); return null }
+	const r = await banPerson(f, id, form.get('domain') === '1', feeds)
+	return r.stillActive.length ? `Still active with a matching address: ${r.stillActive.join(', ')}` : null
 }
 
 export const actions: Actions = {
-	deleteUser: async (event) => {
+	remove: async (event) => {
 		const form = await event.request.formData()
-		const handle = String(form.get('handle') ?? '').trim()
-		if (!handle) return fail(400, { error: 'handle required' })
-		try {
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-			await deleteLocalAccount(f, handle)
-		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'delete failed' })
-		}
-		return { deleted: true }
+		let note: string | null
+		try { note = await remove(fetcher(event), String(form.get('id') ?? ''), form) } catch (err) { return fail(400, { error: message(err) }) }
+		if (note) return { results: [{ name: 'Deleted and banned', note }] } // stay: the note must be read
+		const params = new URLSearchParams({ deleted: '1' })
+		for (const k of ['q', 'cursor']) { const v = event.url.searchParams.get(k); if (v) params.set(k, v) }
+		const next = String(form.get('next') ?? '')
+		if (next) params.set('open', next)
+		throw redirect(303, `/admin/users?${params}`)
 	},
-	// No commandId — deleteLocalAccount has none today (verified: it's a
-	// plain DELETE with no idempotency body), so bulk matches that posture
-	// exactly rather than inventing one.
-	bulkDelete: async (event) => {
+	bulk: async (event) => {
 		const form = await event.request.formData()
-		const handles = form.getAll('handle').map(String)
-		if (handles.length === 0) return { bulkDeleteResults: [] }
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-		const bulkDeleteResults = await Promise.all(
-			handles.map(async (handle) => {
-				try {
-					await deleteLocalAccount(f, handle)
-					return { handle, ok: true }
-				} catch (err) {
-					return { handle, ok: false, error: err instanceof Error ? err.message : 'delete failed' }
-				}
-			})
-		)
-		return { bulkDeleteResults }
-	},
-	// By user id: a handle can be renamed between the page and the click.
-	ban: async (event) => {
-		const form = await event.request.formData()
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-		const bulkDeleteResults: { handle: string; ok: boolean; error?: string; note?: string }[] = []
-		for (const handle of form.getAll('handle').map(String)) {
-			try {
-				// Only the row form has the domain checkbox.
-				const r = await banPerson(f, String(form.get(`id:${handle}`) ?? ''), form.get('domain') === '1')
-				bulkDeleteResults.push({ handle, ok: true, note: r.stillActive.length ? `Still active with a matching address: ${r.stillActive.join(', ')}` : undefined })
-			} catch (err) {
-				bulkDeleteResults.push({ handle, ok: false, error: err instanceof Error ? err.message : 'ban failed' })
-			}
+		const results: { name: string; note: string }[] = []
+		for (const picked of form.getAll('pick').map(String)) {
+			const [id, name] = picked.split('|')
+			try { results.push({ name, note: (await remove(fetcher(event), id, form)) ?? 'deleted' }) } catch (err) { results.push({ name, note: message(err) }) }
 		}
-		return { bulkDeleteResults }
+		return { results }
 	}
 }

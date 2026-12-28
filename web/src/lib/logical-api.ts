@@ -255,5 +255,4 @@ async function postModeration(f: typeof fetch, url: string, body: ModBody): Prom
 
 export const hideItem = (f: typeof fetch, id: string, body: ModBody) => postModeration(f, `${base()}/admin/items/${encodeURIComponent(id)}/hide`, body)
 export const restoreItem = (f: typeof fetch, id: string, body: ModBody) => postModeration(f, `${base()}/admin/items/${encodeURIComponent(id)}/restore`, body)
-export const purgeSource = (f: typeof fetch, id: string, body: ModBody) => postModeration(f, `${base()}/admin/sources/${encodeURIComponent(id)}/purge`, body)
 export const unblockTombstone = (f: typeof fetch, id: string, body: ModBody) => postModeration(f, `${base()}/admin/tombstones/${encodeURIComponent(id)}/unblock`, body)

@@ -143,17 +143,14 @@ export interface AdminUserRow {
 	banDomain: string | null
 }
 
-// Cursor-paginated (Task 3): mirrors listAdminSources' shape ({items, nextCursor}).
-export async function listAdminUsers(f: typeof fetch, cursor?: string): Promise<{ items: AdminUserRow[]; nextCursor: string | null }> {
-	const qs = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
-	const res = await f(`${base()}/admin/users${qs}`)
-	if (!res.ok) throw new Error(await errorMessage(res, 'listAdminUsers failed'))
-	return (await res.json()) as { items: AdminUserRow[]; nextCursor: string | null }
-}
-
-export async function deleteLocalAccount(f: typeof fetch, handle: string): Promise<void> {
-	const res = await f(`${base()}/admin/users/${encodeURIComponent(handle)}`, { method: 'DELETE' })
-	if (!res.ok) throw new Error(await errorMessage(res, 'deleteLocalAccount failed'))
+export interface PersonDetail {
+	person: AdminUserRow
+	email: string | null
+	postCount: number
+	posts: { id: string; content: string; createdAt: string }[]
+	held: HeldPost[]
+	feedsGone: number
+	otherFeeds: { id: string; name: string; followers: number }[]
 }
 
 // The author's own DELETE /posts/:id takes no body. Core's admin route
@@ -448,8 +445,15 @@ export const getReview = (f: typeof fetch, o: { cursor?: string; who?: string; l
 }
 export const approvePerson = (f: typeof fetch, { id, ...seen }: SeenPerson) =>
 	call<{ published: number; dropped: number }>(f, 'POST', `/admin/review/${encodeURIComponent(id)}/approve`, seen)
-export const deletePerson = (f: typeof fetch, id: string) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}`)
-export const banPerson = (f: typeof fetch, id: string, domain: boolean) => call<BanResult>(f, 'POST', `/admin/people/${encodeURIComponent(id)}/ban`, { domain })
+export const listPeople = (f: typeof fetch, o: { q?: string | null; cursor?: string | null }) => {
+	const p = new URLSearchParams()
+	if (o.q) p.set('q', o.q)
+	if (o.cursor) p.set('cursor', o.cursor)
+	return call<{ items: AdminUserRow[]; nextCursor: string | null }>(f, 'GET', `/admin/people?${p}`)
+}
+export const getPersonDetail = (f: typeof fetch, id: string) => call<PersonDetail>(f, 'GET', `/admin/people/${encodeURIComponent(id)}`)
+export const deletePerson = (f: typeof fetch, id: string, feeds = false) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}${feeds ? '?feeds=1' : ''}`)
+export const banPerson = (f: typeof fetch, id: string, domain: boolean, feeds = false) => call<BanResult>(f, 'POST', `/admin/people/${encodeURIComponent(id)}/ban`, { domain, feeds })
 export const deleteWaitingGuests = (f: typeof fetch) => call<{ deleted: number }>(f, 'DELETE', '/admin/review/guests')
 export const getBans = async (f: typeof fetch) => (await call<{ bans: Ban[] }>(f, 'GET', '/admin/bans')).bans
 export const addBan = (f: typeof fetch, kind: string, value: string) => call<BanResult>(f, 'POST', '/admin/bans', { kind, value })

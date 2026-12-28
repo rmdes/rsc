@@ -126,7 +126,7 @@ export type AdminItemDetail = {
 	conflicts: AdminConflictRow[]
 	verification: AdminItemVerification[]
 }
-export type AdminSourceItemRow = { logicalItemId: string; state: AdminItemDetail['state']; timelineSortAt: string; hiddenAt: string | null }
+export type AdminSourceItemRow = { logicalItemId: string; state: AdminItemDetail['state']; timelineSortAt: string; hiddenAt: string | null; title: string | null; excerpt: string }
 export type ItemAuditEvent = { id: string; logicalItemId: string; commandId: string; actorId: string | null; actorKind: 'administrator' | 'system'; action: string; category: AuditCategory | null; note: string | null; resultJson: string; createdAt: string }
 export type TombstoneView = { id: string; canonicalUrl: string; action: 'block' | 'purge'; category: AuditCategory; note: string | null; createdAt: string; aliases: string[] }
 

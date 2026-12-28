@@ -101,13 +101,8 @@ test('all three pages switch together: subscribe, owner projection, unsubscribe,
 	expect(JSON.parse(String(del[1].body))).toEqual({ commandId: 'cmd-9' })
 
 	// The admin page renders the source console on the same reading.
-	const adminData = (await admin.load(adminEvent(fetch) as never)) as { groups?: Array<{ key: string; rows: Array<{ id: string }> }> }
-	expect(adminData.groups?.map((g) => [g.key, g.rows.map((r) => r.id)])).toEqual([
-		['federation', ['s1']],
-		['review', []],
-		['user', []],
-		['blocked', []]
-	])
+	const adminData = (await admin.load(adminEvent(fetch) as never)) as { list: Array<{ source: { id: string } }> }
+	expect(adminData.list.map((r) => r.source.id)).toEqual(['s1'])
 	expect(urlsOf(fetch).some((u) => u.includes('/admin/feeds'))).toBe(false)
 	// No page probes /capabilities any more — v2 is the only model, unconditionally.
 	expect(urlsOf(fetch).filter(isCap)).toHaveLength(0)
