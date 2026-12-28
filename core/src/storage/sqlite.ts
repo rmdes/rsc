@@ -11,6 +11,7 @@ import { healMembers } from '../logical/membership.ts'
 import { findCurrentDeliveryVersion } from '../logical/acquisition.ts'
 import { deleteObservationVersions } from '../logical/tombstones.ts'
 import { SqliteSourceRepository } from './source-sqlite.ts'
+import { SqlitePeople } from './people-sqlite.ts'
 
 interface UsersTable { id: string; kind: 'local' | 'remote'; handle: string; display_name: string; feed_url: string | null; created_at: string; auth_user_id: string | null; feed_type: FeedType | null }
 interface PostsTable { id: string; author_id: string; source: 'local' | 'remote'; guid: string; title: string | null; content: string; url: string | null; published_at: string; created_at: string; in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null; source_name: string | null; source_feed_url: string | null; content_markdown: string | null; edited_at: string | null; reply_context_author: string | null; reply_context_snippet: string | null; local_only: number }
@@ -43,6 +44,7 @@ export class SqliteRepository implements Repository {
   private sqlite: InstanceType<typeof Database>
   // The source-control plane, over the same connection.
   readonly sources: SqliteSourceRepository
+  readonly people: SqlitePeople
 
   // Plain assignment instead of a parameter property: Node's native type
   // stripping (which replaced tsx) can't erase parameter properties.
@@ -50,6 +52,7 @@ export class SqliteRepository implements Repository {
     this.db = db
     this.sqlite = sqlite
     this.sources = new SqliteSourceRepository(sqlite)
+    this.people = new SqlitePeople(sqlite)
   }
 
   get raw(): Database.Database {
@@ -739,6 +742,28 @@ export const MIGRATIONS: string[][] = [
        SELECT 1 FROM observation_versions_v2 v WHERE v.delivery_id = selected_delivery_id
          AND (json_extract(CAST(v.canonical_material AS TEXT), '$.content') LIKE '<p>This post was removed by a moderator (%).%'
            OR json_extract(CAST(v.canonical_material AS TEXT), '$.content') LIKE '<p>This post was removed by its author.%'))`,
+  ],
+  // Migration 28 (2026-12-28, spec approval-and-bans): new people wait for approval.
+  // Whoever already has a public post counts as approved; everyone else waits.
+  // in_reply_to_id has no FK: a waiting reply must not block its target's deletion.
+  [
+    `ALTER TABLE users ADD COLUMN approved_at TEXT`,
+    `UPDATE users SET approved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE kind = 'local' AND EXISTS (SELECT 1 FROM posts p WHERE p.author_id = users.id AND p.source = 'local')`,
+    `CREATE TABLE held_posts (
+      id TEXT PRIMARY KEY,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      in_reply_to_id TEXT,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX held_posts_author_idx ON held_posts(author_id)`,
+    `CREATE TABLE bans (
+      kind TEXT NOT NULL CHECK (kind IN ('email', 'domain')),
+      value TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (kind, value)
+    )`,
   ],
 ]
 
