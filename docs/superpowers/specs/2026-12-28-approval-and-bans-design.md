@@ -1,6 +1,6 @@
 # Approval, bans and reserved names — design
 
-**Status:** rev 3 (two reviews folded in), awaiting rmdes · **Date:** 2026-12-28
+**Status:** rev 3, approved 2026-12-28 (three wording fixes from planning since) · **Date:** 2026-12-28
 **Builds on:** `2026-12-28-spam-limits-design.md` (branch `feat/spam-limits`),
 `2026-12-28-deleted-means-deleted-design.md`
 
@@ -24,7 +24,8 @@ deleting an account leaves no record, so the same address can register again.
 - **Person:** a `users` row with `kind = 'local'`, guest or registered.
 - **Approved:** `users.approved_at` is set.
 - **Waiting:** not approved, while the setting "New people need approval" is on. A
-  signed-in account with no `users` row yet counts as waiting.
+  signed-in account with no `users` row yet counts as waiting. A `users` row with no
+  login at all (an old system account) never waits: nobody can sign in as it.
 
 ## 1. Data (migration 28)
 
@@ -61,8 +62,8 @@ instance works.
 | Add a feed, import OPML | `403`, "available once your account is approved". Gated in `SourceService`, which all three routes use. |
 | Create an API key | `403`, in the app's own route and in better-auth's `/api-key/create` hook. |
 
-The gate for posts is `service.createLocalPostAs`, the one function both create
-routes use. The posting limits and the "Guests can post" switch run before it,
+The gate for posts is `service.submitPost`, the one function both create routes
+call. `createLocalPostAs` stays the plain publishing step behind it. The posting limits and the "Guests can post" switch run before it,
 unchanged.
 
 ## 3. What everyone else sees
@@ -72,8 +73,8 @@ Nothing: a waiting person's handle answers like an unknown one. One predicate,
 the public:
 
 - `service.getUserByHandle` callers: stats, follows, OPML, per-user feeds, following.
-- `resolveLocalAccount` in `projector.ts`: `/timeline?author=`, `?followed_by=` and
-  `/handles/:handle`.
+- `resolveLocalAccount` in `projector.ts`: `/timeline?author=` and `?followed_by=`.
+  (`/handles/:handle` reads reserved publisher handles, not people.)
 - The WebSub/rssCloud topic check in `domain/push.ts`.
 - Subscribe by URL and OPML import in `source-service.ts`. A hidden local handle
   answers "unavailable"; it must not fall through and be fetched as a remote feed.
