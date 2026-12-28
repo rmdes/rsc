@@ -719,6 +719,27 @@ export const MIGRATIONS: string[][] = [
     `DROP INDEX account_issuer_accountId_uidx`,
     `ALTER TABLE account DROP COLUMN issuer`,
   ],
+  // Migration 27 (2026-12-28): deleted means deleted. A removal used to rewrite
+  // the post into a notice and leave it in the timeline; now the post is destroyed
+  // and the notice lives on the marker, for the feeds only (local.ts
+  // terminallyDelete). Finish the job for posts already removed the old way, then
+  // hide the copies of peers' removed posts we already ingested (the SQL twin of
+  // local.ts isRemovalNotice; new arrivals are handled in reconcile.ts).
+  [
+    `ALTER TABLE logical_deleted_local_v2 ADD COLUMN author_id TEXT`,
+    `ALTER TABLE logical_deleted_local_v2 ADD COLUMN notice TEXT`,
+    `UPDATE logical_deleted_local_v2 SET
+       author_id = (SELECT author_id FROM posts p WHERE p.id = logical_item_id),
+       notice = (SELECT content FROM posts p WHERE p.id = logical_item_id AND p.local_only = 0)`,
+    `DELETE FROM logical_local_origins_v2 WHERE post_id IN (SELECT logical_item_id FROM logical_deleted_local_v2)`,
+    `DELETE FROM post_revisions WHERE post_id IN (SELECT logical_item_id FROM logical_deleted_local_v2)`,
+    `DELETE FROM posts WHERE id IN (SELECT logical_item_id FROM logical_deleted_local_v2)`,
+    `UPDATE logical_items_v2 SET hidden_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE origin = 'remote' AND hidden_at IS NULL AND EXISTS (
+       SELECT 1 FROM observation_versions_v2 v WHERE v.delivery_id = selected_delivery_id
+         AND (json_extract(CAST(v.canonical_material AS TEXT), '$.content') LIKE '<p>This post was removed by a moderator (%).%'
+           OR json_extract(CAST(v.canonical_material AS TEXT), '$.content') LIKE '<p>This post was removed by its author.%'))`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

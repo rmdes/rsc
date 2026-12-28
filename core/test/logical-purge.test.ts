@@ -278,7 +278,7 @@ test('a structural tombstone is swept but a deleted_local marker keeps its ancho
   // deleted_local: a local post, deleted, leaves a permanent marker
   raw.prepare(`INSERT INTO users (id, kind, handle, display_name, feed_url, created_at, auth_user_id, feed_type) VALUES ('u1', 'local', 'alice', 'Alice', NULL, ?, NULL, NULL)`).run(NOW)
   const post = store.createLocalPost({ author: { id: 'u1', kind: 'local', handle: 'alice', displayName: 'Alice', feedUrl: null, createdAt: NOW, authUserId: null, feedType: null }, content: 'hi', replyToId: null, now: NOW })
-  store.deleteLocalPost({ postId: post.id, actorId: 'u1', now: NOW })
+  store.deleteLocalPost({ postId: post.id, actor: { kind: 'author' }, now: NOW })
   // marker persists with its canonical permalink; the local logical row survives
   expect(count(raw, 'logical_deleted_local_v2', 'WHERE logical_item_id = ?', post.id)).toBe(1)
   expect(count(raw, 'logical_items_v2', 'WHERE id = ?', post.id)).toBe(1)

@@ -99,8 +99,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // error shapes, transcribed from those exact handlers. DELETE is a
   // genuinely new self-serve capability: until now only an admin could
   // remove a post (app.ts's `DELETE /admin/posts/:id`); this scopes that
-  // same service.deletePost — as { kind: 'author' }, replacing the post's
-  // content with the removal notice, not destroying the row — to the
+  // same service.deletePost — as { kind: 'author' } — to the
   // caller's OWN post, gated by the same ownership check PATCH already uses
   // (post.source !== 'local' || post.authorId !== me.id -> 403), checked
   // BEFORE calling deletePost so a remote post is refused the same way for
@@ -132,7 +131,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (content === post.content) return c.json({ post }, 200) // no-op: no phantom revision
     const entry = await service.editLocalPost(post, content, me)
-    // A removed post (deletion-as-edit) refuses further edits — same status
+    // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)
     return c.json({ post: entry }, 200)

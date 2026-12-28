@@ -273,8 +273,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     let replyTarget
     if (typeof inReplyTo === 'string') {
       // Under v2 the target may be a remote logical item with no posts row —
-      // resolveReplyTarget accepts what ordinary reads can show, MINUS a
-      // removed post (its row survives as a notice but is not repliable).
+      // resolveReplyTarget accepts what ordinary reads can show.
       replyTarget = await service.resolveReplyTarget(inReplyTo)
       if (!replyTarget) return c.json({ error: 'unknown post' }, 404)
     }
@@ -295,7 +294,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (content === post.content) return c.json({ post }, 200) // no-op: no phantom revision
     const entry = await service.editLocalPost(post, content, me)
-    // A removed post (deletion-as-edit) refuses further edits — same status
+    // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)
     // local post — never carries reply-context (h-feed ingest only); no gate needed

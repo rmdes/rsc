@@ -10,7 +10,7 @@ import type { PushRowV2 } from './push.ts'
 import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './journal.ts'
 import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved } from './schema.ts'
-import { createLocalPost, editLocalPost, deleteLocalPost, removeLocalPost, deleteLocalAccount } from './local.ts'
+import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { RemovalActor } from './local.ts'
 import { BOUNDS } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
@@ -338,8 +338,8 @@ function adminItemDetail(tx: ReadTx, id: string): AdminItemDetail | undefined {
 // that delivery then outranks the aggregate one in display selection. Left
 // unschedulable, the copy readers actually see was frozen at ingest, so no
 // later change at the origin could reach them — including a removal, which
-// under the deletion-as-edit design (local.ts's removeLocalPost) travels as an
-// ordinary content edit at the same guid, not as an absence.
+// travels as a notice at the same guid (projector.ts localRemovals), not as an
+// absence.
 //
 // ponytail: schedulability follows the instance model — one approved instance
 // makes every origin_verification source on that scheme+host pollable. That is
@@ -391,13 +391,8 @@ export function createLogicalStore(db: DatabaseContext) {
     editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): LogicalItemDto {
       return db.write((tx) => editLocalPost({ tx, ...input }))
     },
-    deleteLocalPost(input: { postId: string; actorId: string; now: string }): void {
+    deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
       db.write((tx) => deleteLocalPost({ tx, ...input }))
-    },
-    // Ordinary removal (spec: deletion-as-edit) — beside deleteLocalPost, which
-    // stays account-deletion-only. See local.ts's removeLocalPost for what it does.
-    removeLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
-      db.write((tx) => removeLocalPost({ tx, ...input }))
     },
     deleteLocalAccount(input: { accountId: string; actorId: string; now: string }): void {
       db.write((tx) => deleteLocalAccount({ tx, ...input }))

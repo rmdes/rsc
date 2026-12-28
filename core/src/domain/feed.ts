@@ -22,7 +22,7 @@ export type FeedChannel = { handle: string; displayName: string }
 // of its own topic URL requests. One helper, so the two cannot diverge.
 export function feedChannel(handle: string, items: LogicalItemDto[], fallbackName: string = handle): FeedChannel {
   const a = items[0]?.selectedAuthor
-  return { handle, displayName: a && a.kind === 'local' ? a.displayName : fallbackName }
+  return { handle, displayName: a?.kind === 'local' && a.displayName ? a.displayName : fallbackName }
 }
 
 // The guid an item carries on the wire before localGuid's permalink rule. A
@@ -230,8 +230,9 @@ export function renderFirehoseRss(items: LogicalItemDto[], ctx: FeedContext): st
         guid: localGuid(d),
         ...(d.permalink !== null ? { link: d.permalink } : {}),
         pubDate: d.publishedAt,
-        // RSS core <source>: the item's author and their personal feed.
-        ...(ctx.publicUrl ? { source: { title: authorOf(d).displayName, url: feedUrls(ctx.publicUrl, authorOf(d).handle).xml } } : {}),
+        // RSS core <source>: the item's author and their personal feed. A removal
+        // announced for a deleted account has neither.
+        ...(ctx.publicUrl && authorOf(d).handle ? { source: { title: authorOf(d).displayName, url: feedUrls(ctx.publicUrl, authorOf(d).handle).xml } } : {}),
         ...(d.updatedAt ? { atom: { updated: d.updatedAt } } : {}),
         ...itemContentFields(d),
       })),

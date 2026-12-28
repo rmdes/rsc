@@ -163,11 +163,13 @@ const withAppended = (ddl: string, appended: string): string => ddl.replace(/\)$
 test('the V4 migration rebuilds no existing table — every shipped V2/V3 CREATE TABLE text survives byte-identical', async () => {
   const raw = await fresh()
   const V4_ALTERED = new Set(['logical_activation_v2', 'acquisition_runs_v2'])
+  const LATER_ALTERED = new Set(['logical_deleted_local_v2']) // migration 27
   for (const [name, ddl] of [...createStatements(LOGICAL_V2_SCHEMA), ...createStatements(LOGICAL_V3_SCHEMA)]) {
-    if (V3_ALTERED.has(name) || V4_ALTERED.has(name)) continue
+    if (V3_ALTERED.has(name) || V4_ALTERED.has(name) || LATER_ALTERED.has(name)) continue
     expect(tableSql(raw, name), `${name} was rebuilt`).toBe(ddl)
   }
   const ddlOf = (name: string): string => Object.fromEntries([...createStatements(LOGICAL_V2_SCHEMA)])[name]
   expect(tableSql(raw, 'logical_activation_v2')).toBe(withAppended(ddlOf('logical_activation_v2'), 'converted_at TEXT, conversion_findings_json TEXT'))
   expect(tableSql(raw, 'acquisition_runs_v2')).toBe(withAppended(ddlOf('acquisition_runs_v2'), 'delivery_mechanism TEXT'))
+  expect(tableSql(raw, 'logical_deleted_local_v2')).toBe(withAppended(ddlOf('logical_deleted_local_v2'), 'author_id TEXT, notice TEXT'))
 })

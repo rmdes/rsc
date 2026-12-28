@@ -7,7 +7,6 @@ import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createApp } from '../src/api/app.ts'
-import { removalNotice } from '../src/logical/local.ts'
 import { makeAuth, anonSession, registeredSession } from './auth-helper.ts'
 
 async function makeApp(adminEmails: string[] = ['boss@x.test']) {
@@ -86,7 +85,7 @@ test('DELETE /admin/users/:handle gate: non-admin 403, anon 403, no session 401'
   expect((await app.request('/admin/users/x', { method: 'DELETE' })).status).toBe(401)
 })
 
-test('deletePost (author) replaces content with the removal notice, keeping the row; 409 remote, 404 unknown', async () => {
+test('deletePost destroys the post; a remote or unknown id is refused', async () => {
   const { app, repo, service } = await makeApp()
   const cookie = await registeredSession(app, 'a@x.test', repo)
   await app.request('/me', { headers: { cookie } })
@@ -94,10 +93,8 @@ test('deletePost (author) replaces content with the removal notice, keeping the 
   const postId = created.post.id
 
   expect(await service.deletePost(postId, { kind: 'author' })).toEqual({ ok: true })
-  const stored = await repo.getPost(postId)
-  expect(stored).toBeDefined() // row survives — removal is an edit, not a destruction
-  expect(stored!.content).toBe(removalNotice({ kind: 'author' }))
-  expect(stored!.title).toBeNull()
+  expect(await repo.getPost(postId)).toBeUndefined()
+  expect(await service.deletePost(postId, { kind: 'author' })).toEqual({ error: 'unknown' }) // a repeat finds nothing
 
   // a remote post → error remote
   const remote = await repo.createRemoteUser({ handle: 'rf', displayName: 'RF', feedUrl: 'https://e/f.xml' })
@@ -148,7 +145,7 @@ test('DELETE /admin/posts/:id: missing category → 400, post unchanged', async 
 // Regression: hard removal must clear post_revisions first — post_revisions.post_id is a
 // RESTRICT FK to posts(id) and foreign_keys=ON, so deleting an *edited* post/account
 // without clearing its revisions is refused by SQLite (was a 500 / rolled-back delete).
-test('deletePost (author) removes an edited post\'s revisions but keeps the row', async () => {
+test('deletePost (author) removes an edited post and its revisions', async () => {
   const { app, repo, service } = await makeApp()
   const cookie = await registeredSession(app, 'ed@x.test', repo)
   await app.request('/me', { headers: { cookie } })
@@ -158,8 +155,8 @@ test('deletePost (author) removes an edited post\'s revisions but keeps the row'
   expect(revisionCount(repo, postId)).toBeGreaterThan(0) // sanity: a revision exists
 
   expect(await service.deletePost(postId, { kind: 'author' })).toEqual({ ok: true })
-  expect(await repo.getPost(postId)).toBeDefined() // row survives
-  expect(revisionCount(repo, postId)).toBe(0) // revisions gone too (author removal takes its history with it)
+  expect(await repo.getPost(postId)).toBeUndefined()
+  expect(revisionCount(repo, postId)).toBe(0)
 })
 
 test('deleteLocalAccount removes an account whose post was edited (clears post_revisions)', async () => {

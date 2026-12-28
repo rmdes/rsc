@@ -35,17 +35,7 @@ const baseData = (over: Record<string, unknown> = {}) => ({
 	...over
 })
 
-// Finding 3: Edit loads the composer prefilled with the removal notice, then
-// 403s on submit (editLocalPost's PostRemovedError guard) — a dead end that
-// should never be offered in the first place.
-test('Edit is absent on a removed post owned by the viewer', () => {
-	const removed = post({ removed: true })
-	const data = baseData({ timeline: [removed], me: { user: removed.author, isAnonymous: false } })
-	const { body } = render(Page, { props: { data, form: null } } as never)
-	expect(body).not.toContain('/post/p1/edit')
-})
-
-test('Edit is present for an ordinary (not removed) post owned by the viewer', () => {
+test('Edit is present for an own post owned by the viewer', () => {
 	const ordinary = post()
 	const data = baseData({ timeline: [ordinary], me: { user: ordinary.author, isAnonymous: false } })
 	const { body } = render(Page, { props: { data, form: null } } as never)

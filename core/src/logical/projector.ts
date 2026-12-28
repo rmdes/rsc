@@ -7,7 +7,6 @@ import type {
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
 import { encodeCursor } from '../domain/cursor.ts'
-import { isDeletedMarker } from './threading.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -458,22 +457,10 @@ function remoteVisible(tx: ReadTx, itemId: string): boolean {
   return eligibleDeliveries(tx, itemId).length > 0
 }
 
-// Whether a direct/descendant node counts as ordinary-visible (spec §3.4: retained
-// unavailable evidence and placeholders never count).
-// Exported as the reply-target gate: a LOCAL reply may target what ordinary
-// reads can show MINUS a removed post. removeLocalPost (Task 11) keeps the
-// `posts` row and rewrites its content to a removal notice, so ordinary reads
-// (projectItem/nodeVisible) still show it — deliberately, the notice replaces
-// the old "Post unavailable" placeholder. A removed post must still be refused
-// as a NEW reply target though, so this gate adds the one check nodeVisible
-// does not: the logical_deleted_local_v2 marker. nodeVisible itself stays
-// marker-blind because replyCounts (below) shares it, and a removed post still
-// counts toward its parent's reply counts — it is still a rendered item.
+// Whether a node is ordinary-visible (spec §3.4: retained unavailable evidence and
+// placeholders never count). Two uses, one answer: what replyCounts counts, and
+// what a LOCAL reply may target (exported as the reply-target gate).
 export function itemOrdinaryVisible(tx: ReadTx, id: string): boolean {
-  if (isDeletedMarker(tx, id)) return false
-  return nodeVisible(tx, id)
-}
-function nodeVisible(tx: ReadTx, id: string): boolean {
   const post = tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)
   if (post) return true
   const li = tx.prepare(`SELECT origin, hidden_at, structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { origin: string; hidden_at: string | null; structural_tombstone: number } | undefined
@@ -481,12 +468,14 @@ function nodeVisible(tx: ReadTx, id: string): boolean {
   return remoteVisible(tx, id)
 }
 
-// Direct resolved children of a logical item (local via posts.in_reply_to_post_id,
-// remote via logical_items_v2.parent_logical_item_id).
+// Direct resolved children of a logical item. The logical edge covers remote items
+// AND deleted local posts (no posts row left, but replies may hang below them);
+// posts covers a local reply not materialized yet. May repeat an id: replyCounts
+// dedupes.
 function childIds(tx: ReadTx, id: string): string[] {
   const local = (tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND in_reply_to_post_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
-  const remote = (tx.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote' AND parent_state = 'resolved' AND parent_logical_item_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
-  return [...local, ...remote]
+  const logical = (tx.prepare(`SELECT id FROM logical_items_v2 WHERE parent_state = 'resolved' AND parent_logical_item_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
+  return [...local, ...logical]
 }
 
 const COUNT_NODE_BOUND = 5000
@@ -507,7 +496,7 @@ function replyCounts(tx: ReadTx, id: string): { direct: number; conversation: nu
       // non-allowed source) must not remove its visible descendants from the
       // count — the thread page renders them, so the card must count them.
       for (const gc of childIds(tx, cid)) next.push(gc)
-      if (!nodeVisible(tx, cid)) continue
+      if (!itemOrdinaryVisible(tx, cid)) continue
       if (depth === 0) direct++
       conversation++
     }
@@ -731,9 +720,6 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
     classification: { personal: personalLocal(tx, post.author_id, viewer.localAccountId), federated: false },
-    // Same durable marker the removal gates (itemOrdinaryVisible, projectHistory
-    // above) key off — removal is stored as an edit, so this is the only signal.
-    removed: isDeletedMarker(tx, post.id),
   }
 }
 
@@ -792,8 +778,6 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
     classification: { personal: personalRemote(tx, item.id, viewer.localAccountId), federated: federatedRemote(tx, item.id) },
-    // Local-only signal (types.ts) — a remote item never carries the marker.
-    removed: false,
   }
 }
 
@@ -808,10 +792,7 @@ export function isStructuralTombstone(tx: ReadTx, id: string): boolean {
 
 // Project one logical item to its ordinary DTO, or undefined when it is not
 // currently ordinary-visible (spec §3.4). Local id === post.id; a live local post
-// projects directly (no logical row needed). A removed local post's row survives
-// (deletion-as-edit) and still projects, carrying the removal notice as content;
-// only an absent local post (never existed, or terminally deleted via account
-// deletion) ⇒ undefined.
+// projects directly (no logical row needed); a deleted one has no row ⇒ undefined.
 export function projectItem(tx: ReadTx, id: string, viewer: ProjectionViewer): LogicalItemDto | undefined {
   const post = tx.prepare(
     `SELECT id, author_id, title, content, content_markdown, url, published_at, edited_at, in_reply_to, in_reply_to_post_id, thread_root_id
@@ -918,21 +899,41 @@ export function projectLocalActivity(tx: ReadTx, opts: { authorId: string | null
   const anon: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
   const out: LogicalItemDto[] = []
   for (const r of rows) { const d = projectItem(tx, r.id, anon); if (d) out.push(d) }
-  return out
+  return [...out, ...localRemovals(tx, opts.authorId)]
+}
+
+// Deletions still being announced to peers, newest first. RSS has no delete and
+// peers never read absence as one, so for a while each feed re-emits a deleted
+// post's guid with only its notice, which overwrites the peer's copy (and an RSC
+// peer then drops it, reconcile.ts). Appended AFTER the live items and outside
+// their limit, so a purge can neither push real posts out nor be cut off itself.
+// ponytail: a peer offline for longer than the window keeps its copy, and a purge
+// past the cap announces only its newest part (ingest reads 1000 items per feed).
+const REMOVAL_WINDOW_MS = 7 * 86400_000
+const REMOVAL_CAP = 800
+function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
+  const since = new Date(Date.now() - REMOVAL_WINDOW_MS).toISOString()
+  const rows = tx.prepare(
+    `SELECT m.logical_item_id AS id, m.canonical_permalink AS permalink, m.deleted_at, m.notice, li.timeline_sort_at, m.author_id, u.handle, u.display_name
+     FROM logical_deleted_local_v2 m JOIN logical_items_v2 li ON li.id = m.logical_item_id LEFT JOIN users u ON u.id = m.author_id
+     WHERE m.notice IS NOT NULL AND m.deleted_at >= ? AND (? IS NULL OR m.author_id = ?)
+     ORDER BY m.deleted_at DESC, m.logical_item_id DESC LIMIT ?`,
+  ).all(since, authorId, authorId, REMOVAL_CAP) as { id: string; permalink: string; deleted_at: string; notice: string; timeline_sort_at: string; author_id: string; handle: string | null; display_name: string | null }[]
+  return rows.map((r) => ({
+    kind: 'logical_item', id: r.id, origin: 'local',
+    parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
+    selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '' },
+    title: null, content: r.notice, contentMarkdown: null,
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, sourceLink: null, replyContext: null, enclosures: [],
+    publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
+    directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
+  }))
 }
 
 // --- history (spec §4.5) -----------------------------------------------------
 
 export function projectHistory(tx: ReadTx, id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined {
   if (!projectItem(tx, id, viewer)) return undefined
-  // A removed post now projects (removeLocalPost keeps the row and rewrites its
-  // content to a notice), so the projectItem gate above no longer excludes it.
-  // For a moderator removal the retained post_revisions are exactly the content
-  // that was actioned — kept deliberately as an admin record, but never a
-  // public one. Public history refuses; nothing here currently serves an
-  // admin-only revisions view, so there is no second surface to carve an
-  // exception into.
-  if (isDeletedMarker(tx, id)) return undefined
   const post = tx.prepare(
     `SELECT id, author_id, title, content, content_markdown, url, published_at, edited_at, in_reply_to, in_reply_to_post_id, thread_root_id FROM posts WHERE id = ? AND source = 'local'`,
   ).get(id) as PostRow | undefined

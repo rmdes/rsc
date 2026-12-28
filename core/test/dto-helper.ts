@@ -16,7 +16,7 @@ export function dto(over: Partial<LogicalItemDto> = {}): LogicalItemDto {
     inReplyToRef: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: '2026-01-01T00:00:00.000Z', updatedAt: null, updatedAtProvenance: null,
     directReplyCount: 0, conversationReplyCount: 0,
-    classification: { personal: false, federated: false }, removed: false,
+    classification: { personal: false, federated: false },
     ...over,
   }
 }

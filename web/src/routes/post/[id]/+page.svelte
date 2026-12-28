@@ -99,7 +99,7 @@
 				{#if root.title}<h2 class="title">{root.title}</h2>{/if}
 				<PostBody post={root} />
 				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
-				{#if root.source === 'local' && !root.removed && data.me?.user.id === root.author.id}
+				{#if root.source === 'local' && data.me?.user.id === root.author.id}
 					<a class="edit" href="/post/{root.id}/edit">Edit</a>
 				{/if}
 				{#if root.source === 'local' && root.author.id === data.me?.user.id}
@@ -132,9 +132,9 @@
 		{/if}
 	</ul>
 
-	{#if !viewed?.removed}
-		<!-- The server already refuses a reply to a removed post (403, Task 2) —
-		     don't offer an action that will only fail. -->
+	{#if posts.length > 0 && !viewed?.placeholder}
+		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
+		     a placeholder that only holds its replies together (the server refuses). -->
 		<details class="panel" open>
 			<summary>Reply</summary>
 			{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}

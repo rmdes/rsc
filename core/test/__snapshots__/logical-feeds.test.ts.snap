@@ -15,24 +15,16 @@ exports[`parity pin: every pulled outbound format, byte for byte > alice feed.js
    "date_published": "2026-07-23T00:00:08.000Z"
   },
   {
-   "id": "https://rsc.test/post/ID1",
-   "content_html": "<p>This post was removed by its author.</p>",
-   "content_text": "This post was removed by its author.",
-   "url": "https://rsc.test/post/ID1",
-   "date_published": "2026-07-23T00:00:05.000Z",
-   "date_modified": "2026-07-23T00:00:06.000Z"
-  },
-  {
-   "id": "ID2",
+   "id": "ID1",
    "content_html": "<p>URLLESS nul�here</p>",
    "content_text": "URLLESS nul\\u0000here",
    "date_published": "2026-07-23T00:00:02.000Z"
   },
   {
-   "id": "https://rsc.test/post/ID3",
+   "id": "https://rsc.test/post/ID2",
    "content_html": "<p>ROOT edited <strong>md</strong> &amp; raw</p>",
    "content_text": "ROOT edited **md** & <b>raw</b>",
-   "url": "https://rsc.test/post/ID3",
+   "url": "https://rsc.test/post/ID2",
    "date_published": "2026-07-23T00:00:01.000Z",
    "date_modified": "2026-07-23T00:00:04.000Z"
   }
@@ -61,35 +53,25 @@ exports[`parity pin: every pulled outbound format, byte for byte > alice feed.xm
       <source:inReplyTo isPermaLink="false">opaque-guid-b</source:inReplyTo>
     </item>
     <item>
-      <link>https://rsc.test/post/ID1</link>
-      <description>
-        <![CDATA[<p>This post was removed by its author.</p>]]>
-      </description>
-      <guid>https://rsc.test/post/ID1</guid>
-      <pubDate>Thu, 23 Jul 2026 00:00:05 GMT</pubDate>
-      <atom:updated>2026-07-23T00:00:06.000Z</atom:updated>
-      <source:markdown>This post was removed by its author.</source:markdown>
-    </item>
-    <item>
       <description>
         <![CDATA[<p>URLLESS nul�here</p>]]>
       </description>
-      <guid isPermaLink="false">ID2</guid>
+      <guid isPermaLink="false">ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:02 GMT</pubDate>
       <source:markdown>URLLESS nulhere</source:markdown>
     </item>
     <item>
-      <link>https://rsc.test/post/ID3</link>
+      <link>https://rsc.test/post/ID2</link>
       <description>
         <![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]>
       </description>
-      <guid>https://rsc.test/post/ID3</guid>
+      <guid>https://rsc.test/post/ID2</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:01 GMT</pubDate>
       <atom:updated>2026-07-23T00:00:04.000Z</atom:updated>
       <source:markdown>
         <![CDATA[ROOT edited **md** & <b>raw</b>]]>
       </source:markdown>
-    <source:comments count="3" feedUrl="https://rsc.test/post/ID3/comments.xml"/></item>
+    <source:comments count="3" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
   </channel>
 </rss>
 "
@@ -144,48 +126,37 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose rss.
     <item>
       <link>https://rsc.test/post/ID1</link>
       <description>
-        <![CDATA[<p>This post was removed by its author.</p>]]>
-      </description>
-      <guid>https://rsc.test/post/ID1</guid>
-      <pubDate>Thu, 23 Jul 2026 00:00:05 GMT</pubDate>
-      <source url="https://rsc.test/users/alice/feed.xml">alice</source>
-      <atom:updated>2026-07-23T00:00:06.000Z</atom:updated>
-      <source:markdown>This post was removed by its author.</source:markdown>
-    </item>
-    <item>
-      <link>https://rsc.test/post/ID2</link>
-      <description>
         <![CDATA[<p>BOBREPLY</p>]]>
       </description>
-      <guid>https://rsc.test/post/ID2</guid>
+      <guid>https://rsc.test/post/ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:03 GMT</pubDate>
       <source url="https://rsc.test/users/bob/feed.xml">bob</source>
-      <thr:in-reply-to ref="https://rsc.test/post/ID3" href="https://rsc.test/post/ID3"/>
+      <thr:in-reply-to ref="https://rsc.test/post/ID2" href="https://rsc.test/post/ID2"/>
       <source:markdown>BOBREPLY</source:markdown>
-      <source:inReplyTo>https://rsc.test/post/ID3</source:inReplyTo>
+      <source:inReplyTo>https://rsc.test/post/ID2</source:inReplyTo>
     </item>
     <item>
       <description>
         <![CDATA[<p>URLLESS nul�here</p>]]>
       </description>
-      <guid isPermaLink="false">ID4</guid>
+      <guid isPermaLink="false">ID3</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:02 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
       <source:markdown>URLLESS nulhere</source:markdown>
     </item>
     <item>
-      <link>https://rsc.test/post/ID3</link>
+      <link>https://rsc.test/post/ID2</link>
       <description>
         <![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]>
       </description>
-      <guid>https://rsc.test/post/ID3</guid>
+      <guid>https://rsc.test/post/ID2</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:01 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
       <atom:updated>2026-07-23T00:00:04.000Z</atom:updated>
       <source:markdown>
         <![CDATA[ROOT edited **md** & <b>raw</b>]]>
       </source:markdown>
-    <source:comments count="3" feedUrl="https://rsc.test/post/ID3/comments.xml"/></item>
+    <source:comments count="3" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
   </channel>
 </rss>
 "
@@ -213,35 +184,20 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
   "kind": "upsert",
   "id": "ID1",
   "title": null,
-  "content": "<p>This post was removed by its author.</p>",
-  "contentMarkdown": "This post was removed by its author.",
-  "url": "https://rsc.test/post/ID1",
-  "publishedAt": "2026-07-23T00:00:05.000Z",
-  "author": {
-   "displayName": "alice",
-   "url": "https://rsc.test/u/alice"
-  },
-  "inReplyTo": null
- },
- {
-  "model": "firehose-v1",
-  "kind": "upsert",
-  "id": "ID2",
-  "title": null,
   "content": "<p>BOBREPLY</p>",
   "contentMarkdown": "BOBREPLY",
-  "url": "https://rsc.test/post/ID2",
+  "url": "https://rsc.test/post/ID1",
   "publishedAt": "2026-07-23T00:00:03.000Z",
   "author": {
    "displayName": "bob",
    "url": "https://rsc.test/u/bob"
   },
-  "inReplyTo": "https://rsc.test/post/ID3"
+  "inReplyTo": "https://rsc.test/post/ID2"
  },
  {
   "model": "firehose-v1",
   "kind": "upsert",
-  "id": "ID4",
+  "id": "ID3",
   "title": null,
   "content": "<p>URLLESS nul�here</p>",
   "contentMarkdown": "URLLESS nul\\u0000here",
@@ -256,11 +212,11 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
  {
   "model": "firehose-v1",
   "kind": "upsert",
-  "id": "ID3",
+  "id": "ID2",
   "title": null,
   "content": "<p>ROOT edited <strong>md</strong> &amp; raw</p>",
   "contentMarkdown": "ROOT edited **md** & <b>raw</b>",
-  "url": "https://rsc.test/post/ID3",
+  "url": "https://rsc.test/post/ID2",
   "publishedAt": "2026-07-23T00:00:01.000Z",
   "author": {
    "displayName": "alice",
@@ -271,7 +227,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
  {
   "model": "firehose-v1",
   "kind": "upsert",
-  "id": "ID5",
+  "id": "ID4",
   "title": "t",
   "content": "REMOTEFRAG",
   "contentMarkdown": null,
@@ -281,12 +237,12 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
    "displayName": "Feed",
    "url": "https://feed.test/sA"
   },
-  "inReplyTo": "https://rsc.test/post/ID3"
+  "inReplyTo": "https://rsc.test/post/ID2"
  },
  {
   "model": "firehose-v1",
   "kind": "upsert",
-  "id": "ID6",
+  "id": "ID5",
   "title": "t",
   "content": "REMOTEOPAQUE",
   "contentMarkdown": null,
@@ -296,7 +252,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
    "displayName": "Feed",
    "url": "https://feed.test/sB"
   },
-  "inReplyTo": "https://rsc.test/post/ID3"
+  "inReplyTo": "https://rsc.test/post/ID2"
  }
 ]"
 `;

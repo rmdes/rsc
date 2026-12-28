@@ -474,53 +474,14 @@ test('local history returns the authoritative revision chain with a current mark
   expect(env.currentSequence).toBe(1)
 })
 
-// ---- removal gates (removeLocalPost keeps the row; these must key off the
-// logical_deleted_local_v2 marker, not row absence — Task 2) ------------------
-
-test('itemOrdinaryVisible (the reply-target gate) refuses a removed local post but accepts an ordinary one', async () => {
+test('itemOrdinaryVisible (the reply-target gate) accepts a local post and refuses a deleted one', async () => {
   const { raw, db, store } = await fresh()
   seedUser(raw, 'u1', 'alice')
   seedPost(raw, { id: 'p1', author: 'u1', content: 'hello' })
   expect(db.read((tx) => itemOrdinaryVisible(tx, 'p1'))).toBe(true)
-
-  store.removeLocalPost({ postId: 'p1', actor: { kind: 'author' }, now: NOW })
-  // The row survives (removal is an edit) and still projects for ordinary reads —
-  // only the reply-target gate must refuse it.
-  expect(db.read((tx) => projectItem(tx, 'p1', ANON))).toBeDefined()
+  store.deleteLocalPost({ postId: 'p1', actor: { kind: 'author' }, now: NOW })
   expect(db.read((tx) => itemOrdinaryVisible(tx, 'p1'))).toBe(false)
-})
-
-test('projectHistory refuses (404) for a removed local post — the moderator-retained revisions are an admin-only record, not a public one', async () => {
-  const { raw, db, store } = await fresh()
-  seedUser(raw, 'u1', 'alice')
-  seedPost(raw, { id: 'p1', author: 'u1', content: 'hello' })
-  expect(db.read((tx) => projectHistory(tx, 'p1', ANON))).toBeDefined()
-
-  store.removeLocalPost({ postId: 'p1', actor: { kind: 'administrator', category: 'spam', note: null }, now: NOW })
   expect(db.read((tx) => projectHistory(tx, 'p1', ANON))).toBeUndefined()
-})
-
-// ---- removed DTO flag (Task 3 — the web layer's only signal that a local
-// item is a removal-as-edit, sourced from the same logical_deleted_local_v2
-// marker the gates above key off) -----------------------------------------
-
-test('projectItem reports removed:false for an ordinary local post and removed:true once it is removed', async () => {
-  const { raw, db, store } = await fresh()
-  seedUser(raw, 'u1', 'alice')
-  seedPost(raw, { id: 'p1', author: 'u1', content: 'hello' })
-  expect(db.read((tx) => projectItem(tx, 'p1', ANON))?.removed).toBe(false)
-
-  store.removeLocalPost({ postId: 'p1', actor: { kind: 'author' }, now: NOW })
-  expect(db.read((tx) => projectItem(tx, 'p1', ANON))?.removed).toBe(true)
-})
-
-test('a remote item never reports removed:true — the marker is local-only, a peer copy of a removed post is not itself "removed"', async () => {
-  const { raw, db, store } = await fresh()
-  seedSource(raw, 's1', 'https://feed.test/f')
-  await acquire(db, 's1', 'https://feed.test/f', RSS(guidItem('g1')))
-  drain(store)
-  const id = oneRemoteId(raw)
-  expect(db.read((tx) => projectItem(tx, id, ANON))?.removed).toBe(false)
 })
 
 // ---- publisher descriptor (spec §3.6) ---------------------------------------

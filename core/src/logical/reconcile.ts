@@ -4,7 +4,7 @@ import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJ
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
 import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
-import { materializeLocalPost } from './local.ts'
+import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
 import {
@@ -394,6 +394,16 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput): Reconci
   // ---- selection hints (spec §3.1-3.2): recomputed, never trusted ---------
   const selection = tombstoned ? { deliveryChanged: false, publisherChanged: false } : applySelectionHints(tx, targetId, v.version_id)
 
+  // ---- the origin deleted it: drop our copy ------------------------------
+  // hidden_at is the one item-level visibility gate, so this covers every surface,
+  // and the upsert journalled below projects as a remove. Honoured only from the
+  // host that owns the permalink — a relay may not delete someone else's post —
+  // and for ANY of that host's feeds, not just the displayed delivery: that one is
+  // often the author's own feed, which 404s once the account is gone.
+  if (!tombstoned && isRemovalNotice(material.content) && sameHost(source.canonical_url, normalized.permalink)) {
+    tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`).run(now, targetId)
+  }
+
   // ---- journal + job terminalisation --------------------------------------
   // Emit an upsert ONLY when something visible changed (spec §5.1), with a mask
   // reflecting what changed — otherwise a no-op re-reconcile churns the journal
@@ -407,6 +417,10 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput): Reconci
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
   return { kind: outcome, logicalItemId: targetId }
+}
+
+function sameHost(a: string, b: string | null): boolean {
+  return b !== null && URL.canParse(a) && URL.canParse(b) && new URL(a).host === new URL(b).host
 }
 
 function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, now: string): string {

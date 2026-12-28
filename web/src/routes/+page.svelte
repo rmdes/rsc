@@ -226,7 +226,7 @@
 							<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
 						{/if}
 						{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
-						{#if post.source === 'local' && !post.removed && data.me?.user.id === post.author.id}
+						{#if post.source === 'local' && data.me?.user.id === post.author.id}
 							<a class="edit" href="/post/{post.id}/edit">Edit</a>
 						{/if}
 						{#if post.source === 'local' && post.author.id === data.me?.user.id}

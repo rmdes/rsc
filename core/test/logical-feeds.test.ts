@@ -260,7 +260,8 @@ function stable(s: string): string {
 
 // Everything the renderers branch on: markdown + raw HTML in a local body, a
 // url-less local post (guid = id, isPermaLink=false) carrying an XML-illegal NUL,
-// a local reply, an edit (atom:updated), a removal notice, a guest post (must be
+// a local reply, an edit (atom:updated), a deletion older than the announcement window
+// (gone entirely; deletion.test.ts pins the announcement), a guest post (must be
 // absent), two remote replies (fragment permalink guid; opaque guid) and a local
 // reply to a REMOTE parent (the projector re-derives its source:inReplyTo).
 async function parityCorpus(repo: Awaited<ReturnType<typeof makeApp>>['repo'], store: Awaited<ReturnType<typeof makeApp>>['store']) {
@@ -277,7 +278,7 @@ async function parityCorpus(repo: Awaited<ReturnType<typeof makeApp>>['repo'], s
   store.createLocalPost({ author: bob, content: 'BOBREPLY', replyToId: root.id, now: at(3), publicUrl: PUB })
   store.editLocalPost({ postId: root.id, authorId: alice.id, content: 'ROOT edited **md** & <b>raw</b>', now: at(4) })
   const doomed = store.createLocalPost({ author: alice, content: 'DOOMED', replyToId: null, now: at(5), publicUrl: PUB })
-  store.removeLocalPost({ postId: doomed.id, actor: { kind: 'author' }, now: at(6) })
+  store.deleteLocalPost({ postId: doomed.id, actor: { kind: 'author' }, now: at(6) })
   store.createLocalPost({ author: guest, content: 'GUESTBODY', replyToId: null, now: at(7), publicUrl: PUB })
   seedRemoteReply(repo.raw, { sourceId: 'sA', deliveryKey: { kind: 'permalink', key: 'https://origin.test/reply-a#c1' }, permalink: 'https://origin.test/reply-a#c1', inReplyTo: `${PUB}/post/${root.id}`, content: 'REMOTEFRAG' })
   seedRemoteReply(repo.raw, { sourceId: 'sB', deliveryKey: { kind: 'opaque', key: 'opaque-guid-b' }, permalink: null, inReplyTo: `${PUB}/post/${root.id}`, content: 'REMOTEOPAQUE' })

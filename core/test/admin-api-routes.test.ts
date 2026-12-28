@@ -10,7 +10,6 @@ import { createSourceService } from '../src/domain/source-service.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
-import { removalNotice } from '../src/logical/local.ts'
 
 // Same erasure every other api-key test hits: createAuth's `plugins:
 // BetterAuthPlugin[]` widens every plugin so betterAuth()'s .api inference
@@ -453,9 +452,7 @@ describe('admin.moderation write routes', () => {
     expect(await repo.getUserByHandle(handle)).toBeUndefined()
   })
 
-  // Mirrors moderation.test.ts's cookie-authed removal-notice check: the row
-  // survives with the moderator notice as its content, not gone.
-  test('DELETE /admin-api/posts/:id actually replaces a real local post with the moderator notice (200 + row survives)', async () => {
+  test('DELETE /admin-api/posts/:id actually deletes a real local post', async () => {
     const { app, auth, db, repo } = await setupWithLogicalStore()
     const apiKeyApi = auth.api as unknown as ApiKeyPluginApi
     const { userId: adminUserId } = await registerSession(auth, db, 'admin@x.test')
@@ -476,9 +473,7 @@ describe('admin.moderation write routes', () => {
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
-    const stored = await repo.getPost(postId)
-    expect(stored).toBeDefined()
-    expect(stored!.content).toBe(removalNotice({ kind: 'administrator', category: 'spam', note: null }))
+    expect(await repo.getPost(postId)).toBeUndefined()
   })
 })
 

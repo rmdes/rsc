@@ -154,7 +154,7 @@ test('a historical upsert whose item is now unavailable projects as a remove, ne
   const { app, service, store } = await setup()
   const c0 = cursorNow(store)
   const post = await service.createLocalPostAs('alice', 'Alice', 'doomed post') // upsert
-  store.deleteLocalPost({ postId: post.id, actorId: post.author.id, now: NOW }) // remove + deleted marker
+  store.deleteLocalPost({ postId: post.id, actor: { kind: 'author' }, now: NOW }) // remove + deleted marker
 
   const res = await app.request('/stream', { headers: { 'Last-Event-ID': c0 } })
   const frames = await readStream(res, (f) => dataFrames(f).length >= 2)

@@ -8,7 +8,7 @@ import type { Cursor } from './source-repository.ts'
 
 // The local-write commands the service drives — all it calls on the store.
 export type LocalWriteStore = Pick<LogicalStore,
-  'createLocalPost' | 'replyTargetVisible' | 'editLocalPost' | 'removeLocalPost'
+  'createLocalPost' | 'replyTargetVisible' | 'editLocalPost' | 'deleteLocalPost'
   | 'deleteLocalAccount' | 'addLocalFollow' | 'removeLocalFollow' | 'updateUserProfile'>
 
 const HANDLE_RE = /^[a-z0-9-]{1,64}$/
@@ -52,8 +52,8 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       bus.emitNewPost({ authorId: author.id, handle: author.handle })
       return entry
     },
-    // A removed post (deletion-as-edit, spec) refuses further edits — see
-    // editLocalPost's PostRemovedError comment. Returned as a typed result,
+    // A post deleted between the route's lookup and this write refuses the edit
+    // (editLocalPost's PostRemovedError). Returned as a typed result,
     // matching deletePost's error-union below, so the route picks the status
     // instead of a thrown error falling through to app.onError's generic 500.
     async editLocalPost(post: Post, content: string, author: User): Promise<PostWithAuthor | { error: 'removed' }> {
@@ -72,13 +72,6 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // ONLY in logical_items_v2 (posts holds local content only), so the posts
     // lookup alone would 404 every reply to an RSS/instance item. The returned
     // minimal {id} is safe: createLocalPostAs reads ONLY replyTo.id.
-    //
-    // replyTargetVisible is checked FIRST and unconditionally, not just as a
-    // remote fallback: removeLocalPost (Task 11) keeps the local `posts` row
-    // and rewrites its content to a removal notice, so repo.getPost(id) still
-    // finds a removed post. Returning it early — as this used to — would make
-    // a removed post repliable again. replyTargetVisible already refuses it
-    // (the logical_deleted_local_v2 marker gate in projector.ts).
     async resolveReplyTarget(id: string): Promise<Post | null> {
       if (!logical.replyTargetVisible(id)) return null
       const post = await repo.getPost(id)
@@ -154,19 +147,17 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       // account rows, in one atomic write (spec §2.6). Auth rows stay a separate step.
       logical.deleteLocalAccount({ accountId: user.id, actorId: user.id, now: new Date().toISOString() })
       if (user.authUserId) repo.deleteAuthRows(user.authUserId)
+      bus.emitNewPost({ authorId: user.id, handle: user.handle }) // peers drop the account's posts too
       return { ok: true }
     },
-    // A removal is an edit (spec: deletion-as-edit), not a destruction — the
-    // post row survives with the removal notice as its content, so this emits
-    // bus.emitNewPost exactly as editLocalPost does above, NOT a deletion
-    // event (there is no emitPostDeleted; it was reverted). That is what
-    // drives outbound WebSub/rssCloud publishing to federated peers.
+    // The bus event drives outbound WebSub/rssCloud (the feeds now announce the
+    // deletion) and wakes open streams. The author is read before the delete.
     async deletePost(id: string, actor: RemovalActor): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
       const post = await repo.getPost(id)
       if (!post) return { error: 'unknown' }
       if (post.source !== 'local') return { error: 'remote' }
-      logical.removeLocalPost({ postId: id, actor, now: new Date().toISOString() })
       const author = await repo.getUser(post.authorId)
+      logical.deleteLocalPost({ postId: id, actor, now: new Date().toISOString() })
       if (author) bus.emitNewPost({ authorId: post.authorId, handle: author.handle })
       return { ok: true }
     },
