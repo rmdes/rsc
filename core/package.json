@@ -11,16 +11,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@better-auth/api-key": "1.7.31",
-    "@hono/node-server": "^2.1.13",
+    "@better-auth/api-key": "1.7.32",
+    "@hono/node-server": "^2.2.0",
     "@paulrobertlloyd/mf2tojf2": "^3.0.0",
-    "better-auth": "1.7.31",
+    "better-auth": "1.7.32",
     "better-sqlite3": "^13.2.0",
     "feedsmith": "^3.1.0",
     "hono": "^4.13.26",
     "kysely": "^0.29.10",
     "microformats-parser": "^2.0.6",
-    "nodemailer": "10.1.4"
+    "nodemailer": "11.4.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.0.0",

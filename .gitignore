@@ -38,3 +38,6 @@ npm-debug.log*
 .opencode/plugins/graphify.js
 graphify-out/
 
+
+# Codex copy of .claude/skills, generated
+.agents/
