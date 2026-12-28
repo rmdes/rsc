@@ -12,6 +12,8 @@ import { findCurrentDeliveryVersion } from '../logical/acquisition.ts'
 import { deleteObservationVersions } from '../logical/tombstones.ts'
 import { SqliteSourceRepository } from './source-sqlite.ts'
 import { SqlitePeople } from './people-sqlite.ts'
+import { personVisibleSql } from './person-visible.ts'
+import { bannableDomain } from '../domain/bans.ts'
 
 interface UsersTable { id: string; kind: 'local' | 'remote'; handle: string; display_name: string; feed_url: string | null; created_at: string; auth_user_id: string | null; feed_type: FeedType | null }
 interface PostsTable { id: string; author_id: string; source: 'local' | 'remote'; guid: string; title: string | null; content: string; url: string | null; published_at: string; created_at: string; in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null; source_name: string | null; source_feed_url: string | null; content_markdown: string | null; edited_at: string | null; reply_context_author: string | null; reply_context_snippet: string | null; local_only: number }
@@ -239,25 +241,27 @@ export class SqliteRepository implements Repository {
     ).get() as { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
   }
 
-  listUsers(cursor: Cursor | undefined, limit: number): Page<{ handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null }> {
+  listUsers(cursor: Cursor | undefined, limit: number): Page<{ handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; id: string; isGuest: boolean; isWaiting: boolean; banDomain: string | null }> {
     const lim = clampLimit(limit)
-    const where = `(u.kind = 'remote' OR (u.kind = 'local' AND (au.isAnonymous = 0 OR au.isAnonymous IS NULL)))`
+    const where = `1 = 1`
     const rows = (cursor
       ? this.raw.prepare(
           `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
-                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified
+                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
+                  au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
            FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
            WHERE ${where} AND ((u.created_at < ?) OR (u.created_at = ? AND u.id < ?))
            ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
         ).all(cursor.createdAt, cursor.createdAt, cursor.id, lim + 1)
       : this.raw.prepare(
           `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
-                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified
+                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
+                  au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
            FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
            WHERE ${where}
            ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
         ).all(lim + 1)
-    ) as Array<{ id: string; created_at: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl: string | null; emailVerified: number | null }>
+    ) as Array<{ id: string; created_at: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl: string | null; emailVerified: number | null; anon: number | null; email: string | null; visible: number }>
     const { page, nextCursor } = splitPage(rows, lim)
     return {
       items: page.map((r) => ({
@@ -267,6 +271,10 @@ export class SqliteRepository implements Repository {
         createdAt: r.created_at,
         feedUrl: r.feedUrl,
         emailVerified: r.emailVerified === null ? null : r.emailVerified === 1,
+        id: r.id,
+        isGuest: r.anon === 1,
+        isWaiting: r.visible === 0,
+        banDomain: r.email && r.anon !== 1 ? bannableDomain(r.email) : null,
       })),
       nextCursor,
     }

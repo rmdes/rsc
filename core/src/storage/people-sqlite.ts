@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from './person-visible.ts'
+import { bannableDomain, banMatches, type BanKind } from '../domain/bans.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page, User } from '../domain/types.ts'
@@ -10,7 +11,7 @@ import { itemOrdinaryVisible } from '../logical/projector.ts'
 export const MAX_HELD = 10
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
-export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; posts: HeldPost[] }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[] }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
 
@@ -89,6 +90,7 @@ export class SqlitePeople {
       items: page.map((r) => ({
         id: r.id, handle: r.handle, displayName: r.displayName, createdAt: r.created_at,
         isGuest: r.anon === 1, email: r.anon === 1 ? null : r.email, posts: this.listHeld(r.id),
+        banDomain: r.anon === 1 ? null : bannableDomain(r.email),
       })),
       nextCursor,
     }
@@ -125,5 +127,37 @@ export class SqlitePeople {
       `SELECT u.id AS id, au.id AS authUserId FROM users u JOIN user au ON au.id = u.auth_user_id
        WHERE au.isAnonymous = 1 AND u.approved_at IS NULL AND EXISTS (SELECT 1 FROM held_posts h WHERE h.author_id = u.id)`,
     ).all() as { id: string; authUserId: string }[]
+  }
+
+  listBans(): { kind: BanKind; value: string; createdAt: string }[] {
+    return this.raw.prepare(`SELECT kind, value, created_at AS createdAt FROM bans ORDER BY created_at DESC, value`).all() as { kind: BanKind; value: string; createdAt: string }[]
+  }
+
+  // ponytail: scans the list; an index on the address and each parent domain if an
+  // instance ever keeps thousands of bans.
+  isBanned(email: string): boolean {
+    return this.listBans().some((b) => banMatches(b.kind, b.value, email))
+  }
+
+  addBan(kind: BanKind, value: string, now: string): void {
+    this.raw.prepare(`INSERT INTO bans (kind, value, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(kind, value, now)
+  }
+
+  liftBan(kind: BanKind, value: string): boolean {
+    return this.raw.prepare(`DELETE FROM bans WHERE kind = ? AND value = ?`).run(kind, value).changes > 0
+  }
+
+  // null for a guest, who has only a placeholder address.
+  emailOfPerson(userId: string): string | null {
+    return (this.raw.prepare(`SELECT au.email FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous IS NOT 1`).pluck().get(userId) as string | undefined) ?? null
+  }
+
+  accountsMatching(kind: BanKind, value: string): { authUserId: string; userId: string | null; label: string; verified: boolean }[] {
+    const rows = this.raw.prepare(
+      `SELECT au.id AS authUserId, au.email AS email, au.emailVerified AS verified, u.id AS userId, u.handle AS handle
+       FROM user au LEFT JOIN users u ON u.auth_user_id = au.id WHERE au.isAnonymous IS NOT 1`,
+    ).all() as { authUserId: string; email: string; verified: number; userId: string | null; handle: string | null }[]
+    return rows.filter((r) => banMatches(kind, value, r.email))
+      .map((r) => ({ authUserId: r.authUserId, userId: r.userId, label: r.handle ? `@${r.handle}` : r.email, verified: r.verified === 1 }))
   }
 }

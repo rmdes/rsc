@@ -1,5 +1,6 @@
-import type { Hono } from 'hono'
+import type { Context, Hono } from 'hono'
 import type { Service } from '../domain/service.ts'
+import { normalizeDomain, normalizeEmail, type BanKind } from '../domain/bans.ts'
 import { jsonWrite, pageArgs } from './app.ts'
 
 // Mounted after app.use('/admin/*', authed, requireAdmin()), which gates every route here.
@@ -28,5 +29,39 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
     const r = await service.deletePerson(c.req.param('id') ?? '')
     if ('error' in r) return c.json({ error: r.error === 'unknown' ? 'unknown person' : 'not a local account' }, r.error === 'unknown' ? 404 : 409)
     return c.json({ ok: true })
+  })
+
+  const isAdminAddress = (email: string) => [...deps.adminEmails].some((a) => normalizeEmail(a) === normalizeEmail(email))
+
+  app.post('/admin/people/:id/ban', jsonWrite, async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { domain?: unknown } | null
+    if (!body) return c.json({ error: 'body invalid' }, 400)
+    const id = c.req.param('id') ?? ''
+    const email = service.people.emailOfPerson(id)
+    if (email && isAdminAddress(email)) return c.json({ error: 'an admin cannot be banned' }, 409)
+    const r = await service.banPerson(id, body.domain === true)
+    if ('error' in r) return c.json({ error: r.error === 'unknown' ? 'unknown person' : 'not a local account' }, r.error === 'unknown' ? 404 : 409)
+    return c.json(r)
+  })
+
+  // One parser for add and lift, so a ban can be lifted however it is typed.
+  async function readBan(c: Context): Promise<{ kind: BanKind; value: string } | null> {
+    const b = (await c.req.json().catch(() => null)) as { kind?: unknown; value?: unknown } | null
+    if (!b || typeof b.value !== 'string' || b.value.length > 320) return null
+    if (b.kind === 'domain') { const value = normalizeDomain(b.value); return value ? { kind: 'domain', value } : null }
+    return b.kind === 'email' && /^[^\s@]+@[^\s@]+$/.test(b.value.trim()) ? { kind: 'email', value: normalizeEmail(b.value) } : null
+  }
+
+  app.get('/admin/bans', (c) => c.json({ bans: service.people.listBans() }))
+  app.post('/admin/bans', jsonWrite, async (c) => {
+    const ban = await readBan(c)
+    if (!ban) return c.json({ error: 'enter an email address or a domain' }, 400)
+    if (ban.kind === 'email' && isAdminAddress(ban.value)) return c.json({ error: 'an admin cannot be banned' }, 409)
+    return c.json(service.addBan(ban.kind, ban.value))
+  })
+  app.delete('/admin/bans', jsonWrite, async (c) => {
+    const ban = await readBan(c)
+    if (!ban) return c.json({ error: 'enter an email address or a domain' }, 400)
+    return service.people.liftBan(ban.kind, ban.value) ? c.json({ ok: true }) : c.json({ error: 'unknown ban' }, 404)
   })
 }

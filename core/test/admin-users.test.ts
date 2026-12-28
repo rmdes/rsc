@@ -24,7 +24,7 @@ async function makeApp(adminEmails: string[] = ['boss@x.test']) {
   return { app, repo }
 }
 
-test('listUsers: registered locals + remote feeds, excludes guests', async () => {
+test('listUsers: registered locals, guests and remote feeds', async () => {
   const { app, repo } = await makeApp()
   const reg = await registeredSession(app, 'reg@x.test', repo)
   await app.request('/me', { headers: { cookie: reg } })    // real mint → registered local core row (isAnonymous=0)
@@ -33,11 +33,12 @@ test('listUsers: registered locals + remote feeds, excludes guests', async () =>
   await repo.createRemoteUser({ handle: 'feed1', displayName: 'Feed', feedUrl: 'https://e/f.xml' })
   const users = repo.listUsers(undefined, 100).items
   const kinds = users.map((u) => u.kind).sort()
-  expect(kinds).toEqual(['local', 'remote'])
+  expect(kinds).toEqual(['local', 'local', 'remote'])
+  expect(users.filter((u) => u.isGuest).map((u) => u.kind)).toEqual(['local'])
   const remote = users.find((u) => u.kind === 'remote')!
   expect(remote.feedUrl).toBe('https://e/f.xml')
   expect(remote.emailVerified).toBeNull()
-  const local = users.find((u) => u.kind === 'local')!
+  const local = users.find((u) => u.kind === 'local' && !u.isGuest)!
   expect(local.feedUrl).toBeNull()
   expect(typeof local.emailVerified).toBe('boolean')
 })

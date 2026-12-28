@@ -7,6 +7,7 @@ import { PostRemovedError, type RemovalActor } from '../logical/local.ts'
 import type { Cursor } from './source-repository.ts'
 import { hasReservedWord } from './reserved-names.ts'
 import type { ApproveInput, ApproveResult } from '../storage/people-sqlite.ts'
+import { bannableDomain, normalizeEmail, type BanKind } from './bans.ts'
 
 // The local-write commands the service drives — all it calls on the store.
 export type LocalWriteStore = Pick<LogicalStore,
@@ -52,6 +53,38 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
   }
 
   const service = {
+    // Sign-ups that never verified go with the ban; a verified account is a person who
+    // may be innocent (a whole-domain ban), so it is reported instead.
+    addBan(kind: BanKind, value: string): { removedSignUps: number; stillActive: string[] } {
+      return repo.people.write(() => {
+        repo.people.addBan(kind, value, new Date().toISOString())
+        const matches = repo.people.accountsMatching(kind, value)
+        const unverified = matches.filter((m) => !m.verified)
+        for (const m of unverified) {
+          if (m.userId) destroyAccount({ id: m.userId, authUserId: m.authUserId })
+          else repo.deleteAuthRows(m.authUserId)
+        }
+        return { removedSignUps: unverified.length, stillActive: matches.filter((m) => m.verified).map((m) => m.label) }
+      })
+    },
+    async banPerson(userId: string, wholeDomain: boolean): Promise<{ removedSignUps: number; stillActive: string[] } | { error: 'unknown' | 'remote' }> {
+      const user = await repo.getUser(userId)
+      if (!user) return { error: 'unknown' }
+      if (user.kind !== 'local') return { error: 'remote' }
+      const email = repo.people.emailOfPerson(userId) // null for a guest: only delete
+      const domain = email && wholeDomain ? bannableDomain(email) : null
+      const wasPublic = repo.people.isVisible(user.id)
+      const result = repo.people.write(() => {
+        destroyAccount(user)
+        const r = email ? service.addBan('email', normalizeEmail(email)) : { removedSignUps: 0, stillActive: [] }
+        if (!domain) return r
+        const d = service.addBan('domain', domain)
+        return { removedSignUps: r.removedSignUps + d.removedSignUps, stillActive: [...new Set([...r.stillActive, ...d.stillActive])] }
+      })
+      if (wasPublic) bus.emitNewPost({ authorId: user.id, handle: user.handle }) // peers drop the account's posts too
+      return result
+    },
+
     async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // v2-on: the command atomically commits the post + logical metadata +

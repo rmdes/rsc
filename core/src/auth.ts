@@ -15,7 +15,7 @@ export interface AuthDeps {
   users: {
     getUserByAuthUserId(authUserId: string): Promise<User | undefined>
     setAuthUserId(userId: string, authUserId: string): Promise<void>
-    people: { isWaitingAuthUser(authUserId: string): boolean }
+    people: { isWaitingAuthUser(authUserId: string): boolean; isBanned(email: string): boolean }
   }
   secret: string
   webOrigin: string
@@ -58,13 +58,16 @@ export function createAuth(deps: AuthDeps) {
   // The admin's registration switch (api/app.ts /admin/settings), read per call.
   const registrationClosed = () =>
     deps.sqlite.prepare(`SELECT 1 FROM instance_settings WHERE key = 'registration' AND value = 'closed'`).get() !== undefined
+  // Admins are never banned, even by a domain ban that covers their address.
+  const banned = (email: string) => !deps.adminEmails.has(email.toLowerCase()) && deps.users.people.isBanned(email)
+  const banRefusal = () => new APIError('FORBIDDEN', { message: "Registration isn't available for this address." })
   const plugins: BetterAuthPlugin[] = [
     magicLink({
       sendMagicLink: async ({ email, url }) => {
         if (!deps.mailer) throw new Error('email is not configured on this instance')
-        // A link to an unknown address IS a registration. Closed: send nothing, but
-        // answer as usual so the route does not reveal who has an account.
-        if (registrationClosed() && !deps.sqlite.prepare(`SELECT 1 FROM user WHERE email = ?`).get(email.toLowerCase())) return
+        // A link to an unknown address IS a registration. Closed or banned: send nothing,
+        // but answer as usual so the route does not reveal who has an account.
+        if ((registrationClosed() || banned(email)) && !deps.sqlite.prepare(`SELECT 1 FROM user WHERE email = ?`).get(email.toLowerCase())) return
         await deps.mailer.send(email, 'Your RSC login link', `Log in: ${url}`)
       },
     }),
@@ -237,13 +240,14 @@ export function createAuth(deps: AuthDeps) {
             matcher: (ctx) => mailCaps.has(ctx.path ?? ''),
             handler: createAuthMiddleware(async (ctx) => {
               if (!ctx.request && !ctx.headers) return // server-only call — this app's own code, trusted
+              const to = String((ctx.body as { email?: unknown } | undefined)?.email ?? '').trim().toLowerCase()
               // Refused here as well as in databaseHooks below: better-auth turns a
               // 403 from user creation into a fake "check your inbox" success.
               if (ctx.path === '/sign-up/email' && registrationClosed()) {
                 throw new APIError('FORBIDDEN', { message: 'Registration is closed on this site.' })
               }
+              if (ctx.path === '/sign-up/email' && banned(to)) throw banRefusal()
               const { site, recipient } = mailCaps.get(ctx.path)!
-              const to = String((ctx.body as { email?: unknown } | undefined)?.email ?? '').trim().toLowerCase()
               const recipientOk = recipient?.take(to) ?? true
               if (recipientOk && site.take()) return
               if (recipientOk) recipient?.release(to) // keeps the map bounded by the site cap
@@ -301,8 +305,8 @@ export function createAuth(deps: AuthDeps) {
     // header so the per-IP rate limits use the real client, not one shared
     // global bucket (probed: session.ipAddress then reflects the header).
     advanced: { cookiePrefix: 'rsc', disableOriginCheck: false, ipAddress: { ipAddressHeaders: ['x-forwarded-for'] } },
-    // The registration switch's backstop: every way to create an account ends here,
-    // including a magic link that was mailed before registration closed.
+    // Backstop for the registration switch and bans: every way to create an account ends here,
+    // including a magic link that was mailed before registration closed or the ban.
     databaseHooks: {
       user: {
         create: {
@@ -310,6 +314,7 @@ export function createAuth(deps: AuthDeps) {
             if ((user as { isAnonymous?: boolean | null }).isAnonymous !== true && registrationClosed()) {
               throw new APIError('FORBIDDEN', { message: 'Registration is closed on this site.' })
             }
+            if ((user as { isAnonymous?: boolean | null }).isAnonymous !== true && banned(user.email)) throw banRefusal()
           },
         },
       },
