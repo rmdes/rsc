@@ -87,9 +87,57 @@ const pipeline = unified()
   .use(rehypeHighlight) // detect stays default-off: unlabeled fences render plain
   .use(rehypeStringify)
 
+// Parser cost grows with the SQUARE of the markup in some shapes (100 000 characters
+// of `**a*` or table rows take ~30 s) and this runs, sync, on every read. Prose is
+// cheap at any length, so the budget counts punctuation and line breaks, not size.
+// Measured: the worst shapes take ~0.15 s at the budget, and the busiest real post on
+// two live instances had 420. Beyond either limit a document shows as plain text.
+const MARKUP_MAX = 5_000
+const MARKDOWN_MAX_CHARS = 200_000
+
+function overBudget(markdown: string): boolean {
+  if (markdown.length > MARKDOWN_MAX_CHARS) return true
+  return (markdown.match(/[^\p{L}\p{N}\s]|\n/gu)?.length ?? 0) > MARKUP_MAX
+}
+
+// The same words, no markup: paragraphs and line breaks only.
+function plainHtml(text: string): string {
+  // A form sent without JavaScript has CRLF line ends.
+  const escaped = text.replaceAll('\r\n', '\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return escaped.split(/\n{2,}/).map((p) => `<p>${p.replaceAll('\n', '<br />')}</p>`).join('\n')
+}
+
+function render(markdown: string): string {
+  if (!overBudget(markdown)) {
+    try {
+      return sanitizeHtml(String(pipeline.processSync(markdown)), SANITIZE_CONFIG)
+    } catch {
+      // The parser recurses per nesting level: ~2 KB of `>` overflows the stack. One
+      // such post must not take down every page and feed that lists it.
+    }
+  }
+  return sanitizeHtml(plainHtml(markdown), SANITIZE_CONFIG)
+}
+
+// Rendering is pure and the same posts are read over and over, so each is paid for
+// once. Bounded by total characters held; the least recently used goes first.
+const CACHE_MAX_CHARS = 5_000_000
+const cache = new Map<string, string>()
+let cachedChars = 0
+
 // Markdown we render: local composes and any item's source:markdown.
 export function renderMarkdown(markdown: string): string {
-  return sanitizeHtml(String(pipeline.processSync(markdown)), SANITIZE_CONFIG)
+  const hit = cache.get(markdown)
+  const html = hit ?? render(markdown)
+  if (hit !== undefined) cache.delete(markdown) // re-added below as the newest
+  else cachedChars += markdown.length + html.length
+  cache.set(markdown, html)
+  for (const [k, v] of cache) {
+    if (cachedChars <= CACHE_MAX_CHARS) break
+    cache.delete(k)
+    cachedChars -= k.length + v.length
+  }
+  return html
 }
 
 // Untrusted HTML shown in web (remote posts with no markdown). Note feeds do
