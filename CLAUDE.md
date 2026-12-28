@@ -109,7 +109,7 @@ reach for a new dependency where they already solve it.
   call would REPLACE the first, the plugin registry keys on a fixed id), and
   `openAPI` dev-only. Plus three hand-rolled `hooks.before` plugins:
   `reject-anon-api-key-create`, `reject-non-admin-admin-key`,
-  `cap-magic-link-volume` — copy that shape for any new gate.
+  `cap-mail-volume` — copy that shape for any new gate.
   Still backlog in `docs/superpowers/ideas.md` (NOT adopted): passkey,
   username, `@better-auth/mongo-adapter`.
   Dev-only: `RSC_AUTH_OPENAPI=on` mounts the better-auth OpenAPI
