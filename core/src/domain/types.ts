@@ -144,8 +144,14 @@ export interface OwnerFollowingView {
   localFollows: PublicLocalFollow[]
   sourceSubscriptions: OwnerSourceFollow[]
 }
+export interface ListedUser { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; isGuest: boolean; isWaiting: boolean; banDomain: string | null }
 export interface Page<T> { items: T[]; nextCursor: string | null }
+export type SourceStatus = 'blocked' | 'pending' | 'quarantined' | 'paused' | 'revoked' | 'active'
 export interface SourceSummary {
+  group: 'instance' | 'author' | 'feed'
+  status: SourceStatus
+  name: string // latest known publisher name of a feed, else its host
+  lastFetchedAt: string | null
   source: RemoteSource
   federationStatus: 'none' | FederationStatus
   subscriptionCounts: { active: number; pending: number; pendingReview: number }
@@ -161,6 +167,8 @@ export interface PushSummary {
   endpointFingerprint: string | null // sha256(endpoint) first 16 hex — non-secret
 }
 export interface SourceDetail extends SourceSummary {
+  // What Delete would take; null when it is refused (author of a connected instance).
+  deletePreview: { posts: number; followers: number; authors: number; keptAuthors: number } | null
   latestAudit: SourceAuditEvent | null
   pushExpiresAt: string | null
 }

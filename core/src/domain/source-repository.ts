@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
 import { removeSourceEvidence } from '../logical/tombstones.ts'
+import type { DeleteSourceResult } from '../logical/delete-source.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { approvedInstanceFor } from '../logical/membership.ts'
 import { encodeCursor as encodeTupleCursor, decodeCursor as decodeTupleCursor } from './cursor.ts'
@@ -67,7 +68,7 @@ export interface SourceAxes {
 //     regardless of operation and is not restricted to allowed (design §5);
 //   - quarantine/allow from blocked are refused — the only source-governance
 //     exits from blocked are explicit unblock or purge;
-//   - unblock returns a source to quarantine, never straight to allowed;
+//   - unblock returns a source to allowed in one step (2026-12-28);
 //   - approve needs a non-blocked source and lifts a quarantined candidate to
 //     allowed; reject/revoke stay permitted while blocked (they only end a
 //     relationship), and so do pause/resume (the operation axis is independent).
@@ -83,7 +84,7 @@ export const SOURCE_TRANSITIONS: Record<SourceTransitionAction, (a: SourceAxes) 
   reject: (a) => (a.federation === 'pending' ? { federation: 'none' } : null),
   revoke: (a) => (a.federation === 'approved' ? { federation: 'none' } : null),
   block: (a) => (a.governance !== 'blocked' ? { governance: 'blocked' } : null),
-  unblock: (a) => (a.governance === 'blocked' ? { governance: 'quarantined' } : null),
+  unblock: (a) => (a.governance === 'blocked' ? { governance: 'allowed' } : null),
   // Mode is not an axis of this table; the caller-supplied attributionMode is
   // applied (and its subscription effect run) alongside the empty patch.
   set_attribution_mode: () => ({}),
@@ -93,9 +94,11 @@ export const SOURCE_TRANSITIONS: Record<SourceTransitionAction, (a: SourceAxes) 
 // may carry a null category (design §5); every other action requires one.
 export const CATEGORY_OPTIONAL_ACTIONS: ReadonlySet<SourceTransitionAction> = new Set<SourceTransitionAction>(['pause', 'resume'])
 
+export type SourceFilter = 'instance' | 'feed' | 'governance' | 'orphan'
+
 export interface SourceRepository {
   getSource(id: string): Promise<RemoteSource | undefined>
-  listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: 'governance' | 'orphan', q?: string): Promise<Page<SourceSummary>>
+  listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: SourceFilter, q?: string): Promise<Page<SourceSummary>>
   // The "Connected instances" widget's read (bug fix, 2026-07): approved
   // federation instances, not legacy markdown-post authorship — the retired
   // listTextcastingPeers, which this now wholly supersedes.
@@ -136,6 +139,10 @@ export interface SourceRepository {
   // delete the subscription, evaluate last-subscription retention
   // (reapSourceIfOrphaned), store, commit.
   unsubscribe(input: { command: CommandEnvelope; ownerId: string; sourceId: string; now: string }): Promise<UnsubscribeResult>
+
+  deleteSource(input: { command: CommandEnvelope; sourceId: string; block: boolean; now: string }): Promise<DeleteSourceResult>
+  accountFeeds(userId: string): { gone: string[]; others: { id: string; name: string; followers: number }[] }
+  removeSources(ids: string[], actorId: string, now: string): void
 
   // Task 2 (admin-governance-visibility): the operator override of
   // reapSourceIfOrphaned's guard chain. force can lift the admin_retained and
@@ -276,12 +283,14 @@ export function isDeadSource(tx: Db, sourceId: string): boolean {
   return h !== undefined && h.last_success_at === null && h.consecutive_failures >= DEAD_SOURCE_FAILURES
 }
 
-export function reapSource(tx: Db, sourceId: string, opts: { force: boolean }, now: string = new Date().toISOString()): ReapResult {
-  const { n } = tx.prepare(`SELECT COUNT(*) AS n FROM source_subscriptions_v2 WHERE source_id = ?`).get(sourceId) as { n: number }
-  if (n > 0) return { kind: 'refused', reason: 'has_subscribers' }
+// Why the automatic cleanup would keep this source, or null when it would remove it.
+// `leavingOwnerId` asks as if that person had already unsubscribed.
+export function reapRefusal(tx: Db, sourceId: string, leavingOwnerId = '', force = false): (ReapResult & { kind: 'refused' })['reason'] | null {
+  const { n } = tx.prepare(`SELECT COUNT(*) AS n FROM source_subscriptions_v2 WHERE source_id = ? AND owner_id <> ?`).get(sourceId, leavingOwnerId) as { n: number }
+  if (n > 0) return 'has_subscribers'
   const source = tx.prepare(`SELECT governance, admin_retained, canonical_url, provenance FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as { governance: SourceGovernance; admin_retained: 0 | 1; canonical_url: string; provenance: string } | undefined
-  if (!source || source.governance !== 'allowed') return { kind: 'refused', reason: 'not_allowed' }
-  if (tx.prepare(`SELECT 1 FROM federation_relationships_v2 WHERE source_id = ?`).get(sourceId)) return { kind: 'refused', reason: 'federated' }
+  if (!source || source.governance !== 'allowed') return 'not_allowed'
+  if (tx.prepare(`SELECT 1 FROM federation_relationships_v2 WHERE source_id = ?`).get(sourceId)) return 'federated'
   // Instance-membership retention guard (2026-08-06 design rev 2): a member's
   // verified_origin claim churns far more often than its membership does, so
   // gating reap on the claim alone (verified_origin_evidence, below) let a
@@ -291,17 +300,23 @@ export function reapSource(tx: Db, sourceId: string, opts: { force: boolean }, n
   // federation, admin_retained or audit_history guards — those record a human
   // decision, which a broken feed does not undo).
   const dead = isDeadSource(tx, sourceId)
-  if (!opts.force && !dead && source.provenance === 'origin_verification' && approvedInstanceFor(tx, source.canonical_url) !== null) {
-    return { kind: 'refused', reason: 'instance_member' }
+  if (!force && !dead && source.provenance === 'origin_verification' && approvedInstanceFor(tx, source.canonical_url) !== null) {
+    return 'instance_member'
   }
-  if (!opts.force && source.admin_retained !== 0) return { kind: 'refused', reason: 'admin_retained' }
-  if (!opts.force && tx.prepare(`SELECT 1 FROM source_audit_v2 WHERE source_id = ? LIMIT 1`).get(sourceId)) return { kind: 'refused', reason: 'audit_history' }
+  if (!force && source.admin_retained !== 0) return 'admin_retained'
+  if (!force && tx.prepare(`SELECT 1 FROM source_audit_v2 WHERE source_id = ? LIMIT 1`).get(sourceId)) return 'audit_history'
   // Verification-evidence retention guard (spec §2.4/§7): a source whose
   // deliveries are CURRENT verification evidence for any logical item — i.e. they
   // back a verified_origin publisher claim — is never removed UNLESS force is
   // explicitly set (this is the one guard force CAN lift, but never silently).
   const hasVerifiedOrigin = tx.prepare(`SELECT 1 FROM publisher_claims_v2 WHERE source_id = ? AND evidence_level = 'verified_origin' LIMIT 1`).get(sourceId)
-  if (hasVerifiedOrigin && !opts.force && !dead) return { kind: 'refused', reason: 'verified_origin_evidence' }
+  if (hasVerifiedOrigin && !force && !dead) return 'verified_origin_evidence'
+  return null
+}
+
+export function reapSource(tx: Db, sourceId: string, opts: { force: boolean }, now: string = new Date().toISOString()): ReapResult {
+  const reason = reapRefusal(tx, sourceId, '', opts.force)
+  if (reason) return { kind: 'refused', reason }
   // Evidence-aware cleanup: remove the source's evidence under the shared step-4
   // rules and delete the source row. NO block tombstone; ONE reset iff an ordinary
   // item was affected (a zero-effect cleanup appends nothing).

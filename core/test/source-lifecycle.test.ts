@@ -66,7 +66,7 @@ const success = [
   ['quarantine', 'allowed', 'quarantined'], ['allow', 'quarantined', 'allowed'],
   ['approve', 'pending', 'approved'], ['reject', 'pending', 'none'],
   ['revoke', 'approved', 'none'], ['block', 'allowed', 'blocked'],
-  ['block', 'quarantined', 'blocked'], ['unblock', 'blocked', 'quarantined'],
+  ['block', 'quarantined', 'blocked'], ['unblock', 'blocked', 'allowed'],
 ] as const
 
 test('every success cell applies, preserves the axes it does not mention, and writes exactly one audit and one ledger row', async () => {

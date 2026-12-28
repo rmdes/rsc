@@ -1,13 +1,14 @@
 import type { SqlitePeople } from '../storage/people-sqlite.ts'
-import type { User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, Page } from './types.ts'
+import type { ListedUser, User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, Page } from './types.ts'
 import type { LogicalStore } from '../logical/store.ts'
-import type { Cursor } from './source-repository.ts'
+import type { SourceRepository, Cursor } from './source-repository.ts'
 
 // The one store call the auth-user sweeps make (cascading account deletion).
 export type AccountDeleter = Pick<LogicalStore, 'deleteLocalAccount'>
 
 export interface Repository {
   readonly people: SqlitePeople
+  readonly sources: Pick<SourceRepository, 'accountFeeds' | 'removeSources'>
   createLocalUser(u: NewLocalUser): Promise<User>
   createRemoteUser(u: NewRemoteUser): Promise<User>
   updateFeedUrl(userId: string, feedUrl: string): Promise<void>
@@ -22,7 +23,7 @@ export interface Repository {
   deleteUserCascade(id: string): void
   deleteAuthRows(authUserId: string): void
   instanceStats(v2: boolean): { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
-  listUsers(cursor: Cursor | undefined, limit: number): Page<{ handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; id: string; isGuest: boolean; isWaiting: boolean; banDomain: string | null }>
+  listUsers(cursor: Cursor | undefined, limit: number, opts?: { people?: boolean; q?: string; id?: string }): Page<ListedUser>
   close(): void
   listFollowing(followerId: string): Promise<User[]>
   getPost(id: string): Promise<Post | undefined>

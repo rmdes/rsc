@@ -1,12 +1,13 @@
 import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
 import type { User, PushProtocol } from '../domain/types.ts'
-import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
-import type { SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, ReapCommandResult } from '../domain/source-repository.ts'
-import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapSource as reapSourceFn, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
+import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
+import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, ReapCommandResult } from '../domain/source-repository.ts'
+import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, reapSource as reapSourceFn, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
-import { memberRows, memberRowsPage, memberCounts, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound } from '../logical/membership.ts'
+import { memberRows, memberRowsPage, memberCounts, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceGroup } from '../logical/membership.ts'
+import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
 import { personVisibleSql } from './person-visible.ts'
 
 // The SourceRepository half of the SQLite persistence layer: remote sources,
@@ -52,7 +53,9 @@ function cascadeInstanceAction(raw: Database.Database, instance: { id: string; c
   let moved = 0
   for (const m of memberRows(raw, instance)) {
     if (!absolute && m.overridden === 1) continue
-    const patch = SOURCE_TRANSITIONS[effective]({ operation: m.operation as SourceOperation, governance: m.governance as SourceGovernance, federation: 'none' })
+    let patch = SOURCE_TRANSITIONS[effective]({ operation: m.operation as SourceOperation, governance: m.governance as SourceGovernance, federation: 'none' })
+    // An author the admin had judged individually must not reappear with the instance.
+    if (patch && effective === 'unblock' && m.overridden === 1) patch = { governance: 'quarantined' }
     if (!patch || patch.governance === undefined || patch.governance === m.governance) continue
     raw.prepare(`UPDATE remote_sources_v2 SET governance = ? WHERE id = ?`).run(patch.governance, m.id)
     if (patch.governance === 'allowed') {
@@ -198,7 +201,7 @@ export class SqliteSourceRepository implements SourceRepository {
     return row ? rowToRemoteSourceV2(row) : undefined
   }
 
-  async listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: 'governance' | 'orphan', q?: string): Promise<Page<SourceSummary>> {
+  async listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: SourceFilter, q?: string): Promise<Page<SourceSummary>> {
     const lim = clampLimit(limit)
     // 'governance' narrows to the administratively load-bearing rows — any
     // federation relationship (approved OR pending) or a quarantined source —
@@ -226,12 +229,16 @@ export class SqliteSourceRepository implements SourceRepository {
     // so exclude them here rather than relabel: the other retained reasons
     // (admin_retained/audit_history/verified_origin) are rare individual
     // exceptions, while membership is systematic and arrives in dozens.
-    const memberEx = filter === 'orphan' ? this.memberExclusionClause() : { sql: '', params: [] as string[] }
+    const author = filter === 'feed' ? authorFeedSql(this.raw, 'remote_sources_v2') : null
+    const memberEx = filter === 'orphan' ? this.memberExclusionClause()
+      : filter === 'instance' ? { sql: ` AND ${instanceSql('remote_sources_v2')}`, params: [] as string[] }
+        : author ? { sql: ` AND NOT ${instanceSql('remote_sources_v2')} AND NOT ${author.sql}`, params: author.params }
+          : { sql: '', params: [] as string[] }
     // Escape LIKE's own wildcards in the user's literal search text — otherwise
     // a search for e.g. '%' or '_' matches far more than the substring typed.
     const qEscaped = q?.replace(/[\\%_]/g, (m) => `\\${m}`)
-    const qClause = q ? ` AND canonical_url LIKE '%'||?||'%' ESCAPE '\\'` : ''
-    const qParams = q ? [qEscaped] : []
+    const qClause = q ? ` AND (canonical_url LIKE '%'||?||'%' ESCAPE '\\' OR EXISTS (SELECT 1 FROM publisher_names_v2 n WHERE n.source_id = remote_sources_v2.id AND n.normalized_name LIKE '%'||?||'%' ESCAPE '\\'))` : ''
+    const qParams = q ? [qEscaped, qEscaped] : []
     const rows = (cursor
       ? this.raw.prepare(
           `SELECT * FROM remote_sources_v2 WHERE ${where}${memberEx.sql}${qClause} AND ((created_at < ?) OR (created_at = ? AND id < ?))
@@ -240,19 +247,34 @@ export class SqliteSourceRepository implements SourceRepository {
       : this.raw.prepare(`SELECT * FROM remote_sources_v2 WHERE ${where}${memberEx.sql}${qClause} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...memberEx.params, ...qParams, lim + 1)
     ) as RemoteSourceV2Row[]
     const { page, nextCursor } = splitPage(rows, lim)
-    const items: SourceSummary[] = page.map((r) => {
-      const source = rowToRemoteSourceV2(r)
-      const isOrphan = filter === 'orphan'
-      return {
-        source,
-        federationStatus: this.federationStatusFor(source.id),
-        subscriptionCounts: this.subscriptionCountsFor(source.id),
-        push: this.pushFor(source.id).push,
-        retention: isOrphan ? this.retentionFor(source.id) : null,
-        addedBy: this.addedByFor(source.id),
-      }
-    })
+    const items = page.map((r) => this.summaryOf(r, filter === 'orphan'))
     return { items, nextCursor }
+  }
+
+  // ponytail: a handful of small indexed lookups per listed source (pages are clamped
+  // to 100); fold into the list query only if a page read ever shows up in a profile.
+  private summaryOf(r: RemoteSourceV2Row, withRetention: boolean): SourceSummary {
+    const source = rowToRemoteSourceV2(r)
+    const federationStatus = this.federationStatusFor(r.id)
+    const group = sourceGroup(this.raw, r.id)
+    const status: SourceStatus =
+      r.governance === 'blocked' ? 'blocked'
+        : federationStatus === 'pending' ? 'pending'
+          : r.governance === 'quarantined' ? 'quarantined'
+            : r.operation === 'paused' ? 'paused'
+              : group === 'instance' && federationStatus === 'none' ? 'revoked' : 'active'
+    const name = group === 'instance' ? undefined : this.raw.prepare(
+      `SELECT normalized_name FROM publisher_names_v2 WHERE source_id = ? AND normalized_name IS NOT NULL ORDER BY first_seen_at DESC LIMIT 1`,
+    ).pluck().get(r.id) as string | undefined
+    return {
+      source, group, status, federationStatus,
+      name: name ?? sourceDisplayName(r.canonical_url),
+      lastFetchedAt: (this.raw.prepare(`SELECT last_success_at FROM source_health_v2 WHERE source_id = ?`).pluck().get(r.id) as string | null | undefined) ?? null,
+      subscriptionCounts: this.subscriptionCountsFor(r.id),
+      push: this.pushFor(r.id).push,
+      retention: withRetention ? this.retentionFor(r.id) : null,
+      addedBy: this.addedByFor(r.id),
+    }
   }
 
   // The v2 "Connected instances" read: approved federation instances only —
@@ -284,12 +306,9 @@ export class SqliteSourceRepository implements SourceRepository {
       `SELECT * FROM source_audit_v2 WHERE source_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(id) as SourceAuditV2Row | undefined
     return {
-      source: rowToRemoteSourceV2(row),
-      federationStatus: this.federationStatusFor(id),
-      subscriptionCounts: this.subscriptionCountsFor(id),
+      ...this.summaryOf(row, true),
+      deletePreview: previewDelete(this.raw, id),
       latestAudit: auditRow ? rowToSourceAuditV2(auditRow) : null,
-      retention: this.retentionFor(id),
-      addedBy: this.addedByFor(id),
       ...this.pushFor(id),
     }
   }
@@ -368,7 +387,7 @@ export class SqliteSourceRepository implements SourceRepository {
     const rows = this.raw.prepare(
       `SELECT u.handle AS handle, u.display_name AS displayName
        FROM source_subscriptions_v2 s JOIN users u ON u.id = s.owner_id
-       WHERE s.source_id = ? ORDER BY s.created_at ASC LIMIT 3`,
+       WHERE s.source_id = ? ORDER BY s.created_at ASC, s.rowid ASC LIMIT 3`,
     ).all(sourceId) as { handle: string; displayName: string }[]
     return rows
   }
@@ -420,18 +439,7 @@ export class SqliteSourceRepository implements SourceRepository {
     const instRow = this.raw.prepare(`SELECT id, canonical_url FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as { id: string; canonical_url: string } | undefined
     if (!instRow) return { items: [], nextCursor: null }
     const { rows, nextCursor } = memberRowsPage(this.raw, instRow, cursor, limit)
-    const items: SourceSummary[] = rows.map((r) => {
-      const source = rowToRemoteSourceV2(r)
-      return {
-        source,
-        federationStatus: this.federationStatusFor(source.id),
-        subscriptionCounts: this.subscriptionCountsFor(source.id),
-        push: this.pushFor(source.id).push,
-        retention: this.retentionFor(source.id),
-        addedBy: this.addedByFor(source.id),
-      }
-    })
-    return { items, nextCursor }
+    return { items: rows.map((r) => this.summaryOf(r, true)), nextCursor }
   }
 
   async sourceMemberCounts(sourceId: string): Promise<{ members: number; overridden: number }> {
@@ -718,6 +726,46 @@ export class SqliteSourceRepository implements SourceRepository {
     }).immediate()
   }
 
+  // The feeds deleting this account would touch. `gone`: the account deletion removes
+  // them by itself, by the cleanup's own rules. `others`: further Feeds-page sources they
+  // added (longest-standing follower, like addedByFor), whoever else follows them.
+  accountFeeds(userId: string): { gone: string[]; others: { id: string; name: string; followers: number }[] } {
+    const followed = this.raw.prepare(`SELECT source_id FROM source_subscriptions_v2 WHERE owner_id = ? ORDER BY created_at DESC, id`).pluck().all(userId) as string[]
+    const gone = followed.filter((id) => reapRefusal(this.raw, id, userId) === null)
+    const firstFollower = this.raw.prepare(`SELECT owner_id FROM source_subscriptions_v2 WHERE source_id = ? ORDER BY created_at, rowid LIMIT 1`).pluck()
+    const row = this.raw.prepare(`SELECT * FROM remote_sources_v2 WHERE id = ?`)
+    const others = followed
+      .filter((id) => !gone.includes(id) && firstFollower.get(id) === userId && sourceGroup(this.raw, id) === 'feed')
+      .map((id) => {
+        const s = this.summaryOf(row.get(id) as RemoteSourceV2Row, false)
+        return { id, name: s.name, followers: s.subscriptionCounts.active + s.subscriptionCounts.pending + s.subscriptionCounts.pendingReview }
+      })
+    return { gone, others }
+  }
+
+  // Joins the caller's transaction (service.ts, with the account's own deletion).
+  removeSources(ids: string[], actorId: string, now: string): void {
+    let removed = false
+    for (const id of ids) removed = deleteSource(this.raw, { sourceId: id, block: false, actorId, now }).kind === 'deleted' || removed
+    if (removed) journalPolicyReset(this.raw, now)
+  }
+
+  // Delete from any state (spec 2026-12-28-admin-instances-feeds-users §3). The ledger
+  // row is all that remains, so the result carries the address and the counts.
+  async deleteSource(input: { command: CommandEnvelope; sourceId: string; block: boolean; now: string }): Promise<DeleteSourceResult> {
+    const raw = this.raw
+    return raw.transaction(() => {
+      const check = checkCommand<DeleteSourceResult>(raw, input.command)
+      if (check.kind === 'replay') return check.result
+      if (check.kind === 'conflict') return { kind: 'conflict' as const }
+      const result = deleteSource(raw, { sourceId: input.sourceId, block: input.block, actorId: input.command.actorId, now: input.now })
+      if (result.kind !== 'deleted') return result // nothing written, so a retry re-evaluates
+      journalPolicyReset(raw, input.now)
+      storeCommand(raw, input.command, result, input.now)
+      return result
+    }).immediate()
+  }
+
   // Task 2 (admin-governance-visibility): the operator override of
   // reapSourceIfOrphaned. Same ledger-backed BEGIN IMMEDIATE shape as every
   // other command here; the guard chain itself lives in reapSource (shared
@@ -858,7 +906,7 @@ export class SqliteSourceRepository implements SourceRepository {
       // when overriddenFlip just fired, the DB row is already 1 but `row` still
       // says 0. Reflect the flip in the same response, not just the database.
       const updated: RemoteSourceV2Row = { ...row, operation, governance, attribution_mode: attributionMode, overridden: overriddenFlip ? 1 : row.overridden }
-      if (input.action === 'allow' || input.action === 'approve') activatePendingSubscriptions(raw, updated)
+      if (input.action === 'allow' || input.action === 'approve' || input.action === 'unblock') activatePendingSubscriptions(raw, updated)
       // Converting to aggregate withdraws every ordinary subscription for review
       // — active and pending alike — in the same transaction as the mode change.
       if (attributionMode === 'aggregate' && row.attribution_mode !== 'aggregate') {
@@ -880,7 +928,10 @@ export class SqliteSourceRepository implements SourceRepository {
       // approved, re-runs the same action against every member underneath it.
       if (governance !== row.governance || input.action === 'approve') {
         const fedNow = patch.federation === 'approved' || (fed?.status === 'approved' && patch.federation === undefined)
-        if (fedNow) {
+        // A revoked or pending instance still governs its authors, unless a connected
+        // one covers the same host.
+        const governs = fedNow || (sourceGroup(raw, row.id) === 'instance' && approvedInstanceFor(raw, row.canonical_url) === null)
+        if (governs) {
           const moved = cascadeInstanceAction(raw, { id: row.id, canonical_url: row.canonical_url }, input.action, input.now)
           if (moved > 0) insertAudit(raw, { sourceId: row.id, command: input.command, actorKind: 'system', action: 'instance_cascade', category: input.category, note: null, result: { moved }, now: input.now })
         }

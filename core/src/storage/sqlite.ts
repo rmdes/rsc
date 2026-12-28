@@ -2,7 +2,7 @@ import { Kysely, SqliteDialect } from 'kysely'
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import type { Repository, AccountDeleter } from '../domain/repository.ts'
-import type { User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, FeedType, Page } from '../domain/types.ts'
+import type { ListedUser, User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, FeedType, Page } from '../domain/types.ts'
 import { HandleTakenError } from '../domain/types.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, reapSourceIfOrphaned, DEAD_SOURCE_FAILURES } from '../domain/source-repository.ts'
@@ -241,25 +241,28 @@ export class SqliteRepository implements Repository {
     ).get() as { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
   }
 
-  listUsers(cursor: Cursor | undefined, limit: number): Page<{ handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; id: string; isGuest: boolean; isWaiting: boolean; banDomain: string | null }> {
+  // `people`: local accounts only, for the admin Users page. The key-authed API lists all.
+  listUsers(cursor: Cursor | undefined, limit: number, opts: { people?: boolean; q?: string; id?: string } = {}): Page<ListedUser> {
     const lim = clampLimit(limit)
-    const rows = (cursor
-      ? this.raw.prepare(
-          `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
-                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
-                  au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
-           FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
-           WHERE (u.created_at < ?) OR (u.created_at = ? AND u.id < ?)
-           ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
-        ).all(cursor.createdAt, cursor.createdAt, cursor.id, lim + 1)
-      : this.raw.prepare(
-          `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
-                  u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
-                  au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
-           FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
-           ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
-        ).all(lim + 1)
-    ) as Array<{ id: string; created_at: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl: string | null; emailVerified: number | null; anon: number | null; email: string | null; visible: number }>
+    const where: string[] = []
+    const params: unknown[] = []
+    if (opts.people) where.push(`u.kind = 'local'`)
+    if (opts.id !== undefined) { where.push('u.id = ?'); params.push(opts.id) }
+    if (opts.q) {
+      // instr, not LIKE: '%' and '_' in the search text stay literal.
+      where.push(`(instr(lower(u.handle), ?) > 0 OR instr(lower(u.display_name), ?) > 0 OR (au.isAnonymous IS NOT 1 AND instr(lower(au.email), ?) > 0))`)
+      const q = opts.q.toLowerCase().replace(/^@/, '')
+      params.push(q, q, q)
+    }
+    if (cursor) { where.push('((u.created_at < ?) OR (u.created_at = ? AND u.id < ?))'); params.push(cursor.createdAt, cursor.createdAt, cursor.id) }
+    const rows = this.raw.prepare(
+      `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
+              u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
+              au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
+       FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
+       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+       ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
+    ).all(...params, lim + 1) as Array<{ id: string; created_at: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl: string | null; emailVerified: number | null; anon: number | null; email: string | null; visible: number }>
     const { page, nextCursor } = splitPage(rows, lim)
     return {
       items: page.map((r) => ({

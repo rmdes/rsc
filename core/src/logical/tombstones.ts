@@ -73,14 +73,15 @@ export function writePurgeTombstone(
   tx: WriteTx,
   input: { sourceId: string; canonicalUrl: string; category: AuditCategory; note: string | null; actorId: string | null; now: string },
 ): string {
-  const id = randomUUID()
-  tx.prepare(
+  // An address can already be on record: a fetch in flight can add an alias late.
+  const id = tx.prepare(
     `INSERT INTO blocked_source_tombstones_v2 (id, canonical_url, action, category, actor_id, note, created_at, updated_at)
-     VALUES (?, ?, 'purge', ?, ?, ?, ?, ?)`,
-  ).run(id, input.canonicalUrl, input.category, input.actorId, input.note, input.now, input.now)
+     VALUES (?, ?, 'purge', ?, ?, ?, ?, ?)
+     ON CONFLICT (canonical_url) DO UPDATE SET updated_at = excluded.updated_at RETURNING id`,
+  ).pluck().get(randomUUID(), input.canonicalUrl, input.category, input.actorId, input.note, input.now, input.now) as string
   const aliases = tx.prepare(`SELECT url FROM source_aliases_v2 WHERE source_id = ?`).all(input.sourceId) as { url: string }[]
   for (const a of aliases) {
-    tx.prepare(`INSERT INTO tombstone_aliases_v2 (url, tombstone_id, created_at) VALUES (?, ?, ?)`).run(a.url, id, input.now)
+    tx.prepare(`INSERT INTO tombstone_aliases_v2 (url, tombstone_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(a.url, id, input.now)
   }
   return id
 }

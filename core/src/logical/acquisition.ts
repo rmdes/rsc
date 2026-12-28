@@ -555,8 +555,10 @@ export function failAcquisition(tx: WriteTx, input: { runId: string; sourceId: s
   // A mid-chain rejected hop still retains its redirect evidence (spec §1.6); a
   // parse failure still records its finding — while committing NO aliases,
   // observations, jobs, or validators.
-  if (input.redirects?.length) insertRedirects(tx, input.runId, input.redirects)
-  if (input.findings?.length) insertFindings(tx, input.runId, input.findings, input.now)
+  // The run is gone when its source was deleted during the fetch.
+  const runExists = tx.prepare(`SELECT 1 FROM acquisition_runs_v2 WHERE id = ?`).get(input.runId) !== undefined
+  if (runExists && input.redirects?.length) insertRedirects(tx, input.runId, input.redirects)
+  if (runExists && input.findings?.length) insertFindings(tx, input.runId, input.findings, input.now)
   markTerminal(tx, { runId: input.runId, now: input.now, outcome: input.outcome, counters: ZERO_COUNTERS, failureCategory: input.category, diagnostic: input.diagnostic, committedAt: null, pushCapabilityJson: null })
   return { runId: input.runId, sourceId: input.sourceId, status: 'terminal', outcome: input.outcome }
 }

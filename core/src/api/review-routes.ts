@@ -28,8 +28,21 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
 
   app.delete('/admin/review/guests', (c) => c.json({ deleted: service.deleteWaitingGuests() }))
 
+  app.get('/admin/people', (c) => {
+    const args = pageArgs(c)
+    if (args instanceof Response) return args
+    const q = c.req.query('q')
+    if (q !== undefined && q.length > 256) return c.json({ error: 'q invalid' }, 400)
+    return c.json(service.listUsers(args.cursor, args.limit, { people: true, q }))
+  })
+
+  app.get('/admin/people/:id', (c) => {
+    const detail = service.personDetail(c.req.param('id') ?? '')
+    return detail ? c.json(detail) : refused(c, 'unknown')
+  })
+
   app.delete('/admin/people/:id', async (c) => {
-    const r = await service.deletePerson(c.req.param('id') ?? '')
+    const r = await service.deletePerson(c.req.param('id') ?? '', { feeds: c.req.query('feeds') === '1' })
     if ('error' in r) return refused(c, r.error)
     return c.json({ ok: true })
   })
@@ -37,12 +50,12 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
   const isAdminAddress = (email: string) => [...deps.adminEmails].some((a) => normalizeEmail(a) === normalizeEmail(email))
 
   app.post('/admin/people/:id/ban', jsonWrite, async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { domain?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as { domain?: unknown; feeds?: unknown } | null
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const id = c.req.param('id') ?? ''
     const email = service.people.emailOfPerson(id)
     if (email && isAdminAddress(email)) return c.json({ error: 'an admin cannot be banned' }, 409)
-    const r = await service.banPerson(id, body.domain === true)
+    const r = await service.banPerson(id, body.domain === true, { feeds: body.feeds === true })
     if ('error' in r) return refused(c, r.error)
     return c.json(r)
   })

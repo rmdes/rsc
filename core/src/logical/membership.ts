@@ -18,6 +18,35 @@ export function prefixUpperBound(prefix: string): string {
   return prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)
 }
 
+// The admin pages sort every source into exactly one group, first match wins:
+// instance, author feed, feed. Unlike approvedInstanceFor below, a REVOKED instance
+// still counts here: it must stay listed with its authors. That is why this is separate
+// from the approved-only functions, which drive polling, cleanup and new author feeds.
+export const instanceSql = (s: string): string =>
+  `(${s}.provenance = 'admin_federation'
+    OR EXISTS (SELECT 1 FROM federation_relationships_v2 f WHERE f.source_id = ${s}.id)
+    OR EXISTS (SELECT 1 FROM source_audit_v2 a WHERE a.source_id = ${s}.id AND a.action = 'revoke'))`
+
+export type SourceGroup = 'instance' | 'author' | 'feed'
+
+// True for the author feeds of any instance, as SQL over the alias `s`.
+export function authorFeedSql(raw: Db, s: string): { sql: string; params: string[] } {
+  const urls = raw.prepare(`SELECT i.canonical_url FROM remote_sources_v2 i WHERE ${instanceSql('i')}`).pluck().all() as string[]
+  const prefixes = [...new Set(urls.map(instancePrefix).filter((p): p is string => p !== null))]
+  if (prefixes.length === 0) return { sql: '0', params: [] }
+  return {
+    sql: `(${s}.provenance = 'origin_verification' AND NOT ${instanceSql(s)}
+      AND (${prefixes.map(() => `(${s}.canonical_url >= ? AND ${s}.canonical_url < ?)`).join(' OR ')}))`,
+    params: prefixes.flatMap((p) => [p, prefixUpperBound(p)]),
+  }
+}
+
+export function sourceGroup(raw: Db, id: string): SourceGroup {
+  if (raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${instanceSql('s')}`).get(id)) return 'instance'
+  const author = authorFeedSql(raw, 's')
+  return raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${author.sql}`).get(id, ...author.params) ? 'author' : 'feed'
+}
+
 export interface ApprovedInstance { id: string; canonicalUrl: string; governance: string; createdAt: string }
 
 export function approvedInstanceFor(raw: Db, memberUrl: string): ApprovedInstance | null {
@@ -75,26 +104,22 @@ export function approvedInstancePrefixes(raw: Db, opts: { activeOnly?: boolean }
 // The NOT EXISTS is correlated against the outer remote_sources_v2 row —
 // no new bound parameter, so no call site's argument list changes.
 export const MEMBER_RANGE_SQL = `canonical_url >= ? AND canonical_url < ? AND provenance = 'origin_verification' AND id != ?
-  AND NOT EXISTS (SELECT 1 FROM federation_relationships_v2 f WHERE f.source_id = remote_sources_v2.id AND f.status = 'approved')`
+  AND NOT ${instanceSql('remote_sources_v2')}`
 
-export function memberRows(raw: Db, instance: { id: string; canonical_url: string }): { id: string; governance: string; operation: string; overridden: 0 | 1 }[] {
+export function memberRows(raw: Db, instance: { id: string; canonical_url: string }): { id: string; canonical_url: string; governance: string; operation: string; overridden: 0 | 1 }[] {
   const prefix = instancePrefix(instance.canonical_url)
   if (!prefix) return []
   return raw.prepare(
-    `SELECT id, governance, operation, overridden FROM remote_sources_v2 WHERE ${MEMBER_RANGE_SQL} ORDER BY canonical_url ASC`,
-  ).all(prefix, prefixUpperBound(prefix), instance.id) as { id: string; governance: string; operation: string; overridden: 0 | 1 }[]
+    `SELECT id, canonical_url, governance, operation, overridden FROM remote_sources_v2 WHERE ${MEMBER_RANGE_SQL} ORDER BY canonical_url ASC`,
+  ).all(prefix, prefixUpperBound(prefix), instance.id) as { id: string; canonical_url: string; governance: string; operation: string; overridden: 0 | 1 }[]
 }
 
-function isApprovedFederatedInstance(raw: Db, instanceId: string): boolean {
-  return !!raw.prepare(`SELECT 1 FROM federation_relationships_v2 WHERE source_id = ? AND status = 'approved'`).get(instanceId)
-}
-
-// F2: admin reads of an id's members are gated on that id CURRENTLY holding
-// an approved federation relationship — an arbitrary/non-instance/no-longer-
-// federated id returns an empty page/counts, never a 404 (same posture as
-// the sibling :id/subscriptions and :id/audit reads).
+// F2: admin reads of an id's members are gated on that id being an instance
+// (instanceSql, so a revoked one still lists its authors). Any other id returns an
+// empty page/counts, never a 404 (same posture as the sibling :id/subscriptions and
+// :id/audit reads).
 export function memberRowsPage(raw: Db, instance: { id: string; canonical_url: string }, cursor: Cursor | undefined, limit: number): { rows: RemoteSourceV2Row[]; nextCursor: string | null } {
-  if (!isApprovedFederatedInstance(raw, instance.id)) return { rows: [], nextCursor: null }
+  if (sourceGroup(raw, instance.id) !== 'instance') return { rows: [], nextCursor: null }
   const prefix = instancePrefix(instance.canonical_url)
   if (!prefix) return { rows: [], nextCursor: null }
   const upper = prefixUpperBound(prefix)
@@ -115,7 +140,7 @@ export function memberRowsPage(raw: Db, instance: { id: string; canonical_url: s
 }
 
 export function memberCounts(raw: Db, instance: { id: string; canonical_url: string }): { members: number; overridden: number } {
-  if (!isApprovedFederatedInstance(raw, instance.id)) return { members: 0, overridden: 0 }
+  if (sourceGroup(raw, instance.id) !== 'instance') return { members: 0, overridden: 0 }
   const prefix = instancePrefix(instance.canonical_url)
   if (!prefix) return { members: 0, overridden: 0 }
   const row = raw.prepare(

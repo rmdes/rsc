@@ -364,6 +364,8 @@ export interface AdminSourceItemRow {
   state: AdminItemDetail['state']
   timelineSortAt: string
   hiddenAt: string | null
+  title: string | null
+  excerpt: string // raw feed content, cut; the web strips the markup
 }
 export interface TombstoneView {
   id: string

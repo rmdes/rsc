@@ -166,7 +166,7 @@ test('instance allow lifts quarantined members, skips a blocked member, and acti
 
 // --- Case 3: block / unblock are absolute (overridden included) ---
 
-test('block moves every member — overridden included — to blocked; a later unblock returns every member to quarantined', async () => {
+test('block moves every member — overridden included — to blocked; a later unblock allows them again, except the overridden one', async () => {
   const repo = await createSqliteRepository(':memory:')
   const raw = repo.raw
   const admin = await repo.createLocalUser({ handle: 'admin', displayName: 'Admin' })
@@ -188,7 +188,7 @@ test('block moves every member — overridden included — to blocked; a later u
     sourceId: instanceId, action: 'unblock', category: 'operator_policy', note: null,
     commandId: 'c2', actorId: admin.id, actorKind: 'administrator',
   })
-  expect(governance(raw, memberA)).toBe('quarantined')
+  expect(governance(raw, memberA)).toBe('allowed')
   expect(governance(raw, memberOverridden)).toBe('quarantined')
 
   repo.close()

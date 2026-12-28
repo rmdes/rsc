@@ -251,13 +251,17 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
     return
   }
 
+  // The fetch checks the block list per hop, but a reused response never fetches and a
+  // running one is past its check. Matching nothing settles the checks normally.
+  const parsedItems = isTombstoned(tx, batchKey) ? [] : outcome.parsedItems
+
   const checks = tx.prepare(`SELECT id, logical_item_id, source_id FROM verification_checks_v2 WHERE batch_key = ? AND state IN ('pending', 'unverified')`).all(batchKey) as { id: string; logical_item_id: string; source_id: string }[]
   let anyVerified = false
   let originSourceId: string | null = null
   let originPublisherId: string | null = null
 
   for (const check of checks) {
-    const match = matchContainment(tx, check.logical_item_id, outcome.parsedItems)
+    const match = matchContainment(tx, check.logical_item_id, parsedItems)
     if (!match) {
       tx.prepare(`UPDATE verification_checks_v2 SET state = 'unverified', resolved_at = ? WHERE id = ?`).run(now, check.id)
       continue

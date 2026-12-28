@@ -150,6 +150,15 @@ export class SqlitePeople {
     return this.raw.prepare(`DELETE FROM bans WHERE kind = ? AND value = ?`).run(kind, value).changes > 0
   }
 
+  recentPosts(userId: string): { count: number; posts: { id: string; content: string; createdAt: string }[] } {
+    return {
+      count: this.raw.prepare(`SELECT count(*) FROM posts WHERE author_id = ? AND source = 'local'`).pluck().get(userId) as number,
+      posts: this.raw.prepare(
+        `SELECT id, substr(content, 1, 500) AS content, published_at AS createdAt FROM posts WHERE author_id = ? AND source = 'local' ORDER BY published_at DESC, id DESC LIMIT 20`,
+      ).all(userId) as { id: string; content: string; createdAt: string }[],
+    }
+  }
+
   // null for a guest, who has only a placeholder address.
   emailOfPerson(userId: string): string | null {
     return (this.raw.prepare(`SELECT au.email FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous IS NOT 1`).pluck().get(userId) as string | undefined) ?? null

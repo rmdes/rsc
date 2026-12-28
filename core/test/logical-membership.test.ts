@@ -122,9 +122,9 @@ test('approvedInstanceFor returns null when the only candidate is pending or has
 
 // ---- memberRowsPage / memberCounts — F2's approved-federation gate -----------
 
-test('memberRowsPage and memberCounts return empty for an instance with NO approved federation relationship', async () => {
+test('memberRowsPage and memberCounts return empty for a source that is not an instance', async () => {
   const { raw } = await fresh()
-  seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'admin_federation' })
+  seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'user_subscription' })
   seedSource(raw, { id: 'm1', url: 'https://rss.chat/users/a.xml' })
   const instance = { id: 'inst', canonical_url: 'https://rss.chat/hub.xml' }
   expect(memberRowsPage(raw, instance, undefined, 10)).toEqual({ rows: [], nextCursor: null })

@@ -485,10 +485,10 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     const args = pageArgs(c)
     if (args instanceof Response) return args
     const filter = c.req.query('filter')
-    if (filter !== undefined && filter !== 'governance' && filter !== 'orphan') return c.json({ error: 'filter invalid' }, 400)
+    if (filter !== undefined && filter !== 'instance' && filter !== 'feed' && filter !== 'governance' && filter !== 'orphan') return c.json({ error: 'filter invalid' }, 400)
     const q = c.req.query('q')
     if (q !== undefined && q.length > 256) return c.json({ error: 'q invalid' }, 400)
-    return c.json(await v2repo.listSourceSummaries(args.cursor, args.limit, filter as 'governance' | 'orphan' | undefined, q))
+    return c.json(await v2repo.listSourceSummaries(args.cursor, args.limit, filter, q))
   })
 
   app.get('/admin/sources/:id', async (c) => {
@@ -533,6 +533,20 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // Task 5 (instance-governed-members): same empty-not-404 posture as the two
   // siblings above — a non-instance id (no approved federation relationship)
   // is Task 2's F2 gate, applied inside listSourceMembers/sourceMemberCounts.
+  // Before the /admin/sources/:id/:action catch-all below, like /reap above.
+  app.post('/admin/sources/:id/delete', jsonWrite, async (c) => {
+    const body = await readJsonBody(c)
+    if (!body || !isString(body.commandId, 1, 200) || typeof body.block !== 'boolean') return c.json({ error: 'body invalid' }, 400)
+    const id = c.req.param('id') ?? ''
+    const actorId = c.get('coreUser').id
+    const command = { actorScope: 'administrator' as const, actorId, commandId: body.commandId, requestFingerprint: fingerprintRequest(['delete', id, actorId, String(body.block)]) }
+    const result = await v2repo.deleteSource({ command, sourceId: id, block: body.block, now: new Date().toISOString() })
+    if (result.kind === 'deleted') return c.json(result)
+    if (result.kind === 'unknown') return c.json({ error: 'unknown source' }, 404)
+    if (result.kind === 'conflict') return c.json(IDEMPOTENCY_CONFLICT, 409)
+    return c.json({ error: 'This author’s posts arrive with their instance. Delete or block the instance instead.' }, 409)
+  })
+
   app.get('/admin/sources/:id/members', async (c) => {
     const args = pageArgs(c)
     if (args instanceof Response) return args

@@ -73,7 +73,7 @@ test('listSourceSummaries paginates stably across equal timestamps and SourceSum
   expect(first.nextCursor).not.toBeNull()
   // 'push' joined the DTO in V4 Task 1 (all-null until a lease exists);
   // 'retention'/'addedBy' joined in the admin-governance-visibility Task 1.
-  expect(Object.keys(first.items[0]).sort()).toEqual(['addedBy', 'federationStatus', 'push', 'retention', 'source', 'subscriptionCounts'])
+  expect(Object.keys(first.items[0]).sort()).toEqual(['addedBy', 'federationStatus', 'group', 'lastFetchedAt', 'name', 'push', 'retention', 'source', 'status', 'subscriptionCounts'])
   expect(first.items[0].push).toEqual({ mode: null, state: null, endpointFingerprint: null })
   expect(first.items[0].retention).toBeNull()
   expect(first.items[0].addedBy).toEqual([])

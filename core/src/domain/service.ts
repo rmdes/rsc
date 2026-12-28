@@ -45,10 +45,15 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
 
   // The one way a local account goes away: core rows and login in one transaction, so
   // a crash cannot leave a working login behind.
-  function destroyAccount(user: { id: string; authUserId: string | null }): void {
+  // `feeds` also deletes the other feeds they added, listed first because their
+  // subscriptions go with the account.
+  function destroyAccount(user: { id: string; authUserId: string | null }, opts: { feeds?: boolean } = {}): void {
     repo.people.write(() => {
-      logical.deleteLocalAccount({ accountId: user.id, actorId: user.id, now: new Date().toISOString() })
+      const now = new Date().toISOString()
+      const others = opts.feeds ? repo.sources.accountFeeds(user.id).others.map((f) => f.id) : []
+      logical.deleteLocalAccount({ accountId: user.id, actorId: user.id, now })
       if (user.authUserId) repo.deleteAuthRows(user.authUserId)
+      repo.sources.removeSources(others, user.id, now)
     })
   }
 
@@ -67,7 +72,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
         return { removedSignUps: unverified.length, stillActive: matches.filter((m) => m.verified).map((m) => m.label) }
       })
     },
-    async banPerson(userId: string, wholeDomain: boolean): Promise<{ removedSignUps: number; stillActive: string[] } | { error: 'unknown' | 'remote' }> {
+    async banPerson(userId: string, wholeDomain: boolean, opts: { feeds?: boolean } = {}): Promise<{ removedSignUps: number; stillActive: string[] } | { error: 'unknown' | 'remote' }> {
       const user = await repo.getUser(userId)
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
@@ -75,7 +80,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const domain = email && wholeDomain ? bannableDomain(email) : null
       const wasPublic = repo.people.isVisible(user.id)
       const result = repo.people.write(() => {
-        destroyAccount(user)
+        destroyAccount(user, opts)
         const r = email ? service.addBan('email', normalizeEmail(email)) : { removedSignUps: 0, stillActive: [] }
         if (!domain) return r
         const d = service.addBan('domain', domain)
@@ -205,7 +210,18 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return repo.listFollowing(userId)
     },
     instanceStats(v2: boolean) { return repo.instanceStats(v2) },
-    listUsers(cursor: Cursor | undefined, limit: number) { return repo.listUsers(cursor, limit) },
+    listUsers(cursor: Cursor | undefined, limit: number, opts?: { people?: boolean; q?: string }) { return repo.listUsers(cursor, limit, opts) },
+    // Everything the admin Users page shows about one person.
+    personDetail(id: string) {
+      const person = repo.listUsers(undefined, 1, { people: true, id }).items[0]
+      if (!person) return undefined
+      const feeds = repo.sources.accountFeeds(id)
+      const { count, posts } = repo.people.recentPosts(id)
+      return {
+        person, email: repo.people.emailOfPerson(id), postCount: count, posts, held: repo.people.listHeld(id),
+        feedsGone: feeds.gone.length, otherFeeds: feeds.others,
+      }
+    },
     async removeRemoteFeed(handle: string): Promise<{ ok: true } | { error: 'unknown' | 'local' }> {
       const user = await repo.getUserByHandle(normalizeHandle(handle))
       if (!user) return { error: 'unknown' }
@@ -213,20 +229,20 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       repo.deleteUserCascade(user.id)
       return { ok: true }
     },
-    async deleteLocalAccount(handle: string): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
+    async deleteLocalAccount(handle: string, opts: { feeds?: boolean } = {}): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
       const user = await repo.getUserByHandle(normalizeHandle(handle))
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
       // v2-on: terminal deletion of every post under ONE reset barrier (spec §2.6).
       const wasPublic = repo.people.isVisible(user.id)
-      destroyAccount(user)
+      destroyAccount(user, opts)
       // Peers drop the account's posts too. Never-public people: a ping would hand out their handle.
       if (wasPublic) bus.emitNewPost({ authorId: user.id, handle: user.handle })
       return { ok: true }
     },
-    async deletePerson(userId: string): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
+    async deletePerson(userId: string, opts: { feeds?: boolean } = {}): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
       const user = await repo.getUser(userId)
-      return user ? service.deleteLocalAccount(user.handle) : { error: 'unknown' }
+      return user ? service.deleteLocalAccount(user.handle, opts) : { error: 'unknown' }
     },
     async approvePerson(input: Omit<ApproveInput, 'now' | 'publicUrl'>): Promise<ApproveResult> {
       const result = repo.people.approve({ ...input, now: new Date().toISOString(), publicUrl })

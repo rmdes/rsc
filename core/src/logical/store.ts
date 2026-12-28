@@ -605,7 +605,16 @@ export function createLogicalStore(db: DatabaseContext) {
         const page = rows.slice(0, lim)
         const last = page[page.length - 1]
         const nextCursor = rows.length > lim && last ? encodeCursor(1, [last.timeline_sort_at, last.id]) : null
-        const items: AdminSourceItemRow[] = page.map((r) => ({ logicalItemId: r.id, state: adminItemState(tx, r), timelineSortAt: r.timeline_sort_at, hiddenAt: r.hidden_at }))
+        // From this source's own stored version, not the projection: the admin has to see
+        // what a blocked or quarantined source says before judging it.
+        const material = tx.prepare(
+          `SELECT v.canonical_material FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN observation_versions_v2 v ON v.delivery_id = d.id
+           WHERE ik.kind = 'delivery' AND ik.logical_item_id = ? AND d.source_id = ? ORDER BY v.last_seen_at DESC LIMIT 1`).pluck()
+        const items: AdminSourceItemRow[] = page.map((r) => {
+          const stored = material.get(r.id, sourceId) as Buffer | undefined
+          const m = (stored ? JSON.parse(stored.toString('utf8')) : {}) as { title?: string | null; content?: string | null }
+          return { logicalItemId: r.id, state: adminItemState(tx, r), timelineSortAt: r.timeline_sort_at, hiddenAt: r.hidden_at, title: m.title ?? null, excerpt: (m.content ?? '').slice(0, 500) }
+        })
         // TRUE conflict count across ALL the source's items (not just this page) —
         // Task 9's source-detail page reads it (AdminSourceAcquisitionSummary never
         // shipped; see the dated plan note).
@@ -705,6 +714,8 @@ export function createLogicalStore(db: DatabaseContext) {
       const success = outcome === 'parsed' || outcome === 'completed_truncated' || outcome === 'not_modified' || outcome === 'redirect_conflict'
       const opFailure = outcome === 'operational_failure'
       db.write((tx) => {
+        // Deleted while its fetch was running: there is nothing left to record against.
+        if (!tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE id = ?`).get(sourceId)) return
         const existing = tx.prepare(`SELECT source_id FROM source_health_v2 WHERE source_id = ?`).get(sourceId)
         if (!existing) {
           tx.prepare(`INSERT INTO source_health_v2 (source_id, last_poll_at, last_success_at, last_failure_at, consecutive_failures) VALUES (?, ?, ?, ?, ?)`)
