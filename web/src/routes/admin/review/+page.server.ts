@@ -19,6 +19,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // core's one database lock anyway, and results keep their order.
 async function each(event: RequestEvent, act: (f: typeof fetch, p: SeenPerson, form: FormData) => Promise<string>) {
 	const form = await event.request.formData()
+	// Enter on a tick box arrives without a verb (EnterGuard.svelte).
+	if (!form.get('verb')) return fail(400, { error: 'Nothing was done. Press one of the buttons to choose.' })
 	const f = fetcher(event)
 	const results: { name: string; ok: boolean; message: string }[] = []
 	for (const raw of form.getAll('person')) {

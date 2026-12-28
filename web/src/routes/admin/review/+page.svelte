@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import EnterGuard from '$lib/EnterGuard.svelte'
 	import RelativeTime from '$lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
@@ -53,19 +54,20 @@
 				{/each}
 				<form method="POST" action="?/approve{here}" class="row" use:enhance>
 					<input type="hidden" name="person" value={seen(e)} />
-					<button type="submit" aria-label="Approve @{e.handle}">Approve</button>
+					<button type="submit" name="verb" value="go" aria-label="Approve @{e.handle}">Approve</button>
 				</form>
 				<form method="POST" action="?/remove{here}" class="row unfollow-form" use:enhance>
 					<input type="hidden" name="person" value={seen(e)} />
 					<details class="confirm-gate">
 						<summary><span class="action-name">Delete</span></summary>
 						<p class="consequence">Delete @{e.handle} and their posts? This can't be undone.</p>
-						<button type="submit" aria-label="Confirm delete @{e.handle}">Confirm delete</button>
+						<button type="submit" name="verb" value="go" aria-label="Confirm delete @{e.handle}">Confirm delete</button>
 					</details>
 				</form>
 				{#if !e.isGuest}
 					<!-- Its own form: Enter on the checkbox presses the form's first button. -->
 					<form method="POST" action="?/ban{here}" class="row unfollow-form" use:enhance>
+						<EnterGuard />
 						<input type="hidden" name="person" value={seen(e)} />
 						<details class="confirm-gate">
 							<summary><span class="action-name">Delete and ban</span></summary>
@@ -73,7 +75,7 @@
 							{#if e.banDomain}
 								<label class="domain"><input type="checkbox" name="domain" value="1" /> Also block everyone at {e.banDomain}</label>
 							{/if}
-							<button type="submit" aria-label="Confirm delete and ban @{e.handle}">Confirm delete and ban</button>
+							<button type="submit" name="verb" value="go" aria-label="Confirm delete and ban @{e.handle}">Confirm delete and ban</button>
 						</details>
 					</form>
 				{/if}
@@ -82,19 +84,20 @@
 	</ul>
 
 	<form id="bulk" method="POST" action="?/approve{here}" class="bulk-bar" use:enhance>
-		<button type="submit">Approve selected</button>
+		<EnterGuard />
+		<button type="submit" name="verb" value="go">Approve selected</button>
 		<details class="confirm-gate">
 			<summary><span class="action-name">Delete selected</span></summary>
 			<p class="consequence">Delete the selected people and their posts? This can't be undone.</p>
-			<button type="submit" formaction="?/remove{here}">Confirm delete selected</button>
-			<button type="submit" formaction="?/ban{here}">Delete and ban selected</button>
+			<button type="submit" name="verb" value="go" formaction="?/remove{here}">Confirm delete selected</button>
+			<button type="submit" name="verb" value="go" formaction="?/ban{here}">Delete and ban selected</button>
 		</details>
 	</form>
 	<form method="POST" action="?/clearGuests{here}" class="bulk-bar" use:enhance>
 		<details class="confirm-gate">
 			<summary><span class="action-name">Delete all waiting guests</span></summary>
 			<p class="consequence">Delete every guest who is waiting, on all pages, with their posts? This can't be undone.</p>
-			<button type="submit">Confirm delete all waiting guests</button>
+			<button type="submit" name="verb" value="go">Confirm delete all waiting guests</button>
 		</details>
 	</form>
 	{#if data.nextCursor}<p><a href="?cursor={encodeURIComponent(data.nextCursor)}{data.who ? '&who=registered' : ''}">Next page</a></p>{/if}

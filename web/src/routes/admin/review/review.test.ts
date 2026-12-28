@@ -8,7 +8,7 @@ const { default: Page } = await import('./+page.svelte')
 const entry = { id: 'u1', handle: 'new', displayName: 'New Person', email: 'n@x.test', isGuest: false, banDomain: 'x.test', createdAt: '2026-12-28T00:00:00.000Z',
   posts: [{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }
 const event = (fields: [string, string][], fetch: ReturnType<typeof vi.fn>) => ({
-  request: new Request('http://x/admin/review', { method: 'POST', body: new URLSearchParams(fields) }),
+  request: new Request('http://x/admin/review', { method: 'POST', body: new URLSearchParams([['verb', 'go'], ...fields]) }),
   fetch, url: new URL('http://x/admin/review'), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
 })
 
@@ -43,7 +43,7 @@ test('"Delete and ban" is its own form, with the domain box; the delete form has
   expect(ban).toContain('class="confirm-gate')
   expect(ban).toContain('name="domain"')
   expect(ban).toContain('name="person"')
-  expect(ban.match(/<button/g)).toHaveLength(1)
+  expect(ban.match(/<button[^>]*value="go"/g)).toHaveLength(1)
 })
 
 test('approve sends exactly what was shown; each person succeeds or fails alone', async () => {
@@ -57,4 +57,16 @@ test('approve sends exactly what was shown; each person succeeds or fails alone'
     { name: '@u1', ok: true, message: 'approved, 1 post published, 2 replies dropped because the post they answer is gone' },
     { name: '@u2', ok: false, message: 'This person changed their name or posted again. Look again before approving.' }
   ] })
+})
+
+test('Enter on a tick box approves, deletes and bans nobody', async () => {
+  const { body } = render(Page, { props: { data: { items: [entry], total: 1, nextCursor: null, who: '', cursor: undefined }, form: null } } as never)
+  for (const form of [body.slice(body.indexOf('id="bulk"')), formOf(body, 'ban')]) expect(form.match(/<button[^>]*>/)![0]).toMatch(/^(?!.*disabled).*value=""/)
+  for (const action of [actions.approve, actions.remove, actions.ban]) {
+    const fetch = vi.fn()
+    const e = event([], fetch)
+    e.request = new Request('http://x/admin/review', { method: 'POST', body: new URLSearchParams([['person', '{"id":"u1"}'], ['verb', '']]) })
+    expect(await action(e as never)).toMatchObject({ status: 400 })
+    expect(fetch).not.toHaveBeenCalled()
+  }
 })

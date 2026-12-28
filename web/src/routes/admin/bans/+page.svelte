@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import EnterGuard from '$lib/EnterGuard.svelte'
 	import RelativeTime from '$lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
@@ -22,9 +23,7 @@
 {#if f?.lifted}<p class="notice confirm" role="status">Lifted the ban on {f.lifted}.</p>{/if}
 
 <form method="POST" action="?/add" class="auth-form" use:enhance>
-	<!-- Enter presses a form's first submit button, even one inside a closed gate.
-	     A disabled first button makes Enter do nothing, so the gate cannot be skipped. -->
-	<button type="submit" disabled hidden></button>
+	<EnterGuard />
 	<div class="field">
 		<label for="ban-value">Email address or domain</label>
 		<input id="ban-value" name="value" placeholder="name@example.com or example.com" maxlength="320" required />
@@ -35,7 +34,7 @@
 		<details class="confirm-gate">
 			<summary><span class="action-name">Ban</span></summary>
 			<p class="consequence">Check the spelling: a wrong domain keeps out everyone who uses it, and deleted sign-ups don't come back.</p>
-			<button type="submit">Confirm ban</button>
+			<button type="submit" name="verb" value="ban">Confirm ban</button>
 		</details>
 	{/key}
 </form>

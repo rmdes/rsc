@@ -22,13 +22,13 @@ test.each([
 	['@b.test', 'domain']
 ])('add: %s is sent as a ban on the %s', async (value, kind) => {
 	const fetch = vi.fn(async () => new Response(JSON.stringify({ removedSignUps: 2, stillActive: ['@eve'] })))
-	expect(await actions.add(event({ value }, fetch) as never)).toEqual({ added: value, removedSignUps: 2, stillActive: ['@eve'] })
+	expect(await actions.add(event({ value, verb: 'ban' }, fetch) as never)).toEqual({ added: value, removedSignUps: 2, stillActive: ['@eve'] })
 	expect(sent(fetch)).toEqual({ path: '/admin/bans', method: 'POST', body: { kind, value } })
 })
 
 test('a refusal from core reaches the page as a 400 with its text', async () => {
 	const fetch = vi.fn(async () => new Response(JSON.stringify({ error: 'an admin cannot be banned' }), { status: 409 }))
-	expect(await actions.add(event({ value: 'boss@x.test' }, fetch) as never)).toMatchObject({ status: 400, data: { error: 'an admin cannot be banned' } })
+	expect(await actions.add(event({ value: 'boss@x.test', verb: 'ban' }, fetch) as never)).toMatchObject({ status: 400, data: { error: 'an admin cannot be banned' } })
 	expect(await actions.lift(event({ kind: 'email', value: 'boss@x.test' }, fetch) as never)).toMatchObject({ status: 400, data: { error: 'an admin cannot be banned' } })
 })
 
@@ -38,11 +38,14 @@ test('lift sends the ban exactly as listed', async () => {
 	expect(sent(fetch)).toEqual({ path: '/admin/bans', method: 'DELETE', body: { kind: 'domain', value: 'b.test' } })
 })
 
-test('adding a ban says it deletes unverified sign-ups, and takes a second step even when Enter is pressed', () => {
+test('adding a ban says it deletes unverified sign-ups, and takes a second step even when Enter is pressed', async () => {
 	const { body } = render(Page, { props: { data: { bans: [] }, form: null } } as never)
 	expect(body).toContain('Matching sign-ups that were never verified are deleted.')
 	const form = body.slice(body.indexOf('action="?/add"'), body.indexOf('</form>'))
 	expect(form.slice(form.indexOf('class="confirm-gate'))).toContain('Confirm ban')
-	// Enter presses the first submit button, open gate or not; a disabled one makes it do nothing.
-	expect(form.match(/<button[^>]*>/)![0]).toMatch(/type="submit".*disabled/)
+	// Browsers answer Enter with the first button that is not disabled, open gate or not.
+	expect(form.match(/<button[^>]*>/)![0]).toMatch(/^(?!.*disabled).*value=""/)
+	const fetch = vi.fn()
+	expect(await actions.add(event({ value: 'b.test', verb: '' }, fetch) as never)).toMatchObject({ status: 400 })
+	expect(fetch).not.toHaveBeenCalled()
 })

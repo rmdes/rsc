@@ -9,7 +9,10 @@ export const load: PageServerLoad = async (event) => ({ bans: await getBans(fetc
 
 export const actions = {
 	add: async (event) => {
-		const value = String((await event.request.formData()).get('value') ?? '').trim()
+		const form = await event.request.formData()
+		// Enter in the address field arrives without a verb (EnterGuard.svelte).
+		if (form.get('verb') !== 'ban') return fail(400, { error: 'Nothing was done. Open “Ban” and confirm.' })
+		const value = String(form.get('value') ?? '').trim()
 		// "@example.com" and "example.com" are domains; anything before an @ is an address.
 		const kind = value.lastIndexOf('@') > 0 ? 'email' : 'domain'
 		try {
