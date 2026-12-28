@@ -59,6 +59,14 @@
 				const bindToCaret = carta.bindToCaret.bind(carta)
 				carta.bindToCaret = (element: HTMLElement) =>
 					bindToCaret(element, element.closest('dialog') ?? document.body)
+				// Carta's preview renders 300 ms after the last change, then writes into its
+				// element unchecked (still so in 4.11.6): posting or closing the dialog
+				// within that time threw. Once we are gone, the render never settles.
+				const render = carta.render.bind(carta)
+				carta.render = async (markdown: string) => {
+					const html = await render(markdown)
+					return cancelled ? new Promise<string>(() => {}) : html
+				}
 				editor = { MarkdownEditor: cartaMod.MarkdownEditor as unknown as Component, carta }
 			})
 			.catch(() => {})
