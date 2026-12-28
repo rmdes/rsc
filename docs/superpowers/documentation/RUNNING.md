@@ -255,9 +255,10 @@ start using the app:
   *rate* is capped separately, see below).
 - **New people wait for approval.** Posts and replies from a new account or guest
   are visible only to their author until an admin approves the person, once, under
-  Admin → Review. Someone who is waiting cannot add feeds or create API keys, and
-  their handle answers like an unknown one. Approval carries over when a guest
-  registers. If mail is configured, the addresses in `RSC_ADMIN_EMAIL` get at most one
+  Admin → Review. Someone who is waiting can have 10 posts waiting, of at most
+  10,000 characters each, shown to them and to admins as plain text. They cannot add
+  feeds or create API keys, and their handle answers like an unknown one. Approval
+  carries over when a guest registers. If mail is configured, the addresses in `RSC_ADMIN_EMAIL` get at most one
   mail a day while anyone is waiting. "Delete and ban" (Review and Users) also stops
   the address and its variants from registering again; Admin → Bans lists bans, adds an
   address or a whole domain, and lifts them. "New people need approval" under Admin →

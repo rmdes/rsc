@@ -89,7 +89,8 @@ actually threads and interops with (detected from feeds that carry
 **Accounts.** Browse and post as an anonymous guest first (you get a
 `@guest-xxxxx` handle on first write); upgrade to a permanent email + password
 account with hard email verification; or sign in passwordlessly with a
-magic link. Password reset included. Sessions and identity are handled by
+magic link. Posts from a new guest or account are visible only to their author
+until an admin approves the person, once. Password reset included. Sessions and identity are handled by
 [better-auth](https://www.better-auth.com/).
 
 **Self-hosting.** A one-command Docker dev stack, and a production stack that
@@ -195,7 +196,9 @@ Standards-forward, few dependencies, no framework lock-in:
 ## MCP server
 
 Point a Claude session at your RSC account: read your timeline, follow a
-conversation, and post or reply — over the Model Context Protocol.
+conversation, and post or reply — over the Model Context Protocol. An account
+needs an admin's approval before it can create the key this uses; posts sent while
+an account is waiting are held for review.
 
 Run `npm install` at the repo root first — `mcp/src/stdio.ts` resolves
 `@modelcontextprotocol/server` from the hoisted root `node_modules`, and a

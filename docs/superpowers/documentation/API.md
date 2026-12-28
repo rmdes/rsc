@@ -20,8 +20,9 @@ personal timeline). If a feed reader can do the job, use a feed.
 
 **Settings → More → API keys**, or go straight to `/settings/api-keys`.
 
-Keys are self-serve and available to registered accounts only — a guest
-session can't mint one. When you create a key you tick the permissions it
+Keys are self-serve and available to registered accounts that an admin has
+approved — a guest session, or an account still waiting for approval, can't mint
+one. When you create a key you tick the permissions it
 carries; a key can only do what its permissions allow, and the permission set
 is fixed at creation.
 
@@ -184,7 +185,8 @@ curl -X POST https://rsc.example.org/api/v1/me/posts \
 Returns `201` with the created post.
 
 `202 {"held": true}` instead of `201`: the account is not approved yet; the post waits
-for an admin, and there is no post id until then. `409`: 10 posts are already waiting.
+for an admin, and there is no post id until then. While the account waits, a post can
+have at most 10,000 characters (`400` above that), and an 11th waiting post gets `409`.
 
 **Edit** — send the new `content`. Editing to the identical text is a no-op
 that returns `200` without creating a revision. Editing is only possible on

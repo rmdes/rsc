@@ -1,6 +1,6 @@
 # Approval, bans and reserved names — design
 
-**Status:** rev 3, approved 2026-12-28 (three wording fixes from planning since) · **Date:** 2026-12-28
+**Status:** rev 4, implemented on feat/spam-limits · **Date:** 2026-12-28
 **Builds on:** `2026-12-28-spam-limits-design.md` (branch `feat/spam-limits`),
 `2026-12-28-deleted-means-deleted-design.md`
 
@@ -56,6 +56,7 @@ instance works.
 |---|---|
 | Post or reply (web, API key, MCP) | Stored in `held_posts`; core answers `202 { held: true }`. |
 | An 11th waiting post | `409`, "You already have 10 posts waiting for review." |
+| A waiting post over 10,000 characters | `400`, "Until your account is approved, a post can have at most 10,000 characters." Approved people keep 100,000. |
 | See and delete their own waiting posts | `GET /me/held-posts`, `DELETE /me/held-posts/:id` |
 | Edit a waiting post | Not offered. |
 | Change name or handle, follow people | Allowed. |
@@ -90,8 +91,13 @@ session with that request. Without this, every newcomer's home page shows an err
 
 Lists anyone with a waiting post, whatever the setting, plus registered people who
 are waiting without one. Oldest first, paged like the Users page. Each entry shows
-name, handle, email or "guest", join date and the waiting posts, rendered through the
-existing sanitizer. A reply shows a link to what it answers.
+name, handle, email or "guest", join date and the waiting posts. A reply shows a link to
+what it answers.
+
+Waiting posts are shown as plain text, here and on their author's home page, for three
+reasons. Cost: markdown is rendered inside the request, and 96 KB of table rows took
+25 seconds, during which the web server answered nobody. Links: the admin sees where a
+link really goes. Images: nothing loads from a stranger's server.
 
 A guest who logs in to an existing account leaves the guest identity behind; the next
 hourly sweep deletes it. Until then it has no auth user: it is not listed, and Approve
@@ -177,9 +183,6 @@ always sends both fields, and a current holder must still be able to change the 
 one. The admin exemption applies on the web route; the API-key route does not know
 who is an admin, so there reserved words are refused to everyone.
 
-Not covered: look-alike letters from other alphabets, and `adm1n`. Review shows the
-name before approval; afterwards this is a known gap.
-
 ## 8. Other limits
 
 Per person, shared by web and API key: 5 renames an hour, 60 follows an hour. Same
@@ -227,6 +230,19 @@ free to create, so all guests together also share 60 of each an hour, like
    they return, they wait for approval like anyone new. The kavel account is left, with
    no posts, so it will be waiting.)
 3. Approve the genuine registered people who have never posted.
+4. An admin who only uses an API key opens the site once. Admins are approved when they
+   sign in; until then their posts wait like anyone's.
+
+## Known limits
+
+- A waiting person's follow still counts in the public follower number of whoever they
+  follow.
+- A waiting person's own feed answers `404`. A peer that polls only that feed therefore
+  keeps its copy of posts deleted just before the upgrade.
+- The review mail comes up to an hour late, and the first check is an hour after a
+  restart.
+- Reserved names do not cover look-alike letters from other alphabets, or `adm1n`.
+  Review shows the name before approval; a later rename is not reviewed.
 
 ## Left out
 
