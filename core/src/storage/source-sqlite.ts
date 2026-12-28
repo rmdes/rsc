@@ -2,8 +2,8 @@ import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
 import type { User, PushProtocol } from '../domain/types.ts'
 import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
-import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, ReapCommandResult } from '../domain/source-repository.ts'
-import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, reapSource as reapSourceFn, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
+import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes } from '../domain/source-repository.ts'
+import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, memberCounts, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceGroup } from '../logical/membership.ts'
@@ -763,31 +763,6 @@ export class SqliteSourceRepository implements SourceRepository {
       journalPolicyReset(raw, input.now)
       storeCommand(raw, input.command, result, input.now)
       return result
-    }).immediate()
-  }
-
-  // Task 2 (admin-governance-visibility): the operator override of
-  // reapSourceIfOrphaned. Same ledger-backed BEGIN IMMEDIATE shape as every
-  // other command here; the guard chain itself lives in reapSource (shared
-  // domain function) — this method only wraps it with the command ledger and
-  // the unknown-source 404 case.
-  async reapSource(input: { command: CommandEnvelope; sourceId: string; force: boolean; now: string }): Promise<ReapCommandResult> {
-    const raw = this.raw
-    return raw.transaction(() => {
-      const check = checkCommand<ReapCommandResult>(raw, input.command)
-      if (check.kind === 'replay') return check.result
-      if (check.kind === 'conflict') return { kind: 'conflict' as const }
-      if (!raw.prepare(`SELECT 1 FROM remote_sources_v2 WHERE id = ?`).get(input.sourceId)) {
-        const result = { kind: 'unknown' as const }
-        storeCommand(raw, input.command, result, input.now)
-        return result
-      }
-      const outcome = reapSourceFn(raw, input.sourceId, { force: input.force }, input.now)
-      // Only a 'reaped' outcome is ledgered — like every sibling admin command,
-      // a refusal writes nothing so a retry with the same commandId
-      // re-evaluates against live state instead of replaying a stale refusal.
-      if (outcome.kind === 'reaped') storeCommand(raw, input.command, outcome, input.now)
-      return outcome
     }).immediate()
   }
 

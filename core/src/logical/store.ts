@@ -32,8 +32,8 @@ import type { ItemAuditRow } from './moderation.ts'
 import type { ModerationCommandInput, ItemModerationResult } from './types.ts'
 import { claimFanout, processFanoutBatch } from './fanout.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
-import { purgeSource, isTombstoned, unblockTombstone } from './tombstones.ts'
-import type { PurgeCommandInput, PurgeResult, UnblockCommandInput, UnblockResult } from './tombstones.ts'
+import { isTombstoned, unblockTombstone } from './tombstones.ts'
+import type { UnblockCommandInput, UnblockResult } from './tombstones.ts'
 import { deriveRoot as adminDeriveRoot } from './roots.ts'
 
 // Bounded transactional reads/writes over the logical-v2 schema (plan File map,
@@ -538,15 +538,7 @@ export function createLogicalStore(db: DatabaseContext) {
     },
 
     // --- purge + tombstones (Task 6, spec §5) -----------------------------
-    // purgeSource is ONE ledger-backed BEGIN IMMEDIATE write: the tombstone +
-    // alias copy, the FK-ordered evidence deletion, per-item reselect/delete/
-    // tombstone, and exactly one journal reset commit atomically.
-    // tombstones.ts removeSourceEvidence is the shared step-4 helper (Task 7's
-    // cleanup calls it directly inside its own write);
     // isTombstoned is the resolution guard (Task 7's first caller).
-    purgeSource(input: PurgeCommandInput): PurgeResult {
-      return db.write((tx) => purgeSource(tx, input))
-    },
     isTombstoned(url: string): boolean {
       return db.read((tx) => isTombstoned(tx, url))
     },

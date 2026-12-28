@@ -1,5 +1,4 @@
 import { test, expect } from 'vitest'
-import { createHash } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
@@ -10,8 +9,8 @@ import {
   PURGE_INVENTORY, PURGE_ROOT_TABLES, removeSourceEvidence, writePurgeTombstone, deleteObservationVersions,
 } from '../src/logical/tombstones.ts'
 import { resolveInitialParent } from '../src/logical/threading.ts'
+import { purge } from './purge-helper.ts'
 import { projectItem } from '../src/logical/projector.ts'
-import type { CommandEnvelope, AuditCategory } from '../src/domain/types.ts'
 import type { LookupFn } from '../src/domain/push-guard.ts'
 import type { ProjectionViewer } from '../src/logical/types.ts'
 
@@ -37,12 +36,6 @@ type Store = Awaited<ReturnType<typeof fresh>>['store']
 
 const count = (raw: Raw, table: string, where = '', ...args: unknown[]): number =>
   (raw.prepare(`SELECT COUNT(*) AS n FROM ${table} ${where}`).get(...args) as { n: number }).n
-const fp = (parts: unknown[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-const env = (commandId: string, requestFingerprint: string): CommandEnvelope =>
-  ({ actorScope: 'administrator', actorId: ADMIN, commandId, requestFingerprint })
-const purge = (store: Store, sourceId: string, commandId: string, category: AuditCategory = 'abuse') =>
-  store.purgeSource({ command: env(commandId, fp(['purge', sourceId, ADMIN, category])), sourceId, category, note: null, now: NOW })
-
 function seedSource(raw: Raw, id: string, url: string, governance = 'allowed', mode = 'single_publisher'): void {
   raw.prepare(
     `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
@@ -104,39 +97,13 @@ test('deleteObservationVersions removes a version and every FK-RESTRICT child', 
 
 // ---- command matrix ---------------------------------------------------------
 
-test('purge of an unknown source is unknown', async () => {
-  const { store } = await fresh()
-  expect(purge(store, 'nope', 'c1')).toEqual({ kind: 'unknown' })
-})
-
-test('purge of a non-blocked source is not_blocked', async () => {
-  const { raw, store } = await fresh()
-  seedSource(raw, 's1', 'https://a.test/f', 'allowed')
-  expect(purge(store, 's1', 'c1')).toEqual({ kind: 'not_blocked' })
-  seedSource(raw, 's2', 'https://b.test/f', 'quarantined')
-  expect(purge(store, 's2', 'c2')).toEqual({ kind: 'not_blocked' })
-})
-
-test('an identical purge retry replays the stored result; a varied fingerprint conflicts', async () => {
-  const { raw, store } = await fresh()
-  seedSource(raw, 's1', 'https://a.test/f', 'blocked')
-  const first = purge(store, 's1', 'c1', 'abuse')
-  expect(first.kind).toBe('purged')
-  expect(purge(store, 's1', 'c1', 'abuse')).toEqual(first) // identical replay
-  expect(purge(store, 's1', 'c1', 'spam')).toEqual({ kind: 'conflict' }) // changed category, reused id
-})
-
-// ---- the one atomic transaction ---------------------------------------------
-
 test('purging a blocked source writes the tombstone and deletes all its evidence and the source row', async () => {
   const { raw, db, store } = await fresh()
   const id = await makeItem(db, raw, store, 's1', 'https://a.test/f', 'https://a.test/p1')
   block(raw, 's1')
   const before = resetCount(raw)
 
-  const res = purge(store, 's1', 'c1')
-  expect(res.kind).toBe('purged')
-  const tid = (res as { tombstoneId: string }).tombstoneId
+  const tid = purge(raw, 's1')
   const tomb = raw.prepare(`SELECT canonical_url, action, category, actor_id FROM blocked_source_tombstones_v2 WHERE id = ?`).get(tid) as { canonical_url: string; action: string; category: string; actor_id: string }
   expect(tomb).toMatchObject({ canonical_url: 'https://a.test/f', action: 'purge', category: 'abuse', actor_id: ADMIN })
 
@@ -157,8 +124,7 @@ test('one tombstone alias is written per source_aliases_v2 row, copied before th
   raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, 's1', ?)`).run('https://a.test/alias-2', NOW)
   block(raw, 's1')
 
-  const res = purge(store, 's1', 'c1')
-  const tid = (res as { tombstoneId: string }).tombstoneId
+  const tid = purge(raw, 's1')
   const aliases = (raw.prepare(`SELECT url FROM tombstone_aliases_v2 WHERE tombstone_id = ? ORDER BY url`).all(tid) as { url: string }[]).map((r) => r.url)
   expect(aliases).toEqual(['https://a.test/alias-1', 'https://a.test/alias-2'])
   expect(count(raw, 'source_aliases_v2')).toBe(0) // cascaded away with the source row
@@ -193,7 +159,7 @@ test('an item still supported by another source reselects and stays visible', as
   expect(count(raw, 'logical_items_v2', 'WHERE origin = ?', 'remote')).toBe(1) // converged
   block(raw, 's1')
 
-  expect(purge(store, 's1', 'c1').kind).toBe('purged')
+  purge(raw, 's1')
   expect(count(raw, 'logical_items_v2', 'WHERE id = ?', id)).toBe(1) // survives
   const dto = db.read((tx) => projectItem(tx, id, ANON))
   expect(dto).toBeDefined() // still ordinarily visible via s2
@@ -210,7 +176,7 @@ test('an unsupported ancestor referenced by a surviving descendant becomes a str
   setParent(raw, reply, root)
   block(raw, 's1')
 
-  expect(purge(store, 's1', 'c1').kind).toBe('purged')
+  purge(raw, 's1')
   const rootRow = raw.prepare(`SELECT structural_tombstone, selected_delivery_id, selected_publisher_id, parent_logical_item_id, timeline_sort_at FROM logical_items_v2 WHERE id = ?`).get(root) as { structural_tombstone: number; selected_delivery_id: string | null; selected_publisher_id: string | null; parent_logical_item_id: string | null; timeline_sort_at: string }
   expect(rootRow.structural_tombstone).toBe(1)
   expect(rootRow.selected_delivery_id).toBeNull()
@@ -236,7 +202,7 @@ test('a structural tombstone is not a valid reply/adoption target', async () => 
   const reply = await makeItem(db, raw, store, 's2', 'https://b.test/f', 'https://b.test/reply')
   setParent(raw, reply, root)
   block(raw, 's1')
-  purge(store, 's1', 'c1')
+  purge(raw, 's1')
   // the tombstone kept its /root permalink? no — identity keys are stripped, so
   // resolving that permalink finds no owner (never adopts the tombstone).
   const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'o', reference: { kind: 'permalink', key: 'https://a.test/root', scope: null, raw: 'x' }, logicalItemId: reply }))
@@ -253,7 +219,7 @@ test('purge sweeps a structural-tombstone ancestor whose last descendant it also
   const reply = itemByLink(raw, 'https://a.test/reply')
   setParent(raw, reply, root)
   block(raw, 's1')
-  purge(store, 's1', 'c1')
+  purge(raw, 's1')
   // reply (leaf, unsupported) deleted; root (its only child gone) swept — both gone
   expect(count(raw, 'logical_items_v2')).toBe(0)
   expect(count(raw, 'logical_items_v2', `WHERE structural_tombstone = 1`)).toBe(0)
@@ -266,7 +232,7 @@ test('purge sweeps a pre-existing structural tombstone orphaned by the deletion'
   const child = await makeItem(db, raw, store, 's1', 'https://a.test/f', 'https://a.test/c')
   setParent(raw, child, 'T')
   block(raw, 's1')
-  purge(store, 's1', 'c1')
+  purge(raw, 's1')
   expect(count(raw, 'logical_items_v2', 'WHERE id = ?', 'T')).toBe(0) // swept
   expect(count(raw, 'logical_items_v2', 'WHERE id = ?', child)).toBe(0)
 })
@@ -289,7 +255,7 @@ test('a structural tombstone is swept but a deleted_local marker keeps its ancho
   // structural tombstone: purge a blocked source whose remote item has no descendant → deleted (swept, no lingering row)
   const rid = await makeItem(db, raw, store, 's1', 'https://a.test/f', 'https://a.test/r')
   block(raw, 's1')
-  purge(store, 's1', 'c1')
+  purge(raw, 's1')
   expect(count(raw, 'logical_items_v2', 'WHERE id = ?', rid)).toBe(0)
 })
 

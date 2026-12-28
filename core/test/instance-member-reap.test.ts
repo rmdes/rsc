@@ -33,17 +33,14 @@ function approveFederation(raw: Raw, sourceId: string): void {
   ).run(sourceId, NOW, NOW)
 }
 
-test('reapSource refuses an instance-governed member with no verified_origin claim, force still reaps, and revoking the instance restores ordinary reap', async () => {
+test('reapSource refuses an instance-governed member with no verified_origin claim', async () => {
   const { raw } = await fresh()
   seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'admin_federation' })
   approveFederation(raw, 'inst')
   seedSource(raw, { id: 'member', url: 'https://rss.chat/users/a.xml' }) // origin_verification, in prefix range, no claim
 
-  const refused = reapSource(raw, 'member', { force: false }, NOW)
+  const refused = reapSource(raw, 'member', NOW)
   expect(refused).toEqual({ kind: 'refused', reason: 'instance_member' })
-
-  const forced = reapSource(raw, 'member', { force: true }, NOW)
-  expect(forced).toEqual({ kind: 'reaped' })
 })
 
 test('revoking the instance (deleting its federation_relationships_v2 row) restores ordinary reap for the former member', async () => {
@@ -54,7 +51,7 @@ test('revoking the instance (deleting its federation_relationships_v2 row) resto
 
   raw.prepare(`DELETE FROM federation_relationships_v2 WHERE source_id = ?`).run('inst')
 
-  const result = reapSource(raw, 'member', { force: false }, NOW)
+  const result = reapSource(raw, 'member', NOW)
   expect(result).toEqual({ kind: 'reaped' })
 })
 
@@ -62,7 +59,7 @@ test('an ordinary orphan (opml provenance, no instance covers it) is still reape
   const { raw } = await fresh()
   seedSource(raw, { id: 'orphan', url: 'https://standalone.test/feed.xml', provenance: 'opml' })
 
-  const result = reapSource(raw, 'orphan', { force: false }, NOW)
+  const result = reapSource(raw, 'orphan', NOW)
   expect(result).toEqual({ kind: 'reaped' })
 })
 
@@ -74,7 +71,7 @@ test('a row that is itself approved-federated is refused federated, not instance
   seedSource(raw, { id: 'self-fed', url: 'https://rss.chat/users/b.xml' })
   approveFederation(raw, 'self-fed')
 
-  const result = reapSource(raw, 'self-fed', { force: false }, NOW)
+  const result = reapSource(raw, 'self-fed', NOW)
   expect(result).toEqual({ kind: 'refused', reason: 'federated' })
 })
 
@@ -110,7 +107,7 @@ test('reapSource and retentionFor agree on the same instance-member fixture (dri
   approveFederation(raw, 'inst')
   seedSource(raw, { id: 'member', url: 'https://rss.chat/users/a.xml' }) // origin_verification, no verified_origin claim
 
-  const refused = reapSource(raw, 'member', { force: false }, NOW)
+  const refused = reapSource(raw, 'member', NOW)
   expect(refused).toEqual({ kind: 'refused', reason: 'instance_member' })
 
   const detail = await repo.sources.getSourceDetail('member')

@@ -307,6 +307,10 @@ This is a subset of what the cookie-authed admin UI can do — `approve`,
 `reject`, `revoke`, and changing a source's attribution mode stay
 cookie-authed only, not reachable via API key.
 
+`unblock` makes a source active again in one step (until 2026-12-28 it went to
+quarantine first). On an instance it also restores its author feeds, except the
+ones an admin had judged individually: those return to quarantine.
+
 ### Reading
 
 ```

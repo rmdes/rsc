@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { ReadTx, WriteTx } from './database.ts'
 import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 import { checkCommand, storeCommand } from '../domain/source-repository.ts'
-import { appendJournal } from './journal.ts'
 import { projectItem } from './projector.ts'
 import { applySelectionHints } from './reconcile.ts'
 import { deleteLogicalNode, convertToStructuralTombstone, hasChildEdge, sweepStructuralTombstones } from './threading.ts'
@@ -20,11 +19,6 @@ import type { ProjectionViewer } from './types.ts'
 
 // --- purge command types (owned here; types.ts is off this task's staged set,
 //     mirroring fanout.ts owning FanoutClaim — plan File map names them) -------
-export interface PurgeCommandInput { command: CommandEnvelope; sourceId: string; category: AuditCategory; note: string | null; now: string }
-export type PurgeResult =
-  | { kind: 'purged'; tombstoneId: string }
-  | { kind: 'unknown' | 'not_blocked' | 'conflict' }
-
 // Unblock command types (owned here alongside purge; types.ts is off this task's
 // staged set — same fanout.ts precedent). The success result carries the audit
 // facts (action + tombstone identity + category + note): the command_ledger_v2
@@ -336,34 +330,6 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
   sweepStructuralTombstones(tx, deletedParents, now)
 
   return { trimmedCount: excess.size, removedItemIds }
-}
-
-// The purge command (spec §5.2): one ledger-backed transaction. A non-blocked or
-// unknown source refuses without writing anything (the guard runs before the
-// tombstone). The single reset is the uniform barrier — block already made this
-// evidence ineligible, so purge changes no ordinary visibility.
-export function purgeSource(tx: WriteTx, input: PurgeCommandInput): PurgeResult {
-  const check = checkCommand<PurgeResult>(tx, input.command)
-  if (check.kind === 'replay') return check.result
-  if (check.kind === 'conflict') return { kind: 'conflict' }
-
-  const result = decide(tx, input)
-  storeCommand(tx, input.command, result, input.now) // durable: an identical retry replays this
-  return result
-}
-
-function decide(tx: WriteTx, input: PurgeCommandInput): PurgeResult {
-  const src = tx.prepare(`SELECT canonical_url, governance FROM remote_sources_v2 WHERE id = ?`).get(input.sourceId) as { canonical_url: string; governance: string } | undefined
-  if (!src) return { kind: 'unknown' }
-  if (src.governance !== 'blocked') return { kind: 'not_blocked' }
-
-  const tombstoneId = writePurgeTombstone(tx, {
-    sourceId: input.sourceId, canonicalUrl: src.canonical_url, category: input.category,
-    note: input.note, actorId: input.command.actorId, now: input.now,
-  })
-  removeSourceEvidence(tx, { sourceId: input.sourceId, now: input.now })
-  appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, input.now)
-  return { kind: 'purged', tombstoneId }
 }
 
 // Source resolution (subscribe, OPML, federation, every redirect hop) checks

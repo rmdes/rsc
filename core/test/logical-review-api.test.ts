@@ -118,12 +118,10 @@ test('POST hide: applied 200 with model, one mutation + one audit record across 
   repo.close()
 })
 
-test('POST hide/restore/purge/unblock: the full disposition map (404 neutral / distinct 409 bodies)', async () => {
+test('POST hide/restore/unblock: the full disposition map (404 neutral / distinct 409 bodies)', async () => {
   const { app, repo, raw } = await makeApp()
   const cookie = await registeredSession(app, 'boss@x.test', repo)
   seedRemoteItem(raw, 'li-1')
-  seedSource(raw, 's-allowed', 'https://feed.test/allowed', { governance: 'allowed' })
-  seedSource(raw, 's-blocked', 'https://feed.test/blocked', { governance: 'blocked' })
   raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES ('local-1', 'local', ?, 'none', NULL, NULL, NULL, ?)`).run(NOW, NOW)
   seedTombstone(raw, 'tomb-1', 'https://blocked.example/x')
 
@@ -135,14 +133,6 @@ test('POST hide/restore/purge/unblock: the full disposition map (404 neutral / d
   expect(await j('/admin/items/local-1/hide', { commandId: 'lo1', category: 'spam' })).toEqual([409, { model: 'logical-v2', error: 'local origin' }])
   // restore on a visible (non-hidden) item → not applicable 409 (distinct from idempotency)
   expect(await j('/admin/items/li-1/restore', { commandId: 'na1', category: 'false_positive' })).toEqual([409, { model: 'logical-v2', error: 'not applicable' }])
-  // purge on an allowed (non-blocked) source → 409
-  expect(await j('/admin/sources/s-allowed/purge', { commandId: 'nb1', category: 'abuse' })).toEqual([409, { model: 'logical-v2', error: 'source not blocked' }])
-  // purge unknown source → neutral 404
-  expect(await j('/admin/sources/nope/purge', { commandId: 'pu1', category: 'abuse' })).toEqual([404, { model: 'logical-v2', error: 'item unavailable' }])
-  // purge blocked → 200 purged
-  const [ps, pb] = await j('/admin/sources/s-blocked/purge', { commandId: 'pg1', category: 'abuse' })
-  expect(ps).toBe(200)
-  expect(pb).toMatchObject({ model: 'logical-v2', kind: 'purged' })
   // unblock → 200
   const [us, ub] = await j('/admin/tombstones/tomb-1/unblock', { commandId: 'ub1', category: 'remediated' })
   expect(us).toBe(200)
@@ -414,7 +404,7 @@ test('every V3 review route answers [401,403,403,200] for [none,anon,registered,
   const routes: Record<string, (h: Record<string, string>) => Response | Promise<Response>> = {
     hide: (h) => app.request('/admin/items/hide-item/hide', post(h, { commandId: `hide-${key(h)}`, category: 'spam' })),
     restore: (h) => app.request('/admin/items/restore-item/restore', post(h, { commandId: `restore-${key(h)}`, category: 'false_positive' })),
-    purge: (h) => app.request('/admin/sources/s-blocked/purge', post(h, { commandId: `purge-${key(h)}`, category: 'abuse' })),
+    delete: (h) => app.request('/admin/sources/s-blocked/delete', post(h, { commandId: `delete-${key(h)}`, block: false })),
     unblock: (h) => app.request('/admin/tombstones/tomb-authz/unblock', post(h, { commandId: `unblock-${key(h)}`, category: 'remediated' })),
     detail: (h) => app.request('/admin/items/hide-item', { headers: h }),
     audit: (h) => app.request('/admin/items/hide-item/audit', { headers: h }),

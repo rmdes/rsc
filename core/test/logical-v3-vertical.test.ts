@@ -1,6 +1,7 @@
 import { test, expect, vi } from 'vitest'
 import { randomUUID, createHash } from 'node:crypto'
 import Database from 'better-sqlite3'
+import { purge } from './purge-helper.ts'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
@@ -79,8 +80,6 @@ const hide = (store: Store, id: string, commandId: string, category: AuditCatego
   store.hideItem({ command: env(commandId, fp(['hide', id, ADMIN, category])), logicalItemId: id, category, note: null, now: NOW })
 const restore = (store: Store, id: string, commandId: string) =>
   store.restoreItem({ command: env(commandId, fp(['restore', id, ADMIN, 'false_positive'])), logicalItemId: id, category: 'false_positive', note: null, now: NOW })
-const purge = (store: Store, sourceId: string, commandId: string, category: AuditCategory = 'abuse') =>
-  store.purgeSource({ command: env(commandId, fp(['purge', sourceId, ADMIN, category])), sourceId, category, note: null, now: NOW })
 
 // --- seeds -------------------------------------------------------------------
 function seedSource(raw: Raw, id: string, url: string, opts: { mode?: string; governance?: string } = {}): void {
@@ -487,9 +486,7 @@ test('purge: a blocked source sharing items with another source and a local item
   const rt0 = mkRuntime(deps); await rt0.ready; await rt0.stop()
   const resetsBefore = count(raw, 'logical_journal_v2', "WHERE kind = 'reset'")
 
-  const res = purge(store, 's_bad', 'p1')
-  expect(res.kind).toBe('purged')
-  const tombstoneId = (res as { tombstoneId: string }).tombstoneId
+  const tombstoneId = purge(raw, 's_bad')
 
   // survivors: the local origin, and the shared item via s_ok's still-eligible delivery
   expect(store.snapshot((tx) => tx.projectItem(local.id, ANON))).toBeDefined()
@@ -533,7 +530,7 @@ test('purge: the tombstone URL and its aliases block direct subscription AND eve
   seedSource(raw, 's_bad', BAD)
   raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, 's_bad', ?)`).run(ALIAS, NOW)
   raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 's_bad'`).run()
-  expect(purge(store, 's_bad', 'p1').kind).toBe('purged')
+  purge(raw, 's_bad')
 
   // direct subscription: byte-identical to the ordinary unavailable result, for
   // the canonical URL and for every alias — the caller gets no oracle.

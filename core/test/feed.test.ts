@@ -1,3 +1,4 @@
+import { purge } from './purge-helper.ts'
 import { test, expect } from 'vitest'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createEventBus } from '../src/domain/bus.ts'
@@ -9,7 +10,7 @@ import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createApp } from '../src/api/app.ts'
 import { parseFeedWithMeta } from '../src/domain/ingest.ts'
 import type { FeedContext } from '../src/domain/feed.ts'
-import type { Post, CommandEnvelope } from '../src/domain/types.ts'
+import type { Post} from '../src/domain/types.ts'
 import { renderFirehoseRss, injectSourceComments, localGuid, renderRssFeed } from '../src/domain/feed.ts'
 import { dto } from './dto-helper.ts'
 import { generateRssFeed } from 'feedsmith'
@@ -883,11 +884,7 @@ test('the identity-key fallback rung fires on its ONE real trigger (governance r
   // i.e. what the CHILD originally cited, its parent's permalink.
   // So the identity-key rung has exactly ONE reachable production trigger:
   // governance revoked (above). Pinning both outcomes so the distinction survives.
-  const env: CommandEnvelope = {
-    actorScope: 'administrator', actorId: 'admin-1', commandId: 'purge-gov-1',
-    requestFingerprint: createHash('sha256').update(JSON.stringify(['purge', parentSource])).digest('hex'),
-  }
-  expect(store.purgeSource({ command: env, sourceId: parentSource, category: 'abuse', note: null, now: NOW }).kind).toBe('purged')
+  purge(repo.raw, parentSource, { now: NOW })
   expect(repo.raw.prepare(`SELECT COUNT(*) AS n FROM logical_identity_keys_v2 WHERE logical_item_id = ?`).get(parentId)).toEqual({ n: 0 }) // ALL keys, not just delivery
   expect(await refOfChild()).toBe('https://elsewhere.example/notes/gov-parent') // the child's own cited ref, via #3
 })

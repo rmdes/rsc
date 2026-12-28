@@ -26,7 +26,7 @@ export interface LogicalRouteDeps {
 export type OpsStore = Pick<LogicalStore,
   'checkAcquisitionCommand' | 'getAdminItemDetail' | 'getRun' | 'getRunProjection'
   | 'hideItem' | 'ledgerRefusal' | 'listItemAudit' | 'listJobs' | 'listRuns'
-  | 'listSourceItems' | 'listTombstones' | 'purgeSource' | 'recordHealth'
+  | 'listSourceItems' | 'listTombstones' | 'recordHealth'
   | 'restoreItem' | 'unblockTombstone'>
 
 // The refresh command's request fingerprint inputs are EXACTLY [command, sourceId,
@@ -43,7 +43,6 @@ const DEFAULT_LIMIT = 50
 const ITEM_UNAVAILABLE = { model: MODEL, error: 'item unavailable' }
 const LOCAL_ORIGIN = { model: MODEL, error: 'local origin' }
 const NOT_APPLICABLE = { model: MODEL, error: 'not applicable' }
-const NOT_BLOCKED = { model: MODEL, error: 'source not blocked' }
 
 // isAuditCategory (the eight administrator-selectable values of the NINE-value
 // TS AuditCategory) now lives in shared.ts, reused by DELETE /admin/posts/:id
@@ -215,21 +214,6 @@ export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'stor
     const actorId = c.get('coreUser').id
     const command: CommandEnvelope = { actorScope: 'administrator', actorId, commandId: b.commandId, requestFingerprint: fingerprintRequest(['restore', logicalItemId, actorId, b.category]) }
     return moderationResponse(c, store.restoreItem({ command, logicalItemId, category: b.category, note: b.note, now: now() }))
-  })
-
-  app.post('/admin/sources/:sourceId/purge', jsonWrite, async (c) => {
-    const sourceId = c.req.param('sourceId') ?? ''
-    const b = await readModBody(c)
-    if (b instanceof Response) return b
-    const actorId = c.get('coreUser').id
-    const command: CommandEnvelope = { actorScope: 'administrator', actorId, commandId: b.commandId, requestFingerprint: fingerprintRequest(['purge', sourceId, actorId, b.category]) }
-    const result = store.purgeSource({ command, sourceId, category: b.category, note: b.note, now: now() })
-    switch (result.kind) {
-      case 'purged': return c.json({ model: MODEL, ...result }, 200)
-      case 'unknown': return c.json(ITEM_UNAVAILABLE, 404)
-      case 'not_blocked': return c.json(NOT_BLOCKED, 409)
-      case 'conflict': return c.json(IDEMPOTENCY_CONFLICT, 409)
-    }
   })
 
   app.post('/admin/tombstones/:tombstoneId/unblock', jsonWrite, async (c) => {

@@ -600,7 +600,7 @@ the SQLite file) before upgrading it — that backup is the only way back if the
 automatic conversion surfaces a problem. An aborted conversion (preflight
 failure, crash before commit) leaves the old schema and data intact by
 construction and simply retries on the next boot; a completed conversion is
-final, and moderation tools (re-review, hide, purge) are how post-conversion
+final, and moderation tools (re-review, hide, delete) are how post-conversion
 problems get fixed forward from there.
 
 To check a live database for conversion problems **before** upgrading it,

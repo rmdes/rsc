@@ -1,3 +1,4 @@
+import { purge } from './purge-helper.ts'
 import { test, expect } from 'vitest'
 import { createHmac } from 'node:crypto'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -501,13 +502,7 @@ test('a purged aggregate source leaves no reservation to outlive it — the hand
   expect((await app.request('/handles/alice')).status).toBe(404)
   expect(count(raw, 'handle_reservations_v2')).toBe(0)
 
-  // block, then purge through the ordinary V3 command (block is a prerequisite).
-  raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'u1'`).run()
-  const result = store.purgeSource({
-    command: { actorScope: 'administrator', actorId: 'admin1', commandId: 'c-purge', requestFingerprint: 'fp-purge' },
-    sourceId: 'u1', category: 'operator_policy', note: null, now: NOW,
-  })
-  expect(result.kind).toBe('purged')
+  purge(raw, 'u1', { now: NOW })
   expect(count(raw, 'remote_publishers_v2', `WHERE id = '${publisherId}'`)).toBe(0) // fully unreferenced → deleted
 
   expect((await app.request('/handles/alice')).status).toBe(404) // unchanged

@@ -144,12 +144,6 @@ export interface SourceRepository {
   accountFeeds(userId: string): { gone: string[]; others: { id: string; name: string; followers: number }[] }
   removeSources(ids: string[], actorId: string, now: string): void
 
-  // Task 2 (admin-governance-visibility): the operator override of
-  // reapSourceIfOrphaned's guard chain. force can lift the admin_retained and
-  // source_audit_v2 holds (and, only when explicit, the verified-origin
-  // evidence hold); it never lifts subscriber/governance/federation.
-  reapSource(input: { command: CommandEnvelope; sourceId: string; force: boolean; now: string }): Promise<ReapCommandResult>
-
   // Two more ledger-backed BEGIN IMMEDIATE transactions (Task 6). Each writes
   // exactly one audit row and one ledger row on success; a conflict writes
   // nothing at all, not even to the ledger.
@@ -253,19 +247,6 @@ export function checkCommand<T>(tx: Db, command: CommandEnvelope): LedgerCheck<T
 // row. It writes NO block tombstone (cleanup is not a moderation action) and
 // appends ONE journal reset only when an ordinary item was actually affected.
 export type ReapResult = { kind: 'reaped' } | { kind: 'refused'; reason: 'has_subscribers' | 'not_allowed' | 'federated' | 'instance_member' | 'admin_retained' | 'audit_history' | 'verified_origin_evidence' }
-// The command-layer outcome adds the two idempotency-ledger cases (source
-// not found, replayed command fingerprint mismatch) that only apply once
-// reapSource is wrapped behind checkCommand/storeCommand in sqlite.ts —
-// reapSource itself (the raw guard chain below) only ever returns ReapResult.
-export type ReapCommandResult = ReapResult | { kind: 'unknown' } | { kind: 'conflict' }
-
-// The full operator-reap command (Task 2, admin-governance-visibility): every
-// guard reapSourceIfOrphaned always enforced, PLUS an operator override for
-// the two guards auto-reap has no way to bypass (source_audit_v2 row,
-// admin_retained). governance/subscription/federation stay always-enforced
-// regardless of force; admin_retained, source_audit_v2, and verified-origin
-// evidence are each gated on `!opts.force` — force must be explicit to lift
-// any of them, never silent.
 // A source whose feed has NEVER once been fetched successfully and has failed
 // repeatedly is a dead reference, not a live source. Both retention guards in
 // reapSource below exist to preserve evidence for a source that still EXISTS;
@@ -285,7 +266,7 @@ export function isDeadSource(tx: Db, sourceId: string): boolean {
 
 // Why the automatic cleanup would keep this source, or null when it would remove it.
 // `leavingOwnerId` asks as if that person had already unsubscribed.
-export function reapRefusal(tx: Db, sourceId: string, leavingOwnerId = '', force = false): (ReapResult & { kind: 'refused' })['reason'] | null {
+export function reapRefusal(tx: Db, sourceId: string, leavingOwnerId = ''): (ReapResult & { kind: 'refused' })['reason'] | null {
   const { n } = tx.prepare(`SELECT COUNT(*) AS n FROM source_subscriptions_v2 WHERE source_id = ? AND owner_id <> ?`).get(sourceId, leavingOwnerId) as { n: number }
   if (n > 0) return 'has_subscribers'
   const source = tx.prepare(`SELECT governance, admin_retained, canonical_url, provenance FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as { governance: SourceGovernance; admin_retained: 0 | 1; canonical_url: string; provenance: string } | undefined
@@ -295,27 +276,26 @@ export function reapRefusal(tx: Db, sourceId: string, leavingOwnerId = '', force
   // verified_origin claim churns far more often than its membership does, so
   // gating reap on the claim alone (verified_origin_evidence, below) let a
   // still-governed member get auto-reaped the moment its claim lapsed. Check
-  // membership directly instead — force is still the only way past it.
+  // membership directly instead.
   // `dead` narrows the two evidence-retention guards below (NOT the subscriber,
   // federation, admin_retained or audit_history guards — those record a human
   // decision, which a broken feed does not undo).
   const dead = isDeadSource(tx, sourceId)
-  if (!force && !dead && source.provenance === 'origin_verification' && approvedInstanceFor(tx, source.canonical_url) !== null) {
+  if (!dead && source.provenance === 'origin_verification' && approvedInstanceFor(tx, source.canonical_url) !== null) {
     return 'instance_member'
   }
-  if (!force && source.admin_retained !== 0) return 'admin_retained'
-  if (!force && tx.prepare(`SELECT 1 FROM source_audit_v2 WHERE source_id = ? LIMIT 1`).get(sourceId)) return 'audit_history'
+  if (source.admin_retained !== 0) return 'admin_retained'
+  if (tx.prepare(`SELECT 1 FROM source_audit_v2 WHERE source_id = ? LIMIT 1`).get(sourceId)) return 'audit_history'
   // Verification-evidence retention guard (spec §2.4/§7): a source whose
   // deliveries are CURRENT verification evidence for any logical item — i.e. they
-  // back a verified_origin publisher claim — is never removed UNLESS force is
-  // explicitly set (this is the one guard force CAN lift, but never silently).
+  // back a verified_origin publisher claim — is never removed by the cleanup.
   const hasVerifiedOrigin = tx.prepare(`SELECT 1 FROM publisher_claims_v2 WHERE source_id = ? AND evidence_level = 'verified_origin' LIMIT 1`).get(sourceId)
-  if (hasVerifiedOrigin && !force && !dead) return 'verified_origin_evidence'
+  if (hasVerifiedOrigin && !dead) return 'verified_origin_evidence'
   return null
 }
 
-export function reapSource(tx: Db, sourceId: string, opts: { force: boolean }, now: string = new Date().toISOString()): ReapResult {
-  const reason = reapRefusal(tx, sourceId, '', opts.force)
+export function reapSource(tx: Db, sourceId: string, now: string = new Date().toISOString()): ReapResult {
+  const reason = reapRefusal(tx, sourceId)
   if (reason) return { kind: 'refused', reason }
   // Evidence-aware cleanup: remove the source's evidence under the shared step-4
   // rules and delete the source row. NO block tombstone; ONE reset iff an ordinary
@@ -325,12 +305,10 @@ export function reapSource(tx: Db, sourceId: string, opts: { force: boolean }, n
   return { kind: 'reaped' }
 }
 
-// Auto-reap (unsubscribe, account deletion): every guard enforced, force
-// never available. reapSource's own admin_retained/audit_history/
-// verified-origin checks, all gated on `!opts.force`, produce byte-for-byte
-// the same refusals this function always had when called with force: false.
+// Unsubscribe and account deletion. An admin's Delete asks none of this
+// (logical/delete-source.ts).
 export function reapSourceIfOrphaned(tx: Db, sourceId: string, now: string = new Date().toISOString()): boolean {
-  return reapSource(tx, sourceId, { force: false }, now).kind === 'reaped'
+  return reapSource(tx, sourceId, now).kind === 'reaped'
 }
 
 export function storeCommand<T>(tx: Db, command: CommandEnvelope, result: T, now: string): void {
