@@ -41,11 +41,15 @@ export function authorFeedSql(raw: Db, s: string): { sql: string; params: string
   }
 }
 
-export function sourceGroup(raw: Db, id: string): SourceGroup {
-  if (raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${instanceSql('s')}`).get(id)) return 'instance'
+// Reads every instance once; use it for a whole list.
+export function sourceClassifier(raw: Db): (id: string) => SourceGroup {
   const author = authorFeedSql(raw, 's')
-  return raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${author.sql}`).get(id, ...author.params) ? 'author' : 'feed'
+  const isInstance = raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${instanceSql('s')}`)
+  const isAuthor = raw.prepare(`SELECT 1 FROM remote_sources_v2 s WHERE s.id = ? AND ${author.sql}`)
+  return (id) => (isInstance.get(id) ? 'instance' : isAuthor.get(id, ...author.params) ? 'author' : 'feed')
 }
+
+export const sourceGroup = (raw: Db, id: string): SourceGroup => sourceClassifier(raw)(id)
 
 export interface ApprovedInstance { id: string; canonicalUrl: string; governance: string; createdAt: string }
 
@@ -137,16 +141,6 @@ export function memberRowsPage(raw: Db, instance: { id: string; canonical_url: s
   const page = rows.length > lim ? rows.slice(0, lim) : rows
   const nextCursor = rows.length > lim ? encodeCursor({ createdAt: page[lim - 1].created_at, id: page[lim - 1].id }) : null
   return { rows: page, nextCursor }
-}
-
-export function memberCounts(raw: Db, instance: { id: string; canonical_url: string }): { members: number; overridden: number } {
-  if (sourceGroup(raw, instance.id) !== 'instance') return { members: 0, overridden: 0 }
-  const prefix = instancePrefix(instance.canonical_url)
-  if (!prefix) return { members: 0, overridden: 0 }
-  const row = raw.prepare(
-    `SELECT COUNT(*) AS members, SUM(overridden) AS overridden FROM remote_sources_v2 WHERE ${MEMBER_RANGE_SQL}`,
-  ).get(prefix, prefixUpperBound(prefix), instance.id) as { members: number; overridden: number | null }
-  return { members: row.members, overridden: row.overridden ?? 0 }
 }
 
 // PT16/PT17/F5: the migration-19 one-time heal. Self-contained transaction —

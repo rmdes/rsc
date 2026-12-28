@@ -88,7 +88,6 @@ test('every admin source route answers [401,403,403,200,401,401] for [none,anon,
     audit: (headers) => app.request(`/admin/sources/${sourceId}/audit`, { headers }),
     mutate: (headers, actor) => app.request(`/admin/sources/${sourceId}/pause`, post(headers, { commandId: `mutate-${actor}` })),
     members: (headers) => app.request(`/admin/sources/${sourceId}/members`, { headers }),
-    membersCounts: (headers) => app.request(`/admin/sources/${sourceId}/members/counts`, { headers }),
   }
 
   const expected = [401, 403, 403, 200, 401, 401]
@@ -247,16 +246,13 @@ function approveFederationFor(repo: { raw: Raw }, sourceId: string, createdAt = 
   ).run(sourceId, createdAt, createdAt)
 }
 
-test('GET /admin/sources/:id/members and /members/counts page and count members, reachable through the F2 gate', async () => {
+test('GET /admin/sources/:id/members pages the authors of an instance, reachable through the F2 gate', async () => {
   const { app, repo, cookie } = await adminApp()
   const instanceId = insertSourceRow(repo, { canonicalUrl: 'https://rss.chat/hub.xml' })
   approveFederationFor(repo, instanceId)
   const m1 = seedMember(repo, { url: 'https://rss.chat/users/a.xml', createdAt: '2026-01-02T00:00:00.000Z' })
   const m2 = seedMember(repo, { url: 'https://rss.chat/users/b.xml', overridden: 1, createdAt: '2026-01-02T00:00:01.000Z' })
   const m3 = seedMember(repo, { url: 'https://rss.chat/users/c.xml', createdAt: '2026-01-02T00:00:02.000Z' })
-
-  const counts = await (await app.request(`/admin/sources/${instanceId}/members/counts`, { headers: { cookie } })).json()
-  expect(counts).toEqual({ members: 3, overridden: 1 })
 
   const page1 = await (await app.request(`/admin/sources/${instanceId}/members?limit=2`, { headers: { cookie } })).json()
   expect(page1.items.map((i: { source: { id: string } }) => i.source.id)).toEqual([m3, m2]) // created_at DESC, id DESC
@@ -275,9 +271,6 @@ test('GET /admin/sources/:id/members and /members/counts page and count members,
   const nonInstanceMembers = await app.request(`/admin/sources/${nonInstance}/members`, { headers: { cookie } })
   expect(nonInstanceMembers.status).toBe(200)
   expect(await nonInstanceMembers.json()).toEqual({ items: [], nextCursor: null })
-  const nonInstanceCounts = await app.request(`/admin/sources/${nonInstance}/members/counts`, { headers: { cookie } })
-  expect(nonInstanceCounts.status).toBe(200)
-  expect(await nonInstanceCounts.json()).toEqual({ members: 0, overridden: 0 })
 
   // An entirely unknown id — same empty posture, still 200.
   const unknownMembers = await app.request(`/admin/sources/${randomUUID()}/members`, { headers: { cookie } })

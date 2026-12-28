@@ -8,8 +8,9 @@ export interface AdminSource {
 	subscriptionCounts: { active: number; pending: number; pendingReview: number }
 	addedBy: { handle: string; displayName: string }[]
 }
+export interface DeleteCounts { posts: number; followers: number; authors: number; keptAuthors: number }
 export interface AdminSourceDetail extends AdminSource {
-	deletePreview: { posts: number; followers: number; authors: number; keptAuthors: number } | null
+	deletePreview: (DeleteCounts & { ifBlocked: DeleteCounts }) | null
 }
 
 export const VERB_LABEL: Record<string, string> = {

@@ -7,20 +7,15 @@ import { applySelectionHints } from './reconcile.ts'
 import { deleteLogicalNode, convertToStructuralTombstone, hasChildEdge, sweepStructuralTombstones } from './threading.ts'
 import type { ProjectionViewer } from './types.ts'
 
-// V3 Task 6 — purge and structural tombstones (spec §5). Purge is an
-// administrator command valid ONLY against a blocked source; it deletes the
-// source's evidence in FK order (the inventory below), writes a terminal
-// tombstone + one alias per source_aliases_v2 row (copied BEFORE the source-row
-// deletion cascades the originals away), converts descendant-referenced remote
-// ancestors into structural tombstones, and appends exactly ONE journal reset.
+// Removing a source for good, and structural tombstones (spec §5). removeSourceEvidence
+// deletes a source's evidence in FK order (the inventory below) and converts
+// descendant-referenced remote ancestors into structural tombstones;
+// writePurgeTombstone keeps the address blocked. The admin's Delete
+// (delete-source.ts) and the automatic cleanup both build on them.
 //
-// ponytail: one transaction, no chunked purge; a single-user instance's worst
-// source fits comfortably in one SQLite write transaction (spec §5.2).
+// ponytail: one transaction, no chunking; 5,000 posts take about a second.
 
-// --- purge command types (owned here; types.ts is off this task's staged set,
-//     mirroring fanout.ts owning FanoutClaim — plan File map names them) -------
-// Unblock command types (owned here alongside purge; types.ts is off this task's
-// staged set — same fanout.ts precedent). The success result carries the audit
+// Unblock command types. The success result carries the audit
 // facts (action + tombstone identity + category + note): the command_ledger_v2
 // row IS the audit, so result_json is where those live.
 // ponytail: the ledger row is the audit; a standalone FK-less audit table adds nothing.
@@ -230,7 +225,7 @@ export function deleteObservationVersions(tx: WriteTx, versionIds: string[]): vo
 // the delivery/observation-version-scoped tables a partial removal needs.
 // Local items are never candidates (origin='remote' only); the source row,
 // its health/validator/run history, and unreferenced-publisher cleanup are
-// untouched -- those belong only to a full source removal (purge/reap).
+// untouched -- those belong only to a full source removal (delete or cleanup).
 // Returns removedItemIds -- every id fully deleted or converted to a
 // structural tombstone (i.e. no longer ordinarily visible); the CALLER
 // (runtime.ts) appends one 'remove' journal effect per id in the same write

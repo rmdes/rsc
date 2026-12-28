@@ -526,15 +526,11 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   // Task 5 (instance-governed-members): same empty-not-404 posture as the two
   // siblings above — a non-instance id (no approved federation relationship)
-  // is Task 2's F2 gate, applied inside listSourceMembers/sourceMemberCounts.
+  // is Task 2's F2 gate, applied inside listSourceMembers.
   app.get('/admin/sources/:id/members', async (c) => {
     const args = pageArgs(c)
     if (args instanceof Response) return args
     return c.json(await v2repo.listSourceMembers(c.req.param('id') ?? '', args.cursor, args.limit))
-  })
-
-  app.get('/admin/sources/:id/members/counts', async (c) => {
-    return c.json(await v2repo.sourceMemberCounts(c.req.param('id') ?? ''))
   })
 
   // establishFederation itself is module scope now (hoisted above,

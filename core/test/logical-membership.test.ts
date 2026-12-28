@@ -2,7 +2,7 @@ import { test, expect } from 'vitest'
 import Database from 'better-sqlite3'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import {
-  instancePrefix, prefixUpperBound, approvedInstanceFor, memberRows, memberRowsPage, memberCounts, MEMBER_RANGE_SQL,
+  instancePrefix, prefixUpperBound, approvedInstanceFor, memberRows, memberRowsPage, MEMBER_RANGE_SQL,
 } from '../src/logical/membership.ts'
 
 // Task 2 — the ONE membership predicate (byte-prefix range over canonical_url,
@@ -68,7 +68,7 @@ test('memberRows excludes the instance row itself, other provenances, other host
 // relationship, it governs itself and must be excluded from every consumer
 // of MEMBER_RANGE_SQL — even though its canonical_url still falls inside the
 // covering instance's prefix range.
-test('a row that is itself approved-federated is excluded from memberRows/memberRowsPage/memberCounts even though its prefix falls inside a covering instance', async () => {
+test('a row that is itself approved-federated is excluded from memberRows/memberRowsPage even though its prefix falls inside a covering instance', async () => {
   const { raw } = await fresh()
   seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'admin_federation' })
   approveFederation(raw, 'inst')
@@ -83,8 +83,6 @@ test('a row that is itself approved-federated is excluded from memberRows/member
   const page = memberRowsPage(raw, { id: 'inst', canonical_url: 'https://rss.chat/hub.xml' }, undefined, 50)
   expect(page.rows.map((r) => r.id)).toEqual(['ordinary-member'])
 
-  const counts = memberCounts(raw, { id: 'inst', canonical_url: 'https://rss.chat/hub.xml' })
-  expect(counts.members).toBe(1)
 })
 
 // ---- approvedInstanceFor -----------------------------------------------------
@@ -120,18 +118,17 @@ test('approvedInstanceFor returns null when the only candidate is pending or has
   expect(approvedInstanceFor(raw2, 'https://rss.chat/users/x.xml')).toBeNull()
 })
 
-// ---- memberRowsPage / memberCounts — F2's approved-federation gate -----------
+// ---- memberRowsPage — the instance gate -----------
 
-test('memberRowsPage and memberCounts return empty for a source that is not an instance', async () => {
+test('memberRowsPage returns empty for a source that is not an instance', async () => {
   const { raw } = await fresh()
   seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'user_subscription' })
   seedSource(raw, { id: 'm1', url: 'https://rss.chat/users/a.xml' })
   const instance = { id: 'inst', canonical_url: 'https://rss.chat/hub.xml' }
   expect(memberRowsPage(raw, instance, undefined, 10)).toEqual({ rows: [], nextCursor: null })
-  expect(memberCounts(raw, instance)).toEqual({ members: 0, overridden: 0 })
 })
 
-test('memberRowsPage and memberCounts page/count correctly once the instance is approved', async () => {
+test('memberRowsPage pages correctly once the instance is approved', async () => {
   const { raw } = await fresh()
   seedSource(raw, { id: 'inst', url: 'https://rss.chat/hub.xml', provenance: 'admin_federation' })
   approveFederation(raw, 'inst')
@@ -139,7 +136,6 @@ test('memberRowsPage and memberCounts page/count correctly once the instance is 
   seedSource(raw, { id: 'm2', url: 'https://rss.chat/users/b.xml', overridden: 1, createdAt: '2026-07-24T00:00:01.000Z' })
   const instance = { id: 'inst', canonical_url: 'https://rss.chat/hub.xml' }
 
-  expect(memberCounts(raw, instance)).toEqual({ members: 2, overridden: 1 })
 
   const page1 = memberRowsPage(raw, instance, undefined, 1)
   expect(page1.rows.map((r) => r.id)).toEqual(['m2']) // created_at DESC

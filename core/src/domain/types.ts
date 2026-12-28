@@ -1,3 +1,4 @@
+import type { DeletePreview } from '../logical/delete-source.ts'
 export class DomainError extends Error {}
 
 export class HandleTakenError extends DomainError {}
@@ -168,7 +169,7 @@ export interface PushSummary {
 }
 export interface SourceDetail extends SourceSummary {
   // What Delete would take; null when it is refused (author of a connected instance).
-  deletePreview: { posts: number; followers: number; authors: number; keptAuthors: number } | null
+  deletePreview: DeletePreview | null
   latestAudit: SourceAuditEvent | null
   pushExpiresAt: string | null
 }

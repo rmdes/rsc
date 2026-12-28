@@ -18,7 +18,9 @@ export const load: PageServerLoad = async (event) => {
 	}
 }
 
-// verb: delete | ban. By id: a handle can be renamed between the page and the click.
+// By id: a handle can be renamed between the page and the click.
+const VERBS = ['delete', 'ban']
+const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
 async function remove(f: typeof fetch, id: string, form: FormData): Promise<string | null> {
 	const feeds = form.get('feeds') === '1'
 	if (form.get('verb') !== 'ban') { await deletePerson(f, id, feeds); return null }
@@ -29,6 +31,7 @@ async function remove(f: typeof fetch, id: string, form: FormData): Promise<stri
 export const actions: Actions = {
 	remove: async (event) => {
 		const form = await event.request.formData()
+		if (!VERBS.includes(String(form.get('verb')))) return fail(400, { error: NO_VERB })
 		let note: string | null
 		try { note = await remove(fetcher(event), String(form.get('id') ?? ''), form) } catch (err) { return fail(400, { error: message(err) }) }
 		if (note) return { results: [{ name: 'Deleted and banned', note }] } // stay: the note must be read
@@ -40,6 +43,7 @@ export const actions: Actions = {
 	},
 	bulk: async (event) => {
 		const form = await event.request.formData()
+		if (!VERBS.includes(String(form.get('verb')))) return fail(400, { error: NO_VERB })
 		const results: { name: string; note: string }[] = []
 		for (const picked of form.getAll('pick').map(String)) {
 			const [id, name] = picked.split('|')

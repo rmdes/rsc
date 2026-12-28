@@ -73,7 +73,7 @@ test('a feed is deleted from any state, with its posts and followers, and can be
     const id = source(t, `https://feed${i}.test/rss.xml`)
     follow(t, adminId, id)
     await poll(t, id, feedXml([`a${i}`, `b${i}`]))
-    expect((await detail(id)).deletePreview).toEqual({ posts: 2, followers: 1, authors: 0, keptAuthors: 0 })
+    expect((await detail(id)).deletePreview).toEqual({ posts: 2, followers: 1, authors: 0, keptAuthors: 0, ifBlocked: { posts: 2, followers: 1, authors: 0, keptAuthors: 0 } })
     await prepare(id)
     const res = await del(id)
     expect(res.status).toBe(200)
@@ -227,7 +227,50 @@ test('the lists search by name and address, and show what a blocked feed says', 
   }
   const items = (await (await t.send('GET', `/admin/sources/${id}/items`, admin)).json()) as { items: { title: string; excerpt: string }[] }
   expect(items.items).toMatchObject([{ title: 'p1', excerpt: 'body p1' }])
-  await t.register('zoe@x.test')
-  const people = (await (await t.send('GET', '/admin/people?q=zoe@', admin)).json()) as { items: unknown[] }
-  expect(people.items.length).toBe(0) // no core row until the first request
+  const zoe = (await t.me(await t.register('zoe@x.test'))).user.id
+  const people = (await (await t.send('GET', '/admin/people?q=ZOE@', admin)).json()) as { items: { id: string }[] }
+  expect(people.items.map((p) => p.id)).toEqual([zoe])
+})
+
+test('the confirmation is right for both answers to “Also block”', async () => {
+  for (const block of [false, true]) {
+    const { t, adminId, del, detail } = await setup()
+    const river = source(t, RIVER, { provenance: 'admin_federation', federation: 'approved' })
+    const mara = author(t, 'https://river.test/users/mara/feed.xml')
+    follow(t, adminId, mara)
+    await poll(t, mara, feedXml(['m1', 'm2', 'm3']))
+    const preview = (await detail(river)).deletePreview as unknown as { ifBlocked: object }
+    expect(preview).toMatchObject({ posts: 0, followers: 0, authors: 0, keptAuthors: 1, ifBlocked: { posts: 3, followers: 1, authors: 1, keptAuthors: 0 } })
+    const { ifBlocked, ...plain } = preview
+    expect(await (await del(river, block)).json()).toMatchObject(block ? ifBlocked : plain)
+  }
+})
+
+test('a block is not lost by deleting around it', async () => {
+  const { t, admin, act, del } = await setup()
+  // The admin's own answer decides for the item itself.
+  const own = source(t, 'https://own.test/rss.xml')
+  await act(own, 'block'); await del(own)
+  expect(t.store.isTombstoned('https://own.test/rss.xml')).toBe(false)
+  // An author judged by itself, when the instance goes without a block.
+  const river = source(t, RIVER, { provenance: 'admin_federation', federation: 'approved' })
+  const [joel, mara] = ['joel', 'mara'].map((n) => author(t, `https://river.test/users/${n}/feed.xml`))
+  await act(joel, 'block'); await del(river)
+  expect([joel, mara].map((id) => exists(t, id))).toEqual([false, false])
+  expect(['joel', 'mara'].map((n) => t.store.isTombstoned(`https://river.test/users/${n}/feed.xml`))).toEqual([true, false])
+  // A feed deleted along with the person who added it.
+  const spammer = (await t.me(await t.register('spam@x.test'))).user.id
+  const pills = source(t, 'https://pills.test/rss.xml')
+  follow(t, spammer, pills); await act(pills, 'block')
+  await t.send('DELETE', `/admin/people/${spammer}?feeds=1`, admin)
+  expect(exists(t, pills)).toBe(false)
+  expect(t.store.isTombstoned('https://pills.test/rss.xml')).toBe(true)
+})
+
+test('a corrected address works after “Add instance” was refused', async () => {
+  const { t, admin } = await setup()
+  const add = (url: string) => t.send('POST', '/admin/sources', admin, { url, attributionMode: 'aggregate', category: 'operator_policy', commandId: 'same-page' })
+  source(t, RIVER, { provenance: 'admin_federation', federation: 'approved' })
+  expect((await add(RIVER)).status).toBe(409)
+  expect((await add('https://hill.test/users/rss.xml')).status).toBe(201)
 })

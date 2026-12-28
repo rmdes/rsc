@@ -6,6 +6,7 @@ vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 const feeds = await import('./feeds/+page.server.ts')
 const instances = await import('./instances/+page.server.ts')
 const users = await import('./users/+page.server.ts')
+const { default: Instances } = await import('./instances/+page.svelte')
 const { default: Feeds } = await import('./feeds/+page.svelte')
 const { default: Users } = await import('./users/+page.svelte')
 
@@ -34,7 +35,8 @@ const act = (page: { actions: unknown }, name: string, fields: [string, string][
 	})
 const body = (c: Call) => JSON.parse(String(c[1]?.body))
 const items = { items: [{ logicalItemId: 'i1', timelineSortAt: '2026-01-01T00:00:00Z', title: null, excerpt: '<p>Buy <b>now</b></p>' }], nextCursor: null, conflictCount: 0 }
-const routes = (over: Partial<AdminSource> = {}, deletePreview: unknown = { posts: 2, followers: 1, authors: 0, keptAuthors: 0 }) => ({
+const counts = { posts: 2, followers: 1, authors: 0, keptAuthors: 0 }
+const routes = (over: Partial<AdminSource> = {}, deletePreview: unknown = { ...counts, ifBlocked: counts }) => ({
 	'/admin/sources?': { items: [src('a'), src('b')], nextCursor: null }, '/admin/tombstones': { tombstones: [] },
 	'/admin/sources/a/items': items, '/admin/sources/a/members': { items: [], nextCursor: null }, '/admin/sources/a': { ...src('a', over), deletePreview }
 })
@@ -127,4 +129,45 @@ test('deleting a user passes the ticked feeds; a ban that leaves someone active 
 	expect(calls[0][0]).toBe('DELETE /admin/people/u?feeds=1')
 	expect(await act(users, 'remove', [['id', 'u'], ['verb', 'ban'], ['domain', '1']], fetch)).toMatchObject({ results: [{ note: expect.stringContaining('@twin') }] })
 	expect(body(calls[1])).toEqual({ domain: true, feeds: false })
+})
+
+const show = async (Page: typeof Feeds, page: { load: unknown }, r: Record<string, unknown>, search = '?open=a') =>
+	render(Page, { props: { data: (await load(page, search, core(r).fetch)) as never, form: null } }).body
+
+// Browsers answer Enter with the form's first button that is not disabled.
+test('Enter in a form that can delete chooses no action, and the server then does nothing', async () => {
+	for (const html of [await show(Feeds, feeds, routes()), await show(Users as never, users, people, '?open=u')]) {
+		const risky = html.split('<form').slice(1).map((f) => f.split('</form>')[0]).filter((f) => /value="(delete|ban)"/.test(f))
+		expect(risky.length).toBeGreaterThan(1)
+		for (const f of risky) {
+			const first = f.slice(f.indexOf('<button')).split('>')[0]
+			expect(first).toContain('value=""')
+			expect(first).not.toContain('disabled')
+		}
+	}
+	for (const [page, name] of [[feeds, 'act'], [feeds, 'bulk'], [users, 'remove'], [users, 'bulk']] as const) {
+		for (const verb of ['', 'other']) {
+			const { fetch, calls } = core({ '/admin/': {} })
+			await act(page, name, [['id', 'a'], ['pick', 'a|A'], ['verb', verb]], fetch)
+			expect(calls, `${name} ${verb}`).toEqual([])
+		}
+	}
+})
+
+test('an author opened on the instances page is named and deleted as a feed', async () => {
+	const html = await show(Instances as never, instances, routes({ group: 'author' }))
+	expect(html).toContain('Delete this feed')
+	expect(html).not.toContain('Delete this instance')
+})
+
+test('“Also block” starts ticked for a blocked item, and says what else would go', async () => {
+	const ticked = /name="block" value="1" checked/
+	expect(await show(Feeds, feeds, routes({ status: 'blocked' }))).toMatch(ticked)
+	expect(await show(Feeds, feeds, routes())).not.toMatch(ticked)
+	const kept = { ...counts, keptAuthors: 1, ifBlocked: { posts: 5, followers: 3, authors: 1, keptAuthors: 0 } }
+	expect(await show(Instances as never, instances, routes({ group: 'instance' }, kept))).toContain('1 author and 5 posts, followed by 3 people')
+})
+
+test('a link to something deleted says so', async () => {
+	expect(await show(Feeds, feeds, { '/admin/sources?': { items: [], nextCursor: null }, '/admin/tombstones': { tombstones: [] } }, '?open=gone')).toContain('no longer exists')
 })

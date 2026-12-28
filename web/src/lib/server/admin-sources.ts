@@ -45,6 +45,8 @@ export async function loadSources(e: Ctx, page: SourcePage) {
 
 const VERBS = ['pause', 'resume', 'quarantine', 'allow', 'approve', 'reject', 'revoke', 'block', 'unblock'] as const
 
+const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
+
 async function post(f: typeof fetch, path: string, body: unknown): Promise<string | null> {
 	const res = await f(`${base()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 	if (res.ok) return null
@@ -67,6 +69,7 @@ export const sourceActions = (page: SourcePage) => ({
 	act: async (event: RequestEvent) => {
 		const form = await event.request.formData()
 		const verb = String(form.get('verb') ?? '')
+		if (!verb) return fail(400, { error: NO_VERB })
 		const error = await run(fetcher(event), String(form.get('id') ?? ''), verb, form)
 		if (error) return fail(400, { error })
 		if (verb !== 'delete') return { done: true }
@@ -78,6 +81,7 @@ export const sourceActions = (page: SourcePage) => ({
 	},
 	bulk: async (event: RequestEvent) => {
 		const form = await event.request.formData()
+		if (!form.get('verb')) return fail(400, { error: NO_VERB })
 		const f = fetcher(event)
 		const results: { name: string; error: string | null }[] = []
 		// One at a time: each delete is one long write in core.

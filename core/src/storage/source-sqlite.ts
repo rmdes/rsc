@@ -6,7 +6,7 @@ import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSou
 import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
-import { memberRows, memberRowsPage, memberCounts, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceGroup } from '../logical/membership.ts'
+import { memberRows, memberRowsPage, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceClassifier, sourceGroup } from '../logical/membership.ts'
 import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
 import { personVisibleSql } from './person-visible.ts'
 
@@ -247,16 +247,18 @@ export class SqliteSourceRepository implements SourceRepository {
       : this.raw.prepare(`SELECT * FROM remote_sources_v2 WHERE ${where}${memberEx.sql}${qClause} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...memberEx.params, ...qParams, lim + 1)
     ) as RemoteSourceV2Row[]
     const { page, nextCursor } = splitPage(rows, lim)
-    const items = page.map((r) => this.summaryOf(r, filter === 'orphan'))
+    const groupOf = sourceClassifier(this.raw)
+    const items = page.map((r) => this.summaryOf(r, filter === 'orphan', groupOf))
     return { items, nextCursor }
   }
 
   // ponytail: a handful of small indexed lookups per listed source (pages are clamped
   // to 100); fold into the list query only if a page read ever shows up in a profile.
-  private summaryOf(r: RemoteSourceV2Row, withRetention: boolean): SourceSummary {
+  // `groupOf` reads every instance, so a list builds it once.
+  private summaryOf(r: RemoteSourceV2Row, withRetention: boolean, groupOf = sourceClassifier(this.raw)): SourceSummary {
     const source = rowToRemoteSourceV2(r)
     const federationStatus = this.federationStatusFor(r.id)
-    const group = sourceGroup(this.raw, r.id)
+    const group = groupOf(r.id)
     const status: SourceStatus =
       r.governance === 'blocked' ? 'blocked'
         : federationStatus === 'pending' ? 'pending'
@@ -439,13 +441,8 @@ export class SqliteSourceRepository implements SourceRepository {
     const instRow = this.raw.prepare(`SELECT id, canonical_url FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as { id: string; canonical_url: string } | undefined
     if (!instRow) return { items: [], nextCursor: null }
     const { rows, nextCursor } = memberRowsPage(this.raw, instRow, cursor, limit)
-    return { items: rows.map((r) => this.summaryOf(r, true)), nextCursor }
-  }
-
-  async sourceMemberCounts(sourceId: string): Promise<{ members: number; overridden: number }> {
-    const instRow = this.raw.prepare(`SELECT id, canonical_url FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as { id: string; canonical_url: string } | undefined
-    if (!instRow) return { members: 0, overridden: 0 }
-    return memberCounts(this.raw, instRow)
+    const groupOf = sourceClassifier(this.raw)
+    return { items: rows.map((r) => this.summaryOf(r, true, groupOf)), nextCursor }
   }
 
   // --- v2 source-control plane mutations (Task 3). Each method is a single
@@ -746,7 +743,9 @@ export class SqliteSourceRepository implements SourceRepository {
   // Joins the caller's transaction (service.ts, with the account's own deletion).
   removeSources(ids: string[], actorId: string, now: string): void {
     let removed = false
-    for (const id of ids) removed = deleteSource(this.raw, { sourceId: id, block: false, actorId, now }).kind === 'deleted' || removed
+    const blocked = this.raw.prepare(`SELECT 1 FROM remote_sources_v2 WHERE id = ? AND governance = 'blocked'`)
+    // There is nothing to tick per feed here, so one the admin had blocked stays blocked.
+    for (const id of ids) removed = deleteSource(this.raw, { sourceId: id, block: blocked.get(id) !== undefined, actorId, now }).kind === 'deleted' || removed
     if (removed) journalPolicyReset(this.raw, now)
   }
 
@@ -790,16 +789,12 @@ export class SqliteSourceRepository implements SourceRepository {
 
       // Blocked: unblock or purge first (design §5). Reveals nothing further.
       if (row && row.governance === 'blocked') {
-        const result: EstablishFederationResult = { kind: 'unavailable' }
-        storeCommand(raw, input.command, result, input.now)
-        return result
+        return { kind: 'unavailable' } as EstablishFederationResult // not stored: the page's corrected retry has the same command id
       }
       // The relationship's PK is source_id, so concurrent different commands
       // converge on the one row: the loser reports it already exists.
       if (row && raw.prepare(`SELECT 1 FROM federation_relationships_v2 WHERE source_id = ?`).get(row.id)) {
-        const result: EstablishFederationResult = { kind: 'exists' }
-        storeCommand(raw, input.command, result, input.now)
-        return result
+        return { kind: 'exists' } as EstablishFederationResult // not stored: the page's corrected retry has the same command id
       }
 
       if (!row) {

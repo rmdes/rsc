@@ -67,7 +67,7 @@ export interface SourceAxes {
 //   - block is permitted from quarantined as well as allowed: it applies
 //     regardless of operation and is not restricted to allowed (design §5);
 //   - quarantine/allow from blocked are refused — the only source-governance
-//     exits from blocked are explicit unblock or purge;
+//     exits from blocked are unblock or delete;
 //   - unblock returns a source to allowed in one step (2026-12-28);
 //   - approve needs a non-blocked source and lifts a quarantined candidate to
 //     allowed; reject/revoke stay permitted while blocked (they only end a
@@ -108,10 +108,9 @@ export interface SourceRepository {
   listSourceAudit(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceAuditEvent>>
   // Task 5 (instance-governed-members): admin reads of an instance's members —
   // gated on the target CURRENTLY holding an approved federation relationship
-  // (Task 2's memberRowsPage/memberCounts, F2) — same empty-not-404 posture as
+  // (Task 2's memberRowsPage, F2) — same empty-not-404 posture as
   // the :id/subscriptions and :id/audit siblings above for a non-instance id.
   listSourceMembers(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSummary>>
-  sourceMemberCounts(sourceId: string): Promise<{ members: number; overridden: number }>
   // Each is a single ledger-backed BEGIN IMMEDIATE transaction (Task 3).
   followLocalAccount(input: { command: CommandEnvelope; ownerId: string; targetId: string; now: string }): Promise<SubscribeResult>
   resolveAndSubscribeSource(input: { command: CommandEnvelope; ownerId: string; canonicalUrl: string; cap: number; now: string }): Promise<SubscribeResult>

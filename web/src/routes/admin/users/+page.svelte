@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import EnterGuard from '$lib/EnterGuard.svelte'
 	import RelativeTime from '$lib/RelativeTime.svelte'
 	import { count, here, nextId } from '$lib/admin-types'
 	import type { ActionData, PageData } from './$types'
@@ -29,6 +30,8 @@
 	<ul class="notice" role="status">{#each f.results as r, i (i)}<li>{r.name}: {r.note}</li>{:else}<li>Nothing was ticked.</li>{/each}</ul>
 {/if}
 
+{#if data.missing}<p class="notice" role="status">That user no longer exists.</p>{/if}
+
 <div class="admin-split" class:has-open={d}>
 	<section class="admin-list" aria-label="users">
 		<form method="GET" role="search">
@@ -51,6 +54,7 @@
 		{#if data.nextCursor}<a class="older" href="/admin/users?{here({ q: data.q, cursor: data.nextCursor }).slice(1)}">More users</a>{/if}
 		{#if data.list.length}
 			<form id="bulk" method="POST" action="?/bulk{qs}" use:enhance>
+				<EnterGuard />
 				<details>
 					<summary>With the ticked users</summary>
 					<div class="ask">
@@ -73,6 +77,7 @@
 				<details class="delete">
 					<summary>Delete</summary>
 					<form class="ask" method="POST" action="?/remove{here(data)}" use:enhance>
+						<EnterGuard />
 						{@render hidden()}
 						<p><strong>Delete @{d.person.handle} and {count(d.postCount, 'post')}?</strong> This can't be undone.</p>
 						{@render feedsBox()}
@@ -84,6 +89,7 @@
 					<details class="delete">
 						<summary>Delete and ban</summary>
 						<form class="ask" method="POST" action="?/remove{here(data)}" use:enhance>
+							<EnterGuard />
 							{@render hidden()}
 							<p><strong>Delete @{d.person.handle} and stop {d.email} from registering again?</strong> The delete can't be undone.</p>
 							{@render feedsBox()}
@@ -101,7 +107,7 @@
 			<h3 class="label">Posts · {d.postCount}</h3>
 			<ul class="rows">{#each d.posts as p (p.id)}<li><a href="/post/{p.id}">{p.content}</a><RelativeTime datetime={p.createdAt} /></li>{:else}<li>None.</li>{/each}</ul>
 		{:else}
-			<p>{data.missing ? 'That user no longer exists.' : 'Choose a user from the list.'}</p>
+			<p>Choose a user from the list.</p>
 		{/if}
 	</section>
 </div>

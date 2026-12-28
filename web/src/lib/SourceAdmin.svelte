@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import EnterGuard from '$lib/EnterGuard.svelte'
 	import RelativeTime from '$lib/RelativeTime.svelte'
 	import { VERB_LABEL, count, followersOf, here, nextId, verbsFor } from '$lib/admin-types'
 	import type { loadSources } from '$lib/server/admin-sources'
@@ -7,8 +8,9 @@
 	type Form = { error?: string; done?: boolean; results?: { name: string; error: string | null }[] } | null
 	let { data, form }: { data: Awaited<ReturnType<typeof loadSources>>; form: Form } = $props()
 
-	const one = $derived(data.page === 'instances' ? 'instance' : 'feed')
 	const d = $derived(data.detail)
+	// From the item, not the page: an author feed opens on the instances page.
+	const one = $derived(d?.group === 'instance' ? 'instance' : 'feed')
 	const qs = $derived(here(data, d?.source.id))
 	const link = (id: string) => `/admin/${data.page}?${here(data, id).slice(1)}`
 </script>
@@ -21,6 +23,8 @@
 		{#each form.results as r, i (i)}<li>{r.name}: {r.error ?? 'done'}</li>{:else}<li>Nothing was ticked.</li>{/each}
 	</ul>
 {/if}
+
+{#if data.missing}<p class="notice" role="status">That item no longer exists.</p>{/if}
 
 <div class="admin-split" class:has-open={d}>
 	<section class="admin-list" aria-label={data.page}>
@@ -44,6 +48,7 @@
 		{#if data.nextCursor}<a class="older" href="/admin/{data.page}?{here({ q: data.q, cursor: data.nextCursor }).slice(1)}">More {data.page}</a>{/if}
 		{#if data.list.length}
 			<form id="bulk" method="POST" action="?/bulk{qs}" use:enhance>
+				<EnterGuard />
 				<input type="hidden" name="commandId" value={data.commandId} />
 				<details>
 					<summary>With the ticked {data.page}</summary>
@@ -52,7 +57,7 @@
 					</div>
 					<div class="ask">
 						<p>Delete them with their posts{data.page === 'instances' ? ' and authors' : ''}? This can't be undone.</p>
-						<label><input type="checkbox" name="block" value="1" /> Also block these addresses</label>
+						<label><input type="checkbox" name="block" value="1" /> Also block these addresses. Unticked, even blocked ones can be added again.</label>
 						<button class="btn-danger" name="verb" value="delete">Delete ticked</button>
 					</div>
 				</details>
@@ -110,6 +115,7 @@
 					<details class="delete">
 						<summary>Delete</summary>
 						<form class="ask" method="POST" action="?/act{here(data)}" use:enhance>
+							<EnterGuard />
 							<input type="hidden" name="commandId" value="{data.commandId}:delete" /><input type="hidden" name="id" value={d.source.id} />
 							<input type="hidden" name="next" value={nextId(data.list.map((s) => s.source.id), d.source.id)} />
 							<p><strong>Delete this {one}{p.authors ? `, ${count(p.authors, 'author')}` : ''} and {count(p.posts, 'post')}?</strong></p>
@@ -118,7 +124,8 @@
 								{#if p.keptAuthors}{count(p.keptAuthors, 'author')} someone here follows will stay as a normal feed, unless you also block.{/if}
 								This can't be undone.
 							</p>
-							<label><input type="checkbox" name="block" value="1" /> {d.group === 'instance' ? 'Also block this instance and all its authors' : 'Also block this address, so nobody can add it again'}</label>
+							<label><input type="checkbox" name="block" value="1" checked={d.status === 'blocked'} /> {d.group === 'instance' ? 'Also block this instance and all its authors' : 'Also block this address, so nobody can add it again'}</label>
+							{#if p.keptAuthors}<p>With the block, everything goes: {count(p.ifBlocked.authors, 'author')} and {count(p.ifBlocked.posts, 'post')}, followed by {count(p.ifBlocked.followers, 'person', 'people')}.</p>{/if}
 							<button class="btn-danger" name="verb" value="delete">Delete {one}</button>
 						</form>
 					</details>
@@ -143,6 +150,7 @@
 			<h3 class="label">Recent posts</h3>
 			<ul class="rows">{#each data.posts as i (i.id)}<li><a href="/admin/items/{encodeURIComponent(i.id)}">{i.text}</a><RelativeTime datetime={i.at} /></li>{:else}<li>None.</li>{/each}</ul>
 
+			{#key d.source.id}
 			<details>
 				<summary>Technical details</summary>
 				<form method="POST" action="?/refresh{qs}" use:enhance>
@@ -156,8 +164,9 @@
 					<button class="btn-secondary" name="verb" value="mode">Change</button>
 				</form>
 			</details>
+			{/key}
 		{:else}
-			<p>{data.missing ? 'That item no longer exists.' : `Choose an ${one === 'feed' ? 'item' : one} from the list.`}</p>
+			<p>Choose {data.page === 'instances' ? 'an instance' : 'a feed'} from the list.</p>
 		{/if}
 	</section>
 </div>

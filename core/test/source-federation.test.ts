@@ -164,7 +164,7 @@ test('establishing on an already-allowed single-publisher source preserves activ
   repo.close()
 })
 
-test('a blocked source is unavailable: no relationship, no audit, ledgered once', async () => {
+test('a blocked source is unavailable: no relationship, no audit, not stored', async () => {
   const repo = await createSqliteRepository(':memory:')
   const raw = repo.raw
   const admin = await repo.createLocalUser({ handle: 'admin', displayName: 'Admin' })
@@ -179,7 +179,7 @@ test('a blocked source is unavailable: no relationship, no audit, ledgered once'
   expect(result).toEqual({ kind: 'unavailable' })
   expect(countFederationRows(raw, id)).toBe(0)
   expect(countAuditRows(raw, id)).toBe(0)
-  expect(countLedgerRows(raw)).toBe(1)
+  expect(countLedgerRows(raw)).toBe(0)
   expect(sourceRow(raw, id).governance).toBe('blocked')
 
   repo.close()
@@ -217,7 +217,7 @@ test('identical retry replays; the same command id with a changed URL or mode co
   expect(await service.establishFederation({ ...base, commandId: 'fed-2' })).toEqual({ kind: 'exists' })
   expect(countFederationRows(raw, id)).toBe(1)
   expect(countAuditRows(raw, id)).toBe(1)
-  expect(countLedgerRows(raw)).toBe(2)
+  expect(countLedgerRows(raw)).toBe(1) // a refusal is not stored
 
   repo.close()
 })

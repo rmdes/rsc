@@ -125,6 +125,10 @@ instance (section 2).
    `block`, an author feed someone here follows is kept and becomes an ordinary feed.
    If another instance on the same host remains, its author feeds are left alone.
 
+**A block is not lost by accident.** For an item that is already blocked, "Also block" starts
+ticked. An author feed blocked by itself stays blocked when its instance is deleted, and
+so does a blocked feed deleted along with a user.
+
 What survives: local posts, posts another remaining source also delivers, and replies
 by local users, which hang under the existing "Post unavailable" placeholder.
 
@@ -172,6 +176,8 @@ page takes them over as they are; whichever lands second adapts.
 - One author of a connected instance cannot be muted. Separate feature.
 - "Also block" on an instance covers its address and its known author feeds. A new
   author can still appear if another instance passes their posts on.
+- An instance on http does not match authors on https, as everywhere else in core. They
+  count as ordinary feeds.
 - Deleting is final. The command ledger keeps who and when, not the content.
 - Unticked, a feed followed again is fetched again, with whatever posts it still lists.
 

@@ -3,11 +3,13 @@ import { approvedInstanceFor, instancePrefix, instanceSql, memberRows, prefixUpp
 import { removeSourceEvidence, writePurgeTombstone } from './tombstones.ts'
 
 export interface DeleteCounts { posts: number; followers: number; authors: number; keptAuthors: number }
+// Both answers to "Also block": blocking an instance takes its followed authors too.
+export interface DeletePreview extends DeleteCounts { ifBlocked: DeleteCounts }
 export type DeleteSourceResult =
   | ({ kind: 'deleted'; canonicalUrl: string; blocked: boolean } & DeleteCounts)
   | { kind: 'unknown' | 'connected_author' | 'conflict' }
 
-interface Target { id: string; canonical_url: string }
+interface Target { id: string; canonical_url: string; governance: string }
 
 // What a delete takes with it, sub-feeds first. An instance takes its author feeds,
 // except those someone here follows (unless blocking), and none at all while another
@@ -43,7 +45,7 @@ function countsOf(tx: ReadTx, targets: { remove: Target[]; keptAuthors: number }
 }
 
 const load = (tx: ReadTx, id: string) =>
-  tx.prepare(`SELECT id, canonical_url FROM remote_sources_v2 WHERE id = ?`).get(id) as Target | undefined
+  tx.prepare(`SELECT id, canonical_url, governance FROM remote_sources_v2 WHERE id = ?`).get(id) as Target | undefined
 
 // The author feed of a CONNECTED instance: its posts also arrive through the instance,
 // so deleting it hides nothing and verification would create it again.
@@ -51,9 +53,10 @@ export function isConnectedAuthor(tx: ReadTx, source: Target): boolean {
   return sourceGroup(tx, source.id) === 'author' && approvedInstanceFor(tx, source.canonical_url) !== null
 }
 
-export function previewDelete(tx: ReadTx, id: string): DeleteCounts | null {
+export function previewDelete(tx: ReadTx, id: string): DeletePreview | null {
   const source = load(tx, id)
-  return source && !isConnectedAuthor(tx, source) ? countsOf(tx, targetsOf(tx, source, false)) : null
+  if (!source || isConnectedAuthor(tx, source)) return null
+  return { ...countsOf(tx, targetsOf(tx, source, false)), ifBlocked: countsOf(tx, targetsOf(tx, source, true)) }
 }
 
 // Runs inside the caller's transaction and writes no journal effect: one caller
@@ -65,8 +68,10 @@ export function deleteSource(tx: WriteTx, input: { sourceId: string; block: bool
   const targets = targetsOf(tx, source, input.block)
   const counts = countsOf(tx, targets)
   for (const t of targets.remove) {
+    // An author the admin had blocked by itself stays blocked when its instance goes.
+    const block = input.block || (t.id !== source.id && t.governance === 'blocked' && source.governance !== 'blocked')
     // Before the removal: it copies the aliases, which go with the source row.
-    if (input.block) writePurgeTombstone(tx, { sourceId: t.id, canonicalUrl: t.canonical_url, category: 'operator_policy', note: null, actorId: input.actorId, now: input.now })
+    if (block) writePurgeTombstone(tx, { sourceId: t.id, canonicalUrl: t.canonical_url, category: 'operator_policy', note: null, actorId: input.actorId, now: input.now })
     removeSourceEvidence(tx, { sourceId: t.id, now: input.now })
   }
   return { kind: 'deleted', canonicalUrl: source.canonical_url, blocked: input.block, ...counts }
