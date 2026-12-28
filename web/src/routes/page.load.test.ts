@@ -176,9 +176,9 @@ test('a waiting person sees their own river and their waiting posts', async () =
 			: river([], null)
 	)
 	const me = { user: { id: 'u1', handle: 'new' }, isAnonymous: false, isWaiting: true }
-	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me }), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] } } as never)) as { held: { id: string; contentHtml: string }[]; coreDown?: boolean }
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me }), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] } } as never)) as { held: { id: string; content: string }[]; coreDown?: boolean }
 	expect(result.coreDown).toBeUndefined()
-	expect(result.held).toMatchObject([{ id: 'h1', contentHtml: expect.stringContaining('hi') }])
+	expect(result.held).toEqual([{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }]) // as stored, not rendered
 	const call = fetch.mock.calls.find(([u]) => String(u).includes('followed_by=new'))!
 	expect(new Headers(call[1]?.headers).get('cookie')).toBe('rsc.session_token=s1')
 })

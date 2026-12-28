@@ -62,11 +62,15 @@ test('the author\'s own plain Remove has no category select', () => {
 })
 
 test('waiting posts render with a plain delete form, and the flash says who can see them', () => {
-	const held = [{ id: 'h1', content: 'hi', contentHtml: '<p>hi</p>', inReplyToId: 'p9', createdAt: '2026-12-28T00:00:00.000Z' }]
+	const held = [{ id: 'h1', content: '<img src=x> [a](https://b.test)', inReplyToId: 'p9', createdAt: '2026-12-28T00:00:00.000Z' }]
 	const { body } = render(Page, { props: { data: baseData({ held, heldFlash: true }), form: null } } as never)
 	expect(body).toContain('Your post is waiting for review. Only you can see it.')
 	expect(body).toContain('action="?tab=local&amp;/deleteHeld"')
 	expect(body).toContain('name="id" value="h1"')
 	expect(body).toContain('href="/post/p9"')
+	expect(body).toContain('&lt;img src=x> [a](https://b.test)</pre>')
+	expect(body).not.toContain('<img')
+	expect(body).toContain('aria-label="Your waiting post 1"')
+	expect(body).toContain('aria-label="Confirm delete your waiting post 1"')
 	expect(render(Page, { props: { data: baseData({ held: [], heldFlash: false }), form: null } } as never).body).not.toContain('aiting for review')
 })

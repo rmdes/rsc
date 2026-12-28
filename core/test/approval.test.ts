@@ -62,17 +62,35 @@ test('the approval switch is on by default and set by an admin', async () => {
   expect(await read()).toBe(false)
 })
 
-test('a waiting person who already holds an API key is held on /me/posts too', async () => {
-  const t = await makeTestApp()
-  const cookie = await t.register('new@x.test')
-  // minted in-process: the routes refuse a waiting person, but a key can predate approval
+// Minted in-process: the routes refuse a waiting person, but a key can predate approval.
+async function keyFor(t: Awaited<ReturnType<typeof makeTestApp>>, cookie: string) {
   const session = await t.auth.api.getSession({ headers: new Headers({ cookie }) })
   const { key } = await (t.auth.api as unknown as { createApiKey(i: unknown): Promise<{ key: string }> })
     .createApiKey({ body: { configId: 'user', userId: session!.user.id, permissions: { posts: ['write'] } } })
-  const res = await t.app.request('/me/posts', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ content: 'BUY-PILLS' }),
+  return (content: string) => t.app.request('/me/posts', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ content }),
   })
+}
+
+test('a waiting person who already holds an API key is held on /me/posts too', async () => {
+  const t = await makeTestApp()
+  const res = await (await keyFor(t, await t.register('new@x.test')))('BUY-PILLS')
   expect(res.status).toBe(202)
   expect(await res.json()).toEqual({ held: true })
   expect(t.repo.raw.prepare('SELECT count(*) FROM posts').pluck().get()).toBe(0)
+})
+
+test('a waiting post has at most 10,000 characters, by cookie and by key; approved people keep the larger limit', async () => {
+  const t = await makeTestApp()
+  const cookie = await t.register('new@x.test')
+  const byKey = await keyFor(t, cookie)
+  const byCookie = (content: string) => t.send('POST', '/posts', cookie, { content })
+  for (const post of [byCookie, byKey]) {
+    expect((await post('x'.repeat(10_000))).status).toBe(202)
+    const long = await post('x'.repeat(10_001))
+    expect(long.status).toBe(400)
+    expect(await long.json()).toEqual({ error: 'Until your account is approved, a post can have at most 10,000 characters.' })
+  }
+  expect(t.repo.raw.prepare('SELECT count(*) FROM held_posts').pluck().get()).toBe(2)
+  expect((await t.send('POST', '/posts', await t.admin(), { content: 'x'.repeat(10_001) })).status).toBe(201)
 })

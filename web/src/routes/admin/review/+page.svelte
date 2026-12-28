@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
-	import PostBody from '$lib/PostBody.svelte'
 	import RelativeTime from '$lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
@@ -41,9 +40,12 @@
 			<li>
 				<label class="pick"><input type="checkbox" form="bulk" name="person" value={seen(e)} /> <strong>{e.displayName}</strong> @{e.handle}</label>
 				<p class="field-hint">{e.isGuest ? 'guest' : e.email} · joined <RelativeTime datetime={e.createdAt} /></p>
-				{#each e.posts as p (p.id)}
+				{#each e.posts as p, i (p.id)}
 					<div class="held-post">
-						<PostBody post={p} />
+						<!-- Plain text, never markdown: rendering unvetted posts here could block the
+						     server, load a stranger's images, or hide where a link goes. -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
+						<pre class="held-text" tabindex="0" role="region" aria-label="Waiting post {i + 1} by @{e.handle}">{p.content}</pre>
 						{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
 					</div>
 				{:else}
@@ -94,6 +96,7 @@
 	.people { list-style: none; margin: 0; padding: 0; }
 	.people > li { border-top: 1px solid var(--color-divider); padding: var(--space-md) 0; }
 	.held-post { border-left: 2px solid var(--color-divider); padding-left: var(--space-md); margin: var(--space-sm) 0; }
+	.held-post .source { color: var(--color-accent-text); font-size: 0.8125rem; }
 	.row { display: inline-block; margin-right: var(--space-md); vertical-align: top; }
 	.row button { min-height: 44px; }
 	.pick, .domain { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-height: 44px; }

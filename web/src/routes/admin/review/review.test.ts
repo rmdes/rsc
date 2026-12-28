@@ -1,12 +1,12 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import { actions } from './+page.server.ts'
+import { actions, load } from './+page.server.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 const { default: Page } = await import('./+page.svelte')
 
 const entry = { id: 'u1', handle: 'new', displayName: 'New Person', email: 'n@x.test', isGuest: false, banDomain: 'x.test', createdAt: '2026-12-28T00:00:00.000Z',
-  posts: [{ id: 'h1', content: 'hi', contentHtml: '<p>hi</p>', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }
+  posts: [{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }
 const event = (fields: [string, string][], fetch: ReturnType<typeof vi.fn>) => ({
   request: new Request('http://x/admin/review', { method: 'POST', body: new URLSearchParams(fields) }),
   fetch, url: new URL('http://x/admin/review'), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
@@ -18,6 +18,17 @@ test('the page carries what was shown, and works as plain forms', () => {
   const value = JSON.stringify({ id: 'u1', handle: 'new', displayName: 'New Person', postIds: ['h1'] }).replaceAll('"', '&quot;')
   expect(body).toContain(value)
   expect(body).toContain('Also block everyone at x.test')
+})
+
+test('a waiting post is shown as plain text: no image loads, and a link shows where it goes', async () => {
+  const content = '<img src=x> [a](https://b.test) **b**'
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ items: [{ ...entry, posts: [{ ...entry.posts[0], content, inReplyToId: 'p9' }] }], total: 1, nextCursor: null })))
+  const data = await load({ fetch, url: new URL('http://x/admin/review'), cookies: { getAll: () => [] } } as never)
+  const { body } = render(Page, { props: { data, form: null } } as never)
+  expect(body).toContain('&lt;img src=x> [a](https://b.test) **b**</pre>')
+  expect(body).not.toContain('<img')
+  expect(body).toContain('aria-label="Waiting post 1 by @new"')
+  expect(body).toMatch(/<pre class="held-text"[^>]*tabindex="0"/)
 })
 
 test('approve sends exactly what was shown; each person succeeds or fails alone', async () => {

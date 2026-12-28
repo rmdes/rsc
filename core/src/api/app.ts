@@ -295,6 +295,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     const result = await service.submitPost(me, content, replyTarget)
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
+    if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: result.post }, 201)
   })

@@ -9,6 +9,8 @@ import { createLocalPost } from '../logical/local.ts'
 import { itemOrdinaryVisible } from '../logical/projector.ts'
 
 export const MAX_HELD = 10
+// Lower than an approved person's 100,000: a waiting post is text nobody has vetted yet.
+export const MAX_HELD_CHARS = 10_000
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[] }
@@ -51,7 +53,8 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; now: string }): 'held' | 'full' {
+  hold(input: { authorId: string; content: string; replyToId: string | null; now: string }): 'held' | 'full' | 'too_long' {
+    if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
       if (n >= MAX_HELD) return 'full'

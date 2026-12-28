@@ -3,7 +3,7 @@ import { fail, redirect } from '@sveltejs/kit'
 import { getPeers, createPost, deletePost, subscribeToSource, getHeldPosts, deleteHeldPost } from '$lib/api'
 import { getLogicalTimeline, type V2Lens } from '$lib/logical-api'
 import type { AuditCategory } from '$lib/logical-types'
-import { enrichEntries, renderPostHtml } from '$lib/server/render'
+import { enrichEntries } from '$lib/server/render'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '$lib/server/session'
 import { TABS, resolveTab, type Tab } from '$lib/tabs'
 
@@ -32,11 +32,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	const riverFetch = tab === 'personal' ? authed : fetch
 	// Not gated on me.isWaiting: posts stay held when their author is approved another
 	// way (the setting turned off), and must stay visible and deletable.
-	const held = me
-		? await getHeldPosts(authed)
-				.then((posts) => posts.map((p) => ({ ...p, contentHtml: renderPostHtml({ content: p.content, source: 'local' }) })))
-				.catch(() => [])
-		: []
+	const held = me ? await getHeldPosts(authed).catch(() => []) : []
 	const waiting = { heldFlash: url.searchParams.get('held') === '1', held }
 	try {
 		// The PRIMARY home river validates + maps the logical envelope. A malformed

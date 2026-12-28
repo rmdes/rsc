@@ -22,7 +22,7 @@ function normalizeHandle(handle: string): string {
   return normalized
 }
 
-export type SubmitResult = { kind: 'published'; post: PostWithAuthor } | { kind: 'held' } | { kind: 'full' }
+export type SubmitResult = { kind: 'published'; post: PostWithAuthor } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
 
 export function createService(repo: Repository, bus: EventBus, publicUrl: string | null, logical: LocalWriteStore) {
   async function ensureLocalUser(handle: string, displayName: string): Promise<User> {

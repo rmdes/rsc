@@ -1,6 +1,5 @@
 import { fail } from '@sveltejs/kit'
 import { authedFetch, cookieHeader } from '$lib/server/session'
-import { renderPostHtml } from '$lib/server/render'
 import { getReview, approvePerson, deletePerson, banPerson, deleteWaitingGuests, type SeenPerson } from '$lib/api'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
@@ -9,12 +8,7 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 	const who = url.searchParams.get('who') === 'registered' ? 'registered' : ''
 	const cursor = url.searchParams.get('cursor') ?? undefined
 	const page = await getReview(f, { cursor, who })
-	return {
-		...page,
-		who,
-		cursor,
-		items: page.items.map((e) => ({ ...e, posts: e.posts.map((p) => ({ ...p, contentHtml: renderPostHtml({ content: p.content, source: 'local' }) })) }))
-	}
+	return { ...page, who, cursor }
 }
 
 const fetcher = (event: RequestEvent) => authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))

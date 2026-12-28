@@ -1597,6 +1597,17 @@ textarea {
 	padding: 0;
 }
 
+/* A post waiting for approval (home and Admin → Review): its source as typed. */
+.held-text {
+	margin: 0;
+	max-height: 24rem;
+	overflow: auto;
+	font: inherit;
+	color: var(--color-foreground);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 /* highlight.js tokens (server-side rehype-highlight output). Only hljs-*
    classes survive the sanitizer; everything maps to theme tokens. */
 .hljs-keyword,

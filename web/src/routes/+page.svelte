@@ -190,16 +190,19 @@
 				<h3 id="held-h" class="label">Waiting for review</h3>
 				<p class="field-hint">An admin approves new people once. Then these are published. Until then only you can see them.</p>
 				<ul>
-					{#each data.held as p (p.id)}
+					{#each data.held as p, i (p.id)}
 						<li>
-							<PostBody post={p} />
+							<!-- Plain text, never markdown: rendering unvetted posts here could block the
+							     server, load a stranger's images, or hide where a link goes. -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
+							<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
 							{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
 							<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
 								<input type="hidden" name="id" value={p.id} />
 								<details class="confirm-gate">
 									<summary class="danger-link">Delete</summary>
 									<p class="field-hint">Delete this waiting post? This can't be undone.</p>
-									<button type="submit">Confirm delete</button>
+									<button type="submit" aria-label="Confirm delete your waiting post {i + 1}">Confirm delete</button>
 								</details>
 							</form>
 						</li>
@@ -343,6 +346,7 @@
 <style>
 	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
+	.held .source { color: var(--color-accent-text); font-size: 0.8125rem; }
 	.held summary { padding: var(--space-3) 0; }
 	.held button { min-height: 44px; margin-top: var(--space-sm); }
 </style>
