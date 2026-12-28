@@ -23,6 +23,8 @@
 - Never `git add -A`; stage explicit paths. No attribution lines in commits.
 - Commands run from the worktree root. Core: `(cd core && npx vitest run test/<file>)`, `(cd core && npx tsc --noEmit)`. Web: `(cd web && env -u CORE_API_URL npx vitest run)`, `(cd web && npx svelte-check --tsconfig ./tsconfig.json --threshold error)`. vitest passes on type errors, so always run the type check too.
 
+**Reviewed:** rev 2. A reviewer applied Tasks 1-7 to a scratch copy: the code compiled and every new test passed. Its 13 findings are folded in; code changed since then has not been run.
+
 ## Refinements to the spec, found while planning
 
 1. **Only a person with a login can wait.** A `users` row with no `auth_user_id` (old system accounts, most test seeds) can never sign in, so it counts as visible and never waits.
@@ -483,12 +485,24 @@ async function world() {
 }
 
 test('a waiting person exists on no public surface', async () => {
-  const { t } = await world()
+  const { t, spammer } = await world()
   const reader = await t.admin()
   for (const path of ['/users/cheap-pills/stats', '/users/cheap-pills/follows', '/users/cheap-pills/following.opml',
-    '/users/cheap-pills/feed.xml', '/users/cheap-pills/feed.json', '/timeline?author=cheap-pills', '/timeline?followed_by=cheap-pills']) {
+    '/users/cheap-pills/feed.xml', '/users/cheap-pills/feed.json', '/timeline?author=cheap-pills', '/timeline?followed_by=cheap-pills', '/handles/cheap-pills']) {
     const res = await t.app.request(path)
     expect([path, res.status]).toEqual([path, 404])
+    expect(await res.text()).not.toMatch(/pills/i)
+  }
+  // what they wrote: a post and a reply, nowhere, and nothing for the live streams to send
+  const root = ((await (await t.send('POST', '/posts', reader, { content: 'root' })).json()) as { post: { id: string } }).post.id
+  const seq = () => t.repo.raw.prepare('SELECT max(sequence) FROM logical_journal_v2').pluck().get()
+  const before = seq()
+  await t.send('POST', '/posts', spammer, { content: 'BUY PILLS' })
+  await t.send('POST', '/posts', spammer, { content: 'BUY PILLS', inReplyTo: root })
+  expect(seq()).toBe(before)
+  for (const path of ['/timeline', `/post/${root}/thread`, `/post/${root}/comments.xml`, '/users/rss.xml']) {
+    const res = await t.app.request(path)
+    expect([path, res.status]).toEqual([path, 200])
     expect(await res.text()).not.toMatch(/pills/i)
   }
   expect((await t.send('POST', '/me/follows', reader, { handle: 'cheap-pills' })).status).toBe(404)
@@ -606,7 +620,7 @@ In `subscribeByUrl`, inside `if (target && target.kind === 'local') {`, first li
               }
 ```
 
-- [ ] **Step 5: Run all, fix older tests as in Task 2 Step 4** (candidates: `api-key-cap`, `api-key-plugin`, `federation-following`, `source-capability-api`, `source-control-integration`, `subscriptions-api`), then commit
+- [ ] **Step 5: Run all, fix older tests as in Task 2 Step 4** (candidates: `auth-admin-key-gate`, `logical-feeds`, `api-key-cap`, `api-key-plugin`, `federation-following`, `source-capability-api`, `source-control-integration`, `subscriptions-api`; in `admin-settings` put the line inside the one test "enforced on the next subscribe", after its GET assertion, not in `makeApp`), then commit
 
 Run: `(cd core && npx vitest run && npx tsc --noEmit)` — expected: all pass.
 
@@ -621,7 +635,7 @@ git commit -m "feat(core): people waiting for approval are invisible and cannot 
 
 **Files:**
 - Create: `core/src/domain/reserved-names.ts`
-- Modify: `core/src/api/post-limit.ts`, `core/src/domain/service.ts` (`updateUserProfile`), `core/src/storage/people-sqlite.ts`, `core/src/api/app.ts`, `core/src/api/logical-routes/personal.ts`, tests `api-key-cap`, `api-key-rate-limit`, `personal-api-routes`
+- Modify: `core/src/api/post-limit.ts`, `core/src/domain/service.ts` (`updateUserProfile`), `core/src/api/app.ts`, `core/src/api/logical-routes/personal.ts`, tests `api-key-cap`, `api-key-rate-limit`, `personal-api-routes`
 - Test: `core/test/names-and-limits.test.ts`
 
 **Interfaces:**
@@ -737,19 +751,11 @@ export type WriteLimits = ReturnType<typeof createWriteLimits>
 
 `app.ts`: `const limits = createWriteLimits(service)`; `limitPosts` → `limits.posts`; pass `limits` to `mountPersonalApiRoutes`; add `limits.renames` after `authed` on `PATCH /me`, and `limits.follows` after the auth middlewares on `POST /me/follows`, `POST /me/subscriptions`, `POST /me/follows/opml`. `personal.ts`: `PersonalApiDeps.limits: WriteLimits`; `limits.posts` on the two post routes, `limits.renames` on `PATCH /me/api-profile`, `limits.follows` on `POST /me/api-follows` and `POST /me/api-subscriptions`. In the three tests that mount these routes, `limitPosts: postLimit(service)` → `limits: createWriteLimits(service)`.
 
-`people-sqlite.ts`:
-
-```ts
-  names(userId: string): { handle: string; displayName: string } | undefined {
-    return this.raw.prepare(`SELECT handle, display_name AS displayName FROM users WHERE id = ?`).get(userId) as { handle: string; displayName: string } | undefined
-  }
-```
-
-`service.updateUserProfile` gains `opts: { isAdmin?: boolean } = {}` and, before the final `return`:
+`service.updateUserProfile` becomes `async` (every caller already awaits it), gains `opts: { isAdmin?: boolean } = {}` and, before the final `return`:
 
 ```ts
       if (!opts.isAdmin) {
-        const cur = repo.people.names(userId)
+        const cur = await repo.getUser(userId)
         for (const field of ['handle', 'displayName'] as const) {
           const v = normalized[field]
           // Only a value that changes: the settings form always sends both.
@@ -894,6 +900,25 @@ test('delete removes person and posts; clearing guests spares registered and app
   expect((await list(t, admin)).total).toBe(0)
 })
 ```
+
+Add two more tests to this file:
+
+```ts
+test('a guest who registers before approval is approved as a registered person, and then federates', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  const g = await t.guest(); await t.send('POST', '/posts', g, { content: 'from a guest' })
+  await t.send('POST', '/api/auth/sign-up/email', g, { email: 'g@x.test', password: 'password123', name: 'g' })
+  t.repo.raw.prepare(`UPDATE user SET emailVerified = 1 WHERE email = 'g@x.test'`).run()
+  expect((await t.send('POST', '/api/auth/sign-in/email', g, { email: 'g@x.test', password: 'password123' })).status).toBe(200)
+  const [e] = (await list(t, admin)).items
+  expect([e.isGuest, e.email, e.posts.length]).toEqual([false, 'g@x.test', 1])
+  await approve(t, admin, e)
+  expect(await (await t.app.request('/users/rss.xml')).text()).toContain('from a guest')
+})
+```
+
+and one for a reply to a HIDDEN post: seed a visible remote item the way `logical-reply-target.test.ts` does, hold two replies to it from two people, approve one (published 1, dropped 0), run `UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`, approve the other (published 0, dropped 1).
 
 - [ ] **Step 2: Run to see it fail** — expected: `/admin/review` answers 404.
 
@@ -1088,7 +1113,7 @@ test('variants of one address match; other people do not', () => {
   expect(banMatches('domain', 'x.test', 'a@mail.x.test')).toBe(true)
   expect(banMatches('domain', 'x.test', 'a@notx.test')).toBe(false)
   expect(bannableDomain('a@spam.test')).toBe('spam.test')
-  expect(bannableDomain('a@gmail.com')).toBeNull()
+  for (const d of ['gmail.com', 'hotmail.fr', 'yahoo.co.uk', 'pm.me']) expect([d, bannableDomain(`a@${d}`)]).toEqual([d, null])
 })
 
 test('delete and ban: account and login go, the address and its variants cannot return by any route', async () => {
@@ -1167,7 +1192,7 @@ export type BanKind = 'email' | 'domain'
 const GMAIL = new Set(['gmail.com', 'googlemail.com'])
 // Banning one of these would close registration to a large part of everyone, so the
 // one-click checkbox is not offered. The Bans page still allows it.
-const LARGE_PROVIDERS = new Set([...GMAIL, 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com'])
+const LARGE_PROVIDER = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|proton|protonmail|pm)\.[a-z]{2,3}(?:\.[a-z]{2})?$/
 
 function split(email: string): [string, string] {
   const at = email.lastIndexOf('@')
@@ -1188,7 +1213,7 @@ export function normalizeDomain(raw: string): string | null {
 
 export function bannableDomain(email: string): string | null {
   const domain = split(email.toLowerCase())[1]
-  return LARGE_PROVIDERS.has(domain) ? null : domain
+  return LARGE_PROVIDER.test(domain) ? null : domain
 }
 
 export function banMatches(kind: BanKind, value: string, email: string): boolean {
@@ -1219,9 +1244,9 @@ export function banMatches(kind: BanKind, value: string, email: string): boolean
     return this.raw.prepare(`DELETE FROM bans WHERE kind = ? AND value = ?`).run(kind, value).changes > 0
   }
 
-  emailOf(authUserId: string): string | null {
-    const r = this.raw.prepare(`SELECT email FROM user WHERE id = ? AND isAnonymous IS NOT 1`).get(authUserId) as { email: string } | undefined
-    return r?.email ?? null
+  // null for a guest, who has only a placeholder address.
+  emailOfPerson(userId: string): string | null {
+    return (this.raw.prepare(`SELECT au.email FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous IS NOT 1`).pluck().get(userId) as string | undefined) ?? null
   }
 
   accountsMatching(kind: BanKind, value: string): { authUserId: string; userId: string | null; label: string; verified: boolean }[] {
@@ -1257,7 +1282,7 @@ export function banMatches(kind: BanKind, value: string, email: string): boolean
       const user = await repo.getUser(userId)
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
-      const email = user.authUserId ? repo.people.emailOf(user.authUserId) : null // null for a guest: only delete
+      const email = repo.people.emailOfPerson(userId) // null for a guest: only delete
       const domain = email && wholeDomain ? bannableDomain(email) : null
       const result = repo.people.write(() => {
         destroyAccount(user)
@@ -1307,15 +1332,6 @@ export function banMatches(kind: BanKind, value: string, email: string): boolean
     if (!ban) return c.json({ error: 'enter an email address or a domain' }, 400)
     return service.people.liftBan(ban.kind, ban.value) ? c.json({ ok: true }) : c.json({ error: 'unknown ban' }, 404)
   })
-```
-
-with, in `people-sqlite.ts`:
-
-```ts
-  emailOfPerson(userId: string): string | null {
-    const authUserId = this.raw.prepare(`SELECT auth_user_id FROM users WHERE id = ?`).pluck().get(userId) as string | null | undefined
-    return authUserId ? this.emailOf(authUserId) : null
-  }
 ```
 
 `auth.ts` — `AuthDeps.users.people` gains `isBanned(email: string): boolean`. Three places, beside `registrationClosed()`:
@@ -1390,7 +1406,8 @@ test('at most one mail a day while someone waits; a failed send is retried', asy
   await expect(run(t0 + H)).rejects.toThrow('smtp down')
   fail = false
   expect(await run(t0 + 2 * H)).toBe(true)
-  expect(sent).toHaveLength(2)
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('boss@x.test, two@x.test')
   expect(sent[0]).toContain('https://web.test/admin/review')
   expect(await run(t0 + 3 * H)).toBe(false)
   expect(await run(t0 + 26 * H)).toBe(true) // still waiting a day later
@@ -1422,7 +1439,9 @@ export async function mailReview(input: {
   const waiting = input.people.countReview()
   if (waiting === 0 || now - Number((await settings.getSetting(LAST)) ?? 0) < DAY_MS) return false
   const text = `${waiting === 1 ? '1 person is' : `${waiting} people are`} waiting for approval: ${input.webOrigin}/admin/review`
-  for (const to of adminEmails) await mailer.send(to, 'People are waiting for approval', text)
+  // ONE mail to all: sent one by one, a broken address would leave the time unsaved and
+  // mail the others again every hour.
+  await mailer.send([...adminEmails].join(', '), 'People are waiting for approval', text)
   await settings.setSetting(LAST, String(now))
   return true
 }
@@ -1452,7 +1471,7 @@ git commit -m "feat(core): mail admins once a day while people wait for approval
 **Files:**
 - Modify: `web/src/lib/api.ts`, `web/src/routes/+page.server.ts`, `web/src/routes/+page.svelte`, `web/src/routes/post/[id]/+page.server.ts`, `web/src/routes/post/[id]/+page.svelte`, `web/src/routes/u/[handle]/following/+page.server.ts`, `web/src/lib/AccountMenu.svelte`, `web/src/routes/admin/+layout.server.ts`, `web/src/routes/admin/+layout.svelte`, `web/src/routes/admin/users/+page.server.ts`, `web/src/routes/admin/users/+page.svelte`, `web/src/routes/admin/settings/+page.server.ts`, `web/src/routes/admin/settings/+page.svelte`, `mcp/src/tools.ts`, `docs/superpowers/documentation/API.md`, `docs/superpowers/documentation/RUNNING.md`
 - Create: `web/src/routes/admin/review/+page.server.ts`, `web/src/routes/admin/review/+page.svelte`, `web/src/routes/admin/bans/+page.server.ts`, `web/src/routes/admin/bans/+page.svelte`
-- Test: `web/src/routes/admin/review/review.test.ts`, additions to `page.actions.test.ts`, `reply.actions.test.ts`, `mcp/test/tools.test.ts`
+- Test: `web/src/routes/admin/review/review.test.ts`, additions to `page.actions.test.ts`, `page.load.test.ts`, `reply.actions.test.ts`, `mcp/test/tools.test.ts`
 
 **Interfaces:**
 - Consumes: every route from Tasks 2, 5 and 6.
@@ -1466,7 +1485,9 @@ git commit -m "feat(core): mail admins once a day while people wait for approval
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
 import { actions } from './+page.server.ts'
-import Page from './+page.svelte'
+
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+const { default: Page } = await import('./+page.svelte')
 
 const entry = { id: 'u1', handle: 'new', displayName: 'New Person', email: 'n@x.test', isGuest: false, banDomain: 'x.test', createdAt: '2026-12-28T00:00:00.000Z',
   posts: [{ id: 'h1', content: 'hi', contentHtml: '<p>hi</p>', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }
@@ -1476,7 +1497,7 @@ const event = (fields: [string, string][], fetch: ReturnType<typeof vi.fn>) => (
 })
 
 test('the page carries what was shown, and works as plain forms', () => {
-  const { body } = render(Page, { props: { data: { items: [entry], total: 1, nextCursor: null, who: '' }, form: null } } as never)
+  const { body } = render(Page, { props: { data: { items: [entry], total: 1, nextCursor: null, who: '', cursor: undefined }, form: null } } as never)
   expect(body).toContain('n@x.test')
   const value = JSON.stringify({ id: 'u1', handle: 'new', displayName: 'New Person', postIds: ['h1'] }).replaceAll('"', '&quot;')
   expect(body).toContain(value)
@@ -1497,7 +1518,52 @@ test('approve sends exactly what was shown; each person succeeds or fails alone'
 })
 ```
 
-In `page.actions.test.ts` (compose) and `reply.actions.test.ts`, one test each: core answers `new Response(JSON.stringify({ held: true }), { status: 202 })`; expect the thrown redirect's `location` to be `/?tab=local&held=1` for a compose from `?tab=local`, and `/post/p1?held=1` for a reply on `p1`. In `mcp/test/tools.test.ts`, following the existing `rsc_post` tests: a `202 { held: true }` yields the text `Waiting for review: an admin has to approve this account before its posts are public.`
+`page.actions.test.ts`:
+
+```ts
+test('compose from a tab lands back on it with the waiting notice when the post is held', async () => {
+	const fetch = vi.fn(async () => new Response(JSON.stringify({ held: true }), { status: 202 }))
+	const event = { ...sessionedEvent(formRequest('compose', { content: 'hi' }), fetch), url: new URL('http://x/?tab=local&/compose') }
+	await expect(actions.compose(event as never)).rejects.toMatchObject({ status: 303, location: '/?tab=local&held=1' })
+})
+```
+
+`post/[id]/reply.actions.test.ts`:
+
+```ts
+test('a held reply returns to the conversation with the waiting notice', async () => {
+	const fetch = vi.fn(async () => new Response(JSON.stringify({ held: true }), { status: 202 }))
+	await expect(actions.reply(sessionedEvent({ content: 'a reply' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1?held=1' })
+})
+```
+
+`page.load.test.ts` — the home load now reads cookies: add `cookies: { getAll: () => [] }` to every existing `load({ … })` call, and:
+
+```ts
+test('a waiting person sees their own river and their waiting posts', async () => {
+	const fetch = vi.fn(async (input: unknown, _init?: RequestInit) =>
+		String(input).includes('/me/held-posts')
+			? new Response(JSON.stringify({ posts: [{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }))
+			: river([], null))
+	const me = { user: { id: 'u1', handle: 'new' }, isAnonymous: false, isWaiting: true }
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me }), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] } } as never)) as { held: { id: string; contentHtml: string }[]; coreDown?: boolean }
+	expect(result.coreDown).toBeUndefined()
+	expect(result.held).toMatchObject([{ id: 'h1', contentHtml: expect.stringContaining('hi') }])
+	const call = fetch.mock.calls.find(([u]) => String(u).includes('followed_by=new'))!
+	expect(new Headers(call[1]?.headers).get('cookie')).toBe('rsc.session_token=s1')
+})
+```
+
+`mcp/test/tools.test.ts`, in `describe('rsc_post')`:
+
+```ts
+  it('says so when the post waits for approval', async () => {
+    stubFetch(202, { held: true })
+    const r = await toolHandlers.post({ content: 'hello' }, cfgOne)
+    expect(textOf(r)).toBe('Waiting for review: an admin has to approve this account before its posts are public.')
+    expect(r.isError).toBeUndefined()
+  })
+```
 
 - [ ] **Step 2: Run to see them fail** — `(cd web && env -u CORE_API_URL npx vitest run)` and `(cd mcp && npx vitest run)`.
 
@@ -1550,7 +1616,9 @@ export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f,
 	// approval from everybody but themselves.
 	const riverFetch = tab === 'personal' ? authed : fetch
 	const heldFlash = url.searchParams.get('held') === '1'
-	const held = me?.isWaiting ? await getHeldPosts(authed).catch(() => []) : []
+	// Not gated on me.isWaiting: posts stay held when their author is approved another
+	// way (the setting turned off), and must stay visible and deletable.
+	const held = me ? await getHeldPosts(authed).catch(() => []) : []
 	const waiting = { heldFlash, held: held.map((p) => ({ ...p, contentHtml: renderPostHtml({ content: p.content, source: 'local' }) })) }
 ```
 
@@ -1607,7 +1675,7 @@ and a new action:
 		{/if}
 ```
 
-with, in its `<style>`:
+and add a `<style>` block (the page has none):
 
 ```css
 	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
@@ -1632,10 +1700,12 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types'
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
 	const who = url.searchParams.get('who') === 'registered' ? 'registered' : ''
-	const page = await getReview(f, { cursor: url.searchParams.get('cursor') ?? undefined, who })
+	const cursor = url.searchParams.get('cursor') ?? undefined
+	const page = await getReview(f, { cursor, who })
 	return {
 		...page,
 		who,
+		cursor,
 		items: page.items.map((e) => ({ ...e, posts: e.posts.map((p) => ({ ...p, contentHtml: renderPostHtml({ content: p.content, source: 'local' }) })) }))
 	}
 }
@@ -1706,6 +1776,9 @@ export const actions = {
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	type Loose = { error?: string; results?: { name: string; ok: boolean; message: string }[] }
 	const outcome = $derived(form as Loose | null)
+	// An action URL replaces the query string, so carry the page and filter along;
+	// otherwise a no-JS submit from page 2 lands on page 1.
+	const here = $derived(`${data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : ''}${data.who ? '&who=registered' : ''}`)
 	const seen = (e: PageData['items'][number]) =>
 		JSON.stringify({ id: e.id, handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id) })
 </script>
@@ -1744,11 +1817,11 @@ export const actions = {
 				{:else}
 					<p class="field-hint">No posts yet.</p>
 				{/each}
-				<form method="POST" action="?/approve" class="row" use:enhance>
+				<form method="POST" action="?/approve{here}" class="row" use:enhance>
 					<input type="hidden" name="person" value={seen(e)} />
 					<button type="submit" aria-label="Approve @{e.handle}">Approve</button>
 				</form>
-				<form method="POST" action="?/remove" class="row" use:enhance>
+				<form method="POST" action="?/remove{here}" class="row" use:enhance>
 					<input type="hidden" name="person" value={seen(e)} />
 					<details class="confirm-gate">
 						<summary><span class="action-name">Delete</span></summary>
@@ -1758,7 +1831,7 @@ export const actions = {
 							{#if e.banDomain}
 								<label class="domain"><input type="checkbox" name="domain" value="1" /> Also block everyone at {e.banDomain}</label>
 							{/if}
-							<button type="submit" formaction="?/ban" aria-label="Delete and ban @{e.handle}">Delete and ban</button>
+							<button type="submit" formaction="?/ban{here}" aria-label="Delete and ban @{e.handle}">Delete and ban</button>
 						{/if}
 					</details>
 				</form>
@@ -1766,16 +1839,16 @@ export const actions = {
 		{/each}
 	</ul>
 
-	<form id="bulk" method="POST" action="?/approve" class="bulk-bar" use:enhance>
+	<form id="bulk" method="POST" action="?/approve{here}" class="bulk-bar" use:enhance>
 		<button type="submit">Approve selected</button>
 		<details class="confirm-gate">
 			<summary><span class="action-name">Delete selected</span></summary>
 			<p class="consequence">Delete the selected people and their posts? This can't be undone.</p>
-			<button type="submit" formaction="?/remove">Confirm delete selected</button>
-			<button type="submit" formaction="?/ban">Delete and ban selected</button>
+			<button type="submit" formaction="?/remove{here}">Confirm delete selected</button>
+			<button type="submit" formaction="?/ban{here}">Delete and ban selected</button>
 		</details>
 	</form>
-	<form method="POST" action="?/clearGuests" class="bulk-bar" use:enhance>
+	<form method="POST" action="?/clearGuests{here}" class="bulk-bar" use:enhance>
 		<details class="confirm-gate">
 			<summary><span class="action-name">Delete all waiting guests</span></summary>
 			<p class="consequence">Delete every guest who is waiting, on all pages, with their posts? This can't be undone.</p>
@@ -1793,6 +1866,8 @@ export const actions = {
 	.domain { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-sm) 0; }
 </style>
 ```
+
+The rules for `.confirm-gate`, `.consequence`, `.action-name`, `.bulk-bar` and `.bulk-outcomes` are scoped per page here, not global: copy them from the `<style>` of `admin/users/+page.svelte` into this one.
 
 (`clearGuests` lives on `/admin/review/guests` in core; Hono matches `/admin/review/:id/approve` separately, so there is no clash.)
 
@@ -1892,26 +1967,17 @@ export const actions = {
 {/if}
 ```
 
-`admin/users`: the Kind cell shows `{u.isGuest ? 'guest' : u.kind}{u.isWaiting ? ' · waiting' : ''}`; each row's confirm-gate gains `<input type="hidden" name="id" value={u.id} />` and, unless the row is a guest, the domain checkbox (as in Review, from `u.banDomain`) and `<button type="submit" formaction="?/banUser{cursor suffix as in the existing action}">Delete and ban</button>`. The bulk checkboxes keep `value={u.handle}`, since bulk delete works by handle; the bulk confirm-gate gains `<button formaction="?/bulkBan{same suffix}">Delete and ban selected</button>`, and each selectable row adds `<input type="hidden" form="bulk-delete-users" name="id:{u.handle}" value={u.id} />` so the action can map handle to id. Server actions:
+`admin/users`: the Kind cell shows `{u.isGuest ? 'guest' : u.kind}{u.isWaiting ? ' · waiting' : ''}`. One `ban` action serves the row and the bulk form; it takes `handle` values plus an `id:<handle>` field for each. So each row's confirm-gate form gains `<input type="hidden" name="id:{u.handle}" value={u.id} />` and, unless the row is a guest, the domain checkbox (as in Review, from `u.banDomain`) and `<button type="submit" formaction="?/ban{the cursor suffix the existing actions use}">Delete and ban</button>`. Each selectable row also adds `<input type="hidden" form="bulk-delete-users" name="id:{u.handle}" value={u.id} />`, and the bulk confirm-gate gains `<button formaction="?/ban{same suffix}">Delete and ban selected</button>`. Server action:
 
 ```ts
-	banUser: async (event) => {
-		const form = await event.request.formData()
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-		try {
-			const r = await banPerson(f, String(form.get('id') ?? ''), form.get('domain') === '1')
-			return { bulkDeleteResults: [{ handle: String(form.get('handle') ?? ''), ok: true, note: r.stillActive.length ? `Still active with a matching address: ${r.stillActive.join(', ')}` : undefined }] }
-		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'ban failed' })
-		}
-	},
-	bulkBan: async (event) => {
+	ban: async (event) => {
 		const form = await event.request.formData()
 		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 		const bulkDeleteResults: { handle: string; ok: boolean; error?: string; note?: string }[] = []
 		for (const handle of form.getAll('handle').map(String)) {
 			try {
-				const r = await banPerson(f, String(form.get(`id:${handle}`) ?? ''), false)
+				// Only the row form has the domain checkbox.
+				const r = await banPerson(f, String(form.get(`id:${handle}`) ?? ''), form.get('domain') === '1')
 				bulkDeleteResults.push({ handle, ok: true, note: r.stillActive.length ? `Still active with a matching address: ${r.stillActive.join(', ')}` : undefined })
 			} catch (err) {
 				bulkDeleteResults.push({ handle, ok: false, error: err instanceof Error ? err.message : 'ban failed' })
@@ -1944,7 +2010,7 @@ and in the action, inside the `form.has('switches')` object, `approvalRequired: 
 
 `rsc_post` description: "Publish a post to RSC, or a reply when inReplyTo is set. On an approved account this is PUBLIC at once and federates to subscribers over RSS; it cannot be undone from here. A new account's posts wait for an admin first."
 
-`API.md`: under create, "`202 {"held": true}` instead of `201`: the account is not approved yet; the post waits for an admin. `409`: 10 posts are already waiting." Add the 5-renames and 60-follows hourly limits beside the posting limit. `RUNNING.md`: a paragraph "New people wait for approval" (Review, the daily mail to `RSC_ADMIN_EMAIL`, bans, the setting), and change the smoke walkthrough's expected guest post status to `202`.
+`API.md`: under create, "`202 {"held": true}` instead of `201`: the account is not approved yet; the post waits for an admin. `409`: 10 posts are already waiting." Add the 5-renames and 60-follows hourly limits beside the posting limit. `RUNNING.md`: a paragraph "New people wait for approval" (Review, the daily mail to `RSC_ADMIN_EMAIL`, bans, the setting), and add `# → 202 {"held":true}` after the guest `POST /posts` command in the walkthrough (the `# → 201` further down belongs to the federation call; leave it).
 
 - [ ] **Step 7: Verify in the running app**
 
