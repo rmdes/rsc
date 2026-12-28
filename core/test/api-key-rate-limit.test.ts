@@ -1,4 +1,5 @@
 import { test, expect } from 'vitest'
+import { postLimit } from '../src/api/post-limit.ts'
 import { Hono } from 'hono'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
@@ -45,7 +46,7 @@ async function setup() {
   await ensureCoreUser(repo, authUserId)
 
   const app = new Hono()
-  mountPersonalApiRoutes(app, { store, auth, users: repo, service, sourceService: createSourceService(repo, null) })
+  mountPersonalApiRoutes(app, { store, auth, users: repo, service, limitPosts: postLimit(service), sourceService: createSourceService(repo, null) })
   return { app, auth, authUserId }
 }
 

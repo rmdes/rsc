@@ -1,4 +1,4 @@
-import type { Hono, Context } from 'hono'
+import type { Hono, Context, MiddlewareHandler } from 'hono'
 import { jsonWrite, isBadSourceUrl } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
@@ -29,6 +29,7 @@ export interface PersonalApiDeps {
   users: UserDirectory
   service: Service
   sourceService: SourceService
+  limitPosts: MiddlewareHandler // app.ts's own instance: cookie and key writes share one budget
 }
 
 // Whitelisted to exactly what apiKeyAuth actually gates somewhere in this
@@ -65,7 +66,7 @@ const SUB_NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 const SUB_IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
 
 export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
-  const { store, auth, users, service, sourceService } = deps
+  const { store, auth, users, service, sourceService, limitPosts } = deps
   const apiKeyCreateApi = auth.api as unknown as ApiKeyCreation
 
   function accountOf(c: Context): PublicLocalAccount {
@@ -104,7 +105,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   // (post.source !== 'local' || post.authorId !== me.id -> 403), checked
   // BEFORE calling deletePost so a remote post is refused the same way for
   // every caller, not just its (nonexistent) local owner.
-  app.post('/me/posts', apiKeyAuth(auth, users, { posts: ['write'] }), jsonWrite, async (c) => {
+  app.post('/me/posts', apiKeyAuth(auth, users, { posts: ['write'] }), limitPosts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content, inReplyTo } = body
@@ -120,7 +121,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     return c.json({ post }, 201)
   })
 
-  app.patch('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), jsonWrite, async (c) => {
+  app.patch('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), limitPosts, jsonWrite, async (c) => {
     const me = c.get('coreUser')
     const post = await service.getPost(c.req.param('id'))
     if (!post) return c.json({ error: 'unknown post' }, 404)

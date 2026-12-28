@@ -8,6 +8,7 @@ import type { User } from './domain/types.ts'
 import type { Mailer } from './mail.ts'
 import { deriveIsAdmin } from './api/auth.ts'
 import { MAX_API_KEYS_PER_USER } from './api/logical-routes.ts'
+import { fixedWindow } from './fixed-window.ts'
 
 export interface AuthDeps {
   sqlite: Database.Database // THE shared handle from repo.raw — never a second connection
@@ -23,47 +24,46 @@ export interface AuthDeps {
   adminEmails: ReadonlySet<string>
 }
 
-// Instance-wide ceiling on magic-link mail, per fixed window.
+// Ceilings on the mail an anonymous caller can make this instance send. Each of
+// these routes mails an address the CALLER supplies, so without them the instance
+// is a mailer anyone can aim at strangers. They count requests, so a known and an
+// unknown address get the same answer.
 //
-// POST /sign-in/magic-link mails a login link to ANY address and (magicLink's
-// disableSignUp defaults false) also creates the account, so without this the
-// instance is a mailer any anonymous caller can aim at a third party.
+// Every route has its own allowance: draining one cannot block another. Accepted
+// cost: a site-wide cap is exhaustible, so an attacker with several IPs (see
+// MAIL_PER_IP) can deny that one kind of mail until the window rolls. Password
+// login never depends on any of them.
 //
-// This counts MESSAGES SENT, not identities — nothing a caller supplies can
-// inflate it or aim it at someone. A per-recipient cap was specced first and
-// rejected: the caller supplies the address, and addresses are harvested lists
-// rather than credentials, so N-per-address x unlimited addresses bounds
-// nothing (the same refutation this repo already wrote about per-IP caps at
-// logical-routes/public.ts) — and keying on a victim's real, public email
-// would let anyone deny THEM a login link, the exact "control becomes the
-// attack" shape config.ts documents for forgeable keys.
-//
-// Accepted cost: a global cap is exhaustible, so a determined attacker can
-// deny magic-link login to everyone until the window rolls. That damage is
-// undirected, self-healing, and leaves /register + password login untouched —
-// the same trade the firehose's global cap already accepts.
-//
-// ponytail: single-process in-memory counters, reset on deploy/restart, same
-// accepted ceiling as the firehose/api-key caps; a shared store only if an
-// instance ever runs multiple replicas. A single fixed window needs two
-// integers — no per-key windows, no sweep.
-const MAGIC_LINK_WINDOW_MS = 60 * 60 * 1000
-export const MAGIC_LINK_MAX_PER_WINDOW = 20
-let magicLinkWindowEnd = 0
-let magicLinkSent = 0
-
-// Test-only: the counters are module state (one auth instance per process in
-// prod), so a suite building several apps needs a reset between cases.
-export function resetMagicLinkCap(): void {
-  magicLinkWindowEnd = 0
-  magicLinkSent = 0
-}
+// The per-recipient cap stops one inbox being bombed. NOT applied to magic links:
+// they expire in minutes, so spending a victim's allowance would lock them out,
+// the control becoming the attack. Verify and reset links last an hour, so whoever
+// spends that allowance has also just delivered the victim working links.
+const HOUR_MS = 60 * 60 * 1000
+export const MAIL_PER_HOUR = 20
+const MAIL_PER_RECIPIENT = 3
+const MAIL_PER_IP = { window: 3600, max: 5 }
+const MAIL_ROUTES = [
+  { path: '/sign-in/magic-link', capRecipient: false },
+  { path: '/sign-up/email', capRecipient: true },
+  { path: '/send-verification-email', capRecipient: true },
+  { path: '/request-password-reset', capRecipient: true },
+]
 
 export function createAuth(deps: AuthDeps) {
+  const mailCaps = new Map(MAIL_ROUTES.map((r) => [r.path, {
+    site: fixedWindow(HOUR_MS, MAIL_PER_HOUR),
+    recipient: r.capRecipient ? fixedWindow(HOUR_MS, MAIL_PER_RECIPIENT) : null,
+  }]))
+  // The admin's registration switch (api/app.ts /admin/settings), read per call.
+  const registrationClosed = () =>
+    deps.sqlite.prepare(`SELECT 1 FROM instance_settings WHERE key = 'registration' AND value = 'closed'`).get() !== undefined
   const plugins: BetterAuthPlugin[] = [
     magicLink({
       sendMagicLink: async ({ email, url }) => {
         if (!deps.mailer) throw new Error('email is not configured on this instance')
+        // A link to an unknown address IS a registration. Closed: send nothing, but
+        // answer as usual so the route does not reveal who has an account.
+        if (registrationClosed() && !deps.sqlite.prepare(`SELECT 1 FROM user WHERE email = ?`).get(email.toLowerCase())) return
         await deps.mailer.send(email, 'Your RSC login link', `Log in: ${url}`)
       },
     }),
@@ -220,28 +220,30 @@ export function createAuth(deps: AuthDeps) {
         ],
       },
     },
-    // The instance-wide magic-link mail ceiling (constants above). Placed here,
-    // not in app.ts's MAIL_GATED handler, because reading the body there means
-    // c.req.json(), which consumes c.req.raw's body and hands better-auth an
-    // unusable request unless explicitly cloned; ctx.body is already parsed on
-    // this seam. Same before-hook shape as the two plugins above.
+    // The mail ceilings (constants above). Placed here, not in app.ts's MAIL_GATED
+    // handler, because reading the body there means c.req.json(), which consumes
+    // c.req.raw's body and hands better-auth an unusable request unless explicitly
+    // cloned; ctx.body is already parsed on this seam. Same before-hook shape as
+    // the two plugins above.
     {
-      id: 'cap-magic-link-volume',
+      id: 'cap-mail-volume',
       hooks: {
         before: [
           {
-            matcher: (ctx) => ctx.path === '/sign-in/magic-link',
+            matcher: (ctx) => mailCaps.has(ctx.path ?? ''),
             handler: createAuthMiddleware(async (ctx) => {
               if (!ctx.request && !ctx.headers) return // server-only call — this app's own code, trusted
-              const now = Date.now()
-              if (now >= magicLinkWindowEnd) {
-                magicLinkWindowEnd = now + MAGIC_LINK_WINDOW_MS
-                magicLinkSent = 0
+              // Refused here as well as in databaseHooks below: better-auth turns a
+              // 403 from user creation into a fake "check your inbox" success.
+              if (ctx.path === '/sign-up/email' && registrationClosed()) {
+                throw new APIError('FORBIDDEN', { message: 'Registration is closed on this site.' })
               }
-              if (magicLinkSent >= MAGIC_LINK_MAX_PER_WINDOW) {
-                throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many login links requested. Please try again later.' })
-              }
-              magicLinkSent++
+              const { site, recipient } = mailCaps.get(ctx.path)!
+              const to = String((ctx.body as { email?: unknown } | undefined)?.email ?? '').trim().toLowerCase()
+              const recipientOk = recipient?.take(to) ?? true
+              if (recipientOk && site.take()) return
+              if (recipientOk) recipient?.release(to) // keeps the map bounded by the site cap
+              throw new APIError('TOO_MANY_REQUESTS', { message: 'Too many emails requested. Please try again later.' })
             }),
           },
         ],
@@ -281,7 +283,11 @@ export function createAuth(deps: AuthDeps) {
     // /me is the real fix (recorded follow-up)
     session: { expiresIn: deps.anonTtlDays * 4 * 86400 },
     // ponytail: per-IP throttle only; CAPTCHA/turnstile if a real flood ever happens
-    rateLimit: { enabled: true, customRules: { '/sign-in/anonymous': { window: 60, max: 10 }, '/sign-in/magic-link': { window: 60, max: 5 } } },
+    rateLimit: { enabled: true, customRules: {
+      '/sign-in/anonymous': { window: 60, max: 10 },
+      // Hourly, so one IP cannot drain a site-wide mail allowance by itself.
+      ...Object.fromEntries(MAIL_ROUTES.map((r) => [r.path, MAIL_PER_IP])),
+    } },
     // disableOriginCheck defaults to true under NODE_ENV=test (better-auth's
     // isTest() shortcut) — pin it off so CSRF/origin checks are real in our
     // own (vitest) test suite too, not just in production.
@@ -291,6 +297,19 @@ export function createAuth(deps: AuthDeps) {
     // header so the per-IP rate limits use the real client, not one shared
     // global bucket (probed: session.ipAddress then reflects the header).
     advanced: { cookiePrefix: 'rsc', disableOriginCheck: false, ipAddress: { ipAddressHeaders: ['x-forwarded-for'] } },
+    // The registration switch's backstop: every way to create an account ends here,
+    // including a magic link that was mailed before registration closed.
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if ((user as { isAnonymous?: boolean | null }).isAnonymous !== true && registrationClosed()) {
+              throw new APIError('FORBIDDEN', { message: 'Registration is closed on this site.' })
+            }
+          },
+        },
+      },
+    },
     plugins,
   })
 }

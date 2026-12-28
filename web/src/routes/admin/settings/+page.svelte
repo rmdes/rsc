@@ -37,6 +37,18 @@
 		<input id="feed-item-limit" name="feedItemLimit" type="number" min="1" required value={data.settings.feedItemLimit} />
 		<p class="field-hint">How many items each RSS/JSON feed renders. Default 50.</p>
 	</div>
+	<h3>Who can take part</h3>
+	<p class="field-hint">Turn these off to stop a spam attack. Existing accounts can always log in and post.</p>
+	<!-- An unchecked box submits nothing, so this marks the form as carrying both. -->
+	<input type="hidden" name="switches" value="1" />
+	<div class="field">
+		<label class="switch"><input name="guestPosting" type="checkbox" checked={data.settings.guestPosting} /> Guests can post</label>
+		<p class="field-hint">Visitors without an account can write posts and replies. Limited to 5 per guest and 30 from all guests every 10 minutes.</p>
+	</div>
+	<div class="field">
+		<label class="switch"><input name="registrationOpen" type="checkbox" checked={data.settings.registrationOpen} /> New accounts can register</label>
+		<p class="field-hint">Covers email sign-up and first-time login links.</p>
+	</div>
 	<h3>Timeline tabs</h3>
 	<p class="field-hint">Override the label and subtitle shown on each home-timeline tab. Leave a field blank to use the default (shown as placeholder).</p>
 	{#each TABS as key (key)}
@@ -82,6 +94,12 @@
 <style>
 	form {
 		max-width: 24rem;
+	}
+
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: var(--space-xs);
 	}
 
 	.settings-more {

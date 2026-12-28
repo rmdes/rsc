@@ -57,7 +57,7 @@
 		     .nav .new-post-mobile in app.css. -->
 		<a class="spacer btn new-post-mobile" href="#compose" onclick={openComposer}>New post</a>
 	{/if}
-	<AccountMenu me={data.me} />
+	<AccountMenu me={data.me} registrationOpen={data.registrationOpen} />
 
 	{#if page.url.pathname === '/'}
 		<details class="nav-menu" bind:open={menuOpen}>
@@ -66,7 +66,11 @@
 			<div class="nav-menu-panel">
 				<div class="nav-menu-group" id="compose">
 					<h6>New post</h6>
-					<ComposerDialog draftKey="compose" action="?tab={data.tab}&/compose" title="New post" submitLabel="Post" placeholder="what's happening?" />
+					{#if data.mustLogInToPost}
+						<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
+					{:else}
+						<ComposerDialog draftKey="compose" action="?tab={data.tab}&/compose" title="New post" submitLabel="Post" placeholder="what's happening?" />
+					{/if}
 				</div>
 				<div class="nav-menu-group">
 					<h6>Subscribe to a feed</h6>

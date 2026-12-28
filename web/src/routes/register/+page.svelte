@@ -11,6 +11,8 @@
 
 	{#if form?.checkInbox}
 		<p class="notice">Check your inbox — we sent a verification link to {form.email}.</p>
+	{:else if !data.registrationOpen}
+		<p class="notice">Registration is closed on this site. Already have an account? <a href="/login">Log in</a>.</p>
 	{:else if !data.mailEnabled}
 		<p class="notice">Email accounts are not available on this instance — post as a guest instead.</p>
 	{:else}

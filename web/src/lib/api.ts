@@ -97,16 +97,18 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 // Fail-soft: any fetch/parse error falls back to defaults, never crashes the layout.
 export async function getInstanceConfig(f: typeof fetch): Promise<{
 	mailEnabled: boolean
+	guestPosting: boolean
+	registrationOpen: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
 }> {
 	try {
 		const res = await f(`${base()}/instance/config`)
 		if (!res.ok) throw new Error(`instance/config ${res.status}`)
-		const body = (await res.json()) as { mailEnabled?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> } }
-		return { mailEnabled: body.mailEnabled === true, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {} }
+		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> } }
+		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {} }
 	} catch {
-		return { mailEnabled: false, tabLabels: {}, tabSubtitles: {} }
+		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {} }
 	}
 }
 
@@ -218,6 +220,8 @@ export interface AdminSettings {
 	maxRemoteItemsPerSource: number
 	maxRemoteItemAgeDays: number
 	feedItemLimit: number
+	guestPosting: boolean
+	registrationOpen: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
 }
@@ -235,6 +239,8 @@ export async function patchAdminSettings(
 		maxRemoteItemsPerSource: number
 		maxRemoteItemAgeDays: number
 		feedItemLimit: number
+		guestPosting?: boolean
+		registrationOpen?: boolean
 		tabLabels?: Record<string, string>
 		tabSubtitles?: Record<string, string>
 	}

@@ -19,7 +19,7 @@ export const actions = {
 		if (!res.ok) {
 			if (res.status === 503) return fail(503, { error: 'Email accounts are not available on this instance — post as a guest instead.' })
 			const body = (await res.json().catch(() => ({}))) as { message?: string }
-			return fail(res.status === 422 || res.status === 400 ? 400 : 500, { error: body.message ?? 'registration failed' })
+			return fail(res.status < 500 ? 400 : 500, { error: body.message ?? 'registration failed' })
 		}
 		// Hard verification (spec decision): sign-up never mints a usable session
 		// — no redirect-as-logged-in. Relay any cookie anyway (defensive, matches

@@ -4,6 +4,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { sessionAuth, registeredOnly, requireAdmin, bearerAuth } from './auth.ts'
 import type { UserDirectory } from './auth.ts'
+import { postLimit } from './post-limit.ts'
 import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
@@ -181,6 +182,15 @@ export async function readTabOverrides(getSetting: (k: string) => Promise<string
   return { tabLabels: labels, tabSubtitles: subtitles }
 }
 
+// The admin's emergency stops. Unset means open. Enforced in post-limit.ts
+// (guest_posting) and auth.ts (registration).
+export async function readSwitches(getSetting: (k: string) => Promise<string | undefined>) {
+  return {
+    guestPosting: (await getSetting('guest_posting')) !== 'off',
+    registrationOpen: (await getSetting('registration')) !== 'closed',
+  }
+}
+
 // ponytail: deps.bus kept dead in the type to avoid touching every createApp
 // call site; remove when a call site changes anyway.
 export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps }): Hono {
@@ -193,6 +203,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   const pollSeconds = deps.pollSeconds ?? 60
   const app = new Hono()
   const authed = sessionAuth(deps.auth, deps.users, adminEmails)
+  const limitPosts = postLimit(service)
 
   app.onError((err, c) => {
     if (err instanceof DomainError) return c.json({ error: err.message }, 400)
@@ -237,7 +248,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       labels[k] = nn(await service.getSetting(`tab_label_${k}`))
       subtitles[k] = nn(await service.getSetting(`tab_subtitle_${k}`))
     }
-    return c.json({ mailEnabled, tabs: { labels, subtitles } })
+    return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), tabs: { labels, subtitles } })
   })
 
   // Web discovers the source model before it picks an API path. V1 is retired,
@@ -251,7 +262,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds })
 
   // --- key-authed personal API (phase 2) ---
-  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service })
+  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limitPosts })
 
   // F-2: without a configured mailer, refuse the routes that would create an
   // unverifiable account (or send mail we cannot send) — up front, so no
@@ -264,7 +275,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw))
 
-  app.post('/posts', authed, jsonWrite, async (c) => {
+  app.post('/posts', authed, limitPosts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content, inReplyTo } = body
@@ -283,7 +294,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ post }, 201)
   })
 
-  app.patch('/posts/:id', authed, jsonWrite, async (c) => {
+  app.patch('/posts/:id', authed, limitPosts, jsonWrite, async (c) => {
     const me = c.get('coreUser')
     const post = await service.getPost(c.req.param('id'))
     if (!post) return c.json({ error: 'unknown post' }, 404)
@@ -596,13 +607,14 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       maxRemoteItemsPerSource: Number(await service.getSetting('max_remote_items_per_source') ?? '0'),
       maxRemoteItemAgeDays: Number(await service.getSetting('max_remote_item_age_days') ?? '0'),
       feedItemLimit: Number(await service.getSetting('feed_item_limit') ?? '50'),
+      ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
     }))
 
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit } = body
+    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, guestPosting, registrationOpen } = body
     // maxSubsPerUser: 0 disables subscribing entirely (existing convention).
     if (!(typeof maxSubsPerUser === 'number' && Number.isInteger(maxSubsPerUser) && maxSubsPerUser >= 0)) {
       return c.json({ error: 'maxSubsPerUser invalid' }, 400)
@@ -620,6 +632,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!(typeof feedItemLimit === 'number' && Number.isInteger(feedItemLimit) && feedItemLimit >= 1)) {
       return c.json({ error: 'feedItemLimit invalid' }, 400)
     }
+    // Optional, like the tab fields: absent leaves the switch as it is.
+    if (guestPosting !== undefined && typeof guestPosting !== 'boolean') return c.json({ error: 'guestPosting invalid' }, 400)
+    if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
     const labelResult = validateTabCopy(body.tabLabels, 'tab_label_', 24)
     if ('error' in labelResult) return c.json({ error: labelResult.error }, 400)
     const subtitleResult = validateTabCopy(body.tabSubtitles, 'tab_subtitle_', 120)
@@ -628,6 +643,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     await service.setSetting('max_remote_items_per_source', String(maxRemoteItemsPerSource))
     await service.setSetting('max_remote_item_age_days', String(maxRemoteItemAgeDays))
     await service.setSetting('feed_item_limit', String(feedItemLimit))
+    if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
+    if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok]) await service.setSetting(k, v)
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit }, 200)
   })

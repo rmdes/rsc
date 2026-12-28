@@ -135,13 +135,17 @@
 	{#if posts.length > 0 && !viewed?.placeholder}
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
 		     a placeholder that only holds its replies together (the server refuses). -->
-		<details class="panel" open>
-			<summary>Reply</summary>
-			{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
-			<form method="POST" action="?/reply" class="composer" use:enhance={submitReply}>
-				<MarkdownComposer placeholder="write a reply" bind:value={content} />
-				<button>Reply</button>
-			</form>
-		</details>
+		{#if data.mustLogInToPost}
+			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
+		{:else}
+			<details class="panel" open>
+				<summary>Reply</summary>
+				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
+				<form method="POST" action="?/reply" class="composer" use:enhance={submitReply}>
+					<MarkdownComposer placeholder="write a reply" bind:value={content} />
+					<button>Reply</button>
+				</form>
+			</details>
+		{/if}
 	{/if}
 </div>

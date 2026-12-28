@@ -9,7 +9,7 @@
 		isAdmin?: boolean
 	} | null
 
-	let { me }: { me: Me } = $props()
+	let { me, registrationOpen = true }: { me: Me; registrationOpen?: boolean } = $props()
 	const needsAttention = $derived(me != null && (me.isAnonymous || me.emailVerified === false))
 
 	// This layout persists across SvelteKit's client-side navigation, so a
@@ -25,7 +25,7 @@
 
 {#if !me}
 	<div class="account-menu account-menu-guest">
-		<a href="/login">Log in</a> · <a href="/register">Register</a>
+		<a href="/login">Log in</a>{#if registrationOpen} · <a href="/register">Register</a>{/if}
 		<ThemeToggle />
 	</div>
 {:else}
@@ -40,9 +40,9 @@
 			</div>
 			<div class="nav-menu-group">
 				<div class="nav-menu-list">
-					{#if me.isAnonymous}
+					{#if me.isAnonymous && registrationOpen}
 						<a class="accent" href="/register">Register to keep this account</a>
-					{:else if me.emailVerified === false}
+					{:else if !me.isAnonymous && me.emailVerified === false}
 						<a class="accent" href="/login">Verify your email — email me a login link</a>
 					{/if}
 					<a href="/u/{me.user.handle}">Your lens</a>

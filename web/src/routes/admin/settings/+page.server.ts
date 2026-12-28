@@ -58,6 +58,7 @@ export const actions: Actions = {
 				maxRemoteItemsPerSource,
 				maxRemoteItemAgeDays,
 				feedItemLimit,
+				...(form.has('switches') ? { guestPosting: form.has('guestPosting'), registrationOpen: form.has('registrationOpen') } : {}),
 				...(Object.keys(tabLabels).length ? { tabLabels } : {}),
 				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {})
 			})

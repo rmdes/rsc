@@ -39,6 +39,7 @@ const patchTabs = (app: App, cookie: string, extra: Record<string, unknown>) =>
     body: JSON.stringify({ ...NUM, ...extra }),
   })
 
+const OPEN = { guestPosting: true, registrationOpen: true }
 const NULL_TABS = {
   tabLabels: { local: null, federated: null, personal: null, public: null },
   tabSubtitles: { local: null, federated: null, personal: null, public: null },
@@ -49,7 +50,7 @@ test('GET /admin/settings: admin sees the seeded default', async () => {
   const cookie = await registeredSession(app, 'boss@x.test', repo)
   const res = await app.request('/admin/settings', { headers: { cookie } })
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...NULL_TABS })
+  expect(await res.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
 })
 
 test('PATCH /admin/settings: admin updates the cap, GET reflects it, and it is enforced on the next subscribe', async () => {
@@ -64,7 +65,7 @@ test('PATCH /admin/settings: admin updates the cap, GET reflects it, and it is e
   expect(patch.status).toBe(200)
 
   const get = await app.request('/admin/settings', { headers: { cookie } })
-  expect(await get.json()).toEqual({ maxSubsPerUser: 1, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...NULL_TABS })
+  expect(await get.json()).toEqual({ maxSubsPerUser: 1, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
 
   // v2 subscribe body: {url, commandId} — no `type` field (P4).
   const alice = await registeredSession(app, 'alice@x.test', repo)
@@ -96,7 +97,7 @@ test('PATCH /admin/settings: rejects non-integer and negative values', async () 
   }
   // untouched by the rejected attempts
   const get = await app.request('/admin/settings', { headers: { cookie } })
-  expect(await get.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...NULL_TABS })
+  expect(await get.json()).toEqual({ maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
 })
 
 test('PATCH /admin/settings: accepts zero (disables subscribing)', async () => {
@@ -108,7 +109,7 @@ test('PATCH /admin/settings: accepts zero (disables subscribing)', async () => {
     body: JSON.stringify({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50 }),
   })
   expect(res.status).toBe(200)
-  expect(await (await app.request('/admin/settings', { headers: { cookie } })).json()).toEqual({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...NULL_TABS })
+  expect(await (await app.request('/admin/settings', { headers: { cookie } })).json()).toEqual({ maxSubsPerUser: 0, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
 })
 
 test('GET /admin/settings: includes the retention defaults (unlimited)', async () => {

@@ -94,3 +94,10 @@ test('the author\'s own plain Remove has no category select', () => {
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).not.toContain('name="category"')
 })
+
+test('guest posting off: the composer gives way to a login link', () => {
+	const data = { postId: 'p1', thread: [card({ id: 'p1', inReplyToPostId: undefined })], rootId: 'p1', coreDown: false, mustLogInToPost: true }
+	const { body } = render(Page, { props: { data, form: null } } as never)
+	expect(body).not.toContain('write a reply')
+	expect(body).toContain('to reply.')
+})

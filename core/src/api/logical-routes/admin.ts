@@ -1,5 +1,5 @@
 import type { Hono } from 'hono'
-import { jsonWrite, pageArgs, readTabOverrides, establishFederation, isAuditCategory as isSourceGovernanceCategory, IDEMPOTENCY_CONFLICT as SOURCES_IDEMPOTENCY_CONFLICT } from '../app.ts'
+import { jsonWrite, pageArgs, readTabOverrides, readSwitches, establishFederation, isAuditCategory as isSourceGovernanceCategory, IDEMPOTENCY_CONFLICT as SOURCES_IDEMPOTENCY_CONFLICT } from '../app.ts'
 import { SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../../domain/source-repository.ts'
 import type { SourceRepository, SourceTransitionAction } from '../../domain/source-repository.ts'
 import type { AttributionMode } from '../../domain/types.ts'
@@ -149,6 +149,7 @@ export function mountAdminApiRoutes(app: Hono, deps: AdminApiDeps): void {
       maxSubsPerUser: Number(await service.getSetting('max_subs_per_user') ?? '500'),
       maxRemoteItemsPerSource: Number(await service.getSetting('max_remote_items_per_source') ?? '0'),
       maxRemoteItemAgeDays: Number(await service.getSetting('max_remote_item_age_days') ?? '0'),
+      ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
     }))
 

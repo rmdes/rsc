@@ -16,7 +16,7 @@ const DEFAULT_SUBTITLES = {
 test('load returns me: null and the mail flag, without calling /me, when there is no session cookie', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => configResponse(true))
 	const result = await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
-	expect(result).toEqual({ me: null, mailEnabled: true, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
+	expect(result).toEqual({ me: null, mailEnabled: true, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
 	expect(fetch).toHaveBeenCalledTimes(1)
 	expect(String(fetch.mock.calls[0][0])).toContain('/instance/config')
 })
@@ -32,6 +32,8 @@ test('load forwards the session cookie and returns getMe() alongside the mail fl
 	expect(result).toEqual({
 		me: { user: { id: 'u1', handle: 'a' }, isAnonymous: true },
 		mailEnabled: false,
+		registrationOpen: true,
+		mustLogInToPost: false,
 		tab: 'public',
 		tabLabels: DEFAULT_LABELS,
 		tabSubtitles: DEFAULT_SUBTITLES
@@ -46,7 +48,7 @@ test('load degrades to me: null, mailEnabled: false when the core is unreachable
 	})
 	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
 	const result = await load({ fetch, cookies, url: new URL('http://x/') } as never)
-	expect(result).toEqual({ me: null, mailEnabled: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
+	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
 })
 
 test('subscribeCommandId mints a UUID only on / for a non-anonymous session, and is absent everywhere else', async () => {
@@ -73,4 +75,17 @@ test('healthz is a trivial liveness answer that never touches core', async () =>
 	const res = GET({} as never) as Response
 	expect(res.status).toBe(200)
 	expect(await res.text()).toBe('ok')
+})
+
+test('guest posting off: visitors and guests must log in to post, registered accounts need not', async () => {
+	const run = (me: { isAnonymous: boolean } | null) =>
+		load({
+			fetch: async (input: unknown) =>
+				new Response(JSON.stringify(String(input).includes('/instance/config') ? { mailEnabled: true, guestPosting: false, registrationOpen: false } : { user: { id: 'u1', handle: 'a' }, ...me })),
+			cookies: { getAll: () => (me ? [{ name: 'rsc.session_token', value: 's1' }] : []) },
+			url: new URL('http://x/')
+		} as never)
+	expect(await run(null)).toMatchObject({ mustLogInToPost: true, registrationOpen: false })
+	expect(await run({ isAnonymous: true })).toMatchObject({ mustLogInToPost: true })
+	expect(await run({ isAnonymous: false })).toMatchObject({ mustLogInToPost: false })
 })

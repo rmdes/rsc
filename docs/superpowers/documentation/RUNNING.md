@@ -252,7 +252,16 @@ start using the app:
   has no posts, follows or subscriptions to cascade — the row is an email
   address and a password hash. This is what bounds the accumulation left
   behind by abandoned sign-ups, an SMTP outage, or sign-up spam (the mail
-  *rate* is capped separately, at 20/hour instance-wide).
+  *rate* is capped separately, see below).
+- **Posting is limited.** Creating or editing posts and replies: 5 per guest, 30
+  from all guests together, 30 per registered account, per 10 minutes. API-key
+  writes share the account's allowance.
+- **Account mail is limited.** Sign-up, verification resend, password reset and
+  magic link each have their own allowance: 20 an hour site-wide and 5 an hour per
+  IP; all but magic link also 3 an hour per recipient. Counters are in memory and
+  reset on restart.
+- **Emergency stops.** Admin → Settings → "Who can take part" turns off guest
+  posting and new registrations. Existing accounts keep working.
 - **Adding a feed requires registration.** `POST /me/subscriptions`
   (subscribe by URL) and OPML import (`POST /me/follows/opml`) 403 for
   anonymous sessions — each new feed is a standing polling cost, so only

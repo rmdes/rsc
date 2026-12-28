@@ -29,6 +29,6 @@
 		</form>
 
 		<p class="auth-note"><a href="/forgot">Forgot your password?</a></p>
-		<p class="auth-note">No account yet? <a href="/register">Register</a>.</p>
+		{#if data.registrationOpen}<p class="auth-note">No account yet? <a href="/register">Register</a>.</p>{/if}
 	{/if}
 </div>

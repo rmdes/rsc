@@ -133,13 +133,17 @@
 
 <div class="shell">
 	<aside class="tools" id="compose-desktop">
-		<ComposerDialog
-			draftKey="compose"
-			action="?tab={data.tab}&/compose"
-			title="New post"
-			submitLabel="Post"
-			placeholder="what's happening?"
-		/>
+		{#if data.mustLogInToPost}
+			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
+		{:else}
+			<ComposerDialog
+				draftKey="compose"
+				action="?tab={data.tab}&/compose"
+				title="New post"
+				submitLabel="Post"
+				placeholder="what's happening?"
+			/>
+		{/if}
 
 		{#if data.me && !data.me.isAnonymous}
 			<details class="panel">

@@ -315,7 +315,7 @@ export class SqliteRepository implements Repository {
   // ponytail: loads every candidate row into memory per sweep. Fine for anon
   // guests ("few" was the original justification) but F-3's unverified set is
   // precisely the one that grows under sign-up abuse — bounded today by the
-  // 20/hr instance-wide mail cap, so worst case is ~480 new rows/day. If that
+  // 20/hr site-wide cap on sign-ups (auth.ts MAIL_PER_HOUR), so worst case is ~480 new rows/day. If that
   // cap is ever raised or bypassed, push the cutoff into SQL by normalizing
   // createdAt at write time instead of widening this scan.
   //

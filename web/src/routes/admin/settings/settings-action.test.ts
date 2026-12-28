@@ -42,3 +42,14 @@ test('save forwards an empty tab field as "" so core clears that override', asyn
 	const body = JSON.parse(String(init.body))
 	expect(body.tabLabels).toEqual({ local: '' })
 })
+
+test('save sends the switches only when the form carries them; an unchecked box means off', async () => {
+	const sent = async (fields: Record<string, string>) => {
+		const fetch = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }))
+		await actions.save(saveEvent({ ...numeric, ...fields }, fetch) as never)
+		const { guestPosting, registrationOpen } = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+		return { guestPosting, registrationOpen }
+	}
+	expect(await sent({ switches: '1', registrationOpen: 'on' })).toEqual({ guestPosting: false, registrationOpen: true })
+	expect(await sent({})).toEqual({ guestPosting: undefined, registrationOpen: undefined })
+})

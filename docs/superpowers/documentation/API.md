@@ -60,6 +60,10 @@ error with a `tryAgainIn` value in milliseconds. The limit is per key, so
 separate integrations should use separate keys — they then fail independently
 instead of starving each other.
 
+Creating and editing posts has a second limit: **30 per account per 10 minutes**,
+shared by all of the account's keys and the web UI. Over it you get a `429` without
+a `code`; wait a few minutes and retry.
+
 ---
 
 ## Errors
@@ -73,7 +77,7 @@ Every error is JSON: `{"error": "..."}` with a meaningful status.
 | `403` | Authenticated, but not yours to touch (someone else's post, a remote post) |
 | `404` | No such post, user, or subscription |
 | `409` | Idempotency conflict, or the target isn't a local post |
-| `429` | Subscription cap reached, api key limit reached, the public firehose at instance-wide or per-IP concurrent-connection capacity, the public firehose's per-IP connection-*attempt* rate limit, or an api-key rate limit — see `code` in the body for the rate-limit case (`RATE_LIMITED`, carries `tryAgainIn`, retry after that many ms). The firehose connection-attempt limit is also transient — back off ~60s and retry. Every other cause here is durable: don't retry (an api key limit needs a revoke first) |
+| `429` | Subscription cap reached, api key limit reached, the public firehose at instance-wide or per-IP concurrent-connection capacity, the public firehose's per-IP connection-*attempt* rate limit, or an api-key rate limit — see `code` in the body for the rate-limit case (`RATE_LIMITED`, carries `tryAgainIn`, retry after that many ms). The firehose connection-attempt limit is also transient — back off ~60s and retry. So is the post limit (`too many posts`): wait a few minutes. Every other cause here is durable: don't retry (an api key limit needs a revoke first) |
 
 `401` deliberately does not distinguish "no key" from "wrong permission" —
 don't parse the message to tell them apart.
