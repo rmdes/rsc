@@ -1,10 +1,10 @@
 <script lang="ts">
 	import type { PageData } from './$types'
-	import Avatar from '$lib/Avatar.svelte'
-	import PostBody from '$lib/PostBody.svelte'
-	import EditedMarker from '$lib/EditedMarker.svelte'
-	import ReplyContext from '$lib/ReplyContext.svelte'
-	import RelativeTime from '$lib/RelativeTime.svelte'
+	import Avatar from '#lib/Avatar.svelte'
+	import PostBody from '#lib/PostBody.svelte'
+	import EditedMarker from '#lib/EditedMarker.svelte'
+	import ReplyContext from '#lib/ReplyContext.svelte'
+	import RelativeTime from '#lib/RelativeTime.svelte'
 
 	let { data }: { data: PageData } = $props()
 	// Publisher activity is snapshot-only (no live stream, no follow, no feed

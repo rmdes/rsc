@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types'
 import { error } from '@sveltejs/kit'
-import { getLogicalHistory } from '$lib/logical-api'
-import { renderPostHtml } from '$lib/server/render'
+import { getLogicalHistory } from '#lib/logical-api.ts'
+import { renderPostHtml } from '#lib/server/render.ts'
 
 export const load: PageServerLoad = async ({ fetch, params }) => {
 	// The ordinary history route returns LogicalHistoryEnvelope; a malformed

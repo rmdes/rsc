@@ -1,7 +1,7 @@
 import type { PageServerLoad } from './$types'
 import { error } from '@sveltejs/kit'
-import { getLogicalTimeline } from '$lib/logical-api'
-import { enrichEntries } from '$lib/server/render'
+import { getLogicalTimeline } from '#lib/logical-api.ts'
+import { enrichEntries } from '#lib/server/render.ts'
 
 // The publisher page (spec §3.6) is logical-v2 ONLY: it reuses core's
 // /timeline?publisher=<opaque stableId>. A page exists only for a feed-anchored

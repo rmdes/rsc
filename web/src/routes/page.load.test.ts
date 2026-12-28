@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { load } from './+page.server.ts'
-import type { TimelineEntry } from '$lib/types'
+import type { TimelineEntry } from '#lib/types.ts'
 
 // A minimal valid LogicalItemDto — the only item shape the home river accepts.
 const item = (over: Record<string, unknown> = {}) => ({

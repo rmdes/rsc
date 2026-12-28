@@ -1,11 +1,11 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import type { TimelineEntry } from '$lib/types'
+import type { TimelineEntry } from '#lib/types.ts'
 
 // SvelteKit virtual modules the home page's import graph pulls in ($effect's
 // SSE stream never runs during SSR, but the module-level imports still need
 // to resolve). Test-only stubs, not deps — same pattern as thread.render.test.ts.
-vi.mock('$app/environment', () => ({ browser: false }))
+vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ invalidateAll: () => {} }))
 

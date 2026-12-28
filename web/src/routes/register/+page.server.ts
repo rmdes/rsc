@@ -1,6 +1,6 @@
 import type { Actions } from './$types'
 import { fail } from '@sveltejs/kit'
-import { base, cookieHeader, relaySetCookies } from '$lib/server/session'
+import { base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
 
 export const actions = {
 	register: async ({ request, fetch, cookies, url, getClientAddress }) => {

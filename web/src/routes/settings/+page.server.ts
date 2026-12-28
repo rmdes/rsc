@@ -1,7 +1,7 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { updateProfile } from '$lib/api'
-import { authedFetch, cookieHeader, hasSession } from '$lib/server/session'
+import { updateProfile } from '#lib/api.ts'
+import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ cookies, parent }) => {
 	if (!hasSession(cookies)) throw redirect(303, '/')

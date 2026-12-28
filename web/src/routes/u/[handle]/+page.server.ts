@@ -1,9 +1,9 @@
 import type { PageServerLoad } from './$types'
 import { error, redirect, isRedirect, isHttpError } from '@sveltejs/kit'
-import { env } from '$env/dynamic/private'
-import { getLogicalRiverOrEmpty } from '$lib/logical-api'
-import { enrichEntries } from '$lib/server/render'
-import { getHandleStats } from '$lib/api'
+import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
+import { enrichEntries } from '#lib/server/render.ts'
+import { base } from '#lib/server/session.ts'
+import { getHandleStats } from '#lib/api.ts'
 
 // The permanent reserved-handle redirect (V4 §3.5). A legacy remote handle
 // converted from a single_publisher source is reserved at conversion (an
@@ -14,7 +14,7 @@ import { getHandleStats } from '$lib/api'
 // ordinary not-found path (spec WP5). There is deliberately no post-purge branch.
 // A non-200 (unreserved handle, or a core blip) simply renders the page as today.
 async function reservedPublisher(f: typeof fetch, handle: string): Promise<string | null> {
-	const res = await f(`${env.CORE_API_URL ?? 'http://localhost:8787'}/handles/${encodeURIComponent(handle)}`)
+	const res = await f(`${base()}/handles/${encodeURIComponent(handle)}`)
 	if (!res.ok) return null
 	const body = (await res.json()) as { reserved?: unknown; publisherId?: unknown }
 	return body.reserved === true && typeof body.publisherId === 'string' ? body.publisherId : null

@@ -1,8 +1,8 @@
 import { error, fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '$lib/server/session'
-import { getAdminItemDetail, listItemAudit, hideItem, restoreItem } from '$lib/logical-api'
-import { deletePost } from '$lib/api'
-import { AUDIT_CATEGORIES, type AuditCategory } from '$lib/logical-types'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { getAdminItemDetail, listItemAudit, hideItem, restoreItem } from '#lib/logical-api.ts'
+import { deletePost } from '#lib/api.ts'
+import { AUDIT_CATEGORIES, type AuditCategory } from '#lib/logical-types.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 // The item-review surface (spec §7.3): the bounded evidence-review page behind

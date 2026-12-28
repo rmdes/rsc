@@ -1,7 +1,7 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { buildServer } from '@rsc/mcp/src/tools.ts'
-import { base } from '$lib/server/session'
-import { bearer } from '$lib/server/mcp-auth'
+import { base } from '#lib/server/session.ts'
+import { bearer } from '#lib/server/mcp-auth.ts'
 import type { RequestHandler } from './$types'
 
 // Phase 2, Track A: the hosted transport. Sits beside mcp/src/stdio.ts against

@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 // Public, anonymous — no cookie/session handling, unlike every other proxy
 // in this app. A plain pass-through: core's /firehose/stream already emits

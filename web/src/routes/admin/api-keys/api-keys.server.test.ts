@@ -111,7 +111,7 @@ test('create action redirects to / on a 401 (session expired mid-flow)', async (
 	await expect(actions.create(event as never)).rejects.toMatchObject({ status: 303, location: '/' })
 })
 
-// revokeApiKey is reused verbatim from $lib/api, but it MUST be called with
+// revokeApiKey is reused verbatim from #lib/api, but it MUST be called with
 // configId:'admin' here — the plugin's delete handler 404s a keyId looked up
 // under the wrong configId (confirmed against @better-auth/api-key's
 // installed source: configIdMatches(apiKey.configId, lookupOpts.configId)).

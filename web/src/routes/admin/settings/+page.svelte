@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
-	import { TABS, TAB_LABELS, TAB_SUBTITLES } from '$lib/tabs'
+	import { TABS, TAB_LABELS, TAB_SUBTITLES } from '#lib/tabs.ts'
 	import type { PageData, ActionData } from './$types'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()

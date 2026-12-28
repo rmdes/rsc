@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import type { AdminItemDetail } from '$lib/logical-types'
+import type { AdminItemDetail } from '#lib/logical-types.ts'
 
 // use:enhance from $app/forms — same test-only stub pattern as the home/thread
 // page render tests (SSR never runs the client action, but the module-level

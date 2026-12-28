@@ -1,4 +1,4 @@
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 import type { OwnerFollowingView, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 

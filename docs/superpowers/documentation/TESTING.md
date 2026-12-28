@@ -84,9 +84,9 @@ you in `/app` (the monorepo root, not `/app/web`), and vitest resolves its
 config relative to CWD. Always go through the workspace script —
 `npm test -w web -- <path>` (as in every example on this page) — never invoke
 `vitest`/`npx vitest run` directly from `/app`. A direct invocation silently
-misses `web/vitest.config.ts` and its `$lib`/`$env/dynamic/private` aliases,
+misses `web/vitest.config.ts` and its `$app/env/private` alias,
 so ordinary aliased imports fail with a misleading
-`Error: Cannot find module '$lib/...'` — indistinguishable at a glance from a
+`Error: Cannot find module '$app/env/private'` — indistinguishable at a glance from a
 real broken import, but it reproduces identically on a fully clean,
 unmodified checkout (confirmed via `git stash`) and disappears the moment the
 same file is run through `npm test -w web` instead. `npm test -w <workspace>`

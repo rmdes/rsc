@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
-import { renderPostHtml } from '$lib/server/render'
-import { asStreamEvent, logicalToEntry } from '$lib/logical-types'
+import { base } from '#lib/server/session.ts'
+import { renderPostHtml } from '#lib/server/render.ts'
+import { asStreamEvent, logicalToEntry } from '#lib/logical-types.ts'
 
 const RESET_FRAME = 'event: reset\ndata: {"model":"logical-v2","kind":"reset"}\n\n'
 

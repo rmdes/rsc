@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 // The all-users firehose on the WEB origin (Dave's /users/rss.xml
 // convention) — the autodiscovery link in the layout points here, so a feed

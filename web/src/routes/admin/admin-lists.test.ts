@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import { nextId, verbsFor, type AdminSource } from '$lib/admin-types'
+import { nextId, verbsFor, type AdminSource } from '#lib/admin-types.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 const feeds = await import('./feeds/+page.server.ts')

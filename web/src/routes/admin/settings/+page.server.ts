@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '$lib/server/session'
-import { getAdminSettings, patchAdminSettings } from '$lib/api'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { getAdminSettings, patchAdminSettings } from '#lib/api.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {

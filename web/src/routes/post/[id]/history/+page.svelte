@@ -1,5 +1,5 @@
 <script lang="ts">
-	import PostBody from '$lib/PostBody.svelte'
+	import PostBody from '#lib/PostBody.svelte'
 	let { data } = $props()
 </script>
 

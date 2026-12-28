@@ -1,11 +1,11 @@
 <script lang="ts">
 	import '../app.css';
-	import favicon from '$lib/assets/favicon.svg';
+	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutData } from './$types';
 	import { tick } from 'svelte';
-	import ComposerDialog from '$lib/ComposerDialog.svelte'
-	import AccountMenu from '$lib/AccountMenu.svelte'
-	import { TABS } from '$lib/tabs'
+	import ComposerDialog from '#lib/ComposerDialog.svelte'
+	import AccountMenu from '#lib/AccountMenu.svelte'
+	import { TABS } from '#lib/tabs.ts'
 	import { page } from '$app/state'
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();

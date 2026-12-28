@@ -1,7 +1,7 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { listApiKeys, createApiKey, revokeApiKey, type ApiKeySummary } from '$lib/api'
-import { authedFetch, cookieHeader, hasSession } from '$lib/server/session'
+import { listApiKeys, createApiKey, revokeApiKey, type ApiKeySummary } from '#lib/api.ts'
+import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import { PERMISSION_OPTIONS } from './permissions.ts'
 
 // Registered-only (spec: self-serve keys are for any REGISTERED user) —

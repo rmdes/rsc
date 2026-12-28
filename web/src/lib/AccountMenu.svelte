@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ThemeToggle from '$lib/ThemeToggle.svelte'
+	import ThemeToggle from '#lib/ThemeToggle.svelte'
 	import { page } from '$app/state'
 
 	type Me = {

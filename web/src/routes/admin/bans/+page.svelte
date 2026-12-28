@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
-	import EnterGuard from '$lib/EnterGuard.svelte'
-	import RelativeTime from '$lib/RelativeTime.svelte'
+	import EnterGuard from '#lib/EnterGuard.svelte'
+	import RelativeTime from '#lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()

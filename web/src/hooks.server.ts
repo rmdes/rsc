@@ -1,7 +1,7 @@
-import type { Handle } from '@sveltejs/kit'
+import type { Handle } from '@sveltejs/kit/hooks'
 import { error } from '@sveltejs/kit'
-import { getMe } from '$lib/api'
-import { authedFetch, cookieHeader } from '$lib/server/session'
+import { getMe } from '#lib/api.ts'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
 
 // One gate for the whole admin surface, mirroring core's own reasoning for
 // its app.use('/admin/*', authed, requireAdmin()) wildcard (core/src/api/

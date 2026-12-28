@@ -1,5 +1,5 @@
-import { authedFetch, cookieHeader } from '$lib/server/session'
-import { listSourceRuns, listRunJobs } from '$lib/logical-api'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { listSourceRuns, listRunJobs } from '#lib/logical-api.ts'
 import type { PageServerLoad } from './$types'
 
 // The run history + job-summary page (spec §6.3): source runs ordered

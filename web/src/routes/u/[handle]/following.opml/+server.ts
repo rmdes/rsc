@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 export const GET: RequestHandler = async ({ params, fetch }) => {
 	const upstream = await fetch(`${base()}/users/${encodeURIComponent(params.handle)}/following.opml`)

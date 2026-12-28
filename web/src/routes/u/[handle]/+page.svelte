@@ -1,15 +1,15 @@
 <script lang="ts">
 	import type { PageData } from './$types'
-	import type { TimelineEntry } from '$lib/types'
-	import Avatar from '$lib/Avatar.svelte'
-	import ReplyTree from '$lib/ReplyTree.svelte'
-	import ReplyToggle from '$lib/ReplyToggle.svelte'
-	import FeedIcon from '$lib/FeedIcon.svelte'
-	import PostBody from '$lib/PostBody.svelte'
-	import EditedMarker from '$lib/EditedMarker.svelte'
-	import ReplyContext from '$lib/ReplyContext.svelte'
-	import RelativeTime from '$lib/RelativeTime.svelte'
-	import { fetchThread } from '$lib/wedge'
+	import type { TimelineEntry } from '#lib/types.ts'
+	import Avatar from '#lib/Avatar.svelte'
+	import ReplyTree from '#lib/ReplyTree.svelte'
+	import ReplyToggle from '#lib/ReplyToggle.svelte'
+	import FeedIcon from '#lib/FeedIcon.svelte'
+	import PostBody from '#lib/PostBody.svelte'
+	import EditedMarker from '#lib/EditedMarker.svelte'
+	import ReplyContext from '#lib/ReplyContext.svelte'
+	import RelativeTime from '#lib/RelativeTime.svelte'
+	import { fetchThread } from '#lib/wedge.ts'
 
 	let { data }: { data: PageData } = $props()
 	const kind = $derived(data.timeline[0]?.author.kind ?? null)

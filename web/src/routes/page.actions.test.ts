@@ -120,7 +120,7 @@ test('a v2 subscribe that resolves to a local account still lands on the persona
 })
 
 // --- deletePost routing (Task 5) ----------------------------------------------
-// Drives the real actions.deletePost, not $lib/api's deletePost directly, so a
+// Drives the real actions.deletePost, not #lib/api's deletePost directly, so a
 // field-name typo in the action's `form.get('asAdmin')` parse (e.g. 'isAdmin',
 // 'asadmin') would fail these — unlike a test that calls deletePost() itself.
 

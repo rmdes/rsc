@@ -1,7 +1,7 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { listAdminApiKeys, createAdminApiKey, revokeApiKey, type ApiKeySummary } from '$lib/api'
-import { authedFetch, cookieHeader } from '$lib/server/session'
+import { listAdminApiKeys, createAdminApiKey, revokeApiKey, type ApiKeySummary } from '#lib/api.ts'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
 import { PERMISSION_OPTIONS } from './permissions.ts'
 
 // SvelteKit runs form actions BEFORE any layout load() (including this

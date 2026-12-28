@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { render } from 'svelte/server'
-import type { TimelineEntry } from '$lib/types'
+import type { TimelineEntry } from '#lib/types.ts'
 
 const { default: Page } = await import('./+page.svelte')
 

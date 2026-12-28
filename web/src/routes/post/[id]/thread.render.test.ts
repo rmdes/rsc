@@ -1,10 +1,10 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import type { TimelineEntry } from '$lib/types'
+import type { TimelineEntry } from '#lib/types.ts'
 
 // SvelteKit virtual modules the page's import graph pulls in (ThemeToggle →
-// $app/environment, the reply form → $app/forms). Test-only stubs, not deps.
-vi.mock('$app/environment', () => ({ browser: false }))
+// $app/env, the reply form → $app/forms). Test-only stubs, not deps.
+vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 
 const { default: Page } = await import('./+page.svelte')

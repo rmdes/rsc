@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { base, cookieHeader, relaySetCookies } from '$lib/server/session'
+import { base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ url }) => {
 	return { token: url.searchParams.get('token') ?? '' }

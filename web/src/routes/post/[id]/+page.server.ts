@@ -1,10 +1,10 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { createPost, deletePost } from '$lib/api'
-import { getLogicalThread } from '$lib/logical-api'
-import type { AuditCategory } from '$lib/logical-types'
-import { enrichEntries } from '$lib/server/render'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '$lib/server/session'
+import { createPost, deletePost } from '#lib/api.ts'
+import { getLogicalThread } from '#lib/logical-api.ts'
+import type { AuditCategory } from '#lib/logical-types.ts'
+import { enrichEntries } from '#lib/server/render.ts'
+import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, url }) => {
 	const heldFlash = url.searchParams.get('held') === '1'

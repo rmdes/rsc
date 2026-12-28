@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
-import { getLogicalThread } from '$lib/logical-api'
-import { enrichEntries } from '$lib/server/render'
+import { getLogicalThread } from '#lib/logical-api.ts'
+import { enrichEntries } from '#lib/server/render.ts'
 
 // SEC-1: this is the wedge's ingress — thread entries include remote
 // (untrusted) content and MUST be enriched server-side like every other

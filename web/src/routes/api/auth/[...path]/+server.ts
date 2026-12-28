@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base, relaySetCookies } from '$lib/server/session'
+import { base, relaySetCookies } from '#lib/server/session.ts'
 
 // C1 (final review): better-auth's baseURL is the WEB origin, so every emailed
 // link — verify, magic-link, password-reset — points at `<web>/api/auth/*`.

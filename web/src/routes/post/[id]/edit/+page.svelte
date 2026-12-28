@@ -1,5 +1,5 @@
 <script lang="ts">
-	import MarkdownComposer from '$lib/MarkdownComposer.svelte'
+	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import { enhance } from '$app/forms'
 	let { data, form } = $props()
 	// $derived (not $state): seeds from the post, holds local edits (bind:value

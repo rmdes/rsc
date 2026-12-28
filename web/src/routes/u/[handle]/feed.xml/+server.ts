@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 // Browser-facing feed address for local users — the feed icon's href must be
 // subscribable from a feed reader, and core is not exposed to browsers, so

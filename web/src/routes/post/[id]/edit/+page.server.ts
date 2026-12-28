@@ -1,8 +1,8 @@
 import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { editPost } from '$lib/api'
-import { getLogicalThread } from '$lib/logical-api'
-import { ensureSessionFetch } from '$lib/server/session'
+import { editPost } from '#lib/api.ts'
+import { getLogicalThread } from '#lib/logical-api.ts'
+import { ensureSessionFetch } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, parent }) => {
 	const { me } = await parent()

@@ -14,7 +14,7 @@ function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof
 	}
 }
 
-// Drives the real actions.deletePost, not $lib/api's deletePost directly, so a
+// Drives the real actions.deletePost, not #lib/api's deletePost directly, so a
 // field-name typo in the action's `form.get('asAdmin')` parse would fail these.
 
 // The Critical this pins: core's DELETE /admin/posts/:id REQUIRES a JSON body

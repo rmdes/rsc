@@ -33,6 +33,15 @@
 		reverse_proxy core:8787
 	}
 
+	# SvelteKit 3 refuses a DELETE/POST without an Origin and without a Content-Type as
+	# a possible cross-site form. The API takes keys, never cookies: name a neutral
+	# type when the client sent none (cloudron/nginx.conf does the same).
+	@api_untyped {
+		path /api/v1/*
+		not header Content-Type *
+	}
+	request_header @api_untyped Content-Type application/octet-stream
+
 	# everything else → the SvelteKit app (UI + /api/auth proxy + /stream etc.)
 	handle {
 		reverse_proxy web:3000

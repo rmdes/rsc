@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types'
-import { getMe, getInstanceConfig } from '$lib/api'
-import { authedFetch, cookieHeader, hasSession } from '$lib/server/session'
-import { resolveTab, mergeTabCopy } from '$lib/tabs'
+import { getMe, getInstanceConfig } from '#lib/api.ts'
+import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
 
 export const load: LayoutServerLoad = async ({ fetch, cookies, url }) => {
 	const cfg = await getInstanceConfig(fetch)

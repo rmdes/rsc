@@ -1,5 +1,5 @@
 import type { Actions } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 export const actions = {
 	forgot: async ({ request, fetch, url, getClientAddress }) => {

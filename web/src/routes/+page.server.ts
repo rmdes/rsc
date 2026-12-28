@@ -1,11 +1,11 @@
 import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { getPeers, createPost, deletePost, subscribeToSource, getHeldPosts, deleteHeldPost } from '$lib/api'
-import { getLogicalTimeline, type V2Lens } from '$lib/logical-api'
-import type { AuditCategory } from '$lib/logical-types'
-import { enrichEntries } from '$lib/server/render'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '$lib/server/session'
-import { TABS, resolveTab, type Tab } from '$lib/tabs'
+import { getPeers, createPost, deletePost, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
+import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
+import type { AuditCategory } from '#lib/logical-types.ts'
+import { enrichEntries } from '#lib/server/render.ts'
+import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
 
 // The lens for a home tab (spec §3.5).
 const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {

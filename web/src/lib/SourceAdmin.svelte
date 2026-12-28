@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
-	import EnterGuard from '$lib/EnterGuard.svelte'
-	import RelativeTime from '$lib/RelativeTime.svelte'
-	import { VERB_LABEL, count, followersOf, here, nextId, verbsFor } from '$lib/admin-types'
-	import type { loadSources } from '$lib/server/admin-sources'
+	import EnterGuard from '#lib/EnterGuard.svelte'
+	import RelativeTime from '#lib/RelativeTime.svelte'
+	import { VERB_LABEL, count, followersOf, here, nextId, verbsFor } from '#lib/admin-types.ts'
+	import type { loadSources } from '#lib/server/admin-sources.ts'
 
 	type Form = { error?: string; done?: boolean; results?: { name: string; error: string | null }[] } | null
 	let { data, form }: { data: Awaited<ReturnType<typeof loadSources>>; form: Form } = $props()

@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '$lib/server/session'
-import { getBans, addBan, liftBan } from '$lib/api'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { getBans, addBan, liftBan } from '#lib/api.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 const fetcher = (e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))

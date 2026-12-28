@@ -1,10 +1,7 @@
 import type { PageServerLoad, Actions } from './$types'
 import { redirect, type Cookies } from '@sveltejs/kit'
-import { authedFetch, cookieHeader, relaySetCookies } from '$lib/server/session'
-import { listDeviceSessions, getActiveAuthUserId, setActiveSession, revokeSession } from '$lib/api'
-import { env } from '$env/dynamic/private'
-
-const env_base = () => env.CORE_API_URL ?? 'http://localhost:8787'
+import { authedFetch, base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
+import { listDeviceSessions, getActiveAuthUserId, setActiveSession, revokeSession } from '#lib/api.ts'
 
 // Registered-only (M4): a guest/anon or signed-out visitor never sees the switcher.
 function guard(me: { isAnonymous?: boolean } | null): asserts me is { isAnonymous?: boolean } {
@@ -47,7 +44,7 @@ async function tokenForId(f: typeof fetch, id: string): Promise<string | null> {
 async function signOutAll(fetch: typeof globalThis.fetch, cookies: Cookies, url: URL): Promise<void> {
 	const cookie = cookieHeader(cookies)
 	if (!cookie) return
-	const res = await fetch(`${env_base()}/api/auth/sign-out`, {
+	const res = await fetch(`${base()}/api/auth/sign-out`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', origin: url.origin, cookie },
 		body: '{}',

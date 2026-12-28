@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit'
-import { getReview } from '$lib/api'
-import { authedFetch, cookieHeader } from '$lib/server/session'
+import { getReview } from '#lib/api.ts'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
 import type { LayoutServerLoad } from './$types'
 
 export const load: LayoutServerLoad = async ({ parent, fetch, url, cookies, setHeaders }) => {

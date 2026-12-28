@@ -1,10 +1,10 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail } from '@sveltejs/kit'
-import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2 } from '$lib/api'
-import { getLogicalRiverOrEmpty } from '$lib/logical-api'
-import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '$lib/types'
-import { enrichEntries } from '$lib/server/render'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '$lib/server/session'
+import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2 } from '#lib/api.ts'
+import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
+import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
+import { enrichEntries } from '#lib/server/render.ts'
+import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 
 // The owner's own projection: the only one that can carry a pending source.
 // One command id per rendered unsubscribe form, so a no-JS retry replays it.

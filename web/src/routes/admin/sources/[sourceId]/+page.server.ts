@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit'
-import { authedFetch, base, cookieHeader } from '$lib/server/session'
+import { authedFetch, base, cookieHeader } from '#lib/server/session.ts'
 import type { PageServerLoad } from './$types'
 
 // The old source page: its links live on in bookmarks and the run history.

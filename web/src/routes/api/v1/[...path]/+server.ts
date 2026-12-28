@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base } from '$lib/server/session'
+import { base } from '#lib/server/session.ts'
 
 // Generic catch-all for the phase 2-4 JSON REST routes (spec: "Namespace",
 // rev 2 — one forwarder for all of them, since none needs frame

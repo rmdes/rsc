@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '$lib/server/session'
-import { listPeople, getPersonDetail, deletePerson, banPerson } from '$lib/api'
-import { plaintext } from '$lib/plaintext'
+import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { listPeople, getPersonDetail, deletePerson, banPerson } from '#lib/api.ts'
+import { plaintext } from '#lib/plaintext.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 const fetcher = (e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))

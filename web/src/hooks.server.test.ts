@@ -2,8 +2,8 @@ import { describe, test, expect, vi } from 'vitest'
 import { handle } from './hooks.server.ts'
 
 // Matches the raw-fetch-mock convention this codebase's *.server.test.ts
-// files already use for $lib/api calls (e.g. admin/api-keys/api-keys.server.test.ts,
-// routes/layout.load.test.ts) — no vi.mock('$lib/api'), just a fetch stub
+// files already use for #lib/api calls (e.g. admin/api-keys/api-keys.server.test.ts,
+// routes/layout.load.test.ts) — no vi.mock('#lib/api.ts'), just a fetch stub
 // returning a real Response for getMe to parse.
 function makeEvent(overrides: { pathname: string; method?: string; adminResponse?: { isAdmin?: boolean } | undefined }) {
 	const fetchMock = vi.fn(async () =>

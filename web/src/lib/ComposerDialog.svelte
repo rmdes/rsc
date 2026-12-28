@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
-	import type { SubmitFunction } from '@sveltejs/kit'
+	import type { SubmitFunction } from '$app/forms'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import { loadDraft, saveDraft } from './draft'
 
