@@ -10,10 +10,14 @@ function split(email: string): [string, string] {
   return [email.slice(0, at), email.slice(at + 1)]
 }
 
+// googlemail.com is gmail.com under another name, for a domain ban too.
+const gmailName = (domain: string) => domain.replace(/(^|\.)googlemail\.com$/, '$1gmail.com')
+
 // One mailbox, one spelling: lower case, no +tag, and for Gmail no dots.
 export function normalizeEmail(email: string): string {
   const [local, domain] = split(email.trim().toLowerCase())
-  const base = local.split('+')[0]
+  // `|| local`: an address that is all tag must not ban every other one like it.
+  const base = local.split('+')[0] || local
   return GMAIL.has(domain) ? `${base.replaceAll('.', '')}@gmail.com` : `${base}@${domain}`
 }
 
@@ -29,6 +33,7 @@ export function bannableDomain(email: string): string | null {
 
 export function banMatches(kind: BanKind, value: string, email: string): boolean {
   if (kind === 'email') return normalizeEmail(email) === value
-  const domain = split(email.trim().toLowerCase())[1]
-  return domain === value || domain.endsWith(`.${value}`)
+  const domain = gmailName(split(email.trim().toLowerCase())[1])
+  const banned = gmailName(value)
+  return domain === banned || domain.endsWith(`.${banned}`)
 }

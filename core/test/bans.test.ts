@@ -17,6 +17,24 @@ test('variants of one address match; other people do not', () => {
   for (const d of ['gmail.com', 'hotmail.fr', 'yahoo.co.uk', 'pm.me']) expect([d, bannableDomain(`a@${d}`)]).toEqual([d, null])
 })
 
+test('a local part that is all +tag stays itself, and its ban can be lifted', async () => {
+  expect(normalizeEmail('+a@x.test')).toBe('+a@x.test')
+  expect(banMatches('email', normalizeEmail('+a@x.test'), '+b@x.test')).toBe(false)
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  await t.send('POST', '/admin/bans', admin, { kind: 'email', value: '+a@x.test' })
+  const { bans: [ban] } = (await (await t.send('GET', '/admin/bans', admin)).json()) as { bans: { kind: string; value: string }[] }
+  expect((await t.send('DELETE', '/admin/bans', admin, { kind: ban.kind, value: ban.value })).status).toBe(200)
+  expect(await (await t.send('GET', '/admin/bans', admin)).json()).toEqual({ bans: [] })
+})
+
+test('a domain ban on either Gmail domain covers both', () => {
+  for (const [value, email] of [['gmail.com', 'a@googlemail.com'], ['googlemail.com', 'a@gmail.com']]) {
+    expect([value, banMatches('domain', value, email)]).toEqual([value, true])
+  }
+  expect(banMatches('domain', 'gmail.com', 'a@notgooglemail.com')).toBe(false)
+})
+
 test('delete and ban: account and login go, the address and its variants cannot return by any route', async () => {
   const t = await makeTestApp()
   const admin = await t.admin()

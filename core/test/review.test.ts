@@ -209,3 +209,11 @@ test('a bad approve body is a 400; deleting an unknown person is a 404', async (
   expect((await t.send('POST', '/admin/review/nobody/approve', admin, { handle: 'h', displayName: 'n', postIds: [1] })).status).toBe(400)
   expect((await t.send('DELETE', '/admin/people/nobody', admin)).status).toBe(404)
 })
+
+test('a review entry offers its domain for a ban: registered yes, guest never', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  await t.me(await t.register('u@spam.test'))
+  await t.send('POST', '/posts', await t.guest(), { content: 'hi' })
+  expect((await list(t, admin)).items.map((e) => [e.isGuest, e.banDomain])).toEqual([[false, 'spam.test'], [true, null]])
+})

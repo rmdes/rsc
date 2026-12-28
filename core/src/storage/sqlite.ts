@@ -243,14 +243,13 @@ export class SqliteRepository implements Repository {
 
   listUsers(cursor: Cursor | undefined, limit: number): Page<{ handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; id: string; isGuest: boolean; isWaiting: boolean; banDomain: string | null }> {
     const lim = clampLimit(limit)
-    const where = `1 = 1`
     const rows = (cursor
       ? this.raw.prepare(
           `SELECT u.id AS id, u.handle AS handle, u.display_name AS displayName, u.kind AS kind,
                   u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
                   au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
            FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
-           WHERE ${where} AND ((u.created_at < ?) OR (u.created_at = ? AND u.id < ?))
+           WHERE (u.created_at < ?) OR (u.created_at = ? AND u.id < ?)
            ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
         ).all(cursor.createdAt, cursor.createdAt, cursor.id, lim + 1)
       : this.raw.prepare(
@@ -258,7 +257,6 @@ export class SqliteRepository implements Repository {
                   u.created_at AS created_at, u.feed_url AS feedUrl, au.emailVerified AS emailVerified,
                   au.isAnonymous AS anon, au.email AS email, ${personVisibleSql('u')} AS visible
            FROM users u LEFT JOIN user au ON au.id = u.auth_user_id
-           WHERE ${where}
            ORDER BY u.created_at DESC, u.id DESC LIMIT ?`,
         ).all(lim + 1)
     ) as Array<{ id: string; created_at: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl: string | null; emailVerified: number | null; anon: number | null; email: string | null; visible: number }>
