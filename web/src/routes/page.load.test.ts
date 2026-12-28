@@ -38,7 +38,7 @@ const meOf = (handle: string, isAnonymous = false) => ({
 
 test('load returns the first timeline page with isFirstPage, nextCursor and a journal cursor', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river([item()], 'ts~i1'))
-	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }) } as never)) as {
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as {
 		timeline: TimelineEntry[]
 		nextCursor: string | null
 		isFirstPage: boolean
@@ -59,7 +59,7 @@ test('load returns the first timeline page with isFirstPage, nextCursor and a jo
 
 test('the v2 envelope maps onto the render shape through the ONE server sanitizer', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river([item()], 'c1'))
-	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }) } as never)) as {
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as {
 		timeline: Array<{ id: string; author: { displayName: string }; contentHtml?: string; publisherId?: string }>
 		coreDown?: boolean
 	}
@@ -71,7 +71,7 @@ test('the v2 envelope maps onto the render shape through the ONE server sanitize
 
 test('load passes ?before= through to the core call and clears isFirstPage', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river())
-	const result = (await load({ fetch, url: new URL('http://x/?before=ts~p9'), parent: async () => ({ me: null }) } as never)) as {
+	const result = (await load({ fetch, url: new URL('http://x/?before=ts~p9'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as {
 		isFirstPage: boolean
 		nextCursor: string | null
 		tab: string
@@ -86,13 +86,13 @@ test('load returns an empty timeline with coreDown when the core is unreachable'
 	const fetch = vi.fn(async () => {
 		throw new Error('fetch failed')
 	})
-	const result = await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }) } as never)
-	expect(result).toEqual({ timeline: [], nextCursor: null, isFirstPage: true, coreDown: true, peers: [], tab: 'public' })
+	const result = await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)
+	expect(result).toEqual({ timeline: [], nextCursor: null, isFirstPage: true, coreDown: true, peers: [], tab: 'public', heldFlash: false, held: [] })
 })
 
 test('registered default resolves to personal: followed_by lens', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river())
-	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: meOf('alice') }) } as never)) as {
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: meOf('alice') }), cookies: { getAll: () => [] } } as never)) as {
 		tab: string
 	}
 	const calls = fetch.mock.calls.map((c) => String(c[0]))
@@ -102,17 +102,17 @@ test('registered default resolves to personal: followed_by lens', async () => {
 
 test('explicit ?tab=local selects the local origin lens; guest-on-personal keeps the public firehose', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river())
-	const local = (await load({ fetch, url: new URL('http://x/?tab=local'), parent: async () => ({ me: null }) } as never)) as { tab: string }
+	const local = (await load({ fetch, url: new URL('http://x/?tab=local'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as { tab: string }
 	expect(fetch.mock.calls.map((c) => String(c[0])).some((s) => s.includes('origin=local'))).toBe(true)
 	expect(local.tab).toBe('local')
-	const guest = (await load({ fetch, url: new URL('http://x/?tab=personal'), parent: async () => ({ me: null }) } as never)) as { tab: string }
+	const guest = (await load({ fetch, url: new URL('http://x/?tab=personal'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as { tab: string }
 	expect(guest.tab).toBe('public')
 	expect(fetch.mock.calls.map((c) => String(c[0])).some((s) => s.includes('followed_by'))).toBe(false)
 })
 
 test('explicit ?tab=federated selects the federated lens', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => river())
-	const result = (await load({ fetch, url: new URL('http://x/?tab=federated'), parent: async () => ({ me: null }) } as never)) as { tab: string }
+	const result = (await load({ fetch, url: new URL('http://x/?tab=federated'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as { tab: string }
 	expect(fetch.mock.calls.map((c) => String(c[0])).some((s) => s.includes('federated=true'))).toBe(true)
 	expect(result.tab).toBe('federated')
 })
@@ -124,7 +124,7 @@ test('explicit ?tab=federated selects the federated lens', async () => {
 // "no posts").
 test('a malformed timeline envelope fails the home river CLOSED to coreDown, never an empty river', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => new Response(JSON.stringify({ timeline: [{ id: 'x' }], nextCursor: 'c9' }), { status: 200 })) // no model discriminant
-	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }) } as never)) as {
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me: null }), cookies: { getAll: () => [] } } as never)) as {
 		coreDown?: boolean
 		journalCursor?: string | null
 		nextCursor: string | null
@@ -158,7 +158,8 @@ test('a follows rejection arriving after the river has already failed is never u
 		const result = (await load({
 			fetch,
 			url: new URL('http://x/?tab=personal'),
-			parent: async () => ({ me: meOf('alice') })
+			parent: async () => ({ me: meOf('alice') }),
+			cookies: { getAll: () => [] }
 		} as never)) as { coreDown?: boolean }
 		expect(result.coreDown).toBe(true)
 		await new Promise((r) => setImmediate(r))
@@ -166,4 +167,18 @@ test('a follows rejection arriving after the river has already failed is never u
 	} finally {
 		process.off('unhandledRejection', handler)
 	}
+})
+
+test('a waiting person sees their own river and their waiting posts', async () => {
+	const fetch = vi.fn(async (input: unknown, _init?: RequestInit) =>
+		String(input).includes('/me/held-posts')
+			? new Response(JSON.stringify({ posts: [{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }))
+			: river([], null)
+	)
+	const me = { user: { id: 'u1', handle: 'new' }, isAnonymous: false, isWaiting: true }
+	const result = (await load({ fetch, url: new URL('http://x/'), parent: async () => ({ me }), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] } } as never)) as { held: { id: string; contentHtml: string }[]; coreDown?: boolean }
+	expect(result.coreDown).toBeUndefined()
+	expect(result.held).toMatchObject([{ id: 'h1', contentHtml: expect.stringContaining('hi') }])
+	const call = fetch.mock.calls.find(([u]) => String(u).includes('followed_by=new'))!
+	expect(new Headers(call[1]?.headers).get('cookie')).toBe('rsc.session_token=s1')
 })

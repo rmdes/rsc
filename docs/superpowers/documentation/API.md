@@ -64,6 +64,10 @@ Creating and editing posts has a second limit: **30 per account per 10 minutes**
 shared by all of the account's keys and the web UI. Over it you get a `429` without
 a `code`; wait a few minutes and retry.
 
+Two more are counted per account and shared the same way: **5 name changes an hour**
+and **60 follows an hour** (subscribing to a feed counts as a follow, an OPML import as
+one). Over either you get a `429` without a `code`; retry in an hour.
+
 ---
 
 ## Errors
@@ -74,10 +78,10 @@ Every error is JSON: `{"error": "..."}` with a meaningful status.
 |---|---|
 | `400` | Malformed body, or a field failed validation |
 | `401` | Missing key, invalid key, or the key lacks the required permission |
-| `403` | Authenticated, but not yours to touch (someone else's post, a remote post) |
+| `403` | Authenticated, but not yours to touch (someone else's post, a remote post), or adding a feed before an admin has approved the account |
 | `404` | No such post, user, or subscription |
-| `409` | Idempotency conflict, or the target isn't a local post |
-| `429` | Subscription cap reached, api key limit reached, the public firehose at instance-wide or per-IP concurrent-connection capacity, the public firehose's per-IP connection-*attempt* rate limit, or an api-key rate limit — see `code` in the body for the rate-limit case (`RATE_LIMITED`, carries `tryAgainIn`, retry after that many ms). The firehose connection-attempt limit is also transient — back off ~60s and retry. So is the post limit (`too many posts`): wait a few minutes. Every other cause here is durable: don't retry (an api key limit needs a revoke first) |
+| `409` | Idempotency conflict, the target isn't a local post, or 10 posts are already waiting for approval |
+| `429` | Subscription cap reached, api key limit reached, the public firehose at instance-wide or per-IP concurrent-connection capacity, the public firehose's per-IP connection-*attempt* rate limit, or an api-key rate limit — see `code` in the body for the rate-limit case (`RATE_LIMITED`, carries `tryAgainIn`, retry after that many ms). The firehose connection-attempt limit is also transient — back off ~60s and retry. So is the post limit (`too many posts`): wait a few minutes. The name-change and follow limits reset within an hour. Every other cause here is durable: don't retry (an api key limit needs a revoke first) |
 
 `401` deliberately does not distinguish "no key" from "wrong permission" —
 don't parse the message to tell them apart.
@@ -178,6 +182,9 @@ curl -X POST https://rsc.example.org/api/v1/me/posts \
 ```
 
 Returns `201` with the created post.
+
+`202 {"held": true}` instead of `201`: the account is not approved yet; the post waits
+for an admin, and there is no post id until then. `409`: 10 posts are already waiting.
 
 **Edit** — send the new `content`. Editing to the identical text is a no-op
 that returns `200` without creating a revision. Editing is only possible on

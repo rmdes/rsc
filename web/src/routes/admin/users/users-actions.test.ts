@@ -34,3 +34,20 @@ test('bulkDelete with zero selected handles is a no-op', async () => {
 	expect(res.bulkDeleteResults).toEqual([])
 	expect(fetch).not.toHaveBeenCalled()
 })
+
+test('ban goes by user id, passes the domain choice, and reports each person alone', async () => {
+	const fetch = vi.fn(async (url: string | URL, _init?: RequestInit) =>
+		String(url).includes('/people/u1/')
+			? new Response(JSON.stringify({ removedSignUps: 0, stillActive: ['@eve'] }))
+			: new Response(JSON.stringify({ error: 'an admin cannot be banned' }), { status: 409 })
+	)
+	const res = await actions.ban(formEvent({ handle: ['alice', 'boss'], 'id:alice': 'u1', 'id:boss': 'u2', domain: '1' }, fetch) as never)
+	expect(res).toEqual({
+		bulkDeleteResults: [
+			{ handle: 'alice', ok: true, note: 'Still active with a matching address: @eve' },
+			{ handle: 'boss', ok: false, error: 'an admin cannot be banned' }
+		]
+	})
+	expect(String(fetch.mock.calls[0][0])).toContain('/admin/people/u1/ban')
+	expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ domain: true })
+})

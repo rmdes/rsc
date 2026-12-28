@@ -1690,7 +1690,8 @@ textarea {
 
 .admin-nav {
 	display: flex;
-	gap: var(--space-lg);
+	flex-wrap: wrap;
+	gap: 0 var(--space-lg);
 	border-bottom: 2px solid var(--color-divider);
 }
 

@@ -71,6 +71,7 @@
 	{/if}
 
 	{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
+	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 
 	<ul class="timeline">

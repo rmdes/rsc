@@ -35,19 +35,21 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 	const isFirstPage = !before
 	const { me } = await parent()
 	const isOwner = me?.user.handle === handle
+	// Core hides someone waiting for approval from everybody but themselves.
+	const f = isOwner ? authedFetch(fetch, url.origin, cookieHeader(cookies)) : fetch
 	try {
 		// The follows list is fetched in parallel with the river.
-		const followingP = getFollowing(fetch, handle)
+		const followingP = getFollowing(f, handle)
 		// Cold-pod hazard: a throw in the awaits below leaves this rejection
 		// unhandled and kills the process (see the home load).
 		followingP.catch(() => {})
-		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(fetch, { before, followedBy: handle })
+		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(f, { before, followedBy: handle })
 		const following = await followingP
 		const page = { handle, isOwner, timeline: enrichEntries(timeline), nextCursor, isFirstPage }
 		// Core serves /users/:handle/follows with the public projection — same
 		// path, same in-flight call, different shape depending on ownership.
 		const rows = isOwner
-			? ownerRows(await getOwnerFollowing(authedFetch(fetch, url.origin, cookieHeader(cookies))))
+			? ownerRows(await getOwnerFollowing(f))
 			: publicRows(following as unknown as PublicFollowingEntry[])
 		return {
 			...page,

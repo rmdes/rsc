@@ -394,6 +394,7 @@ export const toolHandlers = {
     if (!res.ok) {
       return fail(args.inReplyTo ? `${res.message} (reply target: ${args.inReplyTo})` : res.message)
     }
+    if ((res.data as { held?: boolean }).held) return ok('Waiting for review: an admin has to approve this account before its posts are public.')
     // NOT a LogicalItemDto: POST /me/posts answers with core's v1 Post shape.
     const created = (res.data as { post?: { id?: string; url?: string | null } }).post
     return ok(`Posted. id=${created?.id ?? 'unknown'}${created?.url ? ` · ${created.url}` : ''}`)
@@ -409,7 +410,7 @@ export const toolDescriptions = {
   rsc_timeline: `Read your own RSC timeline — your posts plus everything you follow or subscribe to. ${UNTRUSTED}`,
   rsc_thread: `Read one RSC conversation: the requested post, its ancestors, and its replies. Also the way to read a single post. ${UNTRUSTED}`,
   rsc_post:
-    'Publish a post to RSC, or a reply when inReplyTo is set. This is PUBLIC and federates to subscribers over RSS; it cannot be undone from here.'
+    "Publish a post to RSC, or a reply when inReplyTo is set. On an approved account this is PUBLIC at once and federates to subscribers over RSS; it cannot be undone from here. A new account's posts wait for an admin first."
 }
 
 // Exported so the suite can assert the tool set and the input bounds without

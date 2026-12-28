@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit'
 import { authedFetch, cookieHeader } from '$lib/server/session'
-import { listAdminUsers, deleteLocalAccount } from '$lib/api'
+import { listAdminUsers, deleteLocalAccount, banPerson } from '$lib/api'
 import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
@@ -41,6 +41,22 @@ export const actions: Actions = {
 				}
 			})
 		)
+		return { bulkDeleteResults }
+	},
+	// By user id: a handle can be renamed between the page and the click.
+	ban: async (event) => {
+		const form = await event.request.formData()
+		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const bulkDeleteResults: { handle: string; ok: boolean; error?: string; note?: string }[] = []
+		for (const handle of form.getAll('handle').map(String)) {
+			try {
+				// Only the row form has the domain checkbox.
+				const r = await banPerson(f, String(form.get(`id:${handle}`) ?? ''), form.get('domain') === '1')
+				bulkDeleteResults.push({ handle, ok: true, note: r.stillActive.length ? `Still active with a matching address: ${r.stillActive.join(', ')}` : undefined })
+			} catch (err) {
+				bulkDeleteResults.push({ handle, ok: false, error: err instanceof Error ? err.message : 'ban failed' })
+			}
+		}
 		return { bulkDeleteResults }
 	}
 }

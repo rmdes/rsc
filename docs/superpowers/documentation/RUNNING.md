@@ -253,9 +253,19 @@ start using the app:
   address and a password hash. This is what bounds the accumulation left
   behind by abandoned sign-ups, an SMTP outage, or sign-up spam (the mail
   *rate* is capped separately, see below).
+- **New people wait for approval.** Posts and replies from a new account or guest
+  are visible only to their author until an admin approves the person, once, under
+  Admin → Review. Someone who is waiting cannot add feeds or create API keys, and
+  their handle answers like an unknown one. Approval carries over when a guest
+  registers. If mail is configured, the addresses in `RSC_ADMIN_EMAIL` get at most one
+  mail a day while anyone is waiting. "Delete and ban" (Review and Users) also stops
+  the address and its variants from registering again; Admin → Bans lists bans, adds an
+  address or a whole domain, and lifts them. "New people need approval" under Admin →
+  Settings turns all this off; while it is off, whoever posts counts as approved.
 - **Posting is limited.** Creating or editing posts and replies: 5 per guest, 30
   from all guests together, 30 per registered account, per 10 minutes. API-key
-  writes share the account's allowance.
+  writes share the account's allowance. Name changes are limited to 5 an hour and
+  follows to 60 an hour per person; all guests together share 60 of each.
 - **Account mail is limited.** Sign-up, verification resend, password reset and
   magic link each have their own allowance: 20 an hour site-wide and 5 an hour per
   IP; all but magic link also 3 an hour per recipient. Counters are in memory and
@@ -718,6 +728,7 @@ Post under that session, then read the identity it minted:
 curl -X POST http://localhost:8787/posts \
   -b cookies.txt -H "Content-Type: application/json" \
   -d '{"content":"hello, rsc"}'
+# → 202 {"held":true}
 
 curl http://localhost:8787/me -b cookies.txt
 ```

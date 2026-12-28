@@ -184,6 +184,29 @@
 		{/if}
 
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+		{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
+		{#if data.held?.length}
+			<section class="held" aria-labelledby="held-h">
+				<h3 id="held-h" class="label">Waiting for review</h3>
+				<p class="field-hint">An admin approves new people once. Then these are published. Until then only you can see them.</p>
+				<ul>
+					{#each data.held as p (p.id)}
+						<li>
+							<PostBody post={p} />
+							{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
+							<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
+								<input type="hidden" name="id" value={p.id} />
+								<details class="confirm-gate">
+									<summary class="danger-link">Delete</summary>
+									<p class="field-hint">Delete this waiting post? This can't be undone.</p>
+									<button type="submit">Confirm delete</button>
+								</details>
+							</form>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 
 		{#if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
 			<p class="notice">Your following river is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
@@ -316,3 +339,10 @@
 		{/if}
 	</aside>
 </div>
+
+<style>
+	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
+	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
+	.held summary { padding: var(--space-3) 0; }
+	.held button { min-height: 44px; margin-top: var(--space-sm); }
+</style>

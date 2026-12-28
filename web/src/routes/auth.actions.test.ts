@@ -190,3 +190,13 @@ test('settings save maps a 409 handle conflict to an inline error', async () => 
 	expect(result).toMatchObject({ status: 409 })
 	expect((result as { data: { error: string } }).data.error).toBe('handle already taken')
 })
+
+test('settings save answers 400 with the reason when core refuses the name or the pace, 500 only for a core fault', async () => {
+	const save = async (status: number, error: string) => {
+		const fetch = vi.fn(async () => new Response(JSON.stringify({ error }), { status }))
+		return settingsActions.save({ request: formRequest('save', { handle: 'admin', displayName: '' }), fetch, cookies: sessionedCookies(), url: new URL('http://x/'), getClientAddress: () => '203.0.113.1' } as never)
+	}
+	expect(await save(400, 'that name is reserved')).toMatchObject({ status: 400, data: { error: 'that name is reserved' } })
+	expect(await save(429, 'too many name changes; try again in an hour')).toMatchObject({ status: 400, data: { error: 'too many name changes; try again in an hour' } })
+	expect(await save(500, 'internal error')).toMatchObject({ status: 500 })
+})

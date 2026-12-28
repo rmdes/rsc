@@ -1,9 +1,9 @@
 import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { getPeers, createPost, deletePost, subscribeToSource } from '$lib/api'
+import { getPeers, createPost, deletePost, subscribeToSource, getHeldPosts, deleteHeldPost } from '$lib/api'
 import { getLogicalTimeline, type V2Lens } from '$lib/logical-api'
 import type { AuditCategory } from '$lib/logical-types'
-import { enrichEntries } from '$lib/server/render'
+import { enrichEntries, renderPostHtml } from '$lib/server/render'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '$lib/server/session'
 import { TABS, resolveTab, type Tab } from '$lib/tabs'
 
@@ -15,7 +15,7 @@ const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {
 	return {}
 }
 
-export const load: PageServerLoad = async ({ fetch, url, parent }) => {
+export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	const before = url.searchParams.get('before') ?? undefined
 	// Post-redirect success flash for add-remote (same SSR pattern as login's ?reset=1).
 	const addedFeed = url.searchParams.get('feed') ?? undefined
@@ -26,6 +26,18 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	const isFirstPage = !before
 	const { me } = await parent()
 	const tab = resolveTab(url.searchParams.get('tab'), me)
+	const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	// The personal lens needs the session: core hides someone who is waiting for
+	// approval from everybody but themselves.
+	const riverFetch = tab === 'personal' ? authed : fetch
+	// Not gated on me.isWaiting: posts stay held when their author is approved another
+	// way (the setting turned off), and must stay visible and deletable.
+	const held = me
+		? await getHeldPosts(authed)
+				.then((posts) => posts.map((p) => ({ ...p, contentHtml: renderPostHtml({ content: p.content, source: 'local' }) })))
+				.catch(() => [])
+		: []
+	const waiting = { heldFlash: url.searchParams.get('held') === '1', held }
 	try {
 		// The PRIMARY home river validates + maps the logical envelope. A malformed
 		// envelope FAILS CLOSED (spec §5.6 carve 2) by throwing LogicalContractError,
@@ -35,7 +47,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 		// journalCursor is the snapshot cursor the live stream reconnects from; the
 		// client opens /stream?last=<journalCursor> so Core serves from here instead
 		// of forcing a reset (an empty cursor would loop reset↔refetch).
-		const { entries: timeline, nextCursor, journalCursor } = await getLogicalTimeline(fetch, { before, ...tabLens(tab, me?.user.handle) })
+		const { entries: timeline, nextCursor, journalCursor } = await getLogicalTimeline(riverFetch, { before, ...tabLens(tab, me?.user.handle) })
 		// Widget data, never load-bearing: a peers failure must not down the page.
 		const peers = await getPeers(fetch).catch(() => [])
 		return {
@@ -45,6 +57,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 			peers,
 			addedFeed,
 			subscribed,
+			...waiting,
 			tab,
 			journalCursor,
 			// One id per rendered form: resubmitting THIS form (no-JS retry) replays
@@ -52,7 +65,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 			subscribeCommandId: crypto.randomUUID()
 		}
 	} catch {
-		return { timeline: [], nextCursor: null, isFirstPage, coreDown: true, peers: [], addedFeed, tab }
+		return { timeline: [], nextCursor: null, isFirstPage, coreDown: true, peers: [], addedFeed, ...waiting, tab }
 	}
 }
 
@@ -68,11 +81,23 @@ export const actions = {
 		const form = await event.request.formData()
 		const content = String(form.get('content') ?? '').trim()
 		if (!content) return fail(400, { error: 'content is required' })
+		let held: boolean
 		try {
 			const f = await ensureSessionFetch(event)
-			await createPost(f, { content })
+			held = (await createPost(f, { content })).held
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'createPost failed' })
+		}
+		const home = tabHome(event.url)
+		throw redirect(303, held ? `${home}${home.includes('?') ? '&' : '?'}held=1` : home)
+	},
+	deleteHeld: async (event) => {
+		const id = String((await event.request.formData()).get('id') ?? '').trim()
+		if (!id) return fail(400, { error: 'id required' })
+		try {
+			await deleteHeldPost(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), id)
+		} catch (err) {
+			return fail(400, { error: err instanceof Error ? err.message : 'delete failed' })
 		}
 		throw redirect(303, tabHome(event.url))
 	},

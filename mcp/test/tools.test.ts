@@ -730,6 +730,13 @@ describe('rsc_post', () => {
     expect(r.isError).toBeUndefined()
   })
 
+  it('says so when the post waits for approval', async () => {
+    stubFetch(202, { held: true })
+    const r = await toolHandlers.post({ content: 'hello' }, cfgOne)
+    expect(textOf(r)).toBe('Waiting for review: an admin has to approve this account before its posts are public.')
+    expect(r.isError).toBeUndefined()
+  })
+
   it('includes inReplyTo when replying', async () => {
     const spy = stubFetch(201, { post: { id: 'p_2', url: null } })
     await toolHandlers.post({ content: 'a reply', inReplyTo: 'li_1' }, cfgOne)

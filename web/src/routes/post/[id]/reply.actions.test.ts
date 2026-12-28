@@ -53,3 +53,8 @@ test('reply fails without content', async () => {
 	expect(res).toMatchObject({ status: 400 })
 	expect(fetch).not.toHaveBeenCalled()
 })
+
+test('a held reply returns to the conversation with the waiting notice', async () => {
+	const fetch = vi.fn(async () => new Response(JSON.stringify({ held: true }), { status: 202 }))
+	await expect(actions.reply(sessionedEvent({ content: 'a reply' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1?held=1' })
+})

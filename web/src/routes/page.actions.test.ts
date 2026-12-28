@@ -161,3 +161,19 @@ test('actions.deletePost: asAdmin field absent falls back to the self-serve rout
 	await actions.deletePost(event as never)
 	expect(fetch.mock.calls[0][0]).not.toContain('/admin/')
 })
+
+test('compose from a tab lands back on it with the waiting notice when the post is held', async () => {
+	const fetch = vi.fn(async () => new Response(JSON.stringify({ held: true }), { status: 202 }))
+	const event = { ...sessionedEvent(formRequest('compose', { content: 'hi' }), fetch), url: new URL('http://x/?tab=local&/compose') }
+	await expect(actions.compose(event as never)).rejects.toMatchObject({ status: 303, location: '/?tab=local&held=1' })
+})
+
+test('deleteHeld deletes the own waiting post and returns to the tab', async () => {
+	const fetch = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ ok: true })))
+	const event = { ...sessionedEvent(formRequest('deleteHeld', { id: 'h1' }), fetch), url: new URL('http://x/?tab=local&/deleteHeld') }
+	await expect(actions.deleteHeld(event as never)).rejects.toMatchObject({ status: 303, location: '/?tab=local' })
+	const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
+	expect(url).toContain('/me/held-posts/h1')
+	expect(init.method).toBe('DELETE')
+	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s1')
+})

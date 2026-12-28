@@ -39,8 +39,12 @@
 	</div>
 	<h3>Who can take part</h3>
 	<p class="field-hint">Turn these off to stop a spam attack. Existing accounts can always log in and post.</p>
-	<!-- An unchecked box submits nothing, so this marks the form as carrying both. -->
+	<!-- An unchecked box submits nothing, so this marks the form as carrying all three. -->
 	<input type="hidden" name="switches" value="1" />
+	<div class="field">
+		<label class="switch"><input name="approvalRequired" type="checkbox" checked={data.settings.approvalRequired} /> New people need approval</label>
+		<p class="field-hint">Posts from new accounts and guests stay hidden until you approve the person under Review. While this is off, whoever posts counts as approved.</p>
+	</div>
 	<div class="field">
 		<label class="switch"><input name="guestPosting" type="checkbox" checked={data.settings.guestPosting} /> Guests can post</label>
 		<p class="field-hint">Visitors without an account can write posts and replies. Limited to 5 per guest and 30 from all guests every 10 minutes.</p>

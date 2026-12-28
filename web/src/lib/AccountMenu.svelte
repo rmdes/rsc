@@ -7,6 +7,7 @@
 		isAnonymous: boolean
 		emailVerified?: boolean
 		isAdmin?: boolean
+		isWaiting?: boolean
 	} | null
 
 	let { me, registrationOpen = true }: { me: Me; registrationOpen?: boolean } = $props()
@@ -45,7 +46,7 @@
 					{:else if !me.isAnonymous && me.emailVerified === false}
 						<a class="accent" href="/login">Verify your email — email me a login link</a>
 					{/if}
-					<a href="/u/{me.user.handle}">Your lens</a>
+					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Your lens</a>{/if}
 					<a href="/settings">Settings</a>
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}

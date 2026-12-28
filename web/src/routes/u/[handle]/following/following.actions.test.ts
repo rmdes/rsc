@@ -216,3 +216,12 @@ test('import carries the form command id as a header and returns the v2 counts',
 	// the form's own commandId is honored, not overwritten by a freshly minted one
 	expect(new Headers(importCall[1].headers).get('x-rsc-command-id')).toBe('cmd-7')
 })
+
+// Core hides a waiting person from everybody but themselves.
+test('the owner reads their own river and follows with the session', async () => {
+	const fetch = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ following: [], localFollows: [], sourceSubscriptions: [] })))
+	await load(sessionedLoad(fetch, 'alice') as never)
+	const cookieOf = (part: string) => new Headers((fetch.mock.calls.find((c) => String(c[0]).includes(part)) as [string, RequestInit])[1]?.headers).get('cookie')
+	expect(cookieOf('/users/alice/follows')).toBe('rsc.session_token=s1')
+	expect(cookieOf('followed_by=alice')).toBe('rsc.session_token=s1')
+})

@@ -47,9 +47,10 @@ test('save sends the switches only when the form carries them; an unchecked box 
 	const sent = async (fields: Record<string, string>) => {
 		const fetch = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }))
 		await actions.save(saveEvent({ ...numeric, ...fields }, fetch) as never)
-		const { guestPosting, registrationOpen } = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))
-		return { guestPosting, registrationOpen }
+		const { guestPosting, registrationOpen, approvalRequired } = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))
+		return { guestPosting, registrationOpen, approvalRequired }
 	}
-	expect(await sent({ switches: '1', registrationOpen: 'on' })).toEqual({ guestPosting: false, registrationOpen: true })
-	expect(await sent({})).toEqual({ guestPosting: undefined, registrationOpen: undefined })
+	expect(await sent({ switches: '1', registrationOpen: 'on' })).toEqual({ guestPosting: false, registrationOpen: true, approvalRequired: false })
+	expect(await sent({ switches: '1', approvalRequired: 'on' })).toEqual({ guestPosting: false, registrationOpen: false, approvalRequired: true })
+	expect(await sent({})).toEqual({ guestPosting: undefined, registrationOpen: undefined, approvalRequired: undefined })
 })

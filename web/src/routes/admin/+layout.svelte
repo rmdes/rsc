@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { page } from '$app/state'
 
-	let { children }: { children: import('svelte').Snippet } = $props()
+	let { data, children }: { data: import('./$types').LayoutData; children: import('svelte').Snippet } = $props()
 
-	const tabs = [
+	const tabs = $derived([
 		{ href: '/admin', label: 'Overview' },
+		{ href: '/admin/review', label: data.waiting ? `Review (${data.waiting})` : 'Review' },
 		{ href: '/admin/feeds', label: 'Feeds' },
 		{ href: '/admin/users', label: 'Users' },
+		{ href: '/admin/bans', label: 'Bans' },
 		{ href: '/admin/settings', label: 'Settings' }
-	]
+	])
 </script>
 
 <div class="lens">

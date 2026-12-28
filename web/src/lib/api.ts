@@ -55,13 +55,14 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 	if (!res.ok) throw new Error(await errorMessage(res, `removeFollow ${res.status}`))
 }
 
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string }): Promise<void> {
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string }): Promise<{ held: boolean }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
 	if (!res.ok) throw new Error(await errorMessage(res, `createPost ${res.status}`))
+	return { held: res.status === 202 }
 }
 
 export async function editPost(f: typeof fetch, id: string, content: string): Promise<void> {
@@ -77,11 +78,11 @@ export async function editPost(f: typeof fetch, id: string, content: string): Pr
 // means an unverified password account can never reach a resolvable session —
 // see auth.ts). Typed here so the identity bar's verify-nudge branch (which
 // can never fire yet) is ready without another core change.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean } | null> {
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -90,7 +91,7 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(patch)
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, 'updateProfile failed'))
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, 'updateProfile failed')), { status: res.status })
 }
 
 // Public instance config (mail capability + tab label/subtitle overrides).
@@ -130,12 +131,16 @@ export async function getAdminOverview(f: typeof fetch): Promise<{
 }
 
 export interface AdminUserRow {
+	id: string
 	handle: string
 	displayName: string
 	kind: string
 	emailVerified: boolean | null
 	createdAt: string
 	feedUrl: string | null
+	isGuest: boolean
+	isWaiting: boolean
+	banDomain: string | null
 }
 
 // Cursor-paginated (Task 3): mirrors listAdminSources' shape ({items, nextCursor}).
@@ -222,6 +227,7 @@ export interface AdminSettings {
 	feedItemLimit: number
 	guestPosting: boolean
 	registrationOpen: boolean
+	approvalRequired: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
 }
@@ -241,6 +247,7 @@ export async function patchAdminSettings(
 		feedItemLimit: number
 		guestPosting?: boolean
 		registrationOpen?: boolean
+		approvalRequired?: boolean
 		tabLabels?: Record<string, string>
 		tabSubtitles?: Record<string, string>
 	}
@@ -412,3 +419,38 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 	if (!res.ok) throw new Error(await errorMessage(res, `importOpml ${res.status}`))
 	return (await res.json()) as OpmlImportV2
 }
+
+// --- approval, review, bans ----------------------------------------------------
+
+export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[] }
+export interface SeenPerson { id: string; handle: string; displayName: string; postIds: string[] }
+export interface BanResult { removedSignUps: number; stillActive: string[] }
+export interface Ban { kind: 'email' | 'domain'; value: string; createdAt: string }
+
+async function call<T>(f: typeof fetch, method: string, path: string, body?: unknown): Promise<T> {
+	const res = await f(`${base()}${path}`, {
+		method,
+		...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+	})
+	if (!res.ok) throw new Error(await errorMessage(res, `${method} ${path} failed (${res.status})`))
+	return (await res.json()) as T
+}
+
+export const getHeldPosts = async (f: typeof fetch) => (await call<{ posts: HeldPost[] }>(f, 'GET', '/me/held-posts')).posts
+export const deleteHeldPost = (f: typeof fetch, id: string) => call(f, 'DELETE', `/me/held-posts/${encodeURIComponent(id)}`)
+export const getReview = (f: typeof fetch, o: { cursor?: string; who?: string; limit?: number } = {}) => {
+	const q = new URLSearchParams()
+	if (o.cursor) q.set('cursor', o.cursor)
+	if (o.who === 'registered') q.set('who', 'registered')
+	if (o.limit) q.set('limit', String(o.limit))
+	return call<{ items: ReviewEntry[]; nextCursor: string | null; total: number }>(f, 'GET', `/admin/review?${q}`)
+}
+export const approvePerson = (f: typeof fetch, { id, ...seen }: SeenPerson) =>
+	call<{ published: number; dropped: number }>(f, 'POST', `/admin/review/${encodeURIComponent(id)}/approve`, seen)
+export const deletePerson = (f: typeof fetch, id: string) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}`)
+export const banPerson = (f: typeof fetch, id: string, domain: boolean) => call<BanResult>(f, 'POST', `/admin/people/${encodeURIComponent(id)}/ban`, { domain })
+export const deleteWaitingGuests = (f: typeof fetch) => call<{ deleted: number }>(f, 'DELETE', '/admin/review/guests')
+export const getBans = async (f: typeof fetch) => (await call<{ bans: Ban[] }>(f, 'GET', '/admin/bans')).bans
+export const addBan = (f: typeof fetch, kind: string, value: string) => call<BanResult>(f, 'POST', '/admin/bans', { kind, value })
+export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f, 'DELETE', '/admin/bans', { kind, value })

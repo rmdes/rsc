@@ -4,11 +4,15 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
-	// ActionData is a union across deleteUser (error/deleted) and bulkDelete
+	// ActionData is a union across deleteUser (error/deleted) and bulkDelete/ban
 	// (bulkDeleteResults) — same loose-read reasoning as feeds/+page.svelte's
 	// RetryFail, one field doesn't collide with the other action's shape.
-	type BulkForm = { bulkDeleteResults?: { handle: string; ok: boolean; error?: string }[] }
+	type BulkForm = { bulkDeleteResults?: { handle: string; ok: boolean; error?: string; note?: string }[] }
 	const bulkForm = $derived(form as BulkForm | null)
+
+	// An action URL replaces the query string; without the cursor a submit from
+	// page 2 would land on page 1.
+	const here = $derived(data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : '')
 
 	function formatDate(iso: string): string {
 		return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
@@ -55,31 +59,36 @@
 				<tr>
 					<td data-label="Select">
 						{#if u.kind === 'local'}
-							<input type="checkbox" form="bulk-delete-users" name="handle" value={u.handle} checked={selected.has(u.handle)} onchange={() => toggleSelected(u.handle)} />
+							<input type="checkbox" form="bulk-delete-users" name="handle" value={u.handle} aria-label="Select @{u.handle}" checked={selected.has(u.handle)} onchange={() => toggleSelected(u.handle)} />
+							<input type="hidden" form="bulk-delete-users" name="id:{u.handle}" value={u.id} />
 						{/if}
 					</td>
 					<td data-label="Handle">@{u.handle}</td>
-					<td data-label="Kind">{u.kind}</td>
+					<td data-label="Kind">{u.isGuest ? 'guest' : u.kind}{u.isWaiting ? ' · waiting' : ''}</td>
 					<td data-label="Name">{u.displayName}</td>
 					<td data-label="Verified">{verified(u.emailVerified)}</td>
 					<td data-label="Joined">{formatDate(u.createdAt)}</td>
 					<td data-label="Feed">{u.feedUrl ?? '—'}</td>
 					<td data-label="Action">
 						{#if u.kind === 'local'}
-							<!-- Carries the current page's cursor forward, same convention as
-							     admin/feeds' mutating forms — otherwise deleting a user on
-							     page 2 would bounce the reload back to page 1. -->
 							<form
 								method="POST"
-								action="?/deleteUser{data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : ''}"
+								action="?/deleteUser{here}"
 								class="unfollow-form"
 								use:enhance
 							>
 								<input type="hidden" name="handle" value={u.handle} />
+								<input type="hidden" name="id:{u.handle}" value={u.id} />
 								<details class="confirm-gate">
 									<summary><span class="action-name">Delete account</span></summary>
 									<p class="consequence">Delete @{u.handle} and all their posts? This can't be undone.</p>
 									<button type="submit" aria-label="Confirm delete — @{u.handle}">Confirm delete</button>
+									{#if !u.isGuest}
+										{#if u.banDomain}
+											<label class="domain"><input type="checkbox" name="domain" value="1" /> Also block everyone at {u.banDomain}</label>
+										{/if}
+										<button type="submit" formaction="?/ban{here}" aria-label="Delete and ban @{u.handle}">Delete and ban</button>
+									{/if}
 								</details>
 							</form>
 						{:else}
@@ -98,7 +107,7 @@
 	<form
 		id="bulk-delete-users"
 		method="POST"
-		action="?/bulkDelete{data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : ''}"
+		action="?/bulkDelete{here}"
 		class="bulk-bar"
 		use:enhance={() => {
 			// invalidateAll() re-runs load() without remounting, so a stale
@@ -116,12 +125,13 @@
 				<summary><span class="action-name">Delete selected</span></summary>
 				<p class="consequence">Delete the selected accounts and all their posts? This can't be undone.</p>
 				<button>Confirm delete selected</button>
+				<button formaction="?/ban{here}">Delete and ban selected</button>
 			</details>
 		{/if}
 	</form>
 	{#if bulkForm?.bulkDeleteResults?.length}
-		<ul class="bulk-outcomes">
-			{#each bulkForm.bulkDeleteResults as r (r.handle)}<li class:error={!r.ok}>@{r.handle}: {r.ok ? 'deleted' : r.error}</li>{/each}
+		<ul class="bulk-outcomes" role="status">
+			{#each bulkForm.bulkDeleteResults as r (r.handle)}<li class:error={!r.ok}>@{r.handle}: {r.ok ? `deleted${r.note ? `. ${r.note}` : ''}` : r.error}</li>{/each}
 		</ul>
 	{:else if bulkForm?.bulkDeleteResults}
 		<!-- An EMPTY array is a real outcome (nothing was checked); rendering
@@ -168,6 +178,13 @@
 
 	.bulk-outcomes .error {
 		color: var(--color-destructive);
+	}
+
+	.domain {
+		display: flex;
+		align-items: center;
+		gap: var(--space-xs);
+		min-height: 44px;
 	}
 
 	.action-name {

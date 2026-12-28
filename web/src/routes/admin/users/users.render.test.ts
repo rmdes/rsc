@@ -7,7 +7,7 @@ const { default: Page } = await import('./+page.svelte')
 
 function baseData(over: Record<string, unknown> = {}) {
 	return {
-		users: [{ handle: 'alice', kind: 'local', displayName: 'Alice', emailVerified: true, createdAt: '2026-01-01T00:00:00Z', feedUrl: null }],
+		users: [{ id: 'u1', handle: 'alice', kind: 'local', displayName: 'Alice', emailVerified: true, createdAt: '2026-01-01T00:00:00Z', feedUrl: null, isGuest: false, isWaiting: false, banDomain: 'x.test' }],
 		cursor: null,
 		nextCursor: null,
 		...over
@@ -22,7 +22,7 @@ test('a local user delete form renders a collapsed confirm-gate with the destruc
 })
 
 test('a remote user renders no delete affordance at all', () => {
-	const { body } = render(Page, { props: { data: baseData({ users: [{ handle: 'bob', kind: 'remote', displayName: 'Bob', emailVerified: null, createdAt: '2026-01-01T00:00:00Z', feedUrl: 'https://bob.example/feed.xml' }] }), form: null } } as never)
+	const { body } = render(Page, { props: { data: baseData({ users: [{ id: 'u2', handle: 'bob', kind: 'remote', displayName: 'Bob', emailVerified: null, createdAt: '2026-01-01T00:00:00Z', feedUrl: 'https://bob.example/feed.xml', isGuest: false, isWaiting: false, banDomain: null }] }), form: null } } as never)
 	expect(body).not.toContain('confirm-gate')
 	expect(body).toContain('—') // the em-dash placeholder for a non-local row's Action cell
 })
@@ -62,4 +62,19 @@ test('the bulk-delete toolbar (button + confirm-gate) is always in the server ou
 	expect(bulkFormChunk).toContain('class="confirm-gate')
 	expect(bulkFormChunk).toContain('Delete selected')
 	expect(bulkFormChunk).not.toContain('has-selection')
+})
+
+test('a guest reads as a guest and is only deletable; a registered person can also be banned', () => {
+	const row = (over: Record<string, unknown>) => ({ ...baseData().users[0], ...over })
+	const page = (over: Record<string, unknown>) => render(Page, { props: { data: baseData({ users: [row(over)] }), form: null } } as never).body
+	const rowOf = (body: string) => body.slice(body.indexOf('<tbody'), body.indexOf('</tbody>'))
+	const guest = rowOf(page({ handle: 'guest-1', isGuest: true, isWaiting: true, banDomain: null }))
+	expect(guest).toContain('guest · waiting')
+	expect(guest).toContain('Confirm delete')
+	expect(guest).not.toContain('Delete and ban')
+	const person = rowOf(page({}))
+	expect(person).toContain('Delete and ban')
+	expect(person).toContain('Also block everyone at x.test')
+	expect(person).toContain('form="bulk-delete-users" name="id:alice" value="u1"')
+	expect(rowOf(page({ banDomain: null }))).not.toContain('Also block everyone')
 })

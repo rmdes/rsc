@@ -21,7 +21,9 @@ export const actions = {
 			await updateProfile(authedFetch(fetch, url.origin, cookieHeader(cookies)), patch)
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'update failed'
-			return fail(message === 'handle already taken' ? 409 : 500, { error: message })
+			// 409 is a taken handle; any other refusal (reserved name, hourly limit) is the user's to fix.
+			const status = (err as { status?: number }).status ?? 500
+			return fail(status === 409 ? 409 : status < 500 ? 400 : 500, { error: message })
 		}
 		throw redirect(303, '/settings')
 	}
