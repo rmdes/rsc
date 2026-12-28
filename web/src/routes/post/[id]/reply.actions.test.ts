@@ -7,7 +7,7 @@ function formRequest(fields: Record<string, string>): Request {
 }
 
 // A session cookie already present → no mint path runs; ensureSessionFetch
-// just wraps `fetch` with the Cookie/Origin headers.
+// checks it with GET /me, then wraps `fetch` with the Cookie/Origin headers.
 function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof vi.fn>, id = 'post-1') {
 	return {
 		request: formRequest(fields),
@@ -21,7 +21,7 @@ function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof
 test('reply posts content with the viewed post as target and redirects', async () => {
 	const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 201 }))
 	await expect(actions.reply(sessionedEvent({ content: 'a reply' }, fetch) as never)).rejects.toMatchObject({ status: 303 })
-	const body = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+	const body = JSON.parse(String(fetch.mock.calls[1][1]?.body))
 	expect(body.content).toBe('a reply')
 	expect(body.inReplyTo).toBe('post-1')
 })

@@ -110,17 +110,41 @@ test('ensureSessionFetch mints an anonymous session once and threads the minted 
 	})
 })
 
-test('ensureSessionFetch skips minting when a session cookie already exists', async () => {
-	const cookies = fakeCookies([{ name: 'rsc.session_token', value: 'existing' }])
-	const f = vi.fn(async (..._args: unknown[]) => new Response(null, { status: 201 }))
+// A browser whose guest was deleted: its cookie is still there, core no longer knows it.
+// `me` is what GET /me does; the multi-session cookie belongs to another, live account.
+async function actWithCookie(me: () => Response) {
+	const cookies = fakeCookies([{ name: 'rsc.session_token', value: 'existing' }, { name: 'rsc.session_token_multi-other', value: 'live' }])
+	const f = vi.fn(async (url: string | URL | Request, _init?: RequestInit) => {
+		if (String(url).endsWith('/me')) return me()
+		if (String(url).includes('/sign-in/anonymous')) return new Response(null, { headers: { 'set-cookie': 'rsc.session_token=minted; Path=/; HttpOnly; Max-Age=600' } })
+		return new Response(null, { status: 201 })
+	})
 	const event = { fetch: f as unknown as typeof fetch, cookies: cookies as unknown as Cookies, url: new URL('http://localhost:5173/'), getClientAddress: () => '203.0.113.5' }
-
 	const acted = await ensureSessionFetch(event)
 	await acted('http://localhost:8787/posts', { method: 'POST' })
+	const calls = f.mock.calls.map(([url, init]) => ({ path: new URL(String(url)).pathname, cookie: new Headers(init?.headers).get('cookie') }))
+	return { cookies, calls }
+}
+const both = 'rsc.session_token=existing; rsc.session_token_multi-other=live'
 
-	expect(f).toHaveBeenCalledTimes(1)
-	const init = f.mock.calls[0][1] as RequestInit
-	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=existing')
+test('ensureSessionFetch replaces a session core no longer knows, and leaves other accounts signed in', async () => {
+	const { cookies, calls } = await actWithCookie(() => new Response(null, { status: 401 }))
+	expect(calls).toEqual([
+		{ path: '/me', cookie: both },
+		{ path: '/api/auth/sign-in/anonymous', cookie: null },
+		{ path: '/posts', cookie: 'rsc.session_token=minted' } // only the new one
+	])
+	expect(cookies.delete).not.toHaveBeenCalled()
+	expect(cookies.getAll()).toContainEqual({ name: 'rsc.session_token_multi-other', value: 'live' })
+})
+
+test.each([
+	['200', () => new Response('{}')],
+	['500', () => new Response(null, { status: 500 })],
+	['a network error', () => { throw new Error('fetch failed') }]
+])('ensureSessionFetch keeps the existing cookie when core answers %s', async (_name, me) => {
+	const { calls } = await actWithCookie(me)
+	expect(calls).toEqual([{ path: '/me', cookie: both }, { path: '/posts', cookie: both }])
 })
 
 test('ensureSessionFetch throws when anonymous sign-in fails', async () => {

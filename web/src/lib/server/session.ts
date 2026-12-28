@@ -48,11 +48,18 @@ export function relaySetCookies(cookies: Cookies, res: Response): void {
 	}
 }
 
-// Mint-then-act (spec NEW-2): no session → sign in anonymously, thread the
+// Mint-then-act (spec NEW-2): no live session → sign in anonymously, thread the
 // JUST-MINTED cookie onto the follow-up core call in-process, and relay it
 // to the browser on this same response.
 export async function ensureSessionFetch(event: { fetch: typeof fetch; cookies: Cookies; url: URL; getClientAddress(): string }): Promise<typeof fetch> {
-	if (hasSession(event.cookies)) return authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+	if (hasSession(event.cookies)) {
+		const authed = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		// The cookie can outlive its session (an admin deleted the guest). Only core's
+		// 401 says so; the stale cookie is overwritten, never the others deleted: they
+		// may be other accounts signed in here.
+		const me = await authed(`${base()}/me`).catch(() => null)
+		if (me?.status !== 401) return authed
+	}
 	// content-type + a body are required here — better-auth 415s a bodyless
 	// POST through core's Hono mount (probed). x-forwarded-for carries the
 	// real client address: without it, core's per-IP rate limit on this route

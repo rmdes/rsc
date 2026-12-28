@@ -17,7 +17,7 @@ function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof
 test('edit PATCHes /posts/:id with the content then redirects', async () => {
 	const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 200 }))
 	await expect(actions.edit(sessionedEvent({ content: 'updated' }, fetch) as never)).rejects.toMatchObject({ status: 303 })
-	const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
+	const [url, init] = fetch.mock.calls[1] as [string, RequestInit]
 	expect(String(url)).toContain('/posts/p1')
 	expect(init.method).toBe('PATCH')
 	expect(JSON.parse(String(init.body)).content).toBe('updated')

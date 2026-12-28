@@ -8,7 +8,7 @@ function formRequest(action: string, fields: Record<string, string>): Request {
 }
 
 // A session cookie already present → no mint path runs; ensureSessionFetch
-// just wraps `fetch` with the Cookie/Origin headers.
+// checks it with GET /me, then wraps `fetch` with the Cookie/Origin headers.
 function sessionedEvent(request: Request, fetch: ReturnType<typeof vi.fn>) {
 	return {
 		request,
@@ -23,8 +23,9 @@ test('compose posts content and redirects (session already present, no mint)', a
 	await expect(actions.compose(sessionedEvent(formRequest('compose', { content: 'hi' }), fetch) as never)).rejects.toMatchObject({
 		status: 303
 	}) // redirect throws
-	expect(fetch).toHaveBeenCalledTimes(1) // no mint call — the session cookie already exists
-	const init = fetch.mock.calls[0][1] as RequestInit
+	expect(fetch).toHaveBeenCalledTimes(2) // the /me check, then the post; no mint call
+	expect(String(fetch.mock.calls[0][0])).toMatch(/\/me$/)
+	const init = fetch.mock.calls[1][1] as RequestInit
 	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s1')
 	expect(JSON.parse(String(init.body))).toEqual({ content: 'hi' })
 })

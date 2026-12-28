@@ -13,7 +13,7 @@ function importRequest(opml: string): Request {
 }
 
 // A session cookie already present → no mint path runs; ensureSessionFetch
-// just wraps `fetch` with the Cookie/Origin headers.
+// checks it with GET /me, then wraps `fetch` with the Cookie/Origin headers.
 function sessionedEvent(request: Request, fetch: ReturnType<typeof vi.fn>) {
 	return {
 		request,
@@ -38,8 +38,9 @@ test('follow posts to core (session already present, no mint)', async () => {
 	const event = sessionedEvent(formRequest('follow', { target: 'alice' }), fetch)
 	const res = await actions.follow(event as never)
 	expect(res).toEqual({ ok: true })
-	expect(fetch).toHaveBeenCalledTimes(1) // no mint call — the session cookie already exists
-	const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
+	expect(fetch).toHaveBeenCalledTimes(2) // the /me check, then the follow; no mint call
+	expect(String(fetch.mock.calls[0][0])).toMatch(/\/me$/)
+	const [url, init] = fetch.mock.calls[1] as [string, RequestInit]
 	expect(url).toContain('/me/follows')
 	expect(String((init as { method?: string }).method)).toBe('POST')
 	const headers = new Headers(init.headers)
@@ -70,7 +71,7 @@ test('unfollow deletes the target via the core with the session cookie', async (
 	const event = sessionedEvent(formRequest('unfollow', { target: 'bob' }), fetch)
 	const res = await actions.unfollow(event as never)
 	expect(res).toEqual({ ok: true })
-	const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
+	const [url, init] = fetch.mock.calls[1] as [string, RequestInit]
 	expect(url).toContain('/me/follows/bob')
 	expect(String((init as { method?: string }).method)).toBe('DELETE')
 	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s1')
