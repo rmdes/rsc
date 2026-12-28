@@ -15,6 +15,7 @@ import type { Mailer } from '../src/mail.ts'
 
 async function makeApp(opts: { mailEnabled?: boolean; mailer?: Mailer | null } = {}) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)

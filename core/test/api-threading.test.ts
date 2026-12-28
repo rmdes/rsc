@@ -18,6 +18,7 @@ const itemIds = (env: { nodes: Array<{ kind: string; item?: { id: string } }> })
 
 async function makeApp(feeds?: FeedContext) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)

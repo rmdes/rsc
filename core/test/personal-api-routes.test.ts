@@ -93,6 +93,7 @@ test("GET /me/posts returns the key owner's own local posts", async () => {
 // since these tests are about the create route itself.
 async function freshApp(email: string) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)
   const bus = createEventBus()

@@ -53,6 +53,7 @@ async function setup(adminEmails: ReadonlySet<string> = new Set(['admin@x.test']
 // same reason.
 async function setupWithLogicalStore(adminEmails: ReadonlySet<string> = new Set(['admin@x.test'])) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const db = repo.raw
   const auth = createAuth({
     sqlite: repo.raw, users: repo, secret: 'test-secret-test-secret-32chars',

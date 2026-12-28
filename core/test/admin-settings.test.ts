@@ -39,7 +39,7 @@ const patchTabs = (app: App, cookie: string, extra: Record<string, unknown>) =>
     body: JSON.stringify({ ...NUM, ...extra }),
   })
 
-const OPEN = { guestPosting: true, registrationOpen: true }
+const OPEN = { guestPosting: true, registrationOpen: true, approvalRequired: true }
 const NULL_TABS = {
   tabLabels: { local: null, federated: null, personal: null, public: null },
   tabSubtitles: { local: null, federated: null, personal: null, public: null },

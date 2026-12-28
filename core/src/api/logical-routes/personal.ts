@@ -117,8 +117,10 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
       if (!replyTarget) return c.json({ error: 'unknown post' }, 404)
     }
     const me = c.get('coreUser')
-    const post = await service.createLocalPostAs(me.handle, me.displayName, content, replyTarget)
-    return c.json({ post }, 201)
+    const result = await service.submitPost(me, content, replyTarget)
+    if (result.kind === 'held') return c.json({ held: true }, 202)
+    if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
+    return c.json({ post: result.post }, 201)
   })
 
   app.patch('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), limitPosts, jsonWrite, async (c) => {

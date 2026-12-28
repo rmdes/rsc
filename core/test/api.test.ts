@@ -27,6 +27,7 @@ const v2deps = (repo: Awaited<ReturnType<typeof createSqliteRepository>>) => {
 
 async function makeApp() {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const bus = createEventBus()
   const { store, sources, logical } = v2deps(repo)
   const service = createService(repo, bus, null, store)

@@ -187,6 +187,7 @@ export async function readTabOverrides(getSetting: (k: string) => Promise<string
 export async function readSwitches(getSetting: (k: string) => Promise<string | undefined>) {
   return {
     guestPosting: (await getSetting('guest_posting')) !== 'off',
+    approvalRequired: (await getSetting('approval')) !== 'off',
     registrationOpen: (await getSetting('registration')) !== 'closed',
   }
 }
@@ -289,9 +290,11 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       if (!replyTarget) return c.json({ error: 'unknown post' }, 404)
     }
     const me = c.get('coreUser')
-    const post = await service.createLocalPostAs(me.handle, me.displayName, content, replyTarget)
+    const result = await service.submitPost(me, content, replyTarget)
+    if (result.kind === 'held') return c.json({ held: true }, 202)
+    if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
-    return c.json({ post }, 201)
+    return c.json({ post: result.post }, 201)
   })
 
   app.patch('/posts/:id', authed, limitPosts, jsonWrite, async (c) => {
@@ -329,7 +332,13 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return service.getUserByHandle(handleRaw.toLowerCase())
   }
 
-  app.get('/me', authed, (c) => c.json({ user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin') }))
+  app.get('/me', authed, (c) => c.json({
+    user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
+    isWaiting: !service.people.isVisible(c.get('coreUser').id),
+  }))
+  app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
+  app.delete('/me/held-posts/:id', authed, (c) =>
+    service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 
   // One gate for the whole admin surface — every /admin/* route is admin-only by
   // construction, so a new one can't ship ungated by forgetting the guard. Must
@@ -614,7 +623,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, guestPosting, registrationOpen } = body
+    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, guestPosting, registrationOpen, approvalRequired } = body
     // maxSubsPerUser: 0 disables subscribing entirely (existing convention).
     if (!(typeof maxSubsPerUser === 'number' && Number.isInteger(maxSubsPerUser) && maxSubsPerUser >= 0)) {
       return c.json({ error: 'maxSubsPerUser invalid' }, 400)
@@ -635,6 +644,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     // Optional, like the tab fields: absent leaves the switch as it is.
     if (guestPosting !== undefined && typeof guestPosting !== 'boolean') return c.json({ error: 'guestPosting invalid' }, 400)
     if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
+    if (approvalRequired !== undefined && typeof approvalRequired !== 'boolean') return c.json({ error: 'approvalRequired invalid' }, 400)
     const labelResult = validateTabCopy(body.tabLabels, 'tab_label_', 24)
     if ('error' in labelResult) return c.json({ error: labelResult.error }, 400)
     const subtitleResult = validateTabCopy(body.tabSubtitles, 'tab_subtitle_', 120)
@@ -645,6 +655,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     await service.setSetting('feed_item_limit', String(feedItemLimit))
     if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
+    if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')
     for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok]) await service.setSetting(k, v)
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit }, 200)
   })

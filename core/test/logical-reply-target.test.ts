@@ -23,6 +23,7 @@ const ok = (body: string) => new Response(body, { status: 200, headers: { 'conte
 // such reply with 404 "unknown post" (found dogfooding 2026-07-25).
 test('POST /posts accepts a reply whose target is a v2 logical item, and the reply threads onto it', async () => {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const raw = repo.raw as Raw
   const db = createDatabaseContext(raw)
   const store = createLogicalStore(db)
@@ -73,6 +74,7 @@ test('POST /posts accepts a reply whose target is a v2 logical item, and the rep
 
 test('a removed post is no longer a valid reply target', async () => {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const raw = repo.raw as Raw
   const db = createDatabaseContext(raw)
   const store = createLogicalStore(db)

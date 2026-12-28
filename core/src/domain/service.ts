@@ -19,6 +19,8 @@ function normalizeHandle(handle: string): string {
   return normalized
 }
 
+export type SubmitResult = { kind: 'published'; post: PostWithAuthor } | { kind: 'held' } | { kind: 'full' }
+
 export function createService(repo: Repository, bus: EventBus, publicUrl: string | null, logical: LocalWriteStore) {
   async function ensureLocalUser(handle: string, displayName: string): Promise<User> {
     const normalized = normalizeHandle(handle)
@@ -38,7 +40,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     throw new DomainError('handle lookup raced') // unreachable in practice
   }
 
-  return {
+  const service = {
     async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // v2-on: the command atomically commits the post + logical metadata +
@@ -51,6 +53,19 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const entry: PostWithAuthor = { ...(stored as Post), author }
       bus.emitNewPost({ authorId: author.id, handle: author.handle })
       return entry
+    },
+    people: repo.people,
+    // What the create routes call. A person who is not approved writes into the
+    // waiting list instead; publishing (approval off) approves them, so whoever has a
+    // public post is always approved.
+    async submitPost(author: User, content: string, replyTo?: Post): Promise<SubmitResult> {
+      const now = new Date().toISOString()
+      if (!repo.people.isVisible(author.id)) {
+        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, now }) }
+      }
+      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo)
+      repo.people.stampApproved(author.id, now)
+      return { kind: 'published', post }
     },
     // A post deleted between the route's lookup and this write refuses the edit
     // (editLocalPost's PostRemovedError). Returned as a typed result,
@@ -164,6 +179,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     getSetting(key: string) { return repo.getSetting(key) },
     setSetting(key: string, value: string) { return repo.setSetting(key, value) },
   }
+  return service
 }
 
 export type Service = ReturnType<typeof createService>

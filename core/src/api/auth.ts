@@ -28,6 +28,7 @@ export interface UserDirectory {
   createLocalUser(u: { handle: string; displayName: string; authUserId?: string }): Promise<User>
   getAuthUserAdminFields(authUserId: string): Promise<{ email: string | null; emailVerified: boolean | null } | undefined>
   countApiKeys(authUserId: string, configId: string): Promise<number>
+  people: { stampApproved(userId: string, now: string): void; isWaitingAuthUser(authUserId: string): boolean }
 }
 
 // Lazy mint (spec P-1 + direct-registration coverage): the core identity is
@@ -68,6 +69,7 @@ export function sessionAuth(auth: Auth, users: UserDirectory, adminEmails: Reado
     c.set('coreUser', await ensureCoreUser(users, session.user.id))
     c.set('sessionIsAnonymous', (session.user as { isAnonymous?: boolean | null }).isAnonymous === true)
     c.set('isAdmin', deriveIsAdmin(session.user as { email?: string | null; emailVerified?: boolean | null }, adminEmails))
+    if (c.get('isAdmin')) users.people.stampApproved(c.get('coreUser').id, new Date().toISOString())
     return next() // propagate whatever the downstream middleware/handler returns, per Hono's compose contract
   }
 }

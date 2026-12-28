@@ -17,7 +17,7 @@ export async function runSmoke(app: Hono, opsToken: string, origin: string): Pro
     headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify({ content: 'smoke test post' }),
   })
-  if (post.status !== 201) throw new Error(`POST /posts failed: ${post.status}`)
+  if (post.status !== 201 && post.status !== 202) throw new Error(`POST /posts failed: ${post.status}`)
 
   const me = await app.request('/me', { headers: { cookie } })
   if (me.status !== 200) throw new Error(`GET /me failed: ${me.status}`)

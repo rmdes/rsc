@@ -28,6 +28,7 @@ const NOW = '2026-07-23T00:00:00.000Z'
 
 async function instance(publicUrl: string) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)

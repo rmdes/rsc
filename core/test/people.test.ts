@@ -34,12 +34,13 @@ test('at most 10 posts wait, only their author can delete them, and they go with
   const hold = (n: number) => repo.people.hold({ authorId: 'a', content: `p${n}`, replyToId: null, now: T })
   for (let i = 0; i < 10; i++) expect(hold(i)).toBe('held')
   expect(hold(10)).toBe('full')
+  expect(repo.people.hold({ authorId: 'b', content: 'b0', replyToId: null, now: T })).toBe('held') // the limit is per person
   const held = repo.people.listHeld('a')
   expect(held.map((h) => h.content)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'])
   expect(repo.people.deleteHeld('b', held[0].id)).toBe(false)
   expect(repo.people.deleteHeld('a', held[0].id)).toBe(true)
   repo.deleteUserCascade('a')
-  expect(repo.raw.prepare('SELECT count(*) FROM held_posts').pluck().get()).toBe(0)
+  expect(repo.raw.prepare('SELECT author_id FROM held_posts').pluck().all()).toEqual(['b'])
 })
 
 test('migration 28 approves exactly the people who have a public post', async () => {
@@ -50,7 +51,7 @@ test('migration 28 approves exactly the people who have a public post', async ()
   for (const id of ['poster', 'sleeper']) person(raw, id)
   person(raw, 'guest-poster', { guest: true }); person(raw, 'guest-idle', { guest: true })
   for (const id of ['poster', 'guest-poster']) {
-    raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at, local_only) VALUES (?, ?, 'local', ?, 'x', ?, ?, 0)`).run(`p-${id}`, id, `g-${id}`, T, T)
+    raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at, local_only) VALUES (?, ?, 'local', ?, 'x', ?, ?, ?)`).run(`p-${id}`, id, `g-${id}`, T, T, id === 'guest-poster' ? 1 : 0)
   }
   raw.close()
   const repo = await createSqliteRepository(file)

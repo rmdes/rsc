@@ -16,6 +16,7 @@ const FEED_URL = 'https://203.0.113.70/f.xml'
 
 async function makeApp() {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off') // approval has its own tests (approval.test.ts)
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)
