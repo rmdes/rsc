@@ -61,14 +61,22 @@
 						<summary><span class="action-name">Delete</span></summary>
 						<p class="consequence">Delete @{e.handle} and their posts? This can't be undone.</p>
 						<button type="submit" aria-label="Confirm delete @{e.handle}">Confirm delete</button>
-						{#if !e.isGuest}
+					</details>
+				</form>
+				{#if !e.isGuest}
+					<!-- Its own form: Enter on the checkbox presses the form's first button. -->
+					<form method="POST" action="?/ban{here}" class="row unfollow-form" use:enhance>
+						<input type="hidden" name="person" value={seen(e)} />
+						<details class="confirm-gate">
+							<summary><span class="action-name">Delete and ban</span></summary>
+							<p class="consequence">Delete @{e.handle} and their posts, and stop {e.email} from registering again? The delete can't be undone.</p>
 							{#if e.banDomain}
 								<label class="domain"><input type="checkbox" name="domain" value="1" /> Also block everyone at {e.banDomain}</label>
 							{/if}
-							<button type="submit" formaction="?/ban{here}" aria-label="Delete and ban @{e.handle}">Delete and ban</button>
-						{/if}
-					</details>
-				</form>
+							<button type="submit" aria-label="Confirm delete and ban @{e.handle}">Confirm delete and ban</button>
+						</details>
+					</form>
+				{/if}
 			</li>
 		{/each}
 	</ul>

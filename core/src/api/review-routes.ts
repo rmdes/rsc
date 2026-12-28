@@ -3,6 +3,9 @@ import type { Service } from '../domain/service.ts'
 import { normalizeDomain, normalizeEmail, type BanKind } from '../domain/bans.ts'
 import { jsonWrite, pageArgs } from './app.ts'
 
+const refused = (c: Context, error: string) =>
+  error === 'unknown' ? c.json({ error: 'unknown person' }, 404) : c.json({ error: 'not a local account' }, 409)
+
 // Mounted after app.use('/admin/*', authed, requireAdmin()), which gates every route here.
 export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmails: ReadonlySet<string> }): void {
   const { service } = deps
@@ -18,7 +21,7 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
     if (!body || typeof body.handle !== 'string' || typeof body.displayName !== 'string'
       || !Array.isArray(body.postIds) || !body.postIds.every((p) => typeof p === 'string')) return c.json({ error: 'body invalid' }, 400)
     const r = await service.approvePerson({ userId: c.req.param('id') ?? '', handle: body.handle, displayName: body.displayName, postIds: body.postIds })
-    if (r.kind === 'unknown') return c.json({ error: 'unknown person' }, 404)
+    if (r.kind === 'unknown') return refused(c, r.kind)
     if (r.kind === 'changed') return c.json({ error: 'This person changed their name or posted again. Look again before approving.' }, 409)
     return c.json({ published: r.published, dropped: r.dropped })
   })
@@ -27,7 +30,7 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
 
   app.delete('/admin/people/:id', async (c) => {
     const r = await service.deletePerson(c.req.param('id') ?? '')
-    if ('error' in r) return c.json({ error: r.error === 'unknown' ? 'unknown person' : 'not a local account' }, r.error === 'unknown' ? 404 : 409)
+    if ('error' in r) return refused(c, r.error)
     return c.json({ ok: true })
   })
 
@@ -40,7 +43,7 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
     const email = service.people.emailOfPerson(id)
     if (email && isAdminAddress(email)) return c.json({ error: 'an admin cannot be banned' }, 409)
     const r = await service.banPerson(id, body.domain === true)
-    if ('error' in r) return c.json({ error: r.error === 'unknown' ? 'unknown person' : 'not a local account' }, r.error === 'unknown' ? 404 : 409)
+    if ('error' in r) return refused(c, r.error)
     return c.json(r)
   })
 

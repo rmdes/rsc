@@ -78,19 +78,27 @@
 								use:enhance
 							>
 								<input type="hidden" name="handle" value={u.handle} />
-								<input type="hidden" name="id:{u.handle}" value={u.id} />
 								<details class="confirm-gate">
 									<summary><span class="action-name">Delete account</span></summary>
 									<p class="consequence">Delete @{u.handle} and all their posts? This can't be undone.</p>
 									<button type="submit" aria-label="Confirm delete — @{u.handle}">Confirm delete</button>
-									{#if !u.isGuest}
+								</details>
+							</form>
+							{#if !u.isGuest}
+								<!-- Its own form: Enter on the checkbox presses the form's first button. -->
+								<form method="POST" action="?/ban{here}" class="unfollow-form" use:enhance>
+									<input type="hidden" name="handle" value={u.handle} />
+									<input type="hidden" name="id:{u.handle}" value={u.id} />
+									<details class="confirm-gate">
+										<summary><span class="action-name">Delete and ban</span></summary>
+										<p class="consequence">Delete @{u.handle} and all their posts, and stop their address from registering again? The delete can't be undone.</p>
 										{#if u.banDomain}
 											<label class="domain"><input type="checkbox" name="domain" value="1" /> Also block everyone at {u.banDomain}</label>
 										{/if}
-										<button type="submit" formaction="?/ban{here}" aria-label="Delete and ban @{u.handle}">Delete and ban</button>
-									{/if}
-								</details>
-							</form>
+										<button type="submit" aria-label="Confirm delete and ban @{u.handle}">Confirm delete and ban</button>
+									</details>
+								</form>
+							{/if}
 						{:else}
 							—
 						{/if}
@@ -196,6 +204,7 @@
 		font-size: 0.8125rem;
 	}
 	.confirm-gate summary {
+		padding: var(--space-xs) 0; /* two gates sit on top of each other in a row */
 		cursor: pointer;
 		list-style: none;
 	}

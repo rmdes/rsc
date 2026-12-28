@@ -78,3 +78,19 @@ test('a guest reads as a guest and is only deletable; a registered person can al
 	expect(person).toContain('form="bulk-delete-users" name="id:alice" value="u1"')
 	expect(rowOf(page({ banDomain: null }))).not.toContain('Also block everyone')
 })
+
+// Enter submits a form's first button, so the domain box may not share a form with "Confirm delete".
+const formOf = (body: string, action: string) => body.split('<form').find((f) => f.includes(`action="?/${action}"`))!.split('</form>')[0]
+test('"Delete and ban" is its own form, with the domain box; the delete form has neither', () => {
+	const { body } = render(Page, { props: { data: baseData(), form: null } } as never)
+	const del = formOf(body, 'deleteUser')
+	expect(del).toContain('Confirm delete')
+	expect(del).not.toContain('name="domain"')
+	expect(del).not.toContain('?/ban')
+	const ban = formOf(body, 'ban')
+	expect(ban).toContain('class="confirm-gate')
+	expect(ban).toContain('name="domain"')
+	expect(ban).toContain('name="handle" value="alice"')
+	expect(ban).toContain('name="id:alice" value="u1"')
+	expect(ban.match(/<button/g)).toHaveLength(1)
+})

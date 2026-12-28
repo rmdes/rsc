@@ -31,6 +31,21 @@ test('a waiting post is shown as plain text: no image loads, and a link shows wh
   expect(body).toMatch(/<pre class="held-text"[^>]*tabindex="0"/)
 })
 
+// Enter submits a form's first button, so the domain box may not share a form with "Confirm delete".
+const formOf = (body: string, action: string) => body.split('<form').find((f) => f.includes(`action="?/${action}"`))!.split('</form>')[0]
+test('"Delete and ban" is its own form, with the domain box; the delete form has neither', () => {
+  const { body } = render(Page, { props: { data: { items: [entry], total: 1, nextCursor: null, who: '', cursor: undefined }, form: null } } as never)
+  const del = formOf(body, 'remove')
+  expect(del).toContain('Confirm delete')
+  expect(del).not.toContain('name="domain"')
+  expect(del).not.toContain('?/ban')
+  const ban = formOf(body, 'ban')
+  expect(ban).toContain('class="confirm-gate')
+  expect(ban).toContain('name="domain"')
+  expect(ban).toContain('name="person"')
+  expect(ban.match(/<button/g)).toHaveLength(1)
+})
+
 test('approve sends exactly what was shown; each person succeeds or fails alone', async () => {
   const fetch = vi.fn(async (url: string) => url.includes('u2')
     ? new Response(JSON.stringify({ error: 'This person changed their name or posted again. Look again before approving.' }), { status: 409 })

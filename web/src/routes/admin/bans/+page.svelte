@@ -22,12 +22,22 @@
 {#if f?.lifted}<p class="notice confirm" role="status">Lifted the ban on {f.lifted}.</p>{/if}
 
 <form method="POST" action="?/add" class="auth-form" use:enhance>
+	<!-- Enter presses a form's first submit button, even one inside a closed gate.
+	     A disabled first button makes Enter do nothing, so the gate cannot be skipped. -->
+	<button type="submit" disabled hidden></button>
 	<div class="field">
 		<label for="ban-value">Email address or domain</label>
 		<input id="ban-value" name="value" placeholder="name@example.com or example.com" maxlength="320" required />
-		<p class="field-hint">An address also covers its variants (name+1@…). A domain covers its subdomains.</p>
+		<p class="field-hint">An address also covers its variants (name+1@…). A domain covers its subdomains. Matching sign-ups that were never verified are deleted.</p>
 	</div>
-	<button>Ban</button>
+	<!-- keyed: closes again after each ban, so the next one is confirmed too -->
+	{#key form}
+		<details class="confirm-gate">
+			<summary><span class="action-name">Ban</span></summary>
+			<p class="consequence">Check the spelling: a wrong domain keeps out everyone who uses it, and deleted sign-ups don't come back.</p>
+			<button type="submit">Confirm ban</button>
+		</details>
+	{/key}
 </form>
 
 {#if data.bans.length === 0}
@@ -53,3 +63,44 @@
 		</tbody>
 	</table>
 {/if}
+
+<style>
+	/* app.css gives every button a display, which beats the hidden attribute. */
+	button[hidden] {
+		display: none;
+	}
+	.action-name {
+		font-weight: 600;
+	}
+	.consequence {
+		margin: 0;
+		color: var(--color-secondary);
+		font-size: 0.8125rem;
+	}
+	.confirm-gate summary {
+		cursor: pointer;
+		list-style: none;
+	}
+	.confirm-gate summary::-webkit-details-marker {
+		display: none;
+	}
+
+	/* Same gate as the other admin pages; the glyph replaces the native marker. */
+	.confirm-gate summary::before {
+		content: '▸';
+		display: inline-block;
+		margin-right: var(--space-xs);
+		color: var(--color-secondary);
+		transition: transform 0.15s ease;
+	}
+
+	.confirm-gate[open] summary::before {
+		transform: rotate(90deg);
+	}
+	.confirm-gate[open] summary .action-name {
+		color: var(--color-secondary);
+	}
+	.confirm-gate .consequence {
+		margin: var(--space-sm) 0;
+	}
+</style>
