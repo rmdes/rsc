@@ -16,7 +16,7 @@
     "@paulrobertlloyd/mf2tojf2": "^3.0.0",
     "better-auth": "1.7.31",
     "better-sqlite3": "^13.2.0",
-    "feedsmith": "^2.9.6",
+    "feedsmith": "^3.1.0",
     "hono": "^4.13.26",
     "kysely": "^0.29.10",
     "microformats-parser": "^2.0.6",

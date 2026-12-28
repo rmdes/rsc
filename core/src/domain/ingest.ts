@@ -37,7 +37,7 @@ function toIsoOrNow(raw: string, now: string): string {
 }
 
 // source:inReplyTo (Textcasting) preferred, thr:in-reply-to (RFC 4685) fallback.
-// Shapes probed against feedsmith 2.9.6; Atom exposes thr only (no sourceNs).
+// Shapes probed against feedsmith 3.1.0; Atom exposes thr only (no sourceNs).
 function itemInReplyTo(it: { sourceNs?: { inReplyTo?: { value?: string } }; thr?: { inReplyTos?: Array<{ ref?: string; href?: string }> } }): string | null {
   return it.sourceNs?.inReplyTo?.value ?? it.thr?.inReplyTos?.[0]?.ref ?? it.thr?.inReplyTos?.[0]?.href ?? null
 }
@@ -75,6 +75,10 @@ function linksToDiscovery(links: ChannelLink[] | undefined): Pick<FeedDiscovery,
   return { hubs, self }
 }
 
+// feedsmith 3 returns every Atom text field (title, summary, content) as
+// { value, type } instead of a string.
+export const atomText = (t: { value?: string } | undefined): string | null => t?.value || null
+
 export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedItem[]; discovery: FeedDiscovery; title: string | null }> {
   // feedsmith's format detection chokes on a BOM, so strip it first.
   const cleanBody = body.charCodeAt(0) === 0xfeff ? body.slice(1) : body
@@ -89,9 +93,9 @@ export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedIt
   if (parsed.format === 'atom') {
     const items = (parsed.feed.entries ?? []).map((it) => {
       const url = it.links?.find((l) => l.href && (!l.rel || l.rel === 'alternate'))?.href ?? null
-      return toParsedItem(it.id, it.title ?? null, it.content ?? it.summary ?? '', url, it.published ?? it.updated ?? '', now, itemInReplyTo(it), undefined, null, it.updated ?? null)
+      return toParsedItem(it.id, atomText(it.title), atomText(it.content) ?? atomText(it.summary) ?? '', url, it.published ?? it.updated ?? '', now, itemInReplyTo(it), undefined, null, it.updated ?? null)
     })
-    return { items, discovery: { ...linksToDiscovery(parsed.feed.links), cloud: null }, title: parsed.feed.title ?? null }
+    return { items, discovery: { ...linksToDiscovery(parsed.feed.links), cloud: null }, title: atomText(parsed.feed.title) }
   }
   if (parsed.format === 'rdf') {
     const items = (parsed.feed.items ?? []).map((it) =>
