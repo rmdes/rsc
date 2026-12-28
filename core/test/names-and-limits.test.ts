@@ -36,3 +36,27 @@ test('5 renames an hour per person; all guests share 60 follows', async () => {
   expect(ok).toBe(60)
   expect((await t.send('POST', '/me/follows', user, { handle: 'boss' })).status).toBe(200)
 })
+
+test('invisible format characters do not hide a reserved word', () => {
+  for (const s of ['ad\u200Bmin', 'Site Ad\u00ADmin', 'mod\u2060erator']) expect([s, hasReservedWord(s)]).toEqual([s, true])
+})
+
+test('an admin key cannot take a reserved name; cookie and key renames share one budget', async () => {
+  const t = await makeTestApp()
+  const boss = await t.admin()
+  await t.me(boss)
+  // minted in-process, as approval.test.ts does
+  const session = await t.auth.api.getSession({ headers: new Headers({ cookie: boss }) })
+  const { key } = await (t.auth.api as unknown as { createApiKey(i: unknown): Promise<{ key: string }> })
+    .createApiKey({ body: { configId: 'user', userId: session!.user.id, permissions: { profile: ['write'] } } })
+  const byKey = async (displayName: string) => (await t.app.request('/me/api-profile', {
+    method: 'PATCH', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ displayName }),
+  })).status
+  expect(await byKey('Site Admin')).toBe(400)
+  // a refused write gives its slot back, so all 5 are still free
+  const s: number[] = []
+  for (let i = 0; i < 3; i++) s.push(await byKey(`k${i}`))
+  for (let i = 0; i < 2; i++) s.push((await t.send('PATCH', '/me', boss, { displayName: `c${i}` })).status)
+  s.push(await byKey('k9'), (await t.send('PATCH', '/me', boss, { displayName: 'c9' })).status)
+  expect(s).toEqual([200, 200, 200, 200, 200, 429, 429])
+})
