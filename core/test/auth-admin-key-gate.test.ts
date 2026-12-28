@@ -19,6 +19,7 @@ describe('admin-tier api-key gate (before hook)', () => {
 
   beforeEach(async () => {
     repo = await createSqliteRepository(':memory:')
+    await repo.setSetting('approval', 'off')
   })
   afterEach(() => repo.raw.close())
 

@@ -25,6 +25,7 @@ const PUBLIC_URL = 'https://203.0.113.9' // IP literal: a hostname publicUrl wou
 
 async function makeApp(opts: { publicUrl?: string | null } = {}) {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off')
   const bus = createEventBus()
   const publicUrl = opts.publicUrl ?? null
   const db = createDatabaseContext(repo.raw)

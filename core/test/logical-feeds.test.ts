@@ -352,6 +352,7 @@ async function captureFatPings(ctx: Awaited<ReturnType<typeof selfHubApp>>, topi
 
 test('push == pull: every fat-ping body is byte-equal to the pulled feed for its topic', async () => {
   const ctx = await selfHubApp()
+  await ctx.repo.setSetting('approval', 'off') // the seeded guest has posts but no approval stamp
   await parityCorpus(ctx.repo, ctx.store)
   const topics = {
     'https://cb.test/alice-xml': 'https://rsc.test/users/alice/feed.xml',

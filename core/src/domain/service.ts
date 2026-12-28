@@ -98,6 +98,13 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     getUserByHandle(handle: string) {
       return repo.getUserByHandle(handle)
     },
+
+    // getUserByHandle for anything the public can reach. Admin routes and unfollow
+    // keep the plain one.
+    async getPublicUser(handle: string) {
+      const user = await repo.getUserByHandle(handle)
+      return user && repo.people.isVisible(user.id) ? user : undefined
+    },
     getUserByAuthUserId(authUserId: string) {
       return repo.getUserByAuthUserId(authUserId)
     },

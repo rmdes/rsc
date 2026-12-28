@@ -18,7 +18,7 @@ export interface Cursor { createdAt: string; id: string }
 export type SubscribeResult =
   | { kind: 'source'; created: boolean; subscription: OwnerSourceFollow }
   | { kind: 'local'; created: boolean; follow: PublicLocalFollow }
-  | { kind: 'unavailable' | 'not_subscribable' | 'cap' | 'conflict' }
+  | { kind: 'unavailable' | 'not_subscribable' | 'cap' | 'conflict' | 'waiting' }
 
 // Owner-projected outcome of the batch OPML import command (Task 4) — the
 // counting analogue of SubscribeResult for a mixed local/remote import.

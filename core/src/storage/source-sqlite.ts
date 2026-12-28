@@ -7,6 +7,7 @@ import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, memberCounts, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound } from '../logical/membership.ts'
+import { personVisibleSql } from './person-visible.ts'
 
 // The SourceRepository half of the SQLite persistence layer: remote sources,
 // federation, following and transitions. Split out of SqliteRepository
@@ -642,7 +643,7 @@ export class SqliteSourceRepository implements SourceRepository {
     const rows = this.raw.prepare(
       `SELECT u.id AS id, u.handle AS handle, u.display_name AS display_name
        FROM follows f JOIN users u ON u.id = f.followed_id
-       WHERE f.follower_id = ? AND u.kind = 'local'
+       WHERE f.follower_id = ? AND u.kind = 'local' AND ${personVisibleSql('u')}
        ORDER BY f.created_at ASC, u.handle ASC`,
     ).all(ownerId) as { id: string; handle: string; display_name: string }[]
     return rows.map((r) => ({ kind: 'local', id: r.id, handle: r.handle, displayName: r.display_name }))

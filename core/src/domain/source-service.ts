@@ -11,7 +11,7 @@ import type { LookupFn } from './push-guard.ts'
 // What the source plane actually needs from the repository: two reads, plus the
 // source store itself. Narrower than `Repository & SourceRepository`, which made
 // the two persistence concerns look like one.
-export type SourceStore = Pick<Repository, 'getSetting' | 'getUserByHandle'> & { sources: SourceRepository }
+export type SourceStore = Pick<Repository, 'getSetting' | 'getUserByHandle' | 'people'> & { sources: SourceRepository }
 
 const OPERATION = 'subscribe'
 const IMPORT_OPERATION = 'import-opml'
@@ -44,7 +44,7 @@ function boundXml(xml: string): string {
 
 export interface SourceService {
   subscribeByUrl(owner: User, url: string, commandId: string): Promise<SubscribeResult>
-  importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' }>
+  importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' | 'waiting' }>
   ownerFollowing(ownerId: string): Promise<OwnerFollowingView>
   publicFollowing(ownerId: string): Promise<PublicFollowingEntry[]>
   unsubscribe(ownerId: string, sourceId: string, commandId: string): Promise<UnsubscribeResult>
@@ -101,11 +101,14 @@ export function createSourcePlane(
 export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean): SourceService {
   return {
     async subscribeByUrl(owner: User, url: string, commandId: string): Promise<SubscribeResult> {
+      if (!repo.people.isVisible(owner.id)) return { kind: 'waiting' }
       const now = new Date().toISOString()
       const localHandle = localHandleForUrl(url, publicUrl)
       if (localHandle) {
         const target = await repo.getUserByHandle(localHandle)
         if (target && target.kind === 'local') {
+          // hidden is unavailable, never fetched as a remote feed
+          if (!repo.people.isVisible(target.id)) return { kind: 'unavailable' }
           // The frozen contract pins the subscribe fingerprint as
           // [operation, normalizedUrl] — same as the remote branch below, so
           // two spellings of one local feed URL replay instead of conflicting.
@@ -132,7 +135,8 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
     // localTargetIds/canonicalUrls plus the pre-write unavailableCount to the
     // one importSourceSubscriptions command. No network I/O happens inside
     // that transaction.
-    async importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' }> {
+    async importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' | 'waiting' }> {
+      if (!repo.people.isVisible(owner.id)) return { kind: 'waiting' }
       const now = new Date().toISOString()
       const bounded = boundXml(xml)
       const parsed = parseOpml(bounded)
@@ -150,6 +154,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
         if (localHandle) {
           const target = await repo.getUserByHandle(localHandle)
           if (target && target.kind === 'local') {
+            if (!repo.people.isVisible(target.id)) { unavailableCount++; continue }
             localTargetIds.add(target.id)
             continue
           }

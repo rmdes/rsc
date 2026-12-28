@@ -20,6 +20,7 @@ const MAX = 20
 
 async function setupPersonal() {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off')
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)
   const bus = createEventBus()

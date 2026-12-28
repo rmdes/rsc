@@ -77,6 +77,7 @@ test('a user-owned api key can be created, verified, listed, and deleted via the
 // actually populated and the hook's own isClientRequest-style check fires.
 test('a REST call to /api-key/create is rejected for an anonymous session and still works for a registered one', async () => {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off')
   const auth = makeAuth(repo)
   const app = new Hono()
   app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))

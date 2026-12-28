@@ -84,7 +84,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const result = store.snapshot((tx) => {
       let lens: TimelineLens
       if (spec.kind === 'personal' || spec.kind === 'local_author') {
-        const acc = tx.resolveLocalAccount(spec.handle)
+        const acc = tx.resolveLocalAccount(spec.handle, viewer.localAccountId)
         if (!acc) return 'notfound' as const
         lens = spec.kind === 'personal' ? { kind: 'personal', account: acc } : { kind: 'local_author', account: acc }
       } else if (spec.kind === 'publisher') {
@@ -150,7 +150,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   // redirects to its origin feed exactly like v1 (existing URLs stay stable).
   async function feedAccount(c: Context): Promise<{ id: string } | Response> {
     const handle = (c.req.param('handle') ?? '').toLowerCase()
-    const user = await service.getUserByHandle(handle)
+    const user = await service.getPublicUser(handle)
     if (!user) return c.json({ error: 'unknown user' }, 404)
     if (user.kind === 'remote') {
       if (!user.feedUrl) return c.json({ error: 'unknown user' }, 404)

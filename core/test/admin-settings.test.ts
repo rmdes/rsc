@@ -66,6 +66,7 @@ test('PATCH /admin/settings: admin updates the cap, GET reflects it, and it is e
 
   const get = await app.request('/admin/settings', { headers: { cookie } })
   expect(await get.json()).toEqual({ maxSubsPerUser: 1, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...OPEN, ...NULL_TABS })
+  await repo.setSetting('approval', 'off') // alice is a newcomer; the cap is what is under test
 
   // v2 subscribe body: {url, commandId} — no `type` field (P4).
   const alice = await registeredSession(app, 'alice@x.test', repo)

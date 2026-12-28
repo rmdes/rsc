@@ -61,3 +61,18 @@ test('the approval switch is on by default and set by an admin', async () => {
   expect((await t.send('PATCH', '/admin/settings', cookie, { ...NUM, approvalRequired: false })).status).toBe(200)
   expect(await read()).toBe(false)
 })
+
+test('a waiting person who already holds an API key is held on /me/posts too', async () => {
+  const t = await makeTestApp()
+  const cookie = await t.register('new@x.test')
+  // minted in-process: the routes refuse a waiting person, but a key can predate approval
+  const session = await t.auth.api.getSession({ headers: new Headers({ cookie }) })
+  const { key } = await (t.auth.api as unknown as { createApiKey(i: unknown): Promise<{ key: string }> })
+    .createApiKey({ body: { configId: 'user', userId: session!.user.id, permissions: { posts: ['write'] } } })
+  const res = await t.app.request('/me/posts', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ content: 'BUY-PILLS' }),
+  })
+  expect(res.status).toBe(202)
+  expect(await res.json()).toEqual({ held: true })
+  expect(t.repo.raw.prepare('SELECT count(*) FROM posts').pluck().get()).toBe(0)
+})

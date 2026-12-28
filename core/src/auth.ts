@@ -15,6 +15,7 @@ export interface AuthDeps {
   users: {
     getUserByAuthUserId(authUserId: string): Promise<User | undefined>
     setAuthUserId(userId: string, authUserId: string): Promise<void>
+    people: { isWaitingAuthUser(authUserId: string): boolean }
   }
   secret: string
   webOrigin: string
@@ -170,6 +171,9 @@ export function createAuth(deps: AuthDeps) {
               }
               const userId = session?.user.id
               if (!userId) return // no session at all — the real handler 401s this itself
+              if (deps.users.people.isWaitingAuthUser(userId)) {
+                throw new APIError('FORBIDDEN', { message: 'available once your account is approved' })
+              }
               const configId = (ctx.body as { configId?: string } | undefined)?.configId ?? 'user'
               const row = deps.sqlite.prepare(`SELECT COUNT(*) AS n FROM apikey WHERE referenceId = ? AND configId = ?`).get(userId, configId) as { n: number }
               if (row.n >= MAX_API_KEYS_PER_USER) {

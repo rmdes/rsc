@@ -19,6 +19,7 @@ import { makeAuth, anonSession, registeredSession } from './auth-helper.ts'
 
 async function makeApp() {
   const repo = await createSqliteRepository(':memory:')
+  await repo.setSetting('approval', 'off')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)

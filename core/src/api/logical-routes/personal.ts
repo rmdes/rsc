@@ -1,5 +1,5 @@
 import type { Hono, Context, MiddlewareHandler } from 'hono'
-import { jsonWrite, isBadSourceUrl } from '../app.ts'
+import { jsonWrite, isBadSourceUrl, NOT_YET } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
 import type { ProjectionViewer, PublicLocalAccount } from '../../logical/types.ts'
@@ -164,7 +164,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   app.post('/me/api-follows', apiKeyAuth(auth, users, { follows: ['write'] }), jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body || !isString(body.handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    const target = await service.getUserByHandle(body.handle.toLowerCase())
+    const target = await service.getPublicUser(body.handle.toLowerCase())
     if (!target) return c.json({ error: 'unknown user' }, 404)
     await service.addFollow(c.get('coreUser'), target)
     return c.json({ ok: true }, 200)
@@ -222,6 +222,8 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
         return c.json({ error: 'subscription limit reached' }, 429)
       case 'conflict':
         return c.json(SUB_IDEMPOTENCY_CONFLICT, 409)
+      case 'waiting':
+        return c.json(NOT_YET, 403)
       default:
         return c.json(SUB_NEUTRAL_UNAVAILABLE, 409)
     }
@@ -289,6 +291,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     // guest's session cookie passes hasSession on the web side, so this is
     // the real boundary.
     if ((session.user as { isAnonymous?: boolean | null }).isAnonymous === true) return c.json({ error: 'registration required' }, 403)
+    if (users.people.isWaitingAuthUser(session.user.id)) return c.json(NOT_YET, 403)
     const body = await readJsonBody(c)
     // 32, not an arbitrary round number: the apiKey plugin's real
     // maximumNameLength default (confirmed in the installed source,

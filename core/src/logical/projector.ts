@@ -7,6 +7,7 @@ import type {
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
 import { encodeCursor } from '../domain/cursor.ts'
+import { personVisibleSql } from '../storage/person-visible.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -807,8 +808,12 @@ export function projectItem(tx: ReadTx, id: string, viewer: ProjectionViewer): L
 
 // --- lens resolution (spec §3.5-3.6) ----------------------------------------
 
-export function resolveLocalAccount(tx: ReadTx, handle: string): PublicLocalAccount | undefined {
-  const u = tx.prepare(`SELECT id, handle, display_name FROM users WHERE handle = ? AND kind = 'local'`).get(handle.toLowerCase()) as { id: string; handle: string; display_name: string } | undefined
+// Public lookup of a local person. Someone waiting for approval answers as unknown to
+// everyone but themselves (viewerId): their home page opens on their own lens.
+export function resolveLocalAccount(tx: ReadTx, handle: string, viewerId: string | null = null): PublicLocalAccount | undefined {
+  const u = tx.prepare(
+    `SELECT u.id, u.handle, u.display_name FROM users u WHERE u.handle = ? AND u.kind = 'local' AND (u.id = ? OR ${personVisibleSql('u')})`,
+  ).get(handle.toLowerCase(), viewerId) as { id: string; handle: string; display_name: string } | undefined
   return u ? { id: u.id, handle: u.handle, displayName: u.display_name } : undefined
 }
 
@@ -915,7 +920,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
   const since = new Date(Date.now() - REMOVAL_WINDOW_MS).toISOString()
   const rows = tx.prepare(
     `SELECT m.logical_item_id AS id, m.canonical_permalink AS permalink, m.deleted_at, m.notice, li.timeline_sort_at, m.author_id, u.handle, u.display_name
-     FROM logical_deleted_local_v2 m JOIN logical_items_v2 li ON li.id = m.logical_item_id LEFT JOIN users u ON u.id = m.author_id
+     FROM logical_deleted_local_v2 m JOIN logical_items_v2 li ON li.id = m.logical_item_id LEFT JOIN users u ON u.id = m.author_id AND ${personVisibleSql('u')}
      WHERE m.notice IS NOT NULL AND m.deleted_at >= ? AND (? IS NULL OR m.author_id = ?)
      ORDER BY m.deleted_at DESC, m.logical_item_id DESC LIMIT ?`,
   ).all(since, authorId, authorId, REMOVAL_CAP) as { id: string; permalink: string; deleted_at: string; notice: string; timeline_sort_at: string; author_id: string; handle: string | null; display_name: string | null }[]

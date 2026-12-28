@@ -71,6 +71,7 @@ export function isBadSourceUrl(err: unknown): boolean {
 // route's.
 export const NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 export const IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
+export const NOT_YET = { error: 'available once your account is approved' }
 
 // ONE federation handler for every caller (V4 §6: "no second code path") —
 // same validator, same establishFederation call, same dispositions. Hoisted
@@ -332,6 +333,14 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return service.getUserByHandle(handleRaw.toLowerCase())
   }
 
+  // A public lookup that still lets a waiting person find themselves.
+  async function resolvePublicUser(c: Context, handleRaw: string): Promise<User | undefined> {
+    const user = await resolveUser(handleRaw)
+    if (!user || service.people.isVisible(user.id)) return user
+    const session = await deps.auth.api.getSession({ headers: c.req.raw.headers })
+    return session && user.authUserId === session.user.id ? user : undefined
+  }
+
   app.get('/me', authed, (c) => c.json({
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
@@ -400,6 +409,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
         return c.json({ error: 'subscription limit reached' }, 429)
       case 'conflict':
         return c.json(IDEMPOTENCY_CONFLICT, 409)
+      case 'waiting':
+        return c.json(NOT_YET, 403)
       default:
         return c.json(NEUTRAL_UNAVAILABLE, 409)
     }
@@ -423,20 +434,20 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     const commandId = c.req.header('x-rsc-command-id')
     if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
     const result = await v2.importOpml(c.get('coreUser'), await c.req.text(), commandId)
-    if ('kind' in result) return c.json(IDEMPOTENCY_CONFLICT, 409)
+    if ('kind' in result) return result.kind === 'waiting' ? c.json(NOT_YET, 403) : c.json(IDEMPOTENCY_CONFLICT, 409)
     return c.json(result, 200)
   })
 
   app.get('/me/following', authed, async (c) => c.json(await v2.ownerFollowing(c.get('coreUser').id)))
 
   app.get('/users/:handle/follows', async (c) => {
-    const user = await resolveUser(c.req.param('handle') ?? '')
+    const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
     if (!user) return c.json({ error: 'unknown user' }, 404)
     return c.json({ following: await v2.publicFollowing(user.id) })
   })
 
   app.get('/users/:handle/stats', async (c) => {
-    const user = await resolveUser(c.req.param('handle') ?? '')
+    const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
     if (!user) return c.json({ error: 'unknown user' }, 404)
     const [posts, followers, following] = await Promise.all([
       service.countPostsByAuthor(user.id),
@@ -452,7 +463,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   })
 
   app.get('/users/:handle/following.opml', async (c) => {
-    const user = await resolveUser(c.req.param('handle') ?? '')
+    const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
     if (!user) return c.json({ error: 'unknown user' }, 404)
     // publicFollowing filters to active subscriptions on allowed sources in
     // SQL, so nothing else can reach the export.
@@ -696,7 +707,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.post('/me/follows', authed, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body || !isString(body.handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    const target = await resolveUser(body.handle)
+    const target = await resolvePublicUser(c, body.handle)
     if (!target) return c.json({ error: 'unknown user' }, 404)
     await service.addFollow(c.get('coreUser'), target)
     return c.json({ ok: true }, 200)

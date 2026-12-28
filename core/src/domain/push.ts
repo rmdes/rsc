@@ -47,7 +47,7 @@ export async function resolveLocalTopic(repo: Repository, publicUrl: string, top
   const minted = format === 'xml' ? feedUrls(publicUrl, handle).xml : feedUrls(publicUrl, handle).json
   if (topic !== minted) return null
   const user = await repo.getUserByHandle(handle)
-  if (!user || user.kind !== 'local') return null
+  if (!user || user.kind !== 'local' || !repo.people.isVisible(user.id)) return null
   return { kind: 'user', user, format: format as 'xml' | 'json' }
 }
 

@@ -52,7 +52,7 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
   projectHistory(id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined
   projectLocalActivity(opts: { authorId: string | null; limit: number }): LogicalItemDto[]
-  resolveLocalAccount(handle: string): PublicLocalAccount | undefined
+  resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
 }
@@ -79,7 +79,7 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts),
-    resolveLocalAccount: (handle) => resolveLocalAccount(tx, handle),
+    resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
   }
