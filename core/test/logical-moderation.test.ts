@@ -265,6 +265,30 @@ test('a hidden node with a visible descendant becomes the existing unavailable p
   expect(store.snapshot((tx) => tx.projectThread(childId!, ANON))).toBeUndefined()
 })
 
+test('a hidden reply leaves its parent counts and is refused as a reply target; its visible descendant still counts', async () => {
+  const { raw, db, store } = await fresh()
+  const rootId = await visibleRemote(db, raw, store, 's1', 'https://feed.test/a', 'root')
+  const replyId = await visibleRemote(db, raw, store, 's2', 'https://feed.test/b', 'reply')
+  const nestedId = await visibleRemote(db, raw, store, 's3', 'https://feed.test/c', 'nested')
+  const link = raw.prepare(`UPDATE logical_items_v2 SET parent_state = 'resolved', parent_logical_item_id = ? WHERE id = ?`)
+  link.run(rootId, replyId)
+  link.run(replyId, nestedId)
+  const counts = () => {
+    const d = store.snapshot((tx) => tx.projectItem(rootId, ANON))!
+    return [d.directReplyCount, d.conversationReplyCount]
+  }
+  expect(counts()).toEqual([1, 2])
+  expect(store.replyTargetVisible(replyId)).toBe(true)
+
+  hide(store, replyId, 'c1')
+  expect.soft(counts()).toEqual([0, 1]) // only the still-visible nested reply
+  expect.soft(store.replyTargetVisible(replyId)).toBe(false)
+
+  restore(store, replyId, 'c2')
+  expect(counts()).toEqual([1, 2])
+  expect(store.replyTargetVisible(replyId)).toBe(true)
+})
+
 test('SSE send-time projection converts a now-hidden historical upsert into an effective remove', async () => {
   const { raw, db, store } = await fresh()
   const id = await visibleRemote(db, raw, store) // drain appended an upsert row for this item

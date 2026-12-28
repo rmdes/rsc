@@ -90,6 +90,44 @@ test('the total deadline aborts a slow fetch and the run fails operationally as 
   expect(row.failure_category).toBe('timeout')
 })
 
+// The deadline and the network can both fail AFTER the headers arrived, while the
+// body is still streaming. The run must terminalize there too, never strand at
+// 'processing' (which only healOrphanedRuns at the next restart would clear).
+const runRow = (raw: Raw) =>
+  raw.prepare(`SELECT status, outcome, failure_category FROM acquisition_runs_v2 WHERE source_id = 's1'`).get()
+
+test('a body that stalls past the deadline terminalizes the run as a timeout', async () => {
+  const { raw, db } = await fresh()
+  seedSource(raw, 's1', 'https://feed.test/f')
+  // Like real fetch: the signal errors the body stream with its abort reason.
+  const fetchFn = (async (_input: unknown, init?: RequestInit) => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('<?xml version="1.0"?><rss>'))
+      init!.signal!.addEventListener('abort', () => controller.error(init!.signal!.reason))
+    },
+  }), { status: 200 })) as unknown as typeof fetch
+  const eng = createAcquisition({ db, fetchFn, lookupFn: publicLookup, deadlineMs: 40, now: () => NOW })
+
+  const run = await eng.acquireSource('s1', { kind: 'scheduled' }, undefined).catch((err: unknown) => err)
+  expect.soft(run).toMatchObject({ status: 'terminal', outcome: 'operational_failure' })
+  expect(runRow(raw)).toEqual({ status: 'terminal', outcome: 'operational_failure', failure_category: 'timeout' })
+})
+
+test('a connection dropped mid-body terminalizes the run as a network failure and keeps its redirect evidence', async () => {
+  const { raw, db } = await fresh()
+  seedSource(raw, 's1', 'https://feed.test/f')
+  const fetchFn = fakeFetch({
+    'https://feed.test/f': () => redirect(302, 'https://feed.test/g'),
+    'https://feed.test/g': () => new Response(new ReadableStream<Uint8Array>({ pull(controller) { controller.error(new TypeError('terminated')) } }), { status: 200 }),
+  })
+  const eng = createAcquisition({ db, fetchFn, lookupFn: publicLookup, now: () => NOW })
+
+  const run = await eng.acquireSource('s1', { kind: 'scheduled' }, undefined).catch((err: unknown) => err)
+  expect.soft(run).toMatchObject({ status: 'terminal', outcome: 'operational_failure' })
+  expect(runRow(raw)).toEqual({ status: 'terminal', outcome: 'operational_failure', failure_category: 'network' })
+  expect(count(raw, 'redirect_observations_v2')).toBe(1)
+})
+
 // ---- streaming 5 MiB decoded cap (enforced WHILE streaming, not after) ------
 
 test('a body over 5 MiB is rejected without parsing and records bodyLimitExceeded', async () => {

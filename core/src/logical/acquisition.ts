@@ -886,12 +886,16 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
       const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]) : AbortSignal.timeout(deadlineMs)
       const ctx: FetchCtx = { fetchFn, lookupFn: deps.lookupFn, signal: fetchSignal, sourceId, ownedAliases: ctxData.ownedAliases, validators: ctxData.validators, aliasOwner: ctxData.aliasOwner, isTombstoned: ctxData.isTombstoned }
 
+      const failFetch = (err: unknown, redirects?: RedirectObservation[]): AcquisitionRun => {
+        const timeout = err instanceof DeadlineError || (err instanceof Error && err.name === 'TimeoutError')
+        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: now(), outcome: 'operational_failure', category: timeout ? 'timeout' : 'network', diagnostic: err instanceof Error ? err.message : 'fetch failed', redirects }))
+      }
+
       let result: FetchResult
       try {
         result = await raceDeadline(fetchBounded(claim.source.canonicalUrl, ctx), deadlineMs)
       } catch (err) {
-        const timeout = err instanceof DeadlineError || (err instanceof Error && err.name === 'TimeoutError')
-        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: now(), outcome: 'operational_failure', category: timeout ? 'timeout' : 'network', diagnostic: err instanceof Error ? err.message : 'fetch failed' }))
+        return failFetch(err)
       }
 
       const committedAt = now()
@@ -910,8 +914,15 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
         return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: result.effectiveUrl, validators: ctxData.validators, redirects: result.redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, notModified: true }, outcome: 'not_modified', pushCapabilityJson: null }))
       }
 
-      // A parsed response: read the body under the streaming cap.
-      const { body, exceeded } = await readCappedBody(result.res)
+      // A parsed response: read the body under the streaming cap. fetchSignal is
+      // still live here, so a stalled or dropped body rejects and must terminalize.
+      let capped: Awaited<ReturnType<typeof readCappedBody>>
+      try {
+        capped = await readCappedBody(result.res)
+      } catch (err) {
+        return failFetch(err, result.redirects)
+      }
+      const { body, exceeded } = capped
       if (exceeded || body == null) {
         return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: result.effectiveUrl, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, bodyLimitExceeded: true }, outcome: 'operational_failure', pushCapabilityJson: null }))
       }

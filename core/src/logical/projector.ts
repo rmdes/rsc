@@ -476,8 +476,8 @@ export function itemOrdinaryVisible(tx: ReadTx, id: string): boolean {
 function nodeVisible(tx: ReadTx, id: string): boolean {
   const post = tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)
   if (post) return true
-  const li = tx.prepare(`SELECT origin FROM logical_items_v2 WHERE id = ?`).get(id) as { origin: string } | undefined
-  if (!li || li.origin !== 'remote') return false
+  const li = tx.prepare(`SELECT origin, hidden_at, structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { origin: string; hidden_at: string | null; structural_tombstone: number } | undefined
+  if (!li || li.origin !== 'remote' || !ordinaryItemVisible(li)) return false
   return remoteVisible(tx, id)
 }
 
