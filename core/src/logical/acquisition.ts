@@ -435,34 +435,61 @@ export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<Fet
   }
 }
 
-// Read the streamed body under the 5 MiB decoded cap (spec §1.5); null means over it.
-// The cap is enforced WHILE streaming — chunks are counted and the stream is cancelled
-// the moment the total crosses the cap, so an oversized body is never fully buffered.
-export async function readCappedBytes(res: Response): Promise<Buffer | null> {
-  const declared = Number(res.headers.get('content-length') ?? '0')
-  if (Number.isFinite(declared) && declared > BOUNDS.maxBodyBytes) return null
+// Read the streamed body up to the 5 MiB decoded cap (spec §1.5). The cap is enforced
+// WHILE streaming — chunks are counted and the stream is cancelled the moment the total
+// crosses the cap, so an oversized body is never fully buffered.
+async function readUpToCap(res: Response): Promise<{ bytes: Buffer; exceeded: boolean }> {
   if (!res.body) {
     const buf = Buffer.from(await res.arrayBuffer())
-    return buf.byteLength > BOUNDS.maxBodyBytes ? null : buf
+    return { bytes: buf.subarray(0, BOUNDS.maxBodyBytes), exceeded: buf.byteLength > BOUNDS.maxBodyBytes }
   }
   const reader = res.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
   for (;;) {
     const { done, value } = await reader.read()
-    if (done) break
+    if (done) return { bytes: Buffer.concat(chunks), exceeded: false }
     if (value) {
-      total += value.byteLength
-      if (total > BOUNDS.maxBodyBytes) { await reader.cancel().catch(() => {}); return null }
       chunks.push(value)
+      total += value.byteLength
+      if (total > BOUNDS.maxBodyBytes) {
+        await reader.cancel().catch(() => {})
+        return { bytes: Buffer.concat(chunks).subarray(0, BOUNDS.maxBodyBytes), exceeded: true }
+      }
     }
   }
-  return Buffer.concat(chunks)
+}
+
+// The whole body or nothing: null means over the cap.
+export async function readCappedBytes(res: Response): Promise<Buffer | null> {
+  const declared = Number(res.headers.get('content-length') ?? '0')
+  if (Number.isFinite(declared) && declared > BOUNDS.maxBodyBytes) return null
+  const { bytes, exceeded } = await readUpToCap(res)
+  return exceeded ? null : bytes
 }
 
 export async function readCappedBody(res: Response): Promise<{ body: string | null; exceeded: boolean }> {
   const bytes = await readCappedBytes(res)
   return bytes ? { body: bytes.toString('utf8'), exceeded: false } : { body: null, exceeded: true }
+}
+
+// A podcast's feed holds every episode it ever had and can pass the cap; feeds list the
+// newest first, so what was read holds the news. This ends a cut RSS or Atom document
+// after its last whole item. Null: not such a document, or no whole item.
+const CUT_FEEDS: Record<string, [lastTag: string, ending: string]> = {
+  rss: ['</item>', '</channel></rss>'], 'rdf:RDF': ['</item>', '</rdf:RDF>'], feed: ['</entry>', '</feed>'],
+}
+function endCutFeed(cut: string): string | null {
+  const root = /<([A-Za-z][\w:]*)/.exec(cut)?.[1] ?? '' // the first tag; no lookahead, so linear on any input
+  const [lastTag, ending] = Object.hasOwn(CUT_FEEDS, root) ? CUT_FEEDS[root] : ['', '']
+  const end = lastTag ? cut.lastIndexOf(lastTag) : -1
+  return end >= 0 ? cut.slice(0, end + lastTag.length) + ending : null
+}
+
+// Oldest first would mean the news is in the part that was not read.
+function oldestFirst(candidates: Candidate[]): boolean {
+  const published = (c: Candidate | undefined): number => Date.parse((JSON.parse(c?.rawEvidenceJson ?? '{}') as { published?: string }).published ?? '')
+  return published(candidates[0]) < published(candidates.at(-1))
 }
 
 export function raceDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -749,7 +776,8 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
   const aliasStmt = tx.prepare(`INSERT OR IGNORE INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, ?, ?)`)
   for (const url of input.aliases) aliasStmt.run(url, sourceId, committedAt)
 
-  const failureCategory = counters.bodyLimitExceeded ? 'body_limit' : input.outcome === 'operational_failure' ? 'network' : null
+  // A feed over the size cap may still have been read in part: that is a success.
+  const failureCategory = input.outcome !== 'operational_failure' ? null : counters.bodyLimitExceeded ? 'body_limit' : 'network'
   markTerminal(tx, { runId, now: committedAt, outcome: input.outcome, counters, failureCategory, diagnostic: null, committedAt, pushCapabilityJson: input.pushCapabilityJson })
   return { runId, sourceId, status: 'terminal', outcome: input.outcome }
 }
@@ -820,8 +848,13 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
   // and commit through the same result transaction (jobs + commit-time policy
   // recheck included). `res` is null for a delivered body — it has no headers, so
   // no Link-header discovery and no conditional validators.
-  async function commitFromBody(input: { runId: string; sourceId: string; body: string; effectiveUrl: string; res: Response | null; redirects: RedirectObservation[]; aliases: string[]; committedAt: string }): Promise<AcquisitionRun> {
-    const { runId, sourceId, body, effectiveUrl, res, redirects, aliases, committedAt } = input
+  // Over the size cap with nothing usable in the part that was read.
+  function overCap({ runId, sourceId, effectiveUrl, redirects, committedAt }: { runId: string; sourceId: string; effectiveUrl: string; redirects: RedirectObservation[]; committedAt: string }): AcquisitionRun {
+    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl, validators: null, redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, bodyLimitExceeded: true }, outcome: 'operational_failure', pushCapabilityJson: null }))
+  }
+
+  async function commitFromBody(input: { runId: string; sourceId: string; body: string; cut?: boolean; effectiveUrl: string; res: Response | null; redirects: RedirectObservation[]; aliases: string[]; committedAt: string }): Promise<AcquisitionRun> {
+    const { runId, sourceId, body, cut = false, effectiveUrl, res, redirects, aliases, committedAt } = input
     // An unparseable body (not a feed, not an h-feed) must terminalize the run —
     // never reject and leave it stuck in 'processing'. Redirect evidence is
     // retained; nothing else is committed.
@@ -829,9 +862,11 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     try {
       parsed = parseCandidates(body, effectiveUrl)
     } catch (err) {
+      if (cut) return overCap(input)
       const message = err instanceof Error ? err.message : 'unparseable body'
       return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: 'feed_parse', diagnostic: message, redirects, findings: [{ kind: 'parser_item_error', evidenceJson: JSON.stringify({ message }) }] }))
     }
+    if (cut && (parsed.candidates.length === 0 || oldestFirst(parsed.candidates))) return overCap(input)
     const observations: NewObservationVersion[] = parsed.candidates.map((c) => ({ id: randomUUID(), deliveryId: randomUUID(), wireOrdinal: c.wireOrdinal, arrivalAt: committedAt, fingerprintVersion: BOUNDS.fingerprintVersion, fingerprint: c.fingerprint, canonicalMaterial: c.canonicalMaterial, rawEvidenceJson: c.rawEvidenceJson, normalizedJson: c.normalizedJson }))
 
     // Inert push-capability evidence (spec §1.2): parse-time discovery only —
@@ -842,8 +877,8 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     const lastModified = res?.headers.get('last-modified') ?? null
     const validators: ConditionalValidators | null = etag || lastModified ? { effectiveUrl, etag, lastModified } : null
 
-    const counters: AdminAcquisitionCounters = { ...ZERO_COUNTERS, candidates: parsed.candidateCount, omitted: parsed.omitted, itemsTruncated: parsed.itemsTruncated }
-    const outcome: AdminFetchProjection['outcome'] = parsed.itemsTruncated ? 'completed_truncated' : 'parsed'
+    const counters: AdminAcquisitionCounters = { ...ZERO_COUNTERS, candidates: parsed.candidateCount, omitted: parsed.omitted, itemsTruncated: cut || parsed.itemsTruncated, bodyLimitExceeded: cut }
+    const outcome: AdminFetchProjection['outcome'] = counters.itemsTruncated ? 'completed_truncated' : 'parsed'
 
     // Live cap (Task 2): read here, not baked in at construction, so an admin's
     // change takes effect on the very next poll — same posture as runtime.ts's
@@ -927,18 +962,17 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
 
       // A parsed response: read the body under the streaming cap. fetchSignal is
       // still live here, so a stalled or dropped body rejects and must terminalize.
-      let capped: Awaited<ReturnType<typeof readCappedBody>>
+      let read: Awaited<ReturnType<typeof readUpToCap>>
       try {
-        capped = await readCappedBody(result.res)
+        read = await readUpToCap(result.res)
       } catch (err) {
         return failFetch(err, result.redirects)
       }
-      const { body, exceeded } = capped
-      if (exceeded || body == null) {
-        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: result.effectiveUrl, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, bodyLimitExceeded: true }, outcome: 'operational_failure', pushCapabilityJson: null }))
-      }
+      const text = read.bytes.toString('utf8')
+      const body = read.exceeded ? endCutFeed(text) : text
+      if (body === null) return overCap({ runId, sourceId, effectiveUrl: result.effectiveUrl, redirects: result.redirects, committedAt })
 
-      return await commitFromBody({ runId, sourceId, body, effectiveUrl: result.effectiveUrl, res: result.res, redirects: result.redirects, aliases: result.provenAliases, committedAt })
+      return await commitFromBody({ runId, sourceId, body, cut: read.exceeded, effectiveUrl: result.effectiveUrl, res: result.res, redirects: result.redirects, aliases: result.provenAliases, committedAt })
     } finally {
       inFlightMap.delete(sourceId)
     }

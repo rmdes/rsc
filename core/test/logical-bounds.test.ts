@@ -170,17 +170,62 @@ test('the 5 MiB cap aborts mid-stream and never drains the whole body', async ()
   expect(pulled).toBeLessThanOrEqual(8) // aborted right after crossing 5 MiB, not ~100 MiB later
 })
 
-test('an oversized declared Content-Length is rejected immediately', async () => {
+// ---- a feed over the cap: its newest part is kept ----------------------------
+
+const MB = 1024 * 1024
+const day = (n: number): string => new Date(Date.UTC(2026, 6, 20) - n * 86_400_000).toUTCString()
+const big = (n: number, date: number, close = 'item'): string =>
+  `<${close}><guid isPermaLink="false">e${n}</guid><title>Episode ${n}</title><description>${'é'.repeat(MB / 4)}</description><pubDate>${day(date)}</pubDate></${close}>`
+async function acquireOne(body: string | Buffer, headers: Record<string, string> = {}) {
   const { raw, db } = await fresh()
   seedSource(raw, 's1', 'https://feed.test/f')
-  // small actual body, but the declared length lies about being huge
-  const fetchFn = fakeFetch({ 'https://feed.test/f': () => ok(RSS(rssItem('g1')), { 'content-length': String(BOUNDS.maxBodyBytes + 1) }) })
-  const eng = createAcquisition({ db, fetchFn, lookupFn: publicLookup, now: () => NOW })
-
+  const eng = createAcquisition({ db, fetchFn: fakeFetch({ 'https://feed.test/f': () => ok(body, headers) }), lookupFn: publicLookup, now: () => NOW })
   await eng.acquireSource('s1', { kind: 'scheduled' }, undefined)
-  const counters = JSON.parse((raw.prepare(`SELECT counters_json FROM acquisition_runs_v2 WHERE source_id = 's1'`).get() as { counters_json: string }).counters_json)
-  expect(counters.bodyLimitExceeded).toBe(true)
+  const run = raw.prepare(`SELECT outcome, failure_category, counters_json FROM acquisition_runs_v2 WHERE source_id = 's1'`).get() as { outcome: string; failure_category: string | null; counters_json: string }
+  return { raw, run, counters: JSON.parse(run.counters_json), titles: (raw.prepare(`SELECT CAST(canonical_material AS TEXT) AS m FROM observation_versions_v2 ORDER BY wire_ordinal`).all() as { m: string }[]).map((r) => JSON.parse(r.m).title) }
+}
+
+test('an RSS feed over the cap keeps every whole item before the cut and counts as read in part', async () => {
+  const { raw, run, counters, titles } = await acquireOne(RSS(Array.from({ length: 14 }, (_, n) => big(n, n)).join('')), { etag: '"v1"' })
+  expect(titles.length).toBeGreaterThanOrEqual(8)
+  expect(titles.length).toBeLessThan(14)
+  expect(titles).toEqual(titles.map((_, n) => `Episode ${n}`)) // from the newest on, none broken or missing
+  expect([run.outcome, run.failure_category]).toEqual(['completed_truncated', null])
+  expect([counters.bodyLimitExceeded, counters.itemsTruncated]).toEqual([true, true])
+  expect(count(raw, 'source_validators_v2')).toBe(1) // so the next poll can be a cheap 304
+})
+
+test('Atom and RSS 1.0 feeds over the cap are kept the same way', async () => {
+  const entry = (n: number) => `<entry><id>urn:e${n}</id><title>Episode ${n}</title><updated>${new Date(day(n)).toISOString()}</updated><content>${'x'.repeat(MB / 2)}</content></entry>`
+  const atom = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><id>urn:f</id>${Array.from({ length: 14 }, (_, n) => entry(n)).join('')}</feed>`
+  expect((await acquireOne(atom)).titles.slice(0, 3)).toEqual(['Episode 0', 'Episode 1', 'Episode 2'])
+  const item = (n: number) => `<item rdf:about="https://f.test/${n}"><title>Episode ${n}</title><link>https://f.test/${n}</link><description>${'x'.repeat(MB / 2)}</description></item>`
+  const rdf = `<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel rdf:about="https://f.test/"><title>T</title><link>https://f.test/</link></channel>${Array.from({ length: 14 }, (_, n) => item(n)).join('')}</rdf:RDF>`
+  expect((await acquireOne(rdf)).titles.slice(0, 3)).toEqual(['Episode 0', 'Episode 1', 'Episode 2'])
+})
+
+test('a feed over the cap that starts with its OLDEST item is still refused: its news is past the cut', async () => {
+  const { raw, run } = await acquireOne(RSS(Array.from({ length: 14 }, (_, n) => big(n, 100 - n)).join('')), { etag: '"v1"' })
+  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'body_limit'])
   expect(count(raw, 'observation_versions_v2')).toBe(0)
+  expect(count(raw, 'source_validators_v2')).toBe(0)
+})
+
+test.each([
+  ['one item larger than the cap', RSS(`<item><guid>a</guid><description>${'x'.repeat(6 * MB)}</description></item>`)],
+  ['a JSON feed', JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', title: 'T', items: [{ id: '1', content_text: 'x'.repeat(6 * MB) }] })],
+  ['endless comments', '<!--a-->'.repeat(700_000)],
+  ['an unknown root named like a method', `<constructor>${'<item>x</item>'.repeat(450_000)}`],
+  ['a web page', `<html><body>${'<p>about </item> tags</p>'.repeat(300_000)}</body></html>`],
+])('over the cap and nothing whole to keep: %s', async (_n, body) => {
+  const { raw, run } = await acquireOne(body)
+  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'body_limit'])
+  expect(count(raw, 'observation_versions_v2')).toBe(0)
+})
+
+test('a declared Content-Length over the cap does not stop a feed from being read up to it', async () => {
+  const { run, titles } = await acquireOne(RSS(rssItem('g1')), { 'content-length': String(BOUNDS.maxBodyBytes + 1) })
+  expect([run.outcome, titles]).toEqual(['parsed', ['t']])
 })
 
 // ---- redirects: at most five followed (spec §1.5) ---------------------------
