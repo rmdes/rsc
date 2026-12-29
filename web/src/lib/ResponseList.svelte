@@ -1,19 +1,20 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
 	import RelativeTime from './RelativeTime.svelte'
+	import Said from './Said.svelte'
 	import { isWeb } from './link.ts'
 	import { reloadAfter } from './confirm.ts'
-	import { place, STATES, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from './responses.ts'
+	import { place, STATES, type Addresses, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
 
 	// The responses of one tab. Strangers write them and nobody may have looked yet, so
 	// everything is plain text, never HTML or markdown, and only a shown page is a link.
-	// `later`: approving also shows later ones. `admin`: all members' posts, not one's own.
-	let { items, nextCursor, at, answer, later, waiting = 0, admin = false }: {
+	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own.
+	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false }: {
 		items: ListedResponse[]
 		nextCursor: string | null
 		at: Place
 		answer: ResponsesAnswer | null
-		later: boolean
+		reach: Reach
 		waiting?: number
 		admin?: boolean
 	} = $props()
@@ -22,7 +23,16 @@
 	const EMPTY = { waiting: 'Nothing is waiting.', shown: 'Nothing is shown yet.', hidden: 'Nothing is hidden.' }
 	const mine = $derived(answer?.at === 'list' ? answer : null)
 	const seen = (r: ListedResponse) =>
-		JSON.stringify({ id: r.id, changedAt: r.changedAt, name: r.authorName, site: r.site, named: r.authorUrl !== '', later } satisfies SeenResponse)
+		JSON.stringify({ id: r.id, changedAt: r.changedAt, name: r.authorName, site: r.site, named: r.authorUrl !== '', reach } satisfies SeenResponse)
+	const APPROVE = $derived({
+		later: 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.',
+		now: 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.',
+		members: 'Approve shows a response, and that sender’s responses to every member who accepts them.',
+		one: admin ? 'While responses are off for the site, Approve shows only that response.' : 'Approve shows only that response: you hold everything else.'
+	} satisfies Record<Reach, string>)
+	const everywhere = $derived(admin ? ', for all members,' : ',')
+	// About 500 characters, up to the end of a word if there is one.
+	const startOf = (text: string) => ([...text].length > 500 ? (text.match(/^(?:.{250,500}(?=\s)|.{500})/su)?.[0] ?? text) : text)
 </script>
 
 <nav class="admin-nav" aria-label="Responses">
@@ -31,15 +41,26 @@
 	{/each}
 </nav>
 
-{#if mine?.error}<p class="error" role="alert">{mine.error}</p>{/if}
-{#if mine?.done}<p class="notice confirm" role="status">{mine.done}</p>{/if}
+<Said {answer} at="list" />
+
+{#snippet addresses(label: string, { first, more }: Addresses)}
+	{#if first.length}
+		<div class="address">
+			{label}
+			<ul>{#each first as address (address)}<li>{address}</li>{/each}</ul>
+			{#if more}and {more} more{/if}
+		</div>
+	{/if}
+{/snippet}
 
 {#if items.length === 0}
 	<p class="notice">{at.q ? 'Nothing matches.' : at.cursor ? 'Nothing older.' : EMPTY[at.state]}</p>
 {:else}
+	{#if at.state === 'waiting'}<p class="field-hint explain">{APPROVE[reach]}</p>{/if}
 	<ul class="responses">
 		<!-- Changed means new: a block that was half confirmed closes again. -->
 		{#each items as r (`${r.id} ${r.changedAt}`)}
+			{@const start = startOf(r.text)}
 			{@const who = `${r.authorName}, ${r.site}`}
 			<li>
 				<p class="who"><strong>{r.authorName}</strong> <span>{r.site}</span></p>
@@ -47,19 +68,26 @@
 					{r.kind} · <RelativeTime datetime={r.publishedAt} /> · to{#if admin}&nbsp;<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>:{/if} <a href="/post/{r.postId}">{r.postText}</a>
 				</p>
 				{#if r.text}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
-					<p class="held-text" tabindex="0" role="region" aria-label="Text from {who}">{r.text}</p>
+					<p class="text">{start}{start === r.text ? '' : '…'}</p>
+					{#if start !== r.text}
+						<details class="whole">
+							<summary aria-label="Show the whole text from {who}">Show the whole text</summary>
+							<p class="text">{r.text.slice(start.length).trim()}</p>
+						</details>
+					{/if}
 				{/if}
-				<p class="address">{#if at.state === 'shown' && isWeb(r.page)}<a href={r.page} rel="nofollow noopener">{r.page}</a>{:else}{r.page}{/if}</p>
+				{@render addresses('Links to:', r.links)}
+				{@render addresses('Pictures:', r.pictures)}
+				<p class="address">Page: {#if at.state === 'shown' && isWeb(r.page)}<a href={r.page} rel="nofollow noopener">{r.page}</a>{:else}{r.page}{/if}</p>
 				{#if r.decidedByAdmin && !admin}<p class="label">Decided by an administrator</p>{/if}
 				<!-- Again here: the line at the top may be far out of sight. -->
 				{#if mine?.error && mine.id === r.id}<p class="error">{mine.error}</p>{/if}
 
-				<form method="POST" action="?/act&{place(at)}" use:enhance={reloadAfter}>
+				<form method="POST" action="?/act&{place(at)}#said" use:enhance={reloadAfter}>
 					<input type="hidden" name="response" value={seen(r)} />
 					{#if admin || !r.decidedByAdmin}
 						{#if at.state === 'waiting'}
-							<button name="verb" value="approve" aria-label="Approve {who}" aria-describedby={later ? `later-${r.id}` : undefined}>Approve</button>
+							<button name="verb" value="approve" aria-label="Approve {who}">Approve</button>
 						{/if}
 						{#if at.state === 'hidden'}
 							<button name="verb" value="show" aria-label="Show {who}">Show</button>
@@ -71,18 +99,17 @@
 						{#if r.authorUrl}
 							<details class="confirm-gate unfollow-form">
 								<summary aria-label="Block person {who}"><span class="action-name">Block person</span></summary>
-								<p class="consequence">Hide everything from {r.authorName} ({r.authorUrl}), on every site, and drop what they send later? Lifting the block does not bring it back.</p>
+								<p class="consequence">Hide everything from {r.authorName} ({r.authorUrl}), on every site{everywhere} and drop what they send later? Lifting the block does not bring it back.</p>
 								<button name="verb" value="block-person" aria-label="Confirm block person {who}">Confirm block person</button>
 							</details>
 						{/if}
 						<details class="confirm-gate unfollow-form">
 							<summary aria-label="Block site {r.site}"><span class="action-name">Block site</span></summary>
-							<p class="consequence">Hide everything from {r.site} and every host under it, and drop what they send later? Lifting the block does not bring it back.</p>
+							<p class="consequence">Hide everything from {r.site} and every host under it{everywhere} and drop what they send later? Lifting the block does not bring it back.</p>
 							<button name="verb" value="block-site" aria-label="Confirm block site {r.site}">Confirm block site</button>
 						</details>
 					{/if}
 				</form>
-				{#if at.state === 'waiting' && later}<p class="field-hint" id="later-{r.id}">Approve: show this and show later responses from this sender.</p>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -95,18 +122,22 @@
 {/if}
 
 <style>
-	.responses {
+	.explain {
+		padding-top: var(--space-md);
+	}
+	.responses,
+	.address ul {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	li {
+	.responses > li {
 		display: grid;
 		gap: var(--space-sm);
 		padding: var(--space-md) 0;
 		overflow-wrap: anywhere;
 	}
-	li + li {
+	.responses > li + li {
 		border-top: 1px solid var(--color-border);
 	}
 	li p {
@@ -118,7 +149,7 @@
 		color: var(--color-secondary);
 		font-size: 0.8125rem;
 	}
-	.held-text {
+	.text {
 		max-width: 68ch;
 	}
 	li a {
@@ -131,12 +162,16 @@
 		gap: var(--space-sm) var(--space-md);
 	}
 	form button,
-	summary {
+	form summary {
 		min-height: 44px;
 	}
-	summary {
+	form summary {
 		display: flex;
 		align-items: center;
+	}
+	.whole summary {
+		line-height: 44px;
+		cursor: pointer;
 	}
 	/* Its question goes on a line of its own, not between the other buttons. */
 	details[open] {

@@ -1,7 +1,11 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit'
+import sanitizeHtml from 'sanitize-html'
+import { cut } from '@rsc/render/src/card-text.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { actOnResponse, addSenderRule, listResponses, removeSenderRule, saveResponseSettings, type ResponsesBase } from '#lib/api.ts'
-import { STATES, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from '#lib/responses.ts'
+import { isWeb } from '#lib/link.ts'
+import { STATES, type Addresses, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from '#lib/responses.ts'
+import { renderPostHtml } from './render.ts'
 import { authedFetch, cookieHeader } from './session.ts'
 
 type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>
@@ -12,11 +16,34 @@ export function placeOf(url: URL): Place {
 	return { state: STATES.find((s) => s === param('state')) ?? 'waiting', q: param('q'), cursor: param('cursor') }
 }
 
+const ADDRESSES = 10
+
+// What a visitor will get to see once it is shown, taken apart into plain text: a moderator
+// decides about the links and pictures too. It reads what comes out of the gate.
+function takeApart(content: string): Pick<ListedResponse, 'text' | 'links' | 'pictures'> {
+	const html = renderPostHtml({ content, source: 'remote' })
+	const links = new Set<string>(), pictures = new Set<string>()
+	// Used as a parser only: its output is thrown away.
+	sanitizeHtml(html, {
+		allowedTags: false,
+		allowedAttributes: false,
+		onOpenTag: (tag, { href, src }) => {
+			if (tag === 'a' && isWeb(href)) links.add(new URL(href).href) // a look-alike host in its ASCII form
+			if (tag === 'img' && isWeb(src)) pictures.add(new URL(src).href)
+		}
+	})
+	const some = (all: Set<string>): Addresses => ({ first: [...all].slice(0, ADDRESSES), more: Math.max(0, all.size - ADDRESSES) })
+	return { text: plaintext(html), links: some(links), pictures: some(pictures) }
+}
+
+// The post is a member's: markdown.
+const excerpt = (postText: string): string => cut(plaintext(renderPostHtml({ content: postText, source: 'local' })), 120) || '(no text)'
+
 // The page gets text only: a stranger's HTML does not leave the server.
 export async function loadResponses(event: Event, base: ResponsesBase, at: Place): Promise<{ items: ListedResponse[]; nextCursor: string | null }> {
 	const { items, nextCursor } = await listResponses(fetcher(event), base, at)
 	return {
-		items: items.map(({ content, postText, ...r }) => ({ ...r, text: plaintext(content), postText: plaintext(postText).slice(0, 120) || '(no text)' })),
+		items: items.map(({ content, postText, ...r }) => ({ ...r, ...takeApart(content), postText: excerpt(postText) })),
 		nextCursor
 	}
 }
@@ -34,9 +61,13 @@ const REFUSED: Record<string, string> = {
 const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
 
 const DONE: Record<string, (r: SeenResponse) => string> = {
-	approve: (r) => r.later
-		? `Shown. Later responses from ${r.named ? r.name : 'pages without an author'} on ${r.site} appear directly.`
-		: DONE.show(r),
+	approve: (r) => {
+		const sender = `${r.named ? r.name : 'pages without an author'} on ${r.site}`
+		if (r.reach === 'later') return `Shown. Later responses from ${sender} appear directly.`
+		if (r.reach === 'now') return `Shown, with what else waited from ${sender}.`
+		if (r.reach === 'members') return `Shown. Other responses from ${sender} appear directly for members who accept them.`
+		return DONE.show(r)
+	},
 	hide: (r) => `Hidden: the response from ${r.name} on ${r.site}.`,
 	show: (r) => `Shown: the response from ${r.name} on ${r.site}.`,
 	'block-person': (r) => `Blocked ${r.name}. Everything from them is hidden.`,

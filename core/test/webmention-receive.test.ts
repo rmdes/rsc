@@ -180,13 +180,14 @@ test('a browser gets a page with the sentence and a way back, everything else JS
   // The target as sent is never repeated, only the post that was found.
   expect(await visit(JANE, `${s.target}?x="><script>`)).toEqual([202, 'Thank you. Your page will be read shortly.', [s.target]])
   s.wm.setMode(s.user.id, 'off')
-  expect(await visit(STRANGER)).toEqual([400, 'webmentions are off for that post', [s.target]])
+  expect(await visit(STRANGER)).toEqual([400, 'This post does not take responses from other sites.', [s.target]])
   const site = `${PUB}/`
-  expect(await visit(`${PUB}/x`)).toEqual([400, 'source is on this site', [s.target]])
-  expect(await visit('')).toEqual([400, expect.stringContaining('source must be'), [s.target]])
-  expect(await visit(JANE, `${PUB}/post/"><script>`)).toEqual([400, 'that post does not take webmentions', [site]])
-  expect(await visit(JANE, 'https://evil.example/post/1')).toEqual([400, 'target is not a post on this site', [site]])
-  expect(await (await s.send('nonsense')).json()).toHaveProperty('error')
+  expect(await visit(`${PUB}/x`)).toEqual([400, 'That address is on this site. Give the address of your own page.', [s.target]])
+  expect(await visit('')).toEqual([400, 'That is not a web address.', [s.target]])
+  expect(await visit(JANE, `${PUB}/post/"><script>`)).toEqual([400, 'This post does not take responses from other sites.', [site]])
+  expect(await visit(JANE, 'https://evil.example/post/1')).toEqual([400, 'That is not a post on this site.', [site]])
+  expect(await visit(s.target)).toEqual([400, 'That is the post itself. Give the address of your own page.', [s.target]])
+  expect(await (await s.send(`${PUB}/x`)).json()).toEqual({ error: 'source is on this site' })
 })
 
 test('no session is read', async () => {

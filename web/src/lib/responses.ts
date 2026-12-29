@@ -3,7 +3,8 @@ export const STATES = ['waiting', 'shown', 'hidden'] as const
 export type State = (typeof STATES)[number]
 export type Mode = 'accept' | 'hold' | 'off'
 
-// `text` and `postText` are plain text. Every word and address but the post's is a stranger's.
+export interface Addresses { first: string[]; more: number }
+// `text` and `postText` are plain text, `links` and `pictures` the addresses in the text. Every word and address but the post's is a stranger's.
 export interface ListedResponse {
 	id: string
 	postId: string
@@ -13,6 +14,8 @@ export interface ListedResponse {
 	authorName: string
 	authorUrl: string
 	text: string
+	links: Addresses
+	pictures: Addresses
 	publishedAt: string
 	changedAt: string
 	decidedByAdmin: boolean
@@ -20,12 +23,14 @@ export interface ListedResponse {
 	ownerHandle: string
 }
 // As core sends it: `content` is the stranger's HTML and stays on the server.
-export type ModeratedResponse = Omit<ListedResponse, 'text'> & { content: string }
+export type ModeratedResponse = Omit<ListedResponse, 'text' | 'links' | 'pictures'> & { content: string }
 export interface SenderRule { id: number; action: 'allow' | 'block'; covers: 'person' | 'site'; site: string; authorUrl: string; createdAt: string }
 
+// How far an approval reaches (WebmentionStore.addRule): only that response, also what else
+// waits from its sender, also what comes later, or for the admin all members who accept.
+export type Reach = 'one' | 'now' | 'later' | 'members'
 // What a button sends back: the response as it was shown. `named`: it gives an author address.
-// `later`: approving also shows what this sender sends later.
-export interface SeenResponse { id: string; changedAt: string; name: string; site: string; named: boolean; later: boolean }
+export interface SeenResponse { id: string; changedAt: string; name: string; site: string; named: boolean; reach: Reach }
 
 // `at` is the part of the page that shows the answer, `id` the response it is about.
 export interface ResponsesAnswer { at: 'list' | 'rules' | 'mode'; done?: string; error?: string; id?: string; site?: string }

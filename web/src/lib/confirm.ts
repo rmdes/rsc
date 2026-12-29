@@ -9,8 +9,8 @@ export function confirmSubmit(message: string): SubmitFunction {
 	}
 }
 
-/** use:enhance for lists that can be out of date: a refusal also loads the page anew, which enhance does only after a success. */
+/** use:enhance for lists that can be out of date: a refusal because something changed or is gone also loads the page anew. Any other keeps the page: core may be away. */
 export const reloadAfter: SubmitFunction = () => async ({ result, update }) => {
-	if (result.type === 'failure') await invalidateAll()
+	if (result.type === 'failure' && (result.status === 404 || result.status === 409)) await invalidateAll()
 	await update()
 }

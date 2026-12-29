@@ -530,11 +530,14 @@ and feeds are `.table`s.
 
 One list for both (`ResponseList.svelte`): the tabs Waiting, Shown and Hidden as a nav row
 over a 2px rule, then one ruled row for each response: name in bold with its host beside it,
-the kind, date and post in one hint line, the text, the page's address, the buttons. Text and
-address are plain; only a shown page's address is a link. Approve is filled, Hide outlined in
+the kind, date and post in one hint line, the text, then as plain lists where the text links to
+and its pictures, the page's address, the buttons. Text and addresses are plain; only a shown
+page's address is a link. Nothing is clamped: a long text ends after about 500 characters in
+"Show the whole text". What Approve does stands once, above the list. Approve is filled, Hide outlined in
 ink. Both blocks open a `confirm-gate` on a line of its own, with what will happen. Below, as
 rail sections: senders as a `.table`, the choice for new responses, and for admins the latest
-decisions and failures, closed. An answer stands in the section of the form it belongs to.
+decisions and failures, closed. An answer stands in the section of the form it belongs to and
+takes the focus (`Said.svelte`).
 
 ### Auth pages (`login` / `register` / `forgot` / `reset`)
 

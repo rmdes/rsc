@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
 	import RelativeTime from '#lib/RelativeTime.svelte'
+	import Said from '#lib/Said.svelte'
 	import ResponseList from '#lib/ResponseList.svelte'
 	import SenderRules from '#lib/SenderRules.svelte'
 	import { place, type ResponsesAnswer } from '#lib/responses.ts'
@@ -15,9 +16,9 @@
 	}
 </script>
 
-<svelte:head><title>Admin · Responses — RSC</title></svelte:head>
+<svelte:head><title>Admin · Webmentions — RSC</title></svelte:head>
 
-<h2>Responses</h2>
+<h2>Webmentions</h2>
 <p class="field-hint">What other sites answered to members' posts, by webmention. A member cannot undo what you hide or show.</p>
 
 <form method="GET" role="search" class="auth-form">
@@ -28,21 +29,19 @@
 	</div>
 </form>
 
-<ResponseList {...data.list} at={data.at} {answer} later admin />
+<ResponseList {...data.list} at={data.at} {answer} reach={s.on ? 'members' : 'one'} admin />
 
-<details class="panel" id="senders" open>
+<details class="panel" open>
 	<summary>Senders, for the whole site</summary>
 	<div><SenderRules rules={s.rules} at={data.at} {answer} /></div>
 </details>
 
-<details class="panel" id="switch" open>
+<details class="panel" open>
 	<summary>On or off</summary>
 	<div>
-		{#if answer?.at === 'mode'}
-			{#if answer.error}<p class="error" role="alert">{answer.error}</p>{:else}<p class="notice confirm" role="status">{answer.done}</p>{/if}
-		{/if}
+		<Said {answer} at="mode" />
 		<!-- reset:false, or the fields would jump back to what the page was loaded with. -->
-		<form method="POST" action="?/settings&{place(data.at)}#switch" class="auth-form" use:enhance={() => async ({ update }) => update({ reset: false })}>
+		<form method="POST" action="?/settings&{place(data.at)}#said" class="auth-form" use:enhance={() => async ({ update }) => update({ reset: false })}>
 			<div class="field">
 				<label class="switch"><input name="on" type="checkbox" checked={s.on} /> Responses from other sites</label>
 				<p class="field-hint">Off takes no new ones and pauses telling other sites about our posts. What is shown stays.</p>
@@ -84,7 +83,7 @@
 </details>
 
 <details class="panel">
-	<summary>Pages we could not tell</summary>
+	<summary>Sites we could not notify</summary>
 	<div>
 		{#if s.failures.length === 0}
 			<p class="notice">No failures.</p>

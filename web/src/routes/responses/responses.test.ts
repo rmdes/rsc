@@ -29,7 +29,7 @@ const post = (fields: Record<string, string>, answer: () => Response = () => jso
 	const sent = () => fetch.mock.calls.map(([url, init]) => [init.method, new URL(url).pathname, init.body ? JSON.parse(String(init.body)) : undefined])
 	return { event: event as never, sent }
 }
-const seen = (over: object = {}) => JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, later: true, ...over })
+const seen = (over: object = {}) => JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, reach: 'later', ...over })
 
 test('without a session to the login page; a guest reads a sentence and nothing is asked of core', async () => {
 	await expect(visit('', { cookie: '' }).data).rejects.toMatchObject({ status: 303, location: '/login' })
@@ -51,10 +51,10 @@ test('the tab, the place in the list and nothing else goes to core', async () =>
 
 test.each(['waiting', 'hidden'])('%s: the text is plain, without links, and the address is written out', async (state) => {
 	const html = await show(`?state=${state}`, { items: [{ ...item, state, content: '<p>Good <a href="https://shop.example">bread</a><img src="https://t.example/x.gif"></p><script>x</script>' }] })
-	expect(html).toMatch(/class="held-text[^>]*>Good bread/)
+	expect(html).toMatch(/class="text[^>]*>Good bread/)
 	expect(html).toContain('https://jane.example/answer')
 	expect([...html.matchAll(/<a[^>]*href="(?!\/|\?)([^"]*)"/g)]).toEqual([])
-	expect(html).not.toMatch(/<img|<script|shop\.example|t\.example/)
+	expect(html).not.toMatch(/<img|<script/)
 	expect(html).toMatch(/<a href="\/post\/p1"[^>]*>[^<]*bake/)
 })
 
@@ -81,7 +81,7 @@ test('hostile names, texts and addresses are escaped everywhere', async () => {
 	expect(await show('', {}, { at: 'list', done: evil })).not.toContain('<img')
 })
 
-const verbs = (html: string) => [...html.slice(html.indexOf('held-text'), html.indexOf('Senders')).matchAll(/<button[^>]*value="([^"]+)"/g)].map((m) => m[1])
+const verbs = (html: string) => [...html.slice(html.indexOf('class="responses'), html.indexOf('Senders')).matchAll(/<button[^>]*value="([^"]+)"/g)].map((m) => m[1])
 test('what each list offers', async () => {
 	expect(verbs(await show())).toEqual(['approve', 'hide', 'block-person', 'block-site'])
 	expect(verbs(await show('?state=shown'))).toEqual(['hide', 'block-person', 'block-site'])
@@ -103,17 +103,73 @@ test('both blocks take a second step; every control says whom it concerns', asyn
 	const gates = html.split('class="confirm-gate').slice(1).map((g) => g.slice(0, g.indexOf('</details>')))
 	expect(gates.map((g) => g.match(/value="(block[^"]*)"/)![1])).toEqual(['block-person', 'block-site', 'block'])
 	for (const name of ['Approve Jane, jane.example', 'Hide Jane, jane.example', 'Block person Jane, jane.example', 'Confirm block person Jane, jane.example',
-		'Block site jane.example', 'Confirm block site jane.example', 'Text from Jane, jane.example', 'Remove the permission for bob.example/me on bob.example']) expect(html).toContain(`aria-label="${name}"`)
+		'Block site jane.example', 'Confirm block site jane.example', 'Remove the permission for bob.example/me on bob.example']) expect(html).toContain(`aria-label="${name}"`)
 	expect(await show('?state=hidden')).toContain('aria-label="Show Jane, jane.example"')
 })
 
-test('approving promises later responses only where they will appear', async () => {
-	expect(await show()).toContain('and show later responses from this sender')
-	for (const mode of ['hold', 'off']) {
-		const html = await show('', { settings: { mode } })
-		expect(html).not.toContain('and show later responses')
-		expect(html).toContain('&quot;later&quot;:false')
-	}
+test.each([
+	['accept', true, 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.', 'later'],
+	['hold', true, 'Approve shows only that response: you hold everything else.', 'one'],
+	['off', true, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
+	['accept', false, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
+	['hold', false, 'Approve shows only that response: you hold everything else.', 'one']
+])('what Approve does with %s, site on %s, once above the list', async (mode, siteOn, words, reach) => {
+	const html = await show('', { items: [item, { ...item, id: 'w2' }], settings: { mode, siteOn } })
+	expect(html.split(words)).toHaveLength(2)
+	expect(html.indexOf(words)).toBeLessThan(html.indexOf('class="responses'))
+	expect(html).toContain(`&quot;reach&quot;:&quot;${reach}&quot;`)
+	expect(await show('?state=shown', { settings: { mode, siteOn } })).not.toContain(words)
+	expect(await show('', { items: [], settings: { mode, siteOn } })).not.toContain(words)
+})
+
+test.each(['waiting', 'shown', 'hidden'])('%s: where the text leads and its pictures are written out, as they will be shown', async (state) => {
+	const content = '<p>Look <a href="https://shop.example/?a=1&amp;b=2">here</a>, <a href="https://shop.example/?a=1&amp;b=2">here</a> and <a href="javascript:alert(1)">there</a>.</p><a href="https://b\u00fccher.example/"></a><img src="https://pics.example/x.gif"><img src="data:image/png;base64,AA"><iframe src="https://frame.example/"></iframe>'
+	const html = await show(`?state=${state}`, { items: [{ ...item, content }] })
+	const part = (label: string) => html.slice(html.indexOf(label)).split('</ul>')[0].match(/(?<=<li[^>]*>)[^<]+/g)
+	expect(part('Links to:')).toEqual(['https://shop.example/?a=1&amp;b=2', 'https://xn--bcher-kva.example/'])
+	expect(part('Pictures:')).toEqual(['https://pics.example/x.gif'])
+	expect(html).not.toMatch(/<img|href="https:\/\/shop|javascript|frame\.example/)
+})
+
+test('an answer that is only a picture does not look empty; one without either says nothing', async () => {
+	const html = await show('', { items: [{ ...item, content: '<img src="https://pics.example/x.gif">' }] })
+	expect(html).toContain('https://pics.example/x.gif')
+	expect(html).not.toContain('Links to:')
+	expect(await show('', { items: [{ ...item, content: 'hi' }] })).not.toMatch(/Links to:|Pictures:/)
+})
+
+test('at most ten addresses, and how many more', async () => {
+	const content = Array.from({ length: 13 }, (_, i) => `<a href="https://a.example/${i}">x</a>`).join('')
+	const html = await show('', { items: [{ ...item, content }] })
+	expect(html).toContain('https://a.example/9<')
+	expect(html).not.toContain('https://a.example/10<')
+	expect(html).toContain('and 3 more')
+})
+
+test('the text is the one that will be shown: what the sanitizer drops is not in it', async () => {
+	expect(await show('', { items: [{ ...item, content: 'a<script>evil()</script><style>x{}</style> b' }] })).not.toMatch(/evil|x\{/)
+})
+
+test('a long text starts, breaks at a word, and can be read to the end', async () => {
+	const words = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
+	const html = await show('', { items: [{ ...item, content: words }] })
+	const [start, rest] = [html.match(/<p class="text[^>]*>([^<]*)</)![1], html.match(/Show the whole text<\/summary>\s*<p[^>]*>([^<]*)</)![1]]
+	expect(start.length).toBeLessThanOrEqual(501)
+	expect(`${start.replace('…', '')} ${rest}`).toBe(words)
+	expect(await show('', { items: [{ ...item, content: 'x'.repeat(500) }] })).not.toContain('Show the whole text')
+	expect(await show('', { items: [{ ...item, content: '\u{1F35E}'.repeat(600) }] })).not.toContain('\uFFFD')
+})
+
+test('the excerpt of the post is plain text', async () => {
+	expect(await show()).toContain('>What do you bake?</a>')
+})
+
+test('the answer can take the focus, and every form without JavaScript leads to it', async () => {
+	expect(await show('', {}, { at: 'list', done: 'Hidden.' })).toMatch(/<p id="said" tabindex="-1"[^>]*role="status"[^>]*>Hidden\.</)
+	expect(await show('', {}, { at: 'rules', error: 'No.' })).toMatch(/<p id="said" tabindex="-1"[^>]*role="alert"[^>]*>No\.</)
+	const actions = [...(await show('', { settings: { rules: [{ id: 1, action: 'allow', covers: 'site', site: 'a.example', authorUrl: '', createdAt: T }] } })).matchAll(/action="([^"]*)"/g)].map((m) => m[1])
+	expect(actions.map((a) => a.split('&')[0])).toEqual(['?/act', '?/removeRule', '?/addRule', '?/mode'])
+	for (const a of actions) expect(a).toMatch(/#said$/)
 })
 
 test('empty lists say so; older ones by link; the tabs are links with the number waiting', async () => {
@@ -128,12 +184,7 @@ test('empty lists say so; older ones by link; the tabs are links with the number
 
 test('a form keeps the tab and the place, so that it works without JavaScript', async () => {
 	const html = await show('?state=shown&cursor=c1')
-	expect(html).toContain('action="?/act&amp;state=shown&amp;cursor=c1"')
-	// Its answer is far down the page.
-	for (const [action, id] of [['addRule', 'senders'], ['mode', 'new']]) {
-		expect(html).toContain(`action="?/${action}&amp;state=shown&amp;cursor=c1#${id}"`)
-		expect(html).toContain(`id="${id}"`)
-	}
+	expect(html).toContain('action="?/act&amp;state=shown&amp;cursor=c1#said"')
 })
 
 test.each([
@@ -148,8 +199,13 @@ test.each([
 	expect(sent()).toEqual([['POST', '/me/webmentions/w1', { action: verb, changedAt: T }]])
 })
 
+test('approve while new ones are not taken', async () => {
+	expect(await actions.act(post({ response: seen({ reach: 'now' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown, with what else waited from Jane on jane.example.' })
+	expect(await actions.act(post({ response: seen({ reach: 'toString' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the response from Jane on jane.example.' })
+})
+
 test('approve says no more than is so: held members, pages without an author', async () => {
-	expect(await actions.act(post({ response: seen({ later: false }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the response from Jane on jane.example.' })
+	expect(await actions.act(post({ response: seen({ reach: 'one' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the response from Jane on jane.example.' })
 	expect(await actions.act(post({ response: seen({ named: false }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown. Later responses from pages without an author on jane.example appear directly.' })
 })
 
@@ -206,6 +262,8 @@ test('senders: each rule in words, removable by its number', async () => {
 		{ ...rule, id: 3, action: 'allow', covers: 'site', site: 'c.example' }, { ...rule, id: 4, action: 'block', covers: 'person', authorUrl: 'd.example/di' }, { ...rule, id: 5, action: 'block', covers: 'site', site: 'e.example' }] } })
 	for (const words of ['a.example/al on a.example', 'pages without an author on b.example', 'everyone on c.example', 'd.example/di on every site', 'e.example and every host under it']) expect(html).toContain(`>${words}<`)
 	expect(await show()).toContain('No rules yet.')
+	expect(await show()).not.toContain('allowed sites wait too')
+	expect(await show('', { settings: { mode: 'hold' } })).toContain('allowed sites wait too')
 	const { event, sent } = post({ id: '4', what: 'the block on d.example/di on every site' })
 	expect(await actions.removeRule(event)).toEqual({ at: 'rules', done: 'Removed the block on d.example/di on every site.' })
 	expect(sent()).toEqual([['DELETE', '/me/webmentions/rules/4', undefined]])

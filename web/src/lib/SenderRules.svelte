@@ -2,12 +2,12 @@
 	import { enhance } from '$app/forms'
 	import EnterGuard from './EnterGuard.svelte'
 	import RelativeTime from './RelativeTime.svelte'
+	import Said from './Said.svelte'
 	import { reloadAfter } from './confirm.ts'
 	import { place, type Place, type ResponsesAnswer, type SenderRule } from './responses.ts'
 
-	// Whom a member, or the admin, allows or blocks. The page holds it in #senders, where a form
-	// without JavaScript comes back to its answer.
-	let { rules, at, answer }: { rules: SenderRule[]; at: Place; answer: ResponsesAnswer | null } = $props()
+	// Whom a member, or the admin, allows or blocks. `held`: everything waits, whoever is allowed.
+	let { rules, at, held = false, answer }: { rules: SenderRule[]; at: Place; held?: boolean; answer: ResponsesAnswer | null } = $props()
 	const mine = $derived(answer?.at === 'rules' ? answer : null)
 
 	function subject({ action, covers, site, authorUrl }: SenderRule): string {
@@ -18,8 +18,7 @@
 	const what = (r: SenderRule) => `the ${r.action === 'block' ? 'block on' : 'permission for'} ${subject(r)}`
 </script>
 
-{#if mine?.error}<p class="error" id="rule-error" role="alert">{mine.error}</p>{/if}
-{#if mine?.done}<p class="notice confirm" role="status">{mine.done}</p>{/if}
+<Said {answer} at="rules" />
 
 {#if rules.length === 0}
 	<p class="notice">No rules yet.</p>
@@ -33,7 +32,7 @@
 					<td data-label="Rule">{r.action === 'block' ? 'blocked' : 'allowed'}</td>
 					<td data-label="Since"><RelativeTime datetime={r.createdAt} /></td>
 					<td data-label="Action">
-						<form method="POST" action="?/removeRule&{place(at)}#senders" use:enhance={reloadAfter}>
+						<form method="POST" action="?/removeRule&{place(at)}#said" use:enhance={reloadAfter}>
 							<input type="hidden" name="id" value={r.id} />
 							<input type="hidden" name="what" value={what(r)} />
 							<button aria-label="Remove {what(r)}">Remove</button>
@@ -45,12 +44,12 @@
 	</table>
 {/if}
 
-<form method="POST" action="?/addRule&{place(at)}#senders" class="auth-form" use:enhance={reloadAfter}>
+<form method="POST" action="?/addRule&{place(at)}#said" class="auth-form" use:enhance={reloadAfter}>
 	<EnterGuard />
 	<div class="field">
 		<label for="rule-site">Allow or block a site</label>
-		<input id="rule-site" name="site" placeholder="example.com" maxlength="2048" required value={mine?.site ?? ''} aria-invalid={mine?.site !== undefined ? 'true' : undefined} aria-describedby={mine?.site !== undefined ? 'rule-error rule-hint' : 'rule-hint'} />
-		<p class="field-hint" id="rule-hint">Allow covers that host. Block also covers every host under it. Removing a block does not bring back what it hid.</p>
+		<input id="rule-site" name="site" placeholder="example.com" maxlength="2048" required value={mine?.site ?? ''} aria-invalid={mine?.site !== undefined ? 'true' : undefined} aria-describedby={mine?.site !== undefined ? 'said rule-hint' : 'rule-hint'} />
+		<p class="field-hint" id="rule-hint">Allow shows what waits from that host and what it sends later. It covers that host only; Block also covers every host under it.{held ? ' While you hold everything, allowed sites wait too.' : ''} Removing a block does not bring back what it hid.</p>
 	</div>
 	<button name="verb" value="allow">Allow</button>
 	<!-- keyed: closes again after each rule, so the next block is confirmed too -->

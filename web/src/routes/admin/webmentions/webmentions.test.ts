@@ -33,7 +33,7 @@ test('the search goes to core and stays in every link and form', async () => {
 	const html = await show('?state=shown&q=a%26b&cursor=c1')
 	expect(html).toContain('name="q" type="search" maxlength="256" value="a&amp;b"')
 	expect(html).toContain('<input type="hidden" name="state" value="shown"')
-	expect(html).toContain('action="?/act&amp;state=shown&amp;q=a%26b&amp;cursor=c1"')
+	expect(html).toContain('action="?/act&amp;state=shown&amp;q=a%26b&amp;cursor=c1#said"')
 	expect(html).toContain('href="?state=hidden&amp;q=a%26b"')
 	expect(html).toContain('href="?state=shown&amp;q=a%26b&amp;cursor=c2"')
 	expect(await show('?q=nobody', { items: [] })).toContain('Nothing matches.')
@@ -47,7 +47,7 @@ test('the member is named, and an earlier decision of an administrator binds no 
 })
 
 test('actions and rules go to the admin’s routes', async () => {
-	const act = post({ response: JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, later: true }), verb: 'block-site' })
+	const act = post({ response: JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, reach: 'members' }), verb: 'block-site' })
 	await actions.act(act.event)
 	expect(act.sent()).toEqual([['POST', '/admin/webmentions/w1', { action: 'block-site', changedAt: T }]])
 	const add = post({ site: 'z.example', verb: 'block' })
@@ -85,4 +85,17 @@ test('decisions and failures are text; empty ones say so', async () => {
 	const empty = await show()
 	expect(empty).toContain('No decisions yet.')
 	expect(empty).toContain('No failures.')
+})
+
+test('approving and blocking name the other members', async () => {
+	const words = 'Approve shows a response, and that sender’s responses to every member who accepts them.'
+	const html = await show('?state=waiting', { items: [{ ...item, state: 'waiting' }] })
+	expect(html).toContain(words)
+	expect(html).toContain('&quot;reach&quot;:&quot;members&quot;')
+	expect(html.split('for all members')).toHaveLength(3)
+	const off = await show('?state=waiting', { settings: { on: false } })
+	expect(off).not.toContain(words)
+	expect(off).toContain('While responses are off for the site, Approve shows only that response.')
+	const act = post({ response: JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, reach: 'members' }), verb: 'approve' })
+	expect(await actions.act(act.event)).toMatchObject({ done: 'Shown. Other responses from Jane on jane.example appear directly for members who accept them.' })
 })
