@@ -340,7 +340,7 @@ page of the post it answers.
   one member and 600 in total; the rest goes out later.
 - RSC reads a page of at most 2 MB, for at most 10 seconds, and refuses private addresses. If a
   site cannot be reached, it tries again after 15 minutes and 1, 4, 12 and 24 hours.
-- Core starts with `UV_THREADPOOL_SIZE=8` in both images: four names are looked up at a time
+- Core starts with `UV_THREADPOOL_SIZE=10` in both images: five names are looked up at a time
   instead of two, so that one or two slow name servers do not hold up the feeds. If you start core yourself, set it too.
 
 ## Identity & sessions
