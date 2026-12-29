@@ -534,3 +534,31 @@ test('one site gets 600 an hour over all clients, subdomains together', async ()
   expect([res.status, await res.json()]).toEqual([429, { error: 'Too many webmentions about that site. Try again in an hour.' }])
   expect((await about('other.test', 99)).status).toBe(202)
 })
+
+test('one IPv6 /48 cannot use up a shared ending', async () => {
+  const s = await setup()
+  const from = (address: string, source: string) => s.send(source, s.target, { 'x-forwarded-for': address })
+  expect((await from('2001:db8:1:ffff::1', 'https://other.example/p')).status).toBe(202)
+  const status = []
+  for (let n = 0; n < 9; n++) for (let i = 0; i < 60; i++) status.push((await from(`2001:db8:1:${n}::1`, `https://nobody.co.uk/${n}-${i}`)).status)
+  expect([status.slice(0, 120).includes(429), status.slice(120).every((x) => x === 429)]).toEqual([false, true])
+  expect((await from('2001:db8:1:ffff::1', 'https://other.example/p2')).status).toBe(202) // elsewhere it may go on
+  expect((await from('198.51.100.7', 'https://honest.co.uk/p')).status).not.toBe(429)
+})
+
+test('only what names a post that takes responses uses up a site\'s share; the client pays for all', async () => {
+  const s = await setup()
+  const from = (i: number, to: string) => s.send('https://jane.example/x', to, { 'x-forwarded-for': `192.0.2.${i}` })
+  for (let i = 0; i < 660; i++) expect((await from(i % 6, i % 2 ? `${PUB}/post/nothing` : `${PUB}/about`)).status).toBe(400)
+  for (let i = 0; i < 60; i++) await from(i % 6, 'nonsense')
+  for (let i = 0; i < 6; i++) expect((await from(i, 'nonsense')).status).toBe(429) // 120 each
+  expect((await from(9, s.target)).status).toBe(202)
+})
+
+test('a member who takes no responses uses up places like any other, so nobody hears the difference', async () => {
+  const s = await setup()
+  s.wm.setMode(s.user.id, 'off')
+  const status = []
+  for (let i = 0; i < 61; i++) status.push((await s.send(`https://jane.example/${i}`)).status)
+  expect(status).toEqual([...Array(60).fill(202), 429])
+})

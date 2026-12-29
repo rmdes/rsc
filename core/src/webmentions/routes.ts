@@ -16,8 +16,9 @@ const PER_CLIENT = 120
 const PER_CLIENT_AND_SITE = 60
 // One customer of a provider may have a whole /48: 65,536 clients.
 const PER_NETWORK = 600
+const PER_NETWORK_AND_SITE = 120 // or one network could use up a site's share, and that of a whole .co.uk
 // All clients together, against many who send about one site. The price: whoever has ten
-// clients can use up a named site's share and keep its webmentions out for the hour. So it
+// clients, or five networks, can use up a named site's share and keep its webmentions out for the hour. So it
 // is high, and one client alone (60) or a busy honest site does not come near it.
 const PER_SITE = 600
 
@@ -128,6 +129,7 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
   const clients = fixedWindow(HOUR_MS, PER_CLIENT)
   const networks = fixedWindow(HOUR_MS, PER_NETWORK)
   const pairs = fixedWindow(HOUR_MS, PER_CLIENT_AND_SITE)
+  const networkPairs = fixedWindow(HOUR_MS, PER_NETWORK_AND_SITE)
   const sites = fixedWindow(HOUR_MS, PER_SITE)
 
   app.post('/webmention', formLimit, async (c) => {
@@ -140,7 +142,8 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
     const client = clientKey(c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
     const tooMany = () => say(429, 'Too many webmentions from you. Try again in an hour.', 'You gave too many addresses. Try again in an hour.')
     // An IPv6 client is four groups, its /48 the first three. Any other stands for itself.
-    if (!clients.take(client) || !networks.take(client.split(':', 3).join(':'))) return tooMany()
+    const network = client.split(':', 3).join(':')
+    if (!clients.take(client) || !networks.take(network)) return tooMany()
 
     const form = await c.req.parseBody().catch((): Record<string, unknown> => ({}))
     const source = webUrl(form.source)
@@ -159,11 +162,14 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
     // An address costs nothing: each would have a site's share, and a block would cover only that one.
     if (isAddress(site)) return say(400, 'source must be on a site with a name, not an IP address', 'That address has numbers in place of a name. Give one such as https://example.com/my-answer.')
     if (site === siteOf(publicUrl)) return say(400, 'source is on this site', 'That address is on this site. Give the address of your own page.')
-    if (!pairs.take(`${client} ${countingHost(site)}`)) return tooMany()
-    if (!sites.take(countingHost(site))) return say(429, 'Too many webmentions about that site. Try again in an hour.')
-
     if (!named) return say(400, 'target is not a post on this site', 'That is not a post on this site.')
     if (!post) return say(400, 'that post does not take webmentions', takesNone('post'))
+
+    // Only now, so that senseless targets use up no site's share. But before asking whether the
+    // member takes any: "too many" would else tell.
+    const host = countingHost(site)
+    if (!pairs.take(`${client} ${host}`) || !networkPairs.take(`${network} ${host}`)) return tooMany()
+    if (!sites.take(host)) return say(429, 'Too many webmentions about that site. Try again in an hour.')
     const thanks = 'Thank you. Your page will be read shortly.'
     // Off: only a page that already answered is read, since it may be gone. A blocked site is
     // not. Both hear the same, or anyone could ask who is blocked and which responses exist.
