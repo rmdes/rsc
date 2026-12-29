@@ -62,9 +62,20 @@ test.each([
   expect(fetchFn).not.toHaveBeenCalled()
 })
 
-test('a blocked source and a private address get the same answer', async () => {
-  const { fetchPage } = fetcher(() => html('x'))
-  expect(await fetchPage('https://blocked.test/')).toEqual(await fetchPage('https://inside.test/'))
+// One sentence for all of these: a different one would tell which names exist on the
+// server's own network. The kind differs, for core's own use.
+test.each<[string, string, () => Response | Promise<Response>, string]>([
+  ['a private address', 'https://inside.test/', () => html('x'), 'refused'],
+  ['this machine', 'http://localhost:3000/', () => html('x'), 'refused'],
+  ['a blocked source', 'https://blocked.test/', () => html('x'), 'refused'],
+  ['a redirect to a private address', 'https://a.test/', () => to('https://inside.test/'), 'refused'],
+  ['a name that does not exist', 'https://nowhere.test/', () => html('x'), 'unreachable'],
+  ['a redirect to a name that does not exist', 'https://a.test/', () => to('https://nowhere.test/'), 'unreachable'],
+  ['a failed connection', 'https://a.test/', () => { throw new Error('ECONNRESET') }, 'unreachable'],
+  ['a malformed redirect', 'https://a.test/', () => to('https://['), 'unreachable'],
+  ['the time limit', 'https://a.test/', () => new Promise<Response>(() => {}), 'unreachable'],
+])('says the same sentence for %s', async (_n, url, route, kind) => {
+  expect(await fetcher(route, { deadlineMs: 50 }).fetchPage(url)).toEqual({ kind, why: 'RSC could not get anything from that address. Check it, or try again later.' })
 })
 
 test.each<[string, () => Response | Promise<Response>, object]>([

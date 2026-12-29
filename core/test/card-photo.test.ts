@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs'
 import { createPhotoFetcher, createPhotoLoader } from '../src/cards/photo.ts'
 
 const jpeg = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
-const lookupFn = async (host: string) => [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
+const lookupFn = async (host: string) => {
+  if (host === 'nowhere.test') throw new Error('ENOTFOUND')
+  return [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
+}
 const to = (location: string) => new Response(null, { status: 302, headers: { location } })
 
 function loader(routes: Record<string, () => Response | Promise<Response>>, over = {}) {
@@ -97,6 +100,10 @@ function fetcher(route: () => Response | Promise<Response>, over = {}) {
   return { fetchFn, get: createPhotoFetcher({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isTombstoned: (u) => u.includes('blocked.test'), ...over }, { minBytes: 0 }) }
 }
 
+// One sentence for all of these: a different one would tell which names exist on the
+// server's own network.
+const NO_ANSWER = 'RSC could not get anything from that address. Check it, or try again later.'
+
 test('the fetcher takes a small picture when there is no least size', async () => {
   const small = Buffer.concat([png, Buffer.alloc(2048 - png.length)])
   expect(await fetcher(() => new Response(small)).get('https://a.test/p')).toEqual({ ok: small })
@@ -107,15 +114,19 @@ test('the fetcher takes a small picture when there is no least size', async () =
 test.each<[string, string, () => Response, string]>([
   ['plain http', 'http://a.test/p', () => new Response(png), 'the address of a picture must start with https://'],
   ['a redirect to plain http', 'https://a.test/p', () => to('http://a.test/p'), 'the address of a picture must start with https://'],
-  ['a private address', 'https://inside.test/p', () => new Response(png), 'that address cannot be used'],
-  ['a redirect to a private address', 'https://a.test/p', () => to('https://inside.test/p'), 'that address cannot be used'],
-  ['a blocked source, told like a private address', 'https://blocked.test/p', () => new Response(png), 'that address cannot be used'],
+  ['a private address', 'https://inside.test/p', () => new Response(png), NO_ANSWER],
+  ['a redirect to a private address', 'https://a.test/p', () => to('https://inside.test/p'), NO_ANSWER],
+  ['a blocked source, told like a private address', 'https://blocked.test/p', () => new Response(png), NO_ANSWER],
+  ['this machine', 'https://localhost/p', () => new Response(png), NO_ANSWER],
+  ['credentials', 'https://u:p@a.test/p', () => new Response(png), NO_ANSWER],
+  ['a name that does not exist', 'https://nowhere.test/p', () => new Response(png), NO_ANSWER],
+  ['a redirect to a name that does not exist', 'https://a.test/p', () => to('https://nowhere.test/p'), NO_ANSWER],
   ['a missing picture', 'https://a.test/p', () => new Response('', { status: 404 }), 'that address answered with error 404'],
   ['a server error', 'https://a.test/p', () => new Response('', { status: 503 }), 'that address answered with error 503'],
   ['a page', 'https://a.test/p', () => new Response('<html>'), 'that address does not give a picture RSC can read (JPEG, PNG, WebP or GIF, at most 16 megapixels)'],
   ['a file over 5 MB', 'https://a.test/p', () => new Response(Buffer.alloc(5 * 1024 * 1024 + 1)), 'that picture is too large: at most 5 MB'],
-  ['a failed connection', 'https://a.test/p', () => { throw new Error('ECONNRESET 10.0.0.5') }, 'that picture could not be reached'],
-  ['a malformed redirect', 'https://a.test/p', () => to('https://['), 'that picture could not be reached'],
+  ['a failed connection', 'https://a.test/p', () => { throw new Error('ECONNRESET 10.0.0.5') }, NO_ANSWER],
+  ['a malformed redirect', 'https://a.test/p', () => to('https://['), NO_ANSWER],
 ])('the fetcher says why: %s', async (_n, url, route, why) => {
   expect(await fetcher(route).get(url)).toEqual({ why })
 })
@@ -126,5 +137,5 @@ test.each<[string, () => Response | Promise<Response>, object]>([
   ['body', () => new Response(new ReadableStream({ start: (c) => c.enqueue(png) })), {}],
   ['DNS lookup', () => new Response(png), { lookupFn: () => new Promise(() => {}) }],
 ])('the fetcher says why: a slow %s', async (_n, route, over) => {
-  expect(await fetcher(route, { deadlineMs: 50, ...over }).get('https://a.test/p')).toEqual({ why: 'that picture took too long to arrive' })
+  expect(await fetcher(route, { deadlineMs: 50, ...over }).get('https://a.test/p')).toEqual({ why: NO_ANSWER })
 })

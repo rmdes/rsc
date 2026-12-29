@@ -1,5 +1,5 @@
 import { fetchBounded, readCappedBody, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
-import type { LookupFn } from './push-guard.ts'
+import { NO_ANSWER, type LookupFn } from './push-guard.ts'
 import { MAX_CHARS } from './read-page.ts'
 
 // A web page at an address someone typed, through the same guarded fetch as feeds and
@@ -7,15 +7,15 @@ import { MAX_CHARS } from './read-page.ts'
 
 const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'text/html, application/xhtml+xml;q=0.9' }
 
-// `why` is for the person who typed the address. It does not tell a private address from
-// a blocked source.
+// `why` is for the person who typed the address.
+// Never show them the kind: it tells a private name from one that does not exist.
 export type PageAnswer =
   | { kind: 'page'; html: string; url: string }
   | { kind: 'gone' }
   | { kind: 'refused'; why: string }
   | { kind: 'unreachable'; why: string }
 
-const UNREACHABLE: PageAnswer = { kind: 'unreachable', why: 'that page could not be reached' }
+const UNREACHABLE: PageAnswer = { kind: 'unreachable', why: NO_ANSWER }
 
 export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, deadlineMs = 10_000 }: {
   fetchFn?: typeof fetch
@@ -34,7 +34,7 @@ export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, dea
     try {
       const result = await fetchBounded(url, ctx)
       if (result.kind === 'failure' && result.diagnostic.startsWith('blocked ') && !result.diagnostic.endsWith('does not resolve')) {
-        return { kind: 'refused', why: 'that address cannot be used' }
+        return { kind: 'refused', why: NO_ANSWER }
       }
       if (result.kind !== 'response') return UNREACHABLE
       const { res, effectiveUrl } = result

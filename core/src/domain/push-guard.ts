@@ -28,6 +28,10 @@ export function isPrivateIp(ip: string): boolean {
   return blocked.check(v6.startsWith('64:ff9b::') ? `::ffff:${v6.slice(9) || '0:0'}` : v6, 'ipv6')
 }
 
+// What a person is told whenever no answer came that RSC may use: refused, unknown, blocked,
+// broken or too slow. One sentence, so it does not tell which names exist on our own network.
+export const NO_ANSWER = 'RSC could not get anything from that address. Check it, or try again later.'
+
 const defaultLookup: LookupFn = (h) => lookup(h, { all: true })
 
 // Fetch-time hop guard (spec §1.5): the SSRF gate PLUS a credential check.
