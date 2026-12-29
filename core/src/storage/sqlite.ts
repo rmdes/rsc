@@ -845,6 +845,7 @@ export const MIGRATIONS: string[][] = [
       attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt_at TEXT NOT NULL,
       error TEXT,
+      told INTEGER NOT NULL DEFAULT 0,
       UNIQUE (kind, post_id, url)
     )`,
     `CREATE INDEX IF NOT EXISTS webmention_jobs_due_idx ON webmention_jobs(state, kind, next_attempt_at)`,

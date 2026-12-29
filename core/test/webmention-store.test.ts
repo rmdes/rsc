@@ -304,7 +304,7 @@ test('a queued pair is one job, and survives news that arrives while it runs', a
   const queue = (now: string) => s.wm.queueRead({ postId: s.post, source: PAGE, now })
   expect(queue(T)).toBe('queued')
   const [job] = s.wm.dueJobs(T, 10, new Set())
-  expect(job).toEqual({ id: job.id, kind: 'read', postId: s.post, url: PAGE, attempts: 0, claim: T })
+  expect(job).toEqual({ id: job.id, kind: 'read', postId: s.post, url: PAGE, attempts: 0, claim: T, told: 0 })
   queue(T) // in the same millisecond
   s.wm.finishJob(job)
   expect(s.wm.retryJob(job, 'x', T)).toBe(true)

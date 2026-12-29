@@ -4,13 +4,15 @@ import { setImmediate as breathe } from 'node:timers/promises'
 import { renderMarkdown } from '@rsc/render/src/render.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
 import { unreadable, type readPageResponse as ReadPageResponse } from '../domain/read-page.ts'
-import { fixedWindow } from '../fixed-window.ts'
+import { fixedWindow, type FixedWindow } from '../fixed-window.ts'
 import { countingHost, siteOf, webUrl } from './rules.ts'
-import { linksIn, type SendResult } from './send.ts'
+import { linksIn, type Notify } from './send.ts'
 import type { Job, WebmentionStore } from './store.ts'
 
 const AT_ONCE = 4
 // So that slow receivers leave room for reading, and a flood of pages leaves some for sending.
+// ponytail: one slow host can hold both, at most 60 times an hour; one at a time for each
+// host, chosen in the query, if other hosts are seen to wait.
 const SENDING_AT_ONCE = 2
 const MAX_TARGETS = 20
 const HOUR_MS = 3_600_000
@@ -26,7 +28,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
   publicUrl: string
   fetchPage: (url: string) => Promise<PageAnswer>
   readPageResponse: typeof ReadPageResponse
-  notify: (source: string, target: string) => Promise<SendResult>
+  notify: Notify
   now?: () => Date
 }) {
   const ownSite = siteOf(publicUrl)
@@ -83,7 +85,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
   }
 
   // Whom the post tells now. The store adds those it told before.
-  function expand(job: Job): void {
+  async function expand(job: Job): Promise<void> {
     const post = store.outgoing(job.postId)
     if (post) {
       const { authorId, content } = post
@@ -96,33 +98,43 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       store.expand(job.postId, targets, at())
     }
     store.finishJob(job)
-  }
-
-  // A place in every limit, or in none and the time to ask again.
-  function fullUntil(member: string, host: string): string | null {
-    const taken: (() => void)[] = []
-    for (const [limit, key] of [[hosts, host], [members, member], [all, '']] as const) {
-      if (!limit.take(key)) {
-        for (const giveBack of taken) giveBack()
-        return new Date(limit.endsAt()).toISOString()
-      }
-      taken.push(() => limit.release(key))
-    }
-    return null
+    await breathe() // thousands may be due in a row, as after an account is deleted
   }
 
   async function send(job: Job): Promise<void> {
     const post = store.outgoing(job.postId)
-    // Blocked: told before, or blocked since the job was made. The deletion still reaches them.
-    if (!post || (post.content !== null && store.blocksTarget(post.authorId, job.url))) return store.finishJob(job)
-    const until = fullUntil(post.authorId ?? '', countingHost(siteOf(job.url)))
+    // A deletion reaches whoever was told, also when blocked since, and nobody else.
+    const refused = (page: string): boolean => (post?.content == null ? !job.told : store.blocksTarget(post.authorId, page))
+    if (!post || refused(job.url)) {
+      store.finishJob(job)
+      return breathe()
+    }
+
+    // A place in every limit, or in none and the time to ask again.
+    const taken: (() => void)[] = []
+    let until: string | undefined
+    const take = (limit: FixedWindow, key: string): boolean => {
+      if (limit.take(key)) {
+        taken.push(() => limit.release(key))
+        return true
+      }
+      until = new Date(limit.endsAt()).toISOString()
+      for (const giveBack of taken) giveBack()
+      return false
+    }
+    const host = countingHost(siteOf(job.url))
+    const result = take(hosts, host) && take(members, post.authorId ?? '') && take(all, '')
+      ? await notify(post.source, job.url, (page, endpoint) => {
+          if (refused(page)) return false
+          // Pages of many sites may name the same endpoint.
+          const receiver = countingHost(siteOf(endpoint))
+          return (receiver === host || take(hosts, receiver)) && store.markTold(job)
+        })
+      : 'stopped'
     if (until) {
       store.postpone(job, until)
       await breathe() // thousands may have to be put off in a row
-      return
-    }
-    const result = await notify(post.source, job.url)
-    if (typeof result === 'string') store.finishJob(job)
+    } else if (typeof result === 'string') store.finishJob(job)
     else if ('failed' in result) store.failJob(job, result.failed)
     else store.retryJob(job, result.later, at())
   }

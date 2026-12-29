@@ -8,7 +8,11 @@ import { DeadlineError, fetchBounded, raceDeadline, readCappedBody } from '../lo
 import { siteOf, webUrl } from './rules.ts'
 
 // failed: it would be so again. later: worth another try.
-export type SendResult = 'sent' | 'none' | { failed: string } | { later: string }
+// stopped: the caller's mayPost said no.
+export type SendResult = 'sent' | 'none' | 'stopped' | { failed: string } | { later: string }
+// Asked right before the POST, with the page the target led to and the endpoint it names.
+export type MayPost = (page: string, endpoint: string) => boolean
+export type Notify = (source: string, target: string, mayPost: MayPost) => Promise<SendResult>
 
 // The links of our own HTML, as written: a receiver looks for exactly what it was sent.
 export function linksIn(html: string): string[] {
@@ -54,7 +58,7 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
   lookupFn?: LookupFn
   readPageEndpoint: typeof ReadPageEndpoint
   deadlineMs?: number
-}): (source: string, target: string) => Promise<SendResult> {
+}): Notify {
   // Aborted on every way out, so an unread response does not keep its connection open.
   // The race also covers a DNS lookup, which has no signal.
   async function request<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -67,7 +71,7 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
   }
 
   // The endpoint, the page to look for it in, or why there is neither.
-  const askPage = (target: string) => request(async (signal): Promise<{ endpoint: string } | { html: string; url: string } | { result: SendResult }> => {
+  const askPage = (target: string) => request(async (signal): Promise<{ endpoint: string; url: string } | { html: string; url: string } | { result: SendResult }> => {
     const got = await fetchBounded(target, {
       fetchFn, lookupFn, signal, headers: { ...FETCH_HEADERS, accept: 'text/html, */*;q=0.5' },
       // Not a feed (as in fetch-page.ts), and removed feeds have nothing to do with this.
@@ -77,16 +81,18 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
     if (got.kind !== 'response') return { result: { later: 'the page gave no answer' } }
     const { res, effectiveUrl: url } = got
     const endpoint = endpointFromLink(res.headers.get('link'), url)
-    if (endpoint) return { endpoint }
+    if (endpoint) return { endpoint, url }
     if (!res.ok) return { result: answered('page', res.status) }
     if (!/^(text\/html|application\/xhtml\+xml)\s*(;|$)/i.test(res.headers.get('content-type') ?? '')) return { result: 'none' }
     const { body } = await readCappedBody(res)
     return body === null || body.length > MAX_CHARS ? { result: { failed: 'the page is too large' } } : { html: body, url }
   })
 
-  const post = (endpoint: string, source: string, target: string) => request(async (signal): Promise<SendResult> => {
+  const post = (endpoint: string, source: string, target: string, allowed: () => boolean) => request(async (signal): Promise<SendResult> => {
     const guard = await checkFetchHop(endpoint, lookupFn)
     if (!guard.ok) return refused(`blocked ${guard.reason}`)
+    signal.throwIfAborted() // the lookup may outlast the deadline
+    if (!allowed()) return 'stopped'
     const res = await fetchFn(endpoint, {
       method: 'POST', redirect: 'manual', signal,
       headers: { ...FETCH_HEADERS, accept: '*/*', 'content-type': 'application/x-www-form-urlencoded' },
@@ -95,14 +101,14 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
     return res.ok ? 'sent' : answered('endpoint', res.status)
   })
 
-  return async (source, target) => {
+  return async (source, target, mayPost) => {
     try {
       const page = await askPage(target)
       if ('result' in page) return page.result
       const endpoint = 'endpoint' in page ? page.endpoint : await readPageEndpoint(page.html, page.url)
       // A short link can lead back here.
       if (!endpoint || siteOf(endpoint) === siteOf(source)) return 'none'
-      return await post(endpoint, source, target)
+      return await post(endpoint, source, target, () => mayPost(page.url, endpoint))
     } catch (err) {
       const why = err instanceof DeadlineError ? 'no answer in time' : err instanceof Error ? err.message : String(err)
       return unreadable(err) ? { failed: why } : { later: why }

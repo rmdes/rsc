@@ -14,7 +14,8 @@ import { normalizePermalink } from '../logical/roots.ts'
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; source: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
 // claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
-export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string }
+// told: 1 once a notice left for this target.
+export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string; told: number }
 export type Owner = string | null // a member's id, or null for the admin
 export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
 export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member'
@@ -156,7 +157,7 @@ export class WebmentionStore {
   // index from its first due job, however many others wait or are put off.
   dueJobs(now: string, limit: number, except: ReadonlySet<number>, kinds: Job['kind'][] = ['read', 'expand', 'send']): Job[] {
     const due = this.raw.prepare(
-      `SELECT id, kind, post_id AS postId, url, attempts, next_attempt_at AS claim FROM webmention_jobs
+      `SELECT id, kind, post_id AS postId, url, attempts, next_attempt_at AS claim, told FROM webmention_jobs
        WHERE state = 'pending' AND kind = ? AND next_attempt_at <= ? AND id NOT IN (SELECT value FROM json_each(?))
        ORDER BY next_attempt_at, id LIMIT ?`,
     )
@@ -165,7 +166,7 @@ export class WebmentionStore {
     return jobs
   }
 
-  // A sent notice stays: it is the list of those told.
+  // A send job stays: those with told = 1 are the list of those told.
   finishJob(job: Job): void {
     const sql = job.kind === 'send' ? `UPDATE webmention_jobs SET state = 'done', error = NULL` : `DELETE FROM webmention_jobs`
     this.raw.prepare(`${sql} WHERE id = ? AND next_attempt_at = ?`).run(job.id, job.claim)
@@ -217,12 +218,22 @@ export class WebmentionStore {
     return [target, ...authors].some((a) => decide({ site: siteOf(target), authorUrl: authorKey(a) }, 'accept', rules) === 'drop')
   }
 
+  // Before the notice leaves: a crash in between costs one needless notice, not a missed
+  // one. False: an edit has dropped this target meanwhile.
+  markTold(job: Job): boolean {
+    return this.raw.prepare(`UPDATE webmention_jobs SET told = 1 WHERE id = ? AND kind = 'send' AND post_id = ? AND url = ?`)
+      .run(job.id, job.postId, job.url).changes > 0
+  }
+
   // One notice for each target and each of those told before. Those come first: they have
-  // the text, so the limit must not keep news from them.
+  // the text, so the limit must not keep news from them. Others were never told; they go.
   expand(postId: string, targets: string[], now: string): void {
     this.raw.transaction(() => {
-      const told = this.raw.prepare(`SELECT url FROM webmention_jobs WHERE kind = 'send' AND post_id = ? ORDER BY id`).pluck().all(postId) as string[]
-      for (const url of [...new Set([...told, ...targets])].slice(0, MAX_TOLD)) queue(this.raw, 'send', postId, url, Date.parse(now))
+      const told = this.raw.prepare(`SELECT url FROM webmention_jobs WHERE kind = 'send' AND post_id = ? AND told = 1 ORDER BY id`).pluck().all(postId) as string[]
+      const urls = [...new Set([...told, ...targets])].slice(0, MAX_TOLD)
+      this.raw.prepare(`DELETE FROM webmention_jobs WHERE kind = 'send' AND post_id = ? AND told = 0 AND url NOT IN (SELECT value FROM json_each(?))`)
+        .run(postId, JSON.stringify(urls))
+      for (const url of urls) queue(this.raw, 'send', postId, url, Date.parse(now))
     }).immediate()
   }
 

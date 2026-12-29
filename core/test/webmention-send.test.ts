@@ -14,7 +14,7 @@ const T = '2026-12-29T00:00:00.000Z'
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN
 const A = 'https://a.example/one', B = 'https://b.example/two'
 type Send = ReturnType<typeof createSender>
-type Row = { postId: string; url: string; state: string; attempts: number; next: string; error: string | null }
+type Row = { postId: string; url: string; state: string; attempts: number; next: string; error: string | null; told: number }
 
 async function setup() {
   const t = await makeTestApp()
@@ -33,12 +33,12 @@ async function setup() {
     t.store.createLocalPost({ author: { ...(over.author ?? ann), kind: 'local', feedUrl: null, createdAt: T, authUserId: null }, content, replyToId, now: now(), publicUrl: over.publicUrl === undefined ? PUB : over.publicUrl, answersPage: over.answersPage }).id
   const edit = (postId: string, content: string) => t.store.editLocalPost({ postId, authorId: ann.id, content, now: now() })
   const remove = (postId: string) => t.store.deleteLocalPost({ postId, actor: { kind: 'author' }, now: now() })
-  const jobs = (kind: string) => raw.prepare(`SELECT post_id AS postId, url, state, attempts, next_attempt_at AS next, error FROM webmention_jobs WHERE kind = ? ORDER BY id`).all(kind) as Row[]
+  const jobs = (kind: string) => raw.prepare(`SELECT post_id AS postId, url, state, attempts, next_attempt_at AS next, error, told FROM webmention_jobs WHERE kind = ? ORDER BY id`).all(kind) as Row[]
   const rule = (covers: 'site' | 'person', about: string, owner: string | null = null) =>
     raw.prepare(`INSERT INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES (?, 'block', ?, ?, ?, ?)`)
       .run(owner, covers, covers === 'site' ? about : '', covers === 'person' ? about : '', T)
 
-  const notify = vi.fn<Send>(async () => 'sent')
+  const notify = vi.fn<Send>(async (_source, target, mayPost) => (mayPost(target, target) ? 'sent' : 'stopped'))
   const fetchPage = vi.fn(async (_url: string): Promise<PageAnswer> => ({ kind: 'refused', why: 'x' }))
   const w = createWebmentionWorker({ store: wm, publicUrl: PUB, fetchPage, readPageResponse: async () => null, notify, now: () => new Date(clock.at) })
   const drain = async () => { while (await w.runDue()) { /* until nothing is due */ } }
@@ -100,7 +100,7 @@ test('the source is the post\'s address, the target what the page shows as repli
   const reply = s.post(`see ${A} and https://blog.test/p`, parent)
   s.clock.at += 30 * SEC
   await s.drain()
-  expect(s.notify.mock.calls).toEqual([[`${PUB}/post/${reply}`, 'https://blog.test/p'], [`${PUB}/post/${reply}`, A]])
+  expect(s.notify.mock.calls).toEqual([[`${PUB}/post/${reply}`, 'https://blog.test/p', expect.any(Function)], [`${PUB}/post/${reply}`, A, expect.any(Function)]])
   const shown = s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null, activeSourceIds: [] }))!.replyAddress
   expect(s.told()[0]).toBe(shown)
 })
@@ -121,7 +121,7 @@ test('at most 20, the reply address first, and at most 100 remembered for one po
   // What is not told uses up no place.
   const id = s.post([`${PUB}/x`, ...links(0, 25)].join(' '), parent)
   expect(await s.after(30 * SEC)).toEqual(['https://blog.test/p', ...links(0, 19)])
-  for (let i = 1; i <= 5; i++) { s.edit(id, links(100 * i, 20).join(' ')); await s.after(30 * SEC) }
+  for (let i = 1; i <= 5; i++) { s.edit(id, links(100 * i, 20).join(' ')); await s.after(HOUR) }
   expect(s.jobs('send')).toHaveLength(100)
   expect(s.jobs('send').slice(0, 20).map((j) => j.url)).toEqual(['https://blog.test/p', ...links(0, 19)])
 })
@@ -183,7 +183,7 @@ test('deleting tells exactly those told before', async () => {
   s.told()
   s.clock.at += 31 * SEC
   await s.drain()
-  expect(s.notify.mock.calls).toEqual([[`${PUB}/post/${id}`, A], [`${PUB}/post/${id}`, B]])
+  expect(s.notify.mock.calls).toEqual([[`${PUB}/post/${id}`, A, expect.any(Function)], [`${PUB}/post/${id}`, B, expect.any(Function)]])
   s.wm.sweep(s.now())
   expect([...s.jobs('expand'), ...s.jobs('send')]).toEqual([])
 })
@@ -294,6 +294,90 @@ test('a block made while a notice waits holds it back', async () => {
   expect(await s.after(HOUR)).toEqual([])
 })
 
+test('whoever a redirect leads to is not told while blocked; a deletion still reaches a page that was told', async () => {
+  const s = await setup()
+  const to = (page: string) => s.notify.mockImplementationOnce(async (_s, _t, mayPost) => (mayPost(page, page) ? 'sent' : 'stopped'))
+  const posts = [s.post(A), s.post(A)]
+  to('https://bad.example/x')
+  await s.after(30 * SEC)
+  s.rule('site', 'bad.example', s.ann.id)
+  s.edit(posts[0], `${A} edited`)
+  s.post(`${B}`)
+  to('https://bad.example/x')
+  to('https://x.bad.example/')
+  await s.after(30 * SEC)
+  expect(s.jobs('send').map((j) => [j.url, j.state, j.told])).toEqual([[A, 'done', 1], [A, 'done', 1], [B, 'done', 0]])
+  s.remove(posts[0])
+  let allowed: boolean | undefined
+  s.notify.mockImplementationOnce(async (_s, _t, mayPost) => { allowed = mayPost('https://bad.example/x', A); return 'sent' })
+  expect(await s.after(30 * SEC)).toEqual([A])
+  expect(allowed).toBe(true)
+})
+
+test('what was never told hears nothing of an edit without it, nor of the deletion', async () => {
+  const s = await setup()
+  const C = 'https://c.example/', D = 'https://d.example/'
+  const id = s.post(`${A} ${B} ${C} ${D}`)
+  s.rule('site', 'd.example')
+  s.notify.mockResolvedValueOnce('none').mockResolvedValueOnce({ later: 'ECONNRESET' })
+  expect(await s.after(30 * SEC)).toEqual([A, B, C])
+  expect(s.jobs('send').map((j) => [j.url, j.told])).toEqual([[A, 0], [B, 0], [C, 1]])
+  s.edit(id, 'nothing')
+  expect(await s.after(30 * SEC)).toEqual([C])
+  expect(s.jobs('send').map((j) => j.url)).toEqual([C])
+  s.remove(id)
+  expect(await s.after(HOUR)).toEqual([C])
+})
+
+test('a notice that has not left when its post is deleted never does', async () => {
+  const s = await setup()
+  const id = s.post(A)
+  s.notify.mockResolvedValueOnce({ later: 'ECONNRESET' })
+  await s.after(30 * SEC)
+  s.clock.at += 15 * MIN - SEC
+  s.remove(id)
+  expect(await s.after(SEC)).toEqual([]) // due before the deletion is worked off
+  expect(await s.after(HOUR)).toEqual([])
+})
+
+test('a page counts as told before the notice leaves, whatever comes back', async () => {
+  const s = await setup()
+  const id = s.post(A)
+  const seen: unknown[] = []
+  s.notify.mockImplementationOnce(async (_s, _t, mayPost) => {
+    seen.push(s.jobs('send')[0].told, mayPost(A, A), s.jobs('send')[0].told)
+    return { failed: 'HTTP 400' }
+  })
+  await s.after(30 * SEC)
+  expect(seen).toEqual([0, true, 1])
+  s.remove(id)
+  expect(await s.after(30 * SEC)).toEqual([A])
+})
+
+test('an edit that drops a link stops a notice that has not left yet', async () => {
+  const s = await setup()
+  const id = s.post(A)
+  s.clock.at += 30 * SEC
+  await s.w.runDue()
+  let go = () => {}
+  let posted: boolean | undefined
+  s.notify.mockImplementationOnce(async (_s, _t, mayPost) => {
+    await new Promise<void>((done) => { go = done })
+    posted = mayPost(A, A)
+    return posted ? 'sent' : 'stopped'
+  })
+  const running = s.w.runDue()
+  s.edit(id, B)
+  s.clock.at += 30 * SEC
+  await s.w.runDue()
+  go()
+  await running
+  expect(posted).toBe(false)
+  expect(s.told()).toEqual([A])
+  expect(await s.after(0)).toEqual([B])
+  expect(s.jobs('send')).toMatchObject([{ url: B, state: 'done' }])
+})
+
 // --- when to send ---
 
 test('what fails for now is tried on the schedule, then failed with its reason', async () => {
@@ -351,6 +435,29 @@ test('the 601st in an hour waits for the next', async () => {
   expect(await s.after(0)).toHaveLength(600)
   expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ attempts: 0 }])
   expect(await s.after(HOUR)).toHaveLength(1)
+})
+
+test('the endpoint\'s host has the same limit: the 61st waits, and gives back its other places', async () => {
+  const s = await setup()
+  const id = s.post('x')
+  await s.after(30 * SEC)
+  s.notify.mockImplementation(async (_s, target, mayPost) => (mayPost(target, target.includes('shared') ? 'https://a.wm.example/in' : target) ? 'sent' : 'stopped'))
+  s.queueSend(61, (i) => `https://shared.h${i}.test${i}/`, id)
+  const start = s.clock.at
+  await s.after(0)
+  expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ attempts: 0, told: 0, next: new Date(start + HOUR).toISOString() }])
+  s.queueSend(41, (i) => `https://h.b${i}.test${i}x/`, id)
+  expect(await s.after(0)).toHaveLength(40) // 60 + 40 of the member's 100
+})
+
+test('many changed posts in a row let other work in between', async () => {
+  const s = await setup()
+  for (let i = 0; i < 50; i++) s.post('x')
+  s.clock.at += 30 * SEC
+  s.w.start()
+  await new Promise((done) => setImmediate(done))
+  expect(s.jobs('expand').length).toBeGreaterThan(0)
+  await s.w.stop()
 })
 
 test('a refused place in one limit is given back in the others', async () => {
@@ -426,7 +533,8 @@ function sender(routes: Record<string, () => Response | Promise<Response>>, over
     if (host === 'nowhere.test') throw new Error('ENOTFOUND')
     return [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
   }
-  const send = createSender({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, readPageEndpoint, ...over })
+  const real = createSender({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, readPageEndpoint, ...over })
+  const send = (source: string, target: string, mayPost: Parameters<Send>[2] = () => true) => real(source, target, mayPost)
   const posted = () => fetchFn.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => ({ url: String(url), init: init! }))
   return { send, fetchFn, posted, answers, asked: () => fetchFn.mock.calls.map(([url]) => String(url)) }
 }
@@ -472,6 +580,29 @@ test.each([
   expect(init.redirect).toBe('manual')
   expect(t.answers[1].bodyUsed).toBe(false)
   for (const [, i] of t.fetchFn.mock.calls) expect(i?.signal?.aborted).toBe(true) // no connection is kept
+})
+
+test('the check before the POST gets the final page and the endpoint; refused, nothing is sent', async () => {
+  const routes = { [A]: () => new Response(null, { status: 302, headers: { location: B } }), [B]: () => html('', { link: '<https://c.example/wm>; rel=webmention' }), 'https://c.example/wm': () => new Response() }
+  const t = sender(routes)
+  const mayPost = vi.fn(() => { expect(t.asked()).toEqual([A, B]); return false })
+  expect(await t.send(SRC, A, mayPost)).toBe('stopped')
+  expect(mayPost.mock.calls).toEqual([[B, 'https://c.example/wm']])
+  expect(t.asked()).toEqual([A, B])
+  const inBody = sender({ [A]: () => html('<a rel="webmention" href="/wm">x</a>') })
+  expect(await inBody.send(SRC, A, (page, endpoint) => { expect([page, endpoint]).toEqual([A, 'https://a.example/wm']); return false })).toBe('stopped')
+})
+
+test('a lookup that ends after the deadline asks and sends nothing more', async () => {
+  let answer = (_: { address: string }[]) => {}
+  const lookupFn = (host: string) => (host === 'slow.test' ? new Promise<{ address: string }[]>((done) => { answer = done }) : Promise.resolve([{ address: '93.184.216.34' }]))
+  const t = sender({ [A]: () => html('', { link: '<https://slow.test/wm>; rel=webmention' }) }, { lookupFn, deadlineMs: 5 })
+  const mayPost = vi.fn(() => true)
+  expect(await t.send(SRC, A, mayPost)).toEqual({ later: 'no answer in time' })
+  answer([{ address: '93.184.216.34' }])
+  await new Promise((done) => setImmediate(done))
+  expect(mayPost).not.toHaveBeenCalled()
+  expect(t.asked()).toEqual([A])
 })
 
 test('after a redirect the endpoint is relative to the last page, the target stays the first', async () => {
