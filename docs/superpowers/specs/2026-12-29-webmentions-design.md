@@ -68,7 +68,8 @@ Then 202 and a job for the page and the post. The same pair again replaces its j
 A blocked site also gets 202 and no job: it does not learn that it is blocked.
 
 Limits, 429 beyond them: per client address 120 an hour, and 60 an hour for one site. They
-count per client, so nobody can use up another site's share. At most 1,000 pages wait to be
+count per client, so nobody can use up another site's share. An IPv6 client is its /64, since
+one connection has that many addresses. Hosts are at most 253 characters. At most 1,000 pages wait to be
 read, 50 of them from one site; when full, the oldest retry makes room, otherwise 503.
 
 ### Reading the page
@@ -102,8 +103,12 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   itself can do this. If another address that led to it fails, the page is read and decides:
   otherwise a stranger's redirect to someone's reply could later remove it. RSC remembers
   the first such address only.
+- **Moved pages.** When the address of a response now leads to another page that links here,
+  the response moves there with its state, so it does not show twice and a hidden one stays
+  hidden.
 - A refused address, another file type or a page too large: dropped at once. Unreachable or
-  too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped. A response
+  too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped; at once if the
+  post is gone or the site has been blocked since. A response
   already stored stays.
 
 ### Deciding

@@ -36,7 +36,7 @@ What to reuse from it, not rebuild:
 - A member's id always comes from the session. Every member query filters on `posts.author_id`.
 - Off without `RSC_PUBLIC_URL`. The endpoint is `<publicUrl>/webmention`, a post is `<publicUrl>/post/<id>`.
 - Addresses: `http(s)`, no credentials, at most 2,048 characters. Author name 100, content 20,000 characters.
-- Arrival per client address and hour: 120, and 60 for one site. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days.
+- Arrival per client (an IPv4 address or an IPv6 /64) and hour: 120, and 60 for one site. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days.
 - Sending per hour: 100 per member, 60 per host, 600 in total. 20 links per post, 100 remembered.
 - Retries after 15 minutes, 1, 4, 12 and 24 hours; then given up. Fetch: 10 seconds, at most four at a time.
 - For counting, a host is its last two labels (`countingHost`). Every host goes through `siteOf` first (lower case, no trailing dot): sites, author keys, typed sites, and the check for our own host.
