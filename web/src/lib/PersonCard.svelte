@@ -145,7 +145,9 @@
 				}
 			} else {
 				after = { ...before, following: !before.following }
-				remember(of, after)
+				// Closed since, perhaps by going to another page or account: ask again next time.
+				if (card === before) remember(of, after)
+				else forget(of)
 			}
 			if (sending === before) sending = null
 			if (card !== before) return // closed, or on somebody else by now
