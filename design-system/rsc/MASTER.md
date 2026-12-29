@@ -314,11 +314,18 @@ the bio at 66ch with its line breaks kept, the links as host and path with
 **verified** beside those that link back, and the actions. Follow is a filled
 button; Following and Feed are outlined in ink. Empty fields leave no gap.
 
-**Card on a name** (`PersonName.svelte`). Opens under a member's name on hover,
+**Card on a name** (`PersonCard.svelte`). Opens under a member's name on hover,
 keyboard focus or tap; without JavaScript the name is only a link. 380px at most,
 2px ink border, ground colour, `--shadow-lg`. A 64px picture beside name and
 handle, the start of the bio, then a 1px rule over one link with its mark (else the
 place) and Follow. The host of the link is never cut short.
+
+It opens on a mention in a post's text too. Under the rule it then first says
+"On **rsc.example**", in secondary with the host in ink, if the person is on
+another site; the link or place has a line of its own, and "Open profile" stands
+beside Follow. The button reads "Waiting for review" (outlined, like Following)
+while an administrator still has to look at their feed. A mention itself looks like
+any other link in the text and never names the site.
 
 **Nested replies.** The 1px indent rule stays (`.replies`'s `border-left`).
 Reply rows are whitespace-separated from each other the same way top-level

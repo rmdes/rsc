@@ -7,26 +7,33 @@ export interface PersonCard {
 	link: string | null
 	verified: boolean
 	place: string
+	site: string | null // host of the connected site they are on; null here
+	profile: string // address
+	// For someone on another site: their feed, and your subscription to it.
+	source: { feedUrl: string; sourceId: string | null; pending: boolean } | null
 	following: boolean | null
 }
 
 // Asked once per person, shared by all their names on the page; forgotten on navigation.
+// By the address of their profile: the same handle can be somebody else on another site.
 const cards = new Map<string, Promise<PersonCard | null>>()
 
-export function personCard(handle: string): Promise<PersonCard | null> {
-	let card = cards.get(handle)
+export function personCard(address: string): Promise<PersonCard | null> {
+	let card = cards.get(address)
 	if (!card) {
 		const unknown = () => {
-			if (cards.get(handle) === card) cards.delete(handle) // may work next time
+			if (cards.get(address) === card) cards.delete(address) // may work next time
 			return null
 		}
-		card = fetch(`/u/${encodeURIComponent(handle)}/card.json`, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? (res.json() as Promise<PersonCard>) : res.status === 404 ? null : unknown())).catch(unknown)
-		cards.set(handle, card)
+		const { host, pathname } = new URL(address)
+		const site = host === location.host ? '' : `?site=${encodeURIComponent(host)}`
+		card = fetch(`${pathname}/card.json${site}`, { signal: AbortSignal.timeout(5000) }).then((res) => (res.ok ? (res.json() as Promise<PersonCard>) : res.status === 404 ? null : unknown())).catch(unknown)
+		cards.set(address, card)
 	}
 	return card
 }
-export const remember = (card: PersonCard) => void cards.set(card.handle, Promise.resolve(card))
-export const forget = () => cards.clear()
+export const remember = (address: string, card: PersonCard) => void cards.set(address, Promise.resolve(card))
+export const forget = (address?: string) => void (address === undefined ? cards.clear() : cards.delete(address))
 
 // Focus waits a little too: tabbing past a row of names asks for none of them, and the
 // browser has scrolled to the name before the card is placed under it.
@@ -53,7 +60,7 @@ export function cardOpener(show: (card: PersonCard) => void, done: () => void, i
 	return {
 		close,
 		// `failed`: there is no card, and this is still what the person waits for.
-		ask(handle: string, how: keyof typeof WAIT_MS, failed?: () => void) {
+		ask(address: string, how: keyof typeof WAIT_MS, failed?: () => void) {
 			clearTimeout(timer) // also the one that would close it
 			if (open) return
 			current?.abort()
@@ -72,7 +79,7 @@ export function cardOpener(show: (card: PersonCard) => void, done: () => void, i
 
 			timer = setTimeout(async () => {
 				waiting = false
-				const card = await personCard(handle)
+				const card = await personCard(address)
 				if (mine !== current) return
 				if (!card) {
 					close()

@@ -8,6 +8,7 @@ import type { TimelineEntry } from '#lib/types.ts'
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
 
 const { default: Page } = await import('./+page.svelte')
 

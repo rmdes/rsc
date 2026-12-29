@@ -1,6 +1,8 @@
 import { base } from '#lib/server/session.ts'
 import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
+import { isWeb } from './link.ts'
+import type { PersonCard } from './person-card.ts'
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
 	try {
@@ -30,6 +32,17 @@ export async function getFollowing(f: typeof fetch, handle: string): Promise<Tim
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/follows`)
 	if (!res.ok) throw new Error(await errorMessage(res, `following ${res.status}`))
 	return (await res.json()).following
+}
+
+// Someone on a site connected both ways, as core has them stored; null when it has nobody of
+// that name there. Asked without cookies, as anybody.
+export async function getPersonThere(f: typeof fetch, site: string, handle: string): Promise<Omit<PersonCard, 'source' | 'following'> | null> {
+	const res = await f(`${base()}/people/${encodeURIComponent(site)}/${encodeURIComponent(handle)}`, { credentials: 'omit' })
+	if (res.status === 404) return null
+	if (!res.ok) throw new Error(await errorMessage(res, `person ${res.status}`))
+	const { origin, ...person } = (await res.json()) as Omit<PersonCard, 'source' | 'following' | 'profile'> & { origin: string }
+	const link = isWeb(person.link) ? person.link : null
+	return { ...person, link, verified: link !== null && person.verified, profile: `${origin}/u/${person.handle}` }
 }
 
 // null ⇒ the handle does not resolve (core 404) — the caller renders not-found;

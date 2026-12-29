@@ -3,6 +3,7 @@ import { render } from 'svelte/server'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
 const { default: PersonName } = await import('./PersonName.svelte')
 
 const html = (props: Record<string, unknown>) => render(PersonName, { props } as never).body.replace(/<!--.*?-->/g, '')

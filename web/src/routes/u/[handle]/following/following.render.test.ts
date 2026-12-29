@@ -4,6 +4,7 @@ import { render } from 'svelte/server'
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
 const { default: Page } = await import('./+page.svelte')
 
 const page = (isOwner: boolean, isWaiting: boolean) => {
