@@ -1,8 +1,8 @@
 # RSC API
 
 Programmatic access to an RSC instance. Everything here is served by the web
-app under `/api/v1/` — core is never reachable directly (see CLAUDE.md's
-perimeter invariant), so the base URL is just your instance:
+app under `/api/v1/`, except the public addresses that go straight to core: the feeds,
+the push callbacks and [`/webmention`](#webmentions-no-key). The base URL is just your instance:
 
 ```
 https://rsc.example.org/api/v1
@@ -121,6 +121,62 @@ transient — back off and retry.
 
 ---
 
+## Webmentions (no key)
+
+```
+POST /webmention        # not under /api/v1
+```
+
+How another site says that one of its pages answers or links to a post here
+([W3C Webmention](https://www.w3.org/TR/webmention/)). A form with two fields:
+
+```bash
+curl https://rsc.example.org/webmention \
+  --data-urlencode source=https://jane.example/my-answer \
+  --data-urlencode target=https://rsc.example.org/post/POST_ID
+```
+
+RSC reads the page at `source` shortly afterwards. It must link to `target`. Mark it up as an
+`h-entry` with `u-in-reply-to` (or `u-like-of`, `u-repost-of`, `u-bookmark-of`) to be more than
+a mention. Send the same pair again when the page has changed or is gone.
+
+| Status | Meaning |
+|---|---|
+| `202` | Accepted, `{"ok": true}`. It does not say whether the response will be shown: the member decides |
+| `400` | An address is missing or malformed, `source` is on this site, or `target` is not a post here that takes responses |
+| `404` | This instance has no public address and takes none |
+| `429` | More than 120 notices an hour from you, or 60 about pages of one site |
+| `503` | Too many pages wait to be read. Try again later |
+
+A post that takes responses names this address in `<link rel="webmention">`.
+
+### Deciding about responses
+
+The pages *Responses* and Admin → Webmentions use these routes in core. They need a signed-in
+session, not a key: a registered member for `/me`, an admin for `/admin`. A member sees and
+changes only responses to their own posts.
+
+```
+GET    /me/webmentions               # ?state=waiting|shown|hidden, q, limit, cursor
+POST   /me/webmentions/:id           # {action, changedAt}
+POST   /me/webmentions/rules         # {action: "allow"|"block", site}
+DELETE /me/webmentions/rules/:id
+GET    /me/webmentions/settings      # mode, siteOn, rules, waiting
+PUT    /me/webmentions/settings      # {mode: "accept"|"hold"|"off"}
+
+GET    /admin/webmentions            # the same five, for all members
+POST   /admin/webmentions/:id
+POST   /admin/webmentions/rules
+DELETE /admin/webmentions/rules/:id
+GET    /admin/webmentions/settings   # on, defaultMode, rules, audit, failures
+PUT    /admin/webmentions/settings   # {on, defaultMode}, either or both
+```
+
+`action` on a response is `approve`, `hide`, `show`, `block-person` or `block-site`.
+`changedAt` is the time from the list. If the response has changed since, the answer is `409`.
+
+---
+
 ## Reading
 
 ### Reads that need no key
@@ -141,6 +197,19 @@ GET /api/v1/users/:handle/avatar.jpg   # their picture
 record, and for an item hidden from you it either answers `404` identically or
 returns a neutral placeholder connecting replies you *can* see. Prefer the
 thread endpoint unless you specifically want the single-item shape.
+
+The thread also holds what other sites answered (see [Webmentions](#webmentions-no-key)):
+
+- `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
+  `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
+  the ids of the members' posts that answer it.
+- `responses.lines`: for each post and kind (`like`, `repost`, `bookmark`, `mention`) the
+  `count` and the newest 20 `senders` (`name`, `url`).
+- `webmentionEndpoint`: where to send a response to this post, or `null` if it takes none.
+- `answering`: the response this post answers, or `null`.
+
+`content` is HTML from a stranger's page and **not yet cleaned**: sanitize it before you show
+it. A deleted post answers `410`, with the conversation around it if there is one.
 
 `/users/:handle/profile` answers `{handle, displayName, profile}`. `profile` holds `bio`,
 `role`, `pronouns`, `place`, `links` (`[{url, verified}]`) and `avatar`, the version of the

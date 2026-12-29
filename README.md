@@ -7,8 +7,8 @@ threading, and federation all work over open feeds instead of a proprietary
 API.
 
 Inspired by Dave Winer's [Textcasting](https://textcasting.org) and [rss.chat](https://github.com/scripting/rss.chat).
-It uses RSS, OPML, JSON Feed, WebSub, and rssCloud today, and aims to add
-IndieWeb interop (IndieAuth, Micropub, Webmention) next — see the roadmap.
+It uses RSS, OPML, JSON Feed, WebSub, rssCloud and Webmention today, and aims to add
+more IndieWeb interop (IndieAuth, Micropub) next — see the roadmap.
 
 > **Status: pre-release, but deep.** Not everything below is polished and no
 > release is cut yet — but the timeline, posting and editing, threading, feeds
@@ -86,6 +86,12 @@ reference walker reconstructs a RSC conversation with no changes. A
 actually threads and interops with (detected from feeds that carry
 `source:markdown`).
 
+**Replies between websites.** Someone who answers a post on their own site can tell RSC
+([Webmention](https://www.w3.org/TR/webmention/)), and RSC tells the sites that its members
+answer or link to. Neither side has to follow the other. The member whose post it is approves
+a new sender once; after that the replies stand in the conversation and can be answered. Admins
+can overrule members, block a site, or switch it off.
+
 **Accounts.** Browse and post as an anonymous guest first (you get a
 `@guest-xxxxx` handle on first write); upgrade to a permanent email + password
 account with hard email verification; or sign in passwordlessly with a
@@ -99,7 +105,7 @@ any VPS owner can run behind Caddy with automatic HTTPS (below).
 ## Roadmap
 
 Not built yet, in rough order: IndieAuth sign-in and Micropub posting-in;
-Webmention; OPML-category filtering of sources; media/enclosures and avatar
+OPML-category filtering of sources; media/enclosures and avatar
 harvesting from source feeds. Trackable in [`docs/superpowers/specs/`](docs/superpowers/specs/).
 
 ## Develop

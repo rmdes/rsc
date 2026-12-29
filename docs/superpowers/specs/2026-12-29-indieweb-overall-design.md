@@ -1,6 +1,6 @@
 # RSC on the IndieWeb — overall design
 
-**Status:** rev 2, approved by the operator 2026-12-29 · **Date:** 2026-12-29
+**Status:** rev 2, approved by the operator 2026-12-29; pieces 1-3 built · **Date:** 2026-12-29
 **Detailed spec for pieces 1–3:** `2026-12-29-webmentions-design.md`
 **Replaces:** the "IndieWeb layer" sketch in `../ideas.md`
 

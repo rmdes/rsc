@@ -1,6 +1,6 @@
 # Page markup and webmentions — design
 
-**Status:** rev 3, approved by the operator 2026-12-29 · **Date:** 2026-12-29
+**Status:** rev 3, approved by the operator 2026-12-29; built · **Date:** 2026-12-29
 **Part of:** `2026-12-29-indieweb-overall-design.md`, pieces 1–3
 
 ## Problem

@@ -72,14 +72,16 @@ alongside it (section below). Remaining follow-ups + adjacent deferrals:
 
 **Superseded 2026-12-29** by `specs/2026-12-29-indieweb-overall-design.md` (order and
 scope) and `specs/2026-12-29-webmentions-design.md`. Kept as history.
+Built so far: page markup and webmentions, in and out (pieces 1–3). What remains is in the
+overall design.
 
 RSC today **consumes** microformats (feed discovery ingests h-feed/h-entry/
 h-card; reply-context h-cite shipped) and, since 2026-12-29, emits them (A and B below),
-but speaks none of the IndieWeb protocols. "The
+and speaks Webmention (C) but no other IndieWeb protocol. "The
 IndieWeb layer" is therefore a **publish/interop gap** and a *suite* of independent
 sub-projects — captured here as one milestone theme so the pieces (several already
 have their own entries below / in Roadmap stubs) are sequenced, not scattered. Each
-gets its own spec → plan → SDD cycle when picked up. **A and B are built; the rest is roadmap only.**
+gets its own spec → plan → SDD cycle when picked up. **A, B and C are built; the rest is roadmap only.**
 
 - **A — Emit mf2 ("the page is the feed")** *(foundational)* — ✅ built 2026-12-29 — mark up our rendered
   HTML: `.timeline`→h-feed, `.post`→h-entry (`e-content`, `u-url`/`u-uid`,
@@ -91,9 +93,9 @@ gets its own spec → plan → SDD cycle when picked up. **A and B are built; th
   on their h-card (from A); RSC fetches each and checks the *back-link* →
   "confirmed" badge, decoupled from auth. Detail: [[Confirmed elsewhere]] entry below.
   Extends A's h-cards.
-- **C — Webmention (in/out)** — send when a local post replies-to/links an external
+- **C — Webmention (in/out)** — ✅ built 2026-12-29 — send when a local post replies-to/links an external
   URL advertising a webmention endpoint; receive + thread mentions to local posts.
-  Needs A (parseable mf2 sources + discoverable targets). Roadmap stub.
+  Needs A (parseable mf2 sources + discoverable targets).
 - **D — IndieAuth sign-in** — claim a remote identity by domain ownership, on the
   better-auth foundation. Roadmap stub; conceptually pairs with B's rel=me.
 - **E — Micropub (posting-in)** — post to your instance from any Micropub client.
@@ -241,7 +243,7 @@ why-it-fits · grounding · tradeoff); one line each for now.
   the existing better-auth foundation. (Flagged this session as the likely next
   milestone.)
 - **Micropub posting-in** — post to your instance from any Micropub client.
-- **Webmention (in/out)** — cross-site reply/mention notifications.
+- ✅ **Webmention (in/out)** — built 2026-12-29: `specs/2026-12-29-webmentions-design.md`.
 - ✅ **Timeline tabs** — DONE (SP2 four-tab home: Local / Federated / Personal /
   Public, deployed 2026-07-19).
 - **OPML-category filtering of sources** — filter the timeline by feed folders.

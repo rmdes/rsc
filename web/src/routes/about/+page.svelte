@@ -72,6 +72,13 @@
 				live, not just polled.
 			</li>
 			<li>
+				<strong>Replies between websites.</strong> Answer a post here on your
+				own site, and your answer can appear in the conversation. When a member
+				here answers a page on your site, your site hears of it. You need no
+				account, and neither side has to follow the other. The member you answer
+				approves you first.
+			</li>
+			<li>
 				<strong>Interop with rss.chat.</strong> RSC round-trips rss.chat: a
 				conversation can federate A→B→A over plain RSS, and our feeds are
 				walkable by its thread walker unchanged.
@@ -86,8 +93,8 @@
 			</li>
 		</ul>
 		<p class="next">
-			<strong>Next, not yet built:</strong> IndieAuth sign-in and Micropub
-			posting-in, Webmention, and optional ActivityPub reach into the fediverse.
+			<strong>Next, not yet built:</strong> IndieAuth sign-in, Micropub
+			posting-in, and optional ActivityPub reach into the fediverse.
 		</p>
 	</section>
 

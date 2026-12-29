@@ -94,9 +94,18 @@ Load-bearing invariants — don't break these without understanding why:
   import of Takumi, which must keep `emoji: false` and get images as bytes, or it
   fetches from the network. A photo reaches it only through `cards/photo.ts`:
   strangers choose the address.
+- **A post page has one main `h-entry`: the post that was asked for.** Posts and responses
+  below it are its `u-comment h-cite`; what stands above or beside it carries no
+  microformats, or another site would read the wrong post. The home page is one `h-feed`.
+  `replyAddress` (core) is the only source of `u-in-reply-to` and of the address a webmention
+  is sent to: the receiver looks for exactly the one it was sent.
+- **Webmention moderation is separate from feed governance and from bans**
+  (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
+  exception: an item with `hidden_at` does not come back as a webmention. Nothing received by
+  webmention enters a timeline, a feed, the firehose or a reply count.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
-  following OPML, WebSub+rssCloud callbacks, `/hub`). Everything else reaches
+  following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`). Everything else reaches
   core **only through web** — which is a real, internet-facing path, not
   "internal": `web/src/routes/api/v1/[...path]` forwards the whole key-authed
   surface (`/me/*`, `/admin-api/*`) and `web/src/routes/api/auth/[...path]`

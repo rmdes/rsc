@@ -117,7 +117,7 @@ make prod-up       # build images + start the stack behind Caddy
   `RSC_DOMAIN` — no manual certs.
 - core publishes **no** host ports. It's reachable only through Caddy's
   public-path split (per-user feeds, the firehose, comment feeds, federation
-  callbacks) and internally via web. `/api/auth/*` deliberately routes through
+  callbacks, `/webmention`) and internally via web. `/api/auth/*` deliberately routes through
   web: emailed link clicks are native GETs with no `Origin` header, and
   web's proxy supplies the one better-auth requires.
 - Mailpit's UI is at `/mail` behind HTTP basic-auth (the credentials
@@ -279,6 +279,57 @@ can read.
   refused and the page shows what is there now.
 - Admin → Users → a person → *Remove profile* empties the profile. The account, its name
   and its posts stay, and the person can fill it in again.
+
+## Responses from other sites
+
+Someone can answer a post on their own website. Their site then sends RSC a short notice, a
+"webmention", with two addresses: their page and our post. RSC reads their page and shows what
+it says: a reply, a like, a repost, a bookmark or a mention. It works the other way too: when a
+member answers or links to a page, RSC tells that site if it takes webmentions. Neither side
+has to follow the other.
+
+Nothing received this way enters a timeline, a feed or the firehose. It is shown only on the
+page of the post it answers.
+
+**For members**: *Responses* in the account menu.
+
+- A response from a new sender waits. **Approve** shows it, and everything else from that
+  sender from then on. **Hide** hides one response; it stays hidden when the page is sent
+  again. **Block** hides everything from a person or a site and drops what they send later.
+- A changed page changes the response. If its sender is no longer allowed, it waits again. When
+  the page is gone or no longer links to the post, the response goes too.
+- *New responses* has three choices: accept (new senders wait), hold everything, or off. What
+  is shown stays.
+- Below every post is a form for people whose site cannot send webmentions: they give the
+  address of their answer.
+- A post you publish or edit goes out about 30 seconds later, to the page it answers and the
+  first 20 links in it. When you delete it, everyone who was told is told again. Posts by
+  guests are never sent.
+
+**For operators**: Admin → Webmentions.
+
+- It needs `RSC_PUBLIC_URL`. Without it nothing is received or sent. There is no other
+  variable: the switch for the whole site and the choice for members who made none (accept)
+  are on that page.
+- It lists the responses to all members' posts. A member cannot undo what an admin hides or
+  shows. A site blocked there is blocked for everyone, and your members' posts are not
+  announced to it.
+- These rules are separate from feeds, bans and approval of members. Blocking a feed does not
+  block webmentions from that site, or the reverse. One exception: a post you hid does not
+  come back as a webmention.
+- Turning the switch off pauses sending as well. What is due goes out when it is on again.
+- The page also shows the last 50 decisions of admins and the sites that could not be told.
+- **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
+  `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
+  on `X-Forwarded-For`, or all senders share one limit.
+- Limits for senders: 120 notices an hour from one address, 60 of them about one site, and
+  1,000 pages waiting to be read, 50 from one site. At most 10 responses from one site and 200
+  in all wait for a member, for 30 days. Limits for sending: 60 an hour to one site, 100 for
+  one member and 600 in total; the rest goes out later.
+- RSC reads a page of at most 2 MB, for at most 10 seconds, and refuses private addresses. If a
+  site cannot be reached, it tries again after 15 minutes and 1, 4, 12 and 24 hours.
+- Core starts with `UV_THREADPOOL_SIZE=12` in both images, so that slow name servers do not
+  hold up the feeds. If you start core yourself, set it too.
 
 ## Identity & sessions
 
@@ -476,15 +527,28 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
+**Going back to the image before webmentions** (database version 29). The older image does
+not start on a version 30 database. Webmentions only added tables, so set the number back
+first, with the newer image still running, and then update the app to the older image:
+
+```bash
+cloudron exec --app <app> -- node -e "require('/app/code/node_modules/better-sqlite3')('/app/data/textcaster.db').pragma('user_version = 29')"
+```
+
+Do not restart the newer image in between: it would set the number to 30 again. The tables
+stay and are used again after the next upgrade. While the older image runs, no responses are
+shown or received. If another site removes an answer in that time, RSC does not hear of it, and
+the answer is shown again after the upgrade. Hide it by hand.
+
 **Going back to the image before profiles** (database version 28). The older image does
-not start on a version 29 database. Profiles only added tables, so set the number back
+not start on a newer database. Profiles and webmentions only added tables, so set the number back
 first, with the newer image still running, and then update the app to the older image:
 
 ```bash
 cloudron exec --app <app> -- node -e "require('/app/code/node_modules/better-sqlite3')('/app/data/textcaster.db').pragma('user_version = 28')"
 ```
 
-Do not restart the newer image in between: it would set the number to 29 again. Profiles
+Do not restart the newer image in between: it would set the number forward again. Profiles
 are kept and come back with the newer image. While the older image runs, handles kept for
 their former owner can be taken.
 
