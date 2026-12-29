@@ -106,7 +106,7 @@ reason and the form keeps what was typed. The address itself is not stored.
 A link is verified when its page has a `rel="me"` link to `<public address>/u/<handle>`
 (compared without trailing slash, letter case of host and handle ignored).
 
-- Checked when saved, new or changed links only, in the background; the page shows them
+- Checked when saved, new links first, then those still without a mark, in the background; the page shows them
   unverified until then. A result is dropped if the handle or the link changed meanwhile.
 - Checked again weekly by the housekeeping sweep. All checks together: 60 an hour.
 - Redirects may only go from `http` to `https`, add or drop `www.`, or add or drop a trailing

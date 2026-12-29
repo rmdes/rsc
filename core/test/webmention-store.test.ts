@@ -495,3 +495,31 @@ test('back to version 30 and forward again keeps what was stored', async () => {
   expect(again.raw.prepare(`SELECT mode FROM webmention_modes`).pluck().get()).toBe('hold')
   again.raw.close()
 })
+
+test('a member\'s own site needs no approval while its front page is verified on the profile', async () => {
+  const s = await setup()
+  const link = (url: string, verified: string | null, userId = s.ann.id) =>
+    s.raw.prepare(`INSERT OR REPLACE INTO profile_links (user_id, position, url, verified_at) VALUES (?, 0, ?, ?)`).run(userId, url, verified)
+  const states = () => s.rows().map((r) => [r.site, r.state])
+  link('https://a.example/', null)
+  link('https://shared.example/ann', T)
+  link('https://odd.example/?user=ann', T)
+  link('https://www.own.example/', T)
+  link('https://bobs.example/', T, (await s.person('bob')).id)
+  for (const host of ['a.example', 'shared.example', 'odd.example', 'sub.own.example', 'bobs.example', 'own.example']) s.from(host, 1)
+  expect(states()).toEqual([
+    ['a.example', 'waiting'], ['shared.example', 'waiting'], ['odd.example', 'waiting'], ['sub.own.example', 'waiting'], ['bobs.example', 'waiting'], ['own.example', 'shown'],
+  ])
+  // Holding everything and blocks go first; without the mark it is a site like any other.
+  s.wm.setMode(s.ann.id, 'hold')
+  s.from('own.example', 2)
+  s.raw.prepare(`DELETE FROM webmention_modes`).run()
+  s.raw.prepare(`UPDATE profile_links SET verified_at = NULL WHERE url = 'https://www.own.example/'`).run()
+  s.from('own.example', 3)
+  expect(states().slice(6)).toEqual([['own.example', 'waiting'], ['own.example', 'waiting']])
+  link('https://www.own.example/', T)
+  s.rule(null, 'block', 'site', 'own.example')
+  s.from('own.example', 4)
+  expect(s.rows()).toHaveLength(8)
+  expect(s.wm.listRules(s.ann.id)).toEqual([])
+})

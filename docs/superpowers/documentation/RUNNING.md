@@ -255,7 +255,7 @@ can read.
   own small copy. Changing the picture on your website does not change it here.
 - To get a link marked **verified**, put a link back to your profile on that page:
   `<a rel="me" href="https://rsc.example.org/u/ann">@ann</a>`. Settings shows the line to
-  copy.
+  copy. Then save your profile again: RSC looks at once at every link that has no mark yet.
 - After a rename every mark is cleared and the links are checked again. Change the link on
   your website to the new address.
 
@@ -263,7 +263,7 @@ can read.
 
 - There is nothing to configure. Links can only be verified when `RSC_PUBLIC_URL` is set.
 - Pictures over 5 MB or 16 megapixels are refused. JPEG, PNG, WebP and GIF are read.
-- A link is checked when it is saved and about once a week after that. If the page
+- A link is checked when it is saved, at every later save while it has no mark, and about once a week. If the page
   answers without the link back, is gone, or redirects to another page, the mark goes away. If the page cannot be
   reached, the mark stays for 30 days after the last good check. While someone waits for
   approval, their links are not checked.
@@ -337,12 +337,15 @@ has to follow the other.
 Nothing received this way enters a timeline, a feed or the firehose. It is shown only on the
 page of the post it answers.
 
-**For members**: *Responses* in the account menu.
+**For members**: *Responses* in the account menu, and in the main menu with their number while some wait.
 
 - A response from a new sender waits. **Approve** shows it, and everything else from that
   sender from then on. **Hide** hides one response; it stays hidden when the page is sent
   again. **Block** hides every response from a person or a site and drops what they send later.
   It does not touch what comes by feed: if you follow that site, its posts stay.
+- Your own site does not wait: while its front page (`https://ann.example/`) is marked verified on
+  your profile, what comes from that host is shown at once. A page on a shared site, such as
+  `https://github.com/ann`, does not do this. What was already waiting still waits for you.
 - An answer that also came by feed, from the site it is on, is shown once, as the feed's post. It
   does not wait and is in no list, for as long as the feed's post is there. When that goes, the
   response is back; one that was not shown before waits, even if you have allowed its sender since.

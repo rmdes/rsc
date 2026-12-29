@@ -107,13 +107,16 @@ test('bodies that are not JSON are a 400', async () => {
   }
 })
 
-test('saving starts a check of the new links only, and does not wait for it', async () => {
+test('saving starts a check of the links without a mark, new ones first, and does not wait for it', async () => {
   const t = await setup()
   t.checker.check.mockImplementation(() => new Promise(() => {}))
   await t.put(t.ann, { ...EMPTY, links: [SITE] })
   await t.put(t.ann, FULL)
+  t.repo.raw.prepare(`UPDATE profile_links SET verified_at = '2026-12-29T00:00:00.000Z' WHERE url = ?`).run(SITE)
   await t.put(t.ann, FULL)
-  expect(t.checker.check.mock.calls).toEqual([[t.user.id, [SITE]], [t.user.id, ['https://code.test/ann']]])
+  expect(t.checker.check.mock.calls).toEqual([
+    [t.user.id, [SITE]], [t.user.id, ['https://code.test/ann', SITE]], [t.user.id, ['https://code.test/ann']],
+  ])
 })
 
 test('a rename checks every link again, by the form and by an API key; a new display name does not', async () => {

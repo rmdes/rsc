@@ -127,7 +127,8 @@ Decided on arrival and stored as `waiting`, `shown` or `hidden`. The first that 
 1. The admin blocks the person or site: not stored.
 2. The member blocks the person or site: not stored.
 3. The member holds everything: waiting.
-4. The member or the admin allows the sender or site: shown.
+4. The member or the admin allows the sender or site, or the site's front page is a verified
+   link on the member's profile: shown.
 5. Otherwise: waiting.
 
 **Rules** belong to a member or to the admin:
@@ -241,7 +242,7 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
 One list component for both, in the language of `design-system/rsc/MASTER.md`. Every action
 is a form.
 
-**Member: `/responses`**, in the account menu with the number waiting. Registered members.
+**Member: `/responses`**, in the account menu with the number waiting, and in the main menu while some wait. Registered members.
 
 - **Waiting**, **Shown**, **Hidden**. Each response: sender, site, kind, text, the post.
 - Waiting and hidden text is plain and has no links; the addresses of the page

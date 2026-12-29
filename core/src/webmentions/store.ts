@@ -164,7 +164,15 @@ export class WebmentionStore {
       `SELECT owner_id IS NULL AS byAdmin, action, covers, site, author_url AS authorUrl
        FROM webmention_rules WHERE owner_id IS NULL OR owner_id = ? ORDER BY id`,
     ).all(ownerId) as (Omit<Rule, 'byAdmin'> & { byAdmin: number })[]
-    return rows.map((r) => ({ ...r, byAdmin: r.byAdmin === 1 }))
+    return [...rows.map((r) => ({ ...r, byAdmin: r.byAdmin === 1 })), ...this.ownSites(ownerId)]
+  }
+
+  // A member's own site is allowed while its front page carries the verified mark. Only the
+  // front page: a verified github.com/ann says nothing about the others on github.com.
+  private ownSites(ownerId: string): Rule[] {
+    const links = this.raw.prepare(`SELECT url FROM profile_links WHERE user_id = ? AND verified_at IS NOT NULL`).pluck().all(ownerId) as string[]
+    return links.map((l) => new URL(l)).filter((u) => u.pathname === '/' && !u.search)
+      .map((u) => ({ byAdmin: false, action: 'allow', covers: 'site', site: siteOf(u.href), authorUrl: '' }))
   }
 
   // Arrival and redirects know a page only by its site.
