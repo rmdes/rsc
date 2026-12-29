@@ -75,7 +75,7 @@ function skipOversizedFences() {
 
 // Plugin order is load-bearing; the canonical fixture in
 // core/test/render.test.ts pins the output. Everything here is sync: web's SSE
-// path (renderPostHtml in web/src/lib/server/render.ts) cannot await, so an
+// path (renderPostHtml, below) cannot await, so an
 // async plugin is a defect.
 const pipeline = unified()
   .use(remarkParse)
@@ -152,4 +152,11 @@ export function renderMarkdown(markdown: string): string {
 // deliberate pass-through contract.
 export function sanitize(html: string): string {
   return sanitizeHtml(html, SANITIZE_CONFIG)
+}
+
+// Which path a post takes through the gate: source:markdown → local-compose markdown →
+// remote HTML. Shared, so a drawn card (core) and the page (web) read the same text.
+export function renderPostHtml(post: { content: string; contentMarkdown?: string | null; source: 'local' | 'remote' }): string {
+  const md = post.contentMarkdown ?? (post.source === 'local' ? post.content : null)
+  return md !== null ? renderMarkdown(md) : sanitize(post.content)
 }

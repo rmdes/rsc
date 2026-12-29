@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { plaintext } from './plaintext'
+	import { plaintext } from '@rsc/render/src/plaintext.ts'
 	import { toggleClamp, markClipped } from './expand'
 
 	// THE {@html} chokepoint — the only one in the codebase. contentHtml is

@@ -2,7 +2,7 @@ import { fail, redirect } from '@sveltejs/kit'
 import type { Cookies, RequestEvent } from '@sveltejs/kit'
 import { authedFetch, base, cookieHeader } from './session'
 import { listSourceItems, listTombstones, refreshSource, unblockTombstone } from '#lib/logical-api.ts'
-import { plaintext } from '#lib/plaintext.ts'
+import { plaintext } from '@rsc/render/src/plaintext.ts'
 import type { AdminSource, AdminSourceDetail } from '#lib/admin-types.ts'
 
 export type SourcePage = 'instances' | 'feeds'

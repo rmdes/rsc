@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { plaintext } from './plaintext'
+import { plaintext } from '@rsc/render/src/plaintext.ts'
 
 test('strips tags, keeps text', () => {
 	expect(plaintext('<div><a href="https://x.com"><img src="y.jpg" alt="z" /></a></div>Hello <b>world</b>')).toBe(
