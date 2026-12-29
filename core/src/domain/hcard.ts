@@ -74,10 +74,14 @@ const MARKED_PRIVATE = new RegExp(`^(?:p|u|dt|e|h)-${PRIVATE}$`)
 const OLD_PRIVATE = new RegExp(`^${PRIVATE}$`) // hCard 1 has no prefix: elsewhere on a page, "key" is only styling
 const CARD = /^(?:h-card|vcard)$/
 const ADDRESS = /^(?:(?:p|u|dt|e|h)-)?adr$/
-const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp'] // their markup is one piece of text here
+const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp', 'textarea', 'title'] // their markup is one piece of text here
 const TOWN = /^(?:p-)?(?:locality|country-name)$/
 
 interface Found { base: string | null; relMe: string[]; cards: boolean }
+// A name that is the email link too: <a class="p-name u-email" href="mailto:…">Jane Doe</a>.
+// Its text is the name, unless it looks like the address or a number.
+const isNameOnly = (e: Tree.Element): boolean =>
+  e.childNodes.length > 0 && e.childNodes.every((c) => c.nodeName === '#text' && !/[@\d]/.test((c as Tree.TextNode).value))
 const isElement = (n: Tree.ChildNode): n is Tree.Element => 'tagName' in n
 
 // Takes the private elements out, and from an address everything but town and country.
@@ -89,7 +93,8 @@ function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inA
     const attr = (name: string): string => child.attrs.find((a) => a.name === name)?.value ?? ''
     const classes = attr('class').toLowerCase().split(/\s+/)
     const is = (kind: RegExp): boolean => classes.some((c) => kind.test(c))
-    if (is(MARKED_PRIVATE) || (inCard && is(OLD_PRIVATE))) return false
+    if (classes.includes('p-name') && classes.includes('u-email') && isNameOnly(child)) child.attrs = [{ name: 'class', value: 'p-name' }]
+    else if (is(MARKED_PRIVATE) || (inCard && is(OLD_PRIVATE))) return false
     const href = attr('href').trim()
     if (child.tagName === 'base') {
       found.base ??= href || null

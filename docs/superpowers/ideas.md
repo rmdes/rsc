@@ -71,12 +71,12 @@ alongside it (section below). Remaining follow-ups + adjacent deferrals:
 ## IndieWeb layer — milestone-suite (decomposition, 2026-07-19)
 
 RSC today **consumes** microformats (feed discovery ingests h-feed/h-entry/
-h-card; reply-context h-cite shipped) but **emits zero mf2** (`grep h-entry|h-feed|
-h-card|rel=me web/src` = empty) and speaks none of the IndieWeb protocols. "The
+h-card; reply-context h-cite shipped) and, since 2026-12-29, emits them (A and B below),
+but speaks none of the IndieWeb protocols. "The
 IndieWeb layer" is therefore a **publish/interop gap** and a *suite* of independent
 sub-projects — captured here as one milestone theme so the pieces (several already
 have their own entries below / in Roadmap stubs) are sequenced, not scattered. Each
-gets its own spec → plan → SDD cycle when picked up. **Not started; roadmap only.**
+gets its own spec → plan → SDD cycle when picked up. **A and B are built; the rest is roadmap only.**
 
 - **A — Emit mf2 ("the page is the feed")** *(foundational)* — ✅ built 2026-12-29 — mark up our rendered
   HTML: `.timeline`→h-feed, `.post`→h-entry (`e-content`, `u-url`/`u-uid`,

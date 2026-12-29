@@ -40,7 +40,8 @@
 	<ul class="people">
 		{#each data.items as e (e.id)}
 			<li>
-				<label class="pick"><input type="checkbox" form="bulk" name="person" value={seen(e)} /> <strong>{e.displayName}</strong> @{e.handle}</label>
+				<!-- A tick is for what was on screen: when that changes, the box is a new, empty one. -->
+				<label class="pick">{#key seen(e)}<input type="checkbox" form="bulk" name="person" value={seen(e)} />{/key} <strong>{e.displayName}</strong> @{e.handle}</label>
 				<p class="field-hint">{e.isGuest ? 'guest' : e.email} · joined <RelativeTime datetime={e.createdAt} /></p>
 				{#if !e.isGuest}<AdminProfile profile={e.profile} handle={e.handle} />{/if}
 				{#each e.posts as p, i (p.id)}

@@ -58,7 +58,7 @@ Migration 29:
 Both reference `users(id) ON DELETE CASCADE`, so every way an account goes away takes the
 profile with it. `updated_at` changes only when the person edits, never by a link check.
 
-- `retired_handles`: `handle` primary key, `user_id` (null once deleted), `retired_at`.
+- `retired_handles`: `handle` primary key, `user_id` (kept after the account is deleted), `retired_at`.
 
 ## Saving and importing
 
@@ -166,6 +166,8 @@ whether they are worth following.
   Posts above it and side branches carry no microformats.
 - `u-in-reply-to` is the parent's original address: a remote parent's own link, a local
   parent's address here, or the address the reply names when the parent is not known.
+  On `/u/:handle` the parent is not loaded: a remote one is named by the address it gave as
+  its id, and has no `u-in-reply-to` when that is no web address.
 - Remote authors on a post page are marked with the name and address RSC shows, nothing
   more.
 

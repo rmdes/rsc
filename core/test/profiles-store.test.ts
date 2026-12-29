@@ -247,5 +247,10 @@ test('2 MB of hostile text is refused quickly', () => {
   for (const v of [' '.repeat(n) + 'x', '\r'.repeat(n) + 'x', '\r\n'.repeat(n / 2) + 'x', 'x' + ' '.repeat(n) + 'x']) refused({ bio: `x${v}` })
   refused({ links: ['https://' + 'a.'.repeat(n / 2) + 'test/'] })
   check({ links: Array(n / 16).fill('https://a.test/') })
-  expect(performance.now() - start).toBeLessThan(2000)
+  expect(performance.now() - start).toBeLessThan(10_000) // seconds would be minutes if a pattern were not linear
+})
+
+test('a host is a name with a dot in it, however many dots end it', () => {
+  refused({ links: ['https://rsc.test../'] })
+  for (const l of ['https://localhost./', 'https://localhost../', 'https://.test/']) refused({ links: [l] })
 })

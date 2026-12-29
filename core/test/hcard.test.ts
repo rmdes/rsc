@@ -201,3 +201,14 @@ test('a page with only text in its body still gives what it has', () => {
   expect(readProfile('<head><link rel="me" href="https://social.example/@jane"></head><body>Hello', PAGE)).toEqual({ card: null, relMe: ['https://social.example/@jane'] })
   expect(readProfile('<body class="h-card">Jane <a class="u-email" href="mailto:j@x.example">j@x.example</a>', PAGE).card?.name).toBe('Jane')
 })
+
+test('a name marked as the email link too is kept, its address is not', () => {
+  const named = (inner: string): string | null | undefined => readProfile(`<div class="h-card">${inner}</div>`, PAGE).card?.name
+  expect(named('<a class="p-name u-email" href="mailto:jane@x.example">Jane Doe</a>')).toBe('Jane Doe')
+  expect(JSON.stringify(readProfile('<div class="h-card"><a class="p-name u-email" href="mailto:jane@x.example">Jane Doe</a></div>', PAGE))).not.toContain('jane@x')
+  for (const v of ['jane@x.example', 'jane at 12 x', '<b>Jane</b>']) expect(named(`<a class="p-name u-email" href="mailto:jane@x.example">${v}</a>`)).toBeNull()
+})
+
+test.each(['textarea', 'title'])('the text of a %s is not part of a card', (tag) => {
+  expect(JSON.stringify(readProfile(`<div class="h-card"><p class="p-note">Hi <${tag}><b class="u-email">SECRET</b></${tag}></p></div>`, PAGE))).not.toContain('SECRET')
+})

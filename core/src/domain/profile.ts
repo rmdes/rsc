@@ -12,15 +12,15 @@ export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } 
 export const MAX_LINKS = 10
 const MAX_LINK_CHARS = 2048
 
-// Without www., port or a final dot: every spelling that reaches the same site.
-const siteName = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '')
+// Without www., port or final dots: every spelling that reaches the same site.
+const siteName = (u: URL): string => u.hostname.replace(/\.+$/, '').replace(/^www\./, '')
 
 function parseLink(raw: string, own: string | null): { ok: string } | { error: string } {
   const typed = raw.trim()
   if (typed.length > MAX_LINK_CHARS) return { error: 'link too long' }
   if (UNSEEN.test(typed)) return { error: 'link has invalid characters' }
   const url = URL.canParse(typed) ? new URL(typed) : null
-  if (!url || !/^https?:$/.test(url.protocol) || !siteName(url).includes('.')) return { error: 'link must be a full http or https address' }
+  if (!url || !/^https?:$/.test(url.protocol) || !/[^.]\.[^.]/.test(siteName(url))) return { error: 'link must be a full http or https address' }
   if (url.username || url.password) return { error: 'link must not hold a username or password' }
   // Profile pages carry rel=me themselves, so one could verify itself.
   if (siteName(url) === own) return { error: 'link must not point to this site' }

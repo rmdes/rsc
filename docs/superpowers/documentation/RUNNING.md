@@ -264,7 +264,7 @@ can read.
 - There is nothing to configure. Links can only be verified when `RSC_PUBLIC_URL` is set.
 - Pictures over 5 MB or 16 megapixels are refused. JPEG, PNG, WebP and GIF are read.
 - A link is checked when it is saved and about once a week after that. If the page
-  answers without the link back, or is gone, the mark goes away. If the page cannot be
+  answers without the link back, is gone, or redirects to another page, the mark goes away. If the page cannot be
   reached, the mark stays for 30 days after the last good check. While someone waits for
   approval, their links are not checked.
 - One hour allows 30 saves and 10 imports per account, 60 imports in total and 60 link
