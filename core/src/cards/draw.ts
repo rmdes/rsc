@@ -25,6 +25,7 @@ const initial = (name: string): string =>
 
 export interface CardContent { name: string; body: string; site: string }
 
+// Photo bytes must have passed isReadable.
 export async function drawCard({ name, body, site }: CardContent, photo: Buffer | null): Promise<Buffer> {
   const n = [...body].length
   const size = (n < 45 ? 82 : n < 100 ? 62 : n < 160 ? 52 : 44) * (photo ? 0.82 : 1)

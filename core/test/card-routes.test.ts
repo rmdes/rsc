@@ -91,7 +91,7 @@ test('a publisher has a name card with its host; a hidden remote post has none',
   drainReconciliation({ store: t.store, now: () => NOW })
   const item = raw.prepare(`SELECT id, selected_publisher_id AS publisher FROM logical_items_v2 WHERE origin = 'remote'`).get() as { id: string; publisher: string }
   expect((await t.app.request(`/publishers/${item.publisher}/card.jpg`)).status).toBe(200)
-  expect(t.asked[0]).toMatchObject({ name: 'feed.test', photoUrl: null })
+  expect(t.asked[0]).toMatchObject({ name: 'feed.test', body: 'Feed T', photoUrl: null })
   expect((await t.app.request(`/post/${item.id}/card.jpg`)).status).toBe(200)
   raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(NOW, item.id)
   expect((await t.app.request(`/post/${item.id}/card.jpg`)).status).toBe(404)

@@ -212,6 +212,18 @@ describe('admin.read routes', () => {
     }
   })
 
+  test('GET /admin-api/settings returns the configured site', async () => {
+    const { app, auth, db, repo } = await setup()
+    const { userId } = await registerSession(auth, db, 'admin@x.test')
+    const created = await (auth.api as unknown as ApiKeyPluginApi).createApiKey({
+      body: { configId: 'admin', userId, name: 'k', permissions: { 'admin.read': ['read'] } },
+    })
+    await repo.setSetting('site_name', 'River')
+    await repo.setSetting('site_image_url', 'https://img.test/a.png')
+    const res = await app.request('/admin-api/settings', { headers: { 'x-api-key': created.key } })
+    expect(await res.json()).toMatchObject({ site: { name: 'River', description: null, imageUrl: 'https://img.test/a.png' } })
+  })
+
   test('a key survives its owner staying admin, but 403s once removed from adminEmails', async () => {
     const repo = await createSqliteRepository(':memory:')
     const db = repo.raw

@@ -210,6 +210,8 @@ export async function readSite(getSetting: (k: string) => Promise<string | undef
   }
 }
 
+// Control, invisible and direction-changing characters. U+200D stays allowed: it joins emoji.
+const UNSEEN = /[\x00-\x1F\x7F-\x9F\u200B\u200C\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
 const SITE_FIELDS = [['siteName', 'site_name', 40], ['siteDescription', 'site_description', 200], ['siteImageUrl', 'site_image_url', 2048]] as const
 
 // { ok: pairs } to persist, or { error } to 400. Absent leaves a setting alone; '' clears it.
@@ -220,7 +222,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
     if (raw === undefined) continue
     if (typeof raw !== 'string') return { error: `${field} invalid` }
     let v = raw.trim()
-    if (/[\x00-\x1F\x7F]/.test(v)) return { error: `${field} has invalid characters` }
+    if ((field === 'siteImageUrl' ? /[\x00-\x1F\x7F]/ : UNSEEN).test(v)) return { error: `${field} has invalid characters` }
     if (field === 'siteImageUrl' && v !== '') {
       // It ends up in a public tag: store the parsed form, never the typed one.
       const url = URL.canParse(v) ? new URL(v) : null

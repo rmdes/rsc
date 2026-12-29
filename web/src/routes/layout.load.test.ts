@@ -95,3 +95,9 @@ test('guest posting off: visitors and guests must log in to post, registered acc
 	expect(await run({ isAnonymous: true })).toMatchObject({ mustLogInToPost: true })
 	expect(await run({ isAnonymous: false })).toMatchObject({ mustLogInToPost: false })
 })
+
+test("the site's own name, description and image are passed on", async () => {
+	const site = { name: 'River', description: 'Feeds, slowly.', imageUrl: 'https://img.test/a.png' }
+	const fetch = async () => new Response(JSON.stringify({ mailEnabled: true, site }))
+	expect(await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)).toMatchObject({ site })
+})

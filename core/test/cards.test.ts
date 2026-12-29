@@ -63,3 +63,34 @@ test('a failed drawing is not kept and frees its place', async () => {
   await expect(cards.get(spec('a'))).rejects.toThrow('boom')
   expect(drawn(await cards.get(spec('a'))).complete).toBe(true)
 })
+
+test('a full queue still returns a kept card that is due for a photo retry', async () => {
+  let now = 0
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const cards = createCards({
+    draw: async (c) => { if (c.body !== 'kept') await gate; return Buffer.from('jpg') },
+    loadPhoto: async () => null, now: () => now,
+  })
+  const kept = spec('kept', 'https://x.test/p.jpg')
+  await cards.get(kept)
+  now = 601_000
+  const others = Array.from({ length: 24 }, (_, i) => cards.get(spec(`n${i}`)))
+  expect(drawn(await cards.get(kept)).complete).toBe(false)
+  open()
+  await Promise.all(others)
+})
+
+test('four failed drawings hand their places on', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  const cards = createCards({
+    draw: async (c) => { if (c.body === 'fifth') return Buffer.from('jpg'); await gate; throw new Error('boom') },
+    loadPhoto: async () => null,
+  })
+  const failing = Promise.allSettled(Array.from({ length: 4 }, (_, i) => cards.get(spec(`n${i}`))))
+  const fifth = cards.get(spec('fifth'))
+  open()
+  expect((await failing).map((r) => r.status)).toEqual(Array(4).fill('rejected'))
+  expect(drawn(await fifth).complete).toBe(true)
+})

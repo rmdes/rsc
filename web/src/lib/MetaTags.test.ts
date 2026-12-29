@@ -1,4 +1,6 @@
 import { test, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { render } from 'svelte/server'
 import MetaTags from './MetaTags.svelte'
 import type { PageMeta } from './types.ts'
@@ -36,4 +38,11 @@ test('hostile text cannot leave its attribute', () => {
 	const h = head({ title: 't', ogTitle: '"><script>alert(1)</script>', description: '</script><img src=x>' })
 	expect(h).not.toContain('<script>')
 	expect(h).not.toContain('"><')
+})
+
+test('no other component writes preview tags', () => {
+	const src = fileURLToPath(new URL('..', import.meta.url))
+	const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.svelte'))
+	const writers = files.filter((f) => /og:|twitter:|rel="canonical"|name="description"/.test(readFileSync(src + f, 'utf8')))
+	expect(writers).toEqual(['lib/MetaTags.svelte'])
 })

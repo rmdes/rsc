@@ -1,7 +1,8 @@
 import { drawCard, type CardContent } from './draw.ts'
 
-// Anyone can ask for a card, so the work is bounded: a few at a time, a short queue, and
-// finished cards kept in memory by content (an edit is a new card; an old one ages out).
+// Anyone can ask for a card, so photo fetches and drawing are bounded: a few at a time, a
+// short queue, and finished cards kept in memory by content (an edit is a new card; an old
+// one ages out). The text is prepared before the queue, as for a page view.
 const MAX_KEPT = 200
 const MAX_ACTIVE = 4 // photo fetch and drawing together
 const MAX_WAITING = 20
@@ -44,7 +45,8 @@ export function createCards({ draw = drawCard, loadPhoto, now = Date.now }: {
       if (hit && (hit.complete || now() - hit.at < RETRY_PHOTO_MS)) return hit
       const same = running.get(key)
       if (same) return same
-      if (active >= MAX_ACTIVE && waiting.length >= MAX_WAITING) return 'busy'
+      // A kept card that is only due for a photo retry is better than none.
+      if (active >= MAX_ACTIVE && waiting.length >= MAX_WAITING) return hit ?? 'busy'
       const work = make(key, spec).finally(() => running.delete(key))
       running.set(key, work)
       return work

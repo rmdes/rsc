@@ -18,6 +18,8 @@ test('site settings: unset by default, saved, cleared with an empty string', asy
 
 test.each([
   ['siteName', 'x'.repeat(41)], ['siteName', 'a\nb'], ['siteName', 5],
+  // invisible, and direction-changing
+  ['siteName', '\u200B\u200B'], ['siteName', 'a\u202Eb'], ['siteDescription', 'a\u202Eb'],
   ['siteDescription', 'x'.repeat(201)],
   ['siteImageUrl', 'http://img.test/a.png'], ['siteImageUrl', 'javascript:alert(1)'], ['siteImageUrl', 'https://' + 'a'.repeat(2048)],
   ['siteImageUrl', 'https://u:p@img.test/a.png'], ['siteImageUrl', 'https://u@img.test/a.png'],
@@ -37,4 +39,11 @@ test.each([
   const t = await makeTestApp()
   expect((await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, siteImageUrl: sent })).status).toBe(200)
   expect(((await (await t.send('GET', '/instance/config')).json()) as { site: { imageUrl: string } }).site.imageUrl).toBe(stored)
+})
+
+test('site settings: a joined emoji is allowed in the name', async () => {
+  const t = await makeTestApp()
+  const siteName = 'Farm \u{1F469}\u200D\u{1F33E}'
+  expect((await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, siteName })).status).toBe(200)
+  expect(((await (await t.send('GET', '/instance/config')).json()) as { site: { name: string } }).site.name).toBe(siteName)
 })

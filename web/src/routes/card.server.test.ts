@@ -23,3 +23,8 @@ test('an error keeps its status', async () => {
 	const res = await post({ params: { id: 'x' }, fetch: core(503) } as never)
 	expect([res.status, res.headers.get('retry-after')]).toEqual([503, '30'])
 })
+
+test('core unreachable asks to come back', async () => {
+	const res = await post({ params: { id: 'x' }, fetch: vi.fn(async () => { throw new TypeError('fetch failed') }) } as never)
+	expect([res.status, res.headers.get('retry-after')]).toEqual([503, '30'])
+})

@@ -76,7 +76,7 @@
 	<ul class="timeline">
 		{#if root?.placeholder}
 			<!-- D11: the conversation's root is an unavailable ancestor — render a
-			     neutral marker and its live replies, never "No such conversation." -->
+			     neutral marker and its live replies. -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
 				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} />
@@ -126,9 +126,6 @@
 				{/if}
 				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} />
 			</li>
-		{:else if posts.length === 0}
-			<!-- Genuinely empty: no item AND no placeholder node (D11) -->
-			<li class="timeline-empty">No such conversation.</li>
 		{/if}
 	</ul>
 
