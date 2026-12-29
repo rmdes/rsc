@@ -315,8 +315,10 @@ number of new ones.
 - Replies from anywhere they show in a conversation appear under *for you*; mentions only from
   this site and from sites connected both ways.
 
-**Whose word counts.** Only the site a post comes from can remove it here or mention people
-with it. Another site's feed can confirm the author of a post only if the post's own site
+**Whose word counts.** Several feeds can carry the same post. If the site it comes from is read
+here, its text, title and author are shown as that site has them; another feed's version, an
+excerpt or a fuller text, shows only for posts whose own site is not read here. Only the site
+a post comes from can remove it here or mention people with it. Another site's feed can confirm the author of a post only if the post's own site
 names that feed. If an address on a site forwards to another site, it does not count as that
 site. An author whose feed is on a different host than their posts, such as a feed service,
 is therefore shown without being verified when their posts arrive through somebody else.

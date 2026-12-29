@@ -90,9 +90,10 @@ Load-bearing invariants — don't break these without understanding why:
 - **Names are linked once, when a post is saved** (`linkNames` in `core/src/logical/mentions.ts`,
   called by `createLocalPost` and `editLocalPost`). The stored text is the authority; nothing
   resolves `@name` on reading. A failure there never costs the post.
-- **A site's word counts only for its own posts.** Removing a post, mentioning people and
-  confirming an author all go through `sameHost`, for the address asked **and** the one that
+- **A site's word counts only for its own posts.** Showing a post, removing it,
+  mentioning people and confirming an author all go through `sameHost`, for the address asked **and** the one that
   answered. Never trust the permalink inside a copy: strangers write it.
+  Which copy is shown is decided once, in `ownCopySql` (projector.ts), for JavaScript and SQL.
   (One exception, explained at `removeItems` in `reconcile.ts`: an item without a permalink key.)
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a
   link, so only its `POST` marks as seen. The number and the list share one query
