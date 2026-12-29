@@ -6,6 +6,7 @@ vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 const { default: Page } = await import('./+page.svelte')
 
 const entry = { id: 'u1', handle: 'new', displayName: 'New Person', email: 'n@x.test', isGuest: false, banDomain: 'x.test', createdAt: '2026-12-28T00:00:00.000Z',
+  profile: { bio: '', role: '', pronouns: '', place: '', links: [], picture: null, updatedAt: '2026-12-28T01:00:00.000Z' },
   posts: [{ id: 'h1', content: 'hi', inReplyToId: null, createdAt: '2026-12-28T00:00:00.000Z' }] }
 const event = (fields: [string, string][], fetch: ReturnType<typeof vi.fn>) => ({
   request: new Request('http://x/admin/review', { method: 'POST', body: new URLSearchParams([['verb', 'go'], ...fields]) }),
@@ -15,7 +16,7 @@ const event = (fields: [string, string][], fetch: ReturnType<typeof vi.fn>) => (
 test('the page carries what was shown, and works as plain forms', () => {
   const { body } = render(Page, { props: { data: { items: [entry], total: 1, nextCursor: null, who: '', cursor: undefined }, form: null } } as never)
   expect(body).toContain('n@x.test')
-  const value = JSON.stringify({ id: 'u1', handle: 'new', displayName: 'New Person', postIds: ['h1'] }).replaceAll('"', '&quot;')
+  const value = JSON.stringify({ id: 'u1', handle: 'new', displayName: 'New Person', postIds: ['h1'], profileUpdatedAt: '2026-12-28T01:00:00.000Z' }).replaceAll('"', '&quot;')
   expect(body).toContain(value)
   expect(body).toContain('Also block everyone at x.test')
 })
@@ -50,9 +51,9 @@ test('approve sends exactly what was shown; each person succeeds or fails alone'
   const fetch = vi.fn(async (url: string) => url.includes('u2')
     ? new Response(JSON.stringify({ error: 'This person changed their name or posted again. Look again before approving.' }), { status: 409 })
     : new Response(JSON.stringify({ published: 1, dropped: 2 })))
-  const seen = (id: string) => JSON.stringify({ id, handle: id, displayName: id, postIds: ['h1'] })
+  const seen = (id: string) => JSON.stringify({ id, handle: id, displayName: id, postIds: ['h1'], profileUpdatedAt: null })
   const res = await actions.approve(event([['person', seen('u1')], ['person', seen('u2')]], fetch) as never)
-  expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ handle: 'u1', displayName: 'u1', postIds: ['h1'] })
+  expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ handle: 'u1', displayName: 'u1', postIds: ['h1'], profileUpdatedAt: null })
   expect(res).toEqual({ results: [
     { name: '@u1', ok: true, message: 'approved, 1 post published, 2 replies dropped because the post they answer is gone' },
     { name: '@u2', ok: false, message: 'This person changed their name or posted again. Look again before approving.' }

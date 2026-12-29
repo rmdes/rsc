@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 const fetcher = (event: RequestEvent) => authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-// Every action takes the people as they were SHOWN (name and post ids), one value per
+// Every action takes the people as they were SHOWN (name, post ids, time of the last profile edit), one value per
 // person, so single and bulk submits are the same form. Sequential: each write takes
 // core's one database lock anyway, and results keep their order.
 async function each(event: RequestEvent, act: (f: typeof fetch, p: SeenPerson, form: FormData) => Promise<string>) {

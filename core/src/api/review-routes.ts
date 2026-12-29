@@ -17,12 +17,13 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
   })
 
   app.post('/admin/review/:id/approve', jsonWrite, async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { handle?: unknown; displayName?: unknown; postIds?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as { handle?: unknown; displayName?: unknown; postIds?: unknown; profileUpdatedAt?: unknown } | null
     if (!body || typeof body.handle !== 'string' || typeof body.displayName !== 'string'
-      || !Array.isArray(body.postIds) || !body.postIds.every((p) => typeof p === 'string')) return c.json({ error: 'body invalid' }, 400)
-    const r = await service.approvePerson({ userId: c.req.param('id') ?? '', handle: body.handle, displayName: body.displayName, postIds: body.postIds })
+      || !Array.isArray(body.postIds) || !body.postIds.every((p) => typeof p === 'string')
+      || (body.profileUpdatedAt !== null && typeof body.profileUpdatedAt !== 'string')) return c.json({ error: 'body invalid' }, 400)
+    const r = await service.approvePerson({ userId: c.req.param('id') ?? '', handle: body.handle, displayName: body.displayName, postIds: body.postIds, profileUpdatedAt: body.profileUpdatedAt })
     if (r.kind === 'unknown') return refused(c, r.kind)
-    if (r.kind === 'changed') return c.json({ error: 'This person changed their name or posted again. Look again before approving.' }, 409)
+    if (r.kind === 'changed') return c.json({ error: 'This person changed their name or profile, or posted again. Look again before approving.' }, 409)
     return c.json({ published: r.published, dropped: r.dropped })
   })
 
@@ -45,6 +46,11 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
     const r = await service.deletePerson(c.req.param('id') ?? '', { feeds: c.req.query('feeds') === '1' })
     if ('error' in r) return refused(c, r.error)
     return c.json({ ok: true })
+  })
+
+  app.delete('/admin/people/:id/profile', async (c) => {
+    const r = await service.removeProfile(c.req.param('id'))
+    return 'error' in r ? refused(c, r.error) : c.json({ ok: true })
   })
 
   const isAdminAddress = (email: string) => [...deps.adminEmails].some((a) => normalizeEmail(a) === normalizeEmail(email))

@@ -6,6 +6,11 @@ import { personVisibleSql } from './person-visible.ts'
 // How long an unreachable page keeps its mark after the last success.
 const KEEP_MARK_MS = 30 * 86_400_000
 const keepSince = (now: string): string => new Date(Date.parse(now) - KEEP_MARK_MS).toISOString()
+export const jpegUri = (jpeg: Buffer): string => `data:image/jpeg;base64,${jpeg.toString('base64')}`
+
+// For the admin, who may look at people nobody else can see yet: hence the picture inline.
+export interface ReviewProfile extends ProfileFields { picture: string | null; updatedAt: string | null }
+
 const EMPTY: ProfileFields = { bio: '', role: '', pronouns: '', place: '', links: [] }
 
 // Profiles of local accounts and the state of their links. The rows go with the
@@ -61,6 +66,16 @@ export class SqliteProfiles {
     return this.raw.prepare(
       `SELECT picture AS jpeg, picture_version AS version FROM profiles WHERE user_id = ? AND picture IS NOT NULL`,
     ).get(userId) as { jpeg: Buffer; version: string } | undefined
+  }
+
+  pictureUri(userId: string): string | null {
+    const picture = this.picture(userId)
+    return picture ? jpegUri(picture.jpeg) : null
+  }
+
+  forReview(userId: string): ReviewProfile {
+    const { avatar: _, links, ...rest } = this.get(userId)
+    return { ...rest, links: links.map((l) => l.url), picture: this.pictureUri(userId) }
   }
 
   avatarOf(userId: string): string | null {

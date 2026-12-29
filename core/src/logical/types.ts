@@ -25,7 +25,7 @@ export type AttributionLevel =
   | 'aggregate_assertion' | 'source_scoped_fallback'
 
 export type SelectedAuthor =
-  | { kind: 'local'; id: string; handle: string; displayName: string }
+  | { kind: 'local'; id: string; handle: string; displayName: string; avatar: string | null } // the picture's version
   | {
       kind: 'remote_publisher'
       id: string

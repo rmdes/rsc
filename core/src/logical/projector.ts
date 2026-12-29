@@ -689,7 +689,9 @@ function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string)
 }
 
 function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): LogicalItemDto {
-  const author = tx.prepare(`SELECT id, handle, display_name FROM users WHERE id = ?`).get(post.author_id) as { id: string; handle: string; display_name: string } | undefined
+  const author = tx.prepare(
+    `SELECT u.handle, u.display_name, p.picture_version AS avatar FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?`,
+  ).get(post.author_id) as { handle: string; display_name: string; avatar: string | null } | undefined
   const state: LogicalItemDto['parentResolutionState'] = post.in_reply_to_post_id ? 'resolved' : 'none'
   const counts = replyCounts(tx, post.id)
   return {
@@ -699,7 +701,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     parentResolutionState: state,
     parentLogicalItemId: post.in_reply_to_post_id,
     threadRootId: post.in_reply_to_post_id ? post.thread_root_id : null,
-    selectedAuthor: { kind: 'local', id: post.author_id, handle: author?.handle ?? '', displayName: author?.display_name ?? '' },
+    selectedAuthor: { kind: 'local', id: post.author_id, handle: author?.handle ?? '', displayName: author?.display_name ?? '', avatar: author?.avatar ?? null },
     title: post.title,
     content: post.content,
     contentMarkdown: post.content_markdown,
@@ -930,7 +932,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
   return rows.map((r) => ({
     kind: 'logical_item', id: r.id, origin: 'local',
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
-    selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '' },
+    selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
     permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',

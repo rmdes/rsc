@@ -6,6 +6,7 @@ import { createSqliteRepository } from './storage/sqlite.ts'
 import { createEventBus } from './domain/bus.ts'
 import { createService } from './domain/service.ts'
 import { createApp } from './api/app.ts'
+import { createProfileTools } from './api/profile-routes.ts'
 import { mountLogicalStreamRoute, mountLogicalHandleRoute, mountPublicFirehoseRoute } from './api/logical-routes.ts'
 import { createAuth } from './auth.ts'
 import { createMailer } from './mail.ts'
@@ -18,7 +19,7 @@ import { createLogicalStore } from './logical/store.ts'
 import { createAcquisition } from './logical/acquisition.ts'
 import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
-import { sweepHousekeeping } from './housekeeping.ts'
+import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 
 const config = loadConfig()
@@ -56,8 +57,10 @@ if (config.pushIn && !config.publicUrl) console.log('push-in inactive: no public
 // be silently dropped from subscribe/OPML/establishFederation again.
 const sources = createSourcePlane(repo, config.publicUrl, logicalStore)
 const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
+const profiles = createProfileTools({ profiles: repo.profiles, isTombstoned: (url) => logicalStore.isTombstoned(url), publicUrl: config.publicUrl })
 const app = createApp({
   service,
+  profiles,
   bus,
   token: config.token,
   adminEmails: config.adminEmails,
@@ -129,10 +132,13 @@ async function sweepLoop() {
   sweepTimer = setTimeout(sweepLoop, 3600_000) // ponytail: fixed hourly cadence; config knob only if an operator ever asks
 }
 sweepTimer = setTimeout(sweepLoop, 3600_000)
+// On a timer of its own: it can take 15 minutes, and verified marks end only here, also in
+// an hour when the housekeeping above fails or hangs.
+const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep()), 3600_000)
 
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

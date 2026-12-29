@@ -8,7 +8,7 @@ type T = Awaited<ReturnType<typeof makeTestApp>>
 const list = async (t: T, admin: string, q = '') =>
   (await (await t.send('GET', `/admin/review${q}`, admin)).json()) as { items: ReviewEntry[]; total: number }
 const approve = (t: T, admin: string, e: ReviewEntry) =>
-  t.send('POST', `/admin/review/${e.id}/approve`, admin, { handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id) })
+  t.send('POST', `/admin/review/${e.id}/approve`, admin, { handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id), profileUpdatedAt: e.profile.updatedAt })
 const river = async (t: T) => ((await (await t.app.request('/timeline')).json()) as { timeline: { content: string }[] }).timeline.map((i) => i.content)
 
 test('the list: guests with a post, registered people with or without; never a silent guest or an approved person', async () => {

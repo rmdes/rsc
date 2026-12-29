@@ -11,7 +11,7 @@
 	// otherwise a no-JS submit from page 2 lands on page 1.
 	const here = $derived(`${data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : ''}${data.who ? '&who=registered' : ''}`)
 	const seen = (e: PageData['items'][number]) =>
-		JSON.stringify({ id: e.id, handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id) })
+		JSON.stringify({ id: e.id, handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id), profileUpdatedAt: e.profile.updatedAt })
 </script>
 
 <svelte:head><title>Admin · Review — RSC</title></svelte:head>

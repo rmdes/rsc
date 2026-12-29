@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from './person-visible.ts'
+import { SqliteProfiles, type ReviewProfile } from './profiles-sqlite.ts'
 import { bannableDomain, banMatches, type BanKind } from '../domain/bans.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
@@ -13,8 +14,8 @@ export const MAX_HELD = 10
 export const MAX_HELD_CHARS = 10_000
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
-export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[] }
-export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; now: string; publicUrl: string | null }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[]; profile: ReviewProfile }
+export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
 
 // Who belongs on the review page (spec §4). The inner join drops a guest left behind
@@ -26,9 +27,11 @@ const REVIEW_FROM = `FROM users u JOIN user au ON au.id = u.auth_user_id
 // People and their standing: approval, posts waiting for it, review, bans.
 export class SqlitePeople {
   private raw: Database.Database
+  private profiles: SqliteProfiles
 
   constructor(raw: Database.Database) {
     this.raw = raw
+    this.profiles = new SqliteProfiles(raw)
   }
 
   // One transaction for work that spans stores; nested writes become savepoints.
@@ -93,13 +96,13 @@ export class SqlitePeople {
       items: page.map((r) => ({
         id: r.id, handle: r.handle, displayName: r.displayName, createdAt: r.created_at,
         isGuest: r.anon === 1, email: r.anon === 1 ? null : r.email, posts: this.listHeld(r.id),
-        banDomain: r.anon === 1 ? null : bannableDomain(r.email),
+        banDomain: r.anon === 1 ? null : bannableDomain(r.email), profile: this.profiles.forReview(r.id),
       })),
       nextCursor,
     }
   }
 
-  // Approves what the admin SAW: a post or a name that arrived after the page was
+  // Approves what the admin SAW: a post, a name or a profile that arrived after the page was
   // rendered refuses the whole thing. A post deleted meanwhile does not.
   approve(input: ApproveInput): ApproveResult {
     return this.write(() => {
@@ -109,7 +112,8 @@ export class SqlitePeople {
       ).get(input.userId) as Pick<User, 'id' | 'handle' | 'displayName' | 'createdAt' | 'authUserId'> | undefined
       if (!u) return { kind: 'unknown' }
       const held = this.listHeld(u.id)
-      if (u.handle !== input.handle || u.displayName !== input.displayName || held.some((h) => !input.postIds.includes(h.id))) return { kind: 'changed' }
+      if (u.handle !== input.handle || u.displayName !== input.displayName || held.some((h) => !input.postIds.includes(h.id))
+        || this.profiles.get(u.id).updatedAt !== input.profileUpdatedAt) return { kind: 'changed' }
       this.stampApproved(u.id, input.now)
       const author: User = { ...u, kind: 'local', feedUrl: null }
       const base = Date.parse(input.now)

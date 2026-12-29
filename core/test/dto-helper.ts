@@ -3,7 +3,7 @@ import type { LogicalItemDto, SelectedAuthor } from '../src/logical/types.ts'
 // LogicalItemDto fixtures for the feed renderers' unit tests. dto() is a
 // top-level LOCAL item by alice with no permalink; override field by field.
 export const localAuthor = (handle = 'alice', displayName = 'Alice', id = 'u1'): SelectedAuthor =>
-  ({ kind: 'local', id, handle, displayName })
+  ({ kind: 'local', id, handle, displayName, avatar: null })
 
 export const remoteAuthor = (displayName = 'Bob', canonicalFeedUrl: string | null = 'https://bob.example/rss.xml', id = 'pub1'): SelectedAuthor =>
   ({ kind: 'remote_publisher', id, displayName, canonicalFeedUrl, profileAvailable: true, attributionLevel: 'bound_single_publisher' })

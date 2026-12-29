@@ -152,6 +152,7 @@ export interface PersonDetail {
 	postCount: number
 	posts: { id: string; content: string; createdAt: string }[]
 	held: HeldPost[]
+	profile: ReviewProfile
 	feedsGone: number
 	otherFeeds: { id: string; name: string; followers: number }[]
 }
@@ -429,8 +430,10 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 // --- approval, review, bans ----------------------------------------------------
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
-export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[] }
-export interface SeenPerson { id: string; handle: string; displayName: string; postIds: string[] }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[]; profile: ReviewProfile }
+// links and picture (a data: URI) as the person gave them; nobody has looked at them yet.
+export interface ReviewProfile { bio: string; role: string; pronouns: string; place: string; links: string[]; picture: string | null; updatedAt: string | null }
+export interface SeenPerson { id: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null }
 export interface BanResult { removedSignUps: number; stillActive: string[] }
 export interface Ban { kind: 'email' | 'domain'; value: string; createdAt: string }
 
