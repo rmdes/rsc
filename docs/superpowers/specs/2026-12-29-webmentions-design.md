@@ -64,7 +64,7 @@ Checked at once, 400 if not met:
   off, a `source` that already has a response there is still accepted, so that its removal
   arrives.
 
-Then 202 and a job, with the `target` exactly as sent. The same pair again replaces its job.
+Then 202 and a job for the page and the post. The same pair again replaces its job.
 A blocked site also gets 202 and no job: it does not learn that it is blocked.
 
 Limits, 429 beyond them: per client address 120 an hour, and 60 an hour for one site. They
@@ -79,8 +79,10 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   seconds, 2 MB, HTML only. Its check for removed feeds is switched off here
   (`isTombstoned: () => false`): that is feed governance.
 - Read in the stoppable thread, as a new job beside `feed` and `profile`: find the link, then
-  the entry. The exact `target` must be in an element's address attribute, found with a
-  parser that is already installed; text, comments and scripts do not count.
+  the entry. A link to the post must be in an element's address attribute, found with a
+  parser that is already installed; text, comments and scripts do not count. Query and
+  fragment are ignored, as on arrival: if the target had to match as sent, a stranger could
+  name a target Jane's page does not contain and so have her response removed.
 - The entry is the first top-level `h-entry`. The property that holds the target sets the
   kind, in this order: `in-reply-to` reply, `repost-of`, `like-of`, `bookmark-of`. Otherwise,
   and for a page without an entry, a mention.
@@ -94,7 +96,8 @@ In the background, at most four fetches at a time; pages are parsed one by one.
 - 404, 410, or a page without the link: a shown or waiting response is deleted. A hidden one
   loses its text but stays on record, so sending again cannot bring it back. Only the page
   itself can do this. If another address that led to it fails, the page is read and decides:
-  otherwise a stranger's redirect to someone's reply could later remove it.
+  otherwise a stranger's redirect to someone's reply could later remove it. RSC remembers
+  the first such address only.
 - A refused address, another file type or a page too large: dropped at once. Unreachable or
   too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped. A response
   already stored stays.
@@ -120,6 +123,8 @@ Decided on arrival and stored as `waiting`, `shown` or `hidden`. The first that 
 
 - **Blocking** hides what is already there, also what an admin had shown. Lifting a block does
   not bring it back.
+- A block also ends what its owner had allowed for the same person or site, so lifting it
+  later does not let them straight back in.
 - **Allowing** shows what waits from that sender, except for members who hold everything.
 - **Updates.** Hidden stays hidden. If the sender is now blocked, the response is hidden. If
   the text or author changed, it is decided again and any admin decision on it ends, so an
@@ -224,7 +229,7 @@ merges first; this starts from there.
   allow or block; `covers` person or site; `site`; `author_url`, empty for "no author";
   `created_at`.
 - `webmention_jobs`: `kind` read, expand or send; `post_id`; `url` (source or target);
-  `target` (read only, as sent); `state`; `attempts`; `next_attempt_at`; `error`; unique
+  `state`; `attempts`; `next_attempt_at`; `error`; unique
   `(kind, post_id, url)`. No reference: the post may be gone. "Expand" turns a changed post
   into send jobs. Finished send jobs are the list of those told before; they go with the post
   after its last notice.
@@ -272,10 +277,11 @@ for the 30 days. This shares code, not records.
   while others there are not; a host under a blocked one.
 - **Reading:** saved pages: a reply, like, repost and bookmark, a Bridgy like, several
   entries, no entry, author as text, `javascript:` addresses, the link only in a comment, a
-  target with a fragment, a hostile page.
+  link with a query and a fragment, a hostile page.
 - **Arrival:** each 400, each limit, one client cannot use up another's, private address,
   redirect to another host, to a blocked host and to this site, two addresses for one page,
-  a stranger's redirect to a reply that later answers 410 (the reply stays),
+  a stranger's redirect to a reply that later answers 410 (the reply stays), a target with
+  a query the page does not contain (the reply stays),
   404, 410, link removed, page down for a day.
 - **Moderation:** a member cannot read or act on another member's response; a guest cannot;
   hidden, link removed, link restored: still hidden; an admin decision holds against Show and
