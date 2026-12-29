@@ -805,6 +805,22 @@ export const MIGRATIONS: string[][] = [
     // next owner would inherit the mark. No FK: it outlives the account.
     `CREATE TABLE IF NOT EXISTS retired_handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL, retired_at TEXT NOT NULL)`,
   ],
+  // Mentions (2026-12-29, spec mentions). IF NOT EXISTS: see "Going back" in RUNNING.md.
+  [
+    `CREATE TABLE IF NOT EXISTS mentions (
+      logical_item_id TEXT NOT NULL REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      gone INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, logical_item_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS mentions_item_idx ON mentions(logical_item_id)`,
+    `CREATE TABLE IF NOT EXISTS for_you_seen (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, seen_at TEXT NOT NULL)`,
+    // Everybody who is here at the upgrade has seen everything.
+    `INSERT OR IGNORE INTO for_you_seen SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users WHERE kind = 'local'`,
+    // The people of connected sites that list this one too; no row for the others.
+    `CREATE TABLE IF NOT EXISTS peer_sites (origin TEXT PRIMARY KEY, mutual_at TEXT, people TEXT NOT NULL DEFAULT '[]')`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

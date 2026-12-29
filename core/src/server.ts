@@ -13,6 +13,7 @@ import { createMailer } from './mail.ts'
 import { hubLinkUrl } from './domain/feed.ts'
 import { createPush, handleWebSubRequest, handleRssCloudRequest } from './domain/push.ts'
 import { pushInEffective } from './logical/push.ts'
+import { createPeerReader } from './domain/peer-people.ts'
 import { createSourcePlane } from './domain/source-service.ts'
 import { createDatabaseContext } from './logical/database.ts'
 import { createLogicalStore } from './logical/store.ts'
@@ -52,10 +53,12 @@ const mailer = createMailer(config.smtpUrl, config.mailFrom)
 const auth = createAuth({ sqlite: repo.raw, users: repo, secret: config.authSecret, webOrigin: config.webOrigin, anonTtlDays: config.anonTtlDays, mailer, authOpenApi: config.authOpenApi, adminEmails: config.adminEmails })
 const push = createPush({ repo, config, store: logicalStore })
 if (config.pushIn && !config.publicUrl) console.log('push-in inactive: no public URL')
+const peerReader = createPeerReader({ db, publicUrl: config.publicUrl, isTombstoned: (url) => logicalStore.isTombstoned(url) })
+const readPeers = (): void => void peerReader.readAll().catch((err) => console.error('people of connected sites failed:', err instanceof Error ? err.message : err))
 // The source-control plane, through the ONE composition helper — it takes the
 // logical store (V3 Task 7) as a REQUIRED argument, so the tombstone guard cannot
 // be silently dropped from subscribe/OPML/establishFederation again.
-const sources = createSourcePlane(repo, config.publicUrl, logicalStore)
+const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeers)
 const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
 const profiles = createProfileTools({ profiles: repo.profiles, isTombstoned: (url) => logicalStore.isTombstoned(url), publicUrl: config.publicUrl })
 const app = createApp({
@@ -139,7 +142,9 @@ const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep
 
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)
+readPeers()
+const peerTimer = setInterval(readPeers, 3660_000)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

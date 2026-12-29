@@ -14,7 +14,7 @@ export type LocalWriteStore = Pick<LogicalStore,
   'createLocalPost' | 'replyTargetVisible' | 'editLocalPost' | 'deleteLocalPost'
   | 'deleteLocalAccount' | 'addLocalFollow' | 'removeLocalFollow' | 'updateUserProfile'>
 
-const HANDLE_RE = /^[a-z0-9-]{1,64}$/
+export const HANDLE_RE = /^[a-z0-9-]{1,64}$/
 
 function normalizeHandle(handle: string): string {
   const normalized = handle.toLowerCase()

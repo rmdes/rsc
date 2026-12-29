@@ -35,6 +35,7 @@ import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { isTombstoned, unblockTombstone } from './tombstones.ts'
 import type { UnblockCommandInput, UnblockResult } from './tombstones.ts'
 import { deriveRoot as adminDeriveRoot } from './roots.ts'
+import { mutualPeople, peoplePublic, type ListedPerson, type PeerPerson } from './peers.ts'
 
 // Bounded transactional reads/writes over the logical-v2 schema (plan File map,
 // VP6: the concrete factory is exported and TS infers its type — no LogicalStore
@@ -55,6 +56,8 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
+  peoplePublic(): ListedPerson[]
+  mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
 }
 
 function makeReadTx(tx: ReadTx): ReadSeam {
@@ -82,6 +85,8 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
+    peoplePublic: () => peoplePublic(tx),
+    mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
   }
 }
 

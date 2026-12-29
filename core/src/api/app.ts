@@ -9,6 +9,7 @@ import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mou
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
+import { mountPeopleRoutes } from './people-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
@@ -790,6 +791,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     }
     return c.json({ peers })
   })
+
+  mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl })
 
   app.post('/hub', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

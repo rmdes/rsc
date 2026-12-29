@@ -1,3 +1,5 @@
+import { cut } from '@rsc/render/src/card-text.ts'
+
 // What a member says about themselves (spec 2026-12-29-profiles). '' and [] mean empty.
 export interface ProfileFields { bio: string; role: string; pronouns: string; place: string; links: string[] }
 export interface ProfileLink { url: string; verified: boolean }
@@ -11,6 +13,9 @@ export const UNSEEN = /[\x00-\x1F\x7F-\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\
 export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } as const
 export const MAX_LINKS = 10
 const MAX_LINK_CHARS = 2048
+
+// The bio as the hover card shows it.
+export const cardBio = (bio: string): string => cut(bio.replace(/\s+/g, ' ').trim(), 150)
 
 // Without www., port or final dots: every spelling that reaches the same site.
 const siteName = (u: URL): string => u.hostname.replace(/\.+$/, '').replace(/^www\./, '')
