@@ -1,6 +1,6 @@
 # Mentions and "For you" — design
 
-**Status:** rev 1, for review · **Date:** 2026-12-29
+**Status:** rev 2, both reviews folded in · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/3xMEvHNEKt2tLZS7bfvqSY
 
 Steps 2 and 3 of "people on RSC", built and deployed together: a mention nobody is told
@@ -23,8 +23,9 @@ they come across the post. People on a connected RSC site cannot be named at all
 
 ## Words
 
-- **Peer:** another RSC site whose `/users/rss.xml` is an approved, enabled and allowed
-  federation source here (`approvedInstancePrefixes(raw, { activeOnly: true })`).
+- **Peer:** another RSC site whose `/users/rss.xml` is a federation source here that is
+  approved, enabled and has governance `allowed`. (`approvedInstancePrefixes` alone is not
+  enough: its `activeOnly` lets quarantined sources and other addresses pass.)
 - **Mutual peer:** a peer that also lists this site, confirmed within the last 24 hours.
 - **Profile address:** `<origin>/u/<handle>`.
 
@@ -41,31 +42,39 @@ link `[@rmdes](https://rsc.rmdes.be/u/rmdes) ` instead.
 
 **`GET /me/people?q=`** answers the list: logged in, registered, `q` 1 to 64 characters.
 Each entry: `handle`, `displayName`, `avatar`, `site` (null here), `insert` (the text to
-insert). Guests get 403, so the route is no way to collect names.
+insert). Guests get 403: they are not on the list and it costs a search per letter.
 
 **Saving.** `createLocalPost` and `editLocalPost` turn plain names into links before storing,
 in the same transaction. That covers the web, the API, and a waiting person's posts, which
 pass through `createLocalPost` on approval.
 
-- A name is `@` and 1 to 64 of `a-z 0-9 -` in any case, after the start, white space or an
-  opening bracket or quote, and not followed by `@`, `_`, a letter, or a dot and a letter
-  or digit. So `me@paul.example`, `@paul@site` and `@paul.com` stay text.
-- Only in running text: not in code, links, images or raw HTML. `linkMentions` in
-  `render/src/mentions.ts` finds the text nodes with the installed markdown parser and
-  replaces in the source by position, right to left. A node whose source differs from its
-  value (an escape, an entity) is left alone. A text beyond the renderer's limits is stored as
-  typed.
-- **Who:** a visible, registered member here; otherwise the one person of that name on
-  the mutual peers. Nobody, or two: it stays text.
+- A name is `@` and 1 to 64 of `a-z 0-9 -` in any case. Not before it: a letter, digit, `@`,
+  `.`, `/`, `-` or `\`. Not after it: `@`, a letter, or `.` or `_` and then a letter or digit.
+  So `me@paul.example`, `@paul@site`, `@paul.com`, `@paul_b` and `\@paul` stay text, and
+  `**@paul**`, `(@paul)` and `_@paul_` are names.
+- `linkMentions` in `render/src/mentions.ts` parses the text once to learn which stretches of
+  the source are code, links, images, link definitions or raw HTML, and looks for names in
+  the rest of the source. It does not compare text nodes with the source: quotes, lists and
+  entities make them differ.
+- **Who:** when a post is edited, first whoever that name already links to in the stored
+  text, so a mention never changes its person. Then a visible, registered member here. Then
+  the one person of that name on the mutual peers. Nobody, or two: it stays text.
 - `@paul` becomes `[@paul](<profile address>)`. The first 10 different people of a post; later
   names stay text.
 - Guests can name people here only: their posts never leave the site.
-- A result over 100,000 characters: stored as typed.
-- Without `RSC_PUBLIC_URL` nothing is linked, as posts have no absolute address then.
+- If the text is, or becomes, too much for the renderer (`overBudget` in `render.ts`, shared)
+  or longer than 100,000 characters, it is stored as typed. Each link adds a dozen marks to
+  the 5,000 allowed; beyond them the whole post would lose its formatting.
+- Without `RSC_PUBLIC_URL` nothing is linked, as posts have no absolute address then. The
+  logical store gets the address when it is created, for edits and incoming posts too.
 
 **Editing** shows `@paul` again: a link whose text is `@handle` and that saving would produce
-from that text is shortened when the edit form loads (`GET /me/posts/:id/text`). Everything
-else is shown as stored. Saving an unchanged form changes nothing.
+from that text is shortened when the edit form loads (`GET /me/posts/:id/text`, for the
+author only). Everything else is shown as stored.
+
+`editLocalPost` links first and then compares: if the result equals the stored text there is
+no revision, no "edited" mark and no message to peers. Today both edit routes compare what was
+sent, before linking; that check goes. The answer carries the stored text.
 
 Existing posts are not touched. The feeds need no change: they carry the link.
 
@@ -78,11 +87,17 @@ path is `/u/<the same handle>`. `PersonName.svelte` keeps its behaviour; its car
 the text, not one per link.
 
 - **Someone here:** the card of today, `/u/:handle/card.json`.
-- **Someone on a mutual peer:** `/people/<host>/<handle>/card.json`, from the stored list
-  (section 3): the same fields plus `site`, shown as "On rsc.rmdes.be". "Open profile" is the
-  link itself; Follow subscribes to `<origin>/users/<handle>/feed.xml` through
-  `POST /me/subscriptions`, unfollow ends it. A subscription waiting for review says so.
+- **Someone on a mutual peer:** the same address with `?site=<host>`. It reads core's
+  `GET /people/:host/:handle` (public, like the card of someone here; stored data only, no
+  request to the other site): the same fields plus `site`, shown as "On rsc.rmdes.be".
+- **Following someone elsewhere** uses the actions there are: `?/subscribe` on the home page
+  with `<origin>/users/<handle>/feed.xml`, and `?/unsubscribe` on the following page. Whether
+  you follow comes from the subscriptions the card's route already reads. If the source has
+  to be reviewed first, the card says so.
 - **Anyone else:** 404, no card, a plain link.
+
+`person-card.ts` remembers cards by profile address, no longer by handle: `@rmdes` exists on
+both sites.
 
 A picture of someone elsewhere is loaded from their site, like the images in their posts.
 
@@ -90,9 +105,14 @@ A picture of someone elsewhere is loaded from their site, like the images in the
 
 **Published:** `GET /people` in core, public, reached as `/api/v1/people`:
 `{ "people": [{ handle, displayName, avatar, bio, link, verified, place }] }`, the values of
-the hover card, for visible registered members, ordered by handle, at most 5,000.
+the hover card, for visible registered members, ordered by handle, at most 5,000 and at most
+4 MB.
 `cache-control: public, max-age=300`. Nothing changes in `Caddyfile` or `nginx.conf`: the
 proxy for `/api/v1` already serves the connected sites (`/api/v1/peers`) this way.
+
+**This is new openness:** until now a member who never posted could be found only by guessing
+the handle. From now on anyone can read the list of all members with the public part of
+their profile. `RUNNING.md` says so.
 
 **Read:** `core/src/domain/peer-people.ts`, on a timer of its own (61 minutes, `onlyOne`),
 once at start, and when an administrator connects a site. For every peer, one after the
@@ -106,10 +126,9 @@ A peer that is this site itself is skipped. Anything else (time-out, 5xx, too la
 JSON) keeps what is stored; after 24 hours without a good answer it no longer counts.
 Requests use `fetchBounded` with a 10 second limit, 5 MB, and no redirect to another host.
 
-**Checked before storing.** Each person: handle by the handle rule; texts through the same
-limits and character rules as a profile (`validateProfile`'s), cut or dropped rather than
-refused; link `http(s)`; avatar 16 hex digits. An entry with a bad handle is skipped.
-At most 5,000.
+**Checked before storing.** Each person: handle by the handle rule; bio, place and link through
+`validateProfile`, the function their own site saved them with; name at most 100 characters
+without invisible ones; avatar 16 hex digits or none. Who fails is left out. At most 5,000.
 
 A dishonest peer can invent people, but only on its own address.
 
@@ -118,22 +137,28 @@ blocking, pausing or disconnecting a site takes effect at once.
 
 ## 4. Who was mentioned
 
-Table `mentions`: item, person here, when. One function, `recordMentions(tx, itemId, html,
-now)`, takes the `href`s out of the sanitized HTML (`renderPostHtml`), keeps those that are a
-profile address of this site (compared with `pageKey`, handle in lower case), looks the
-handles up, and makes the rows for the item match: new ones added, gone ones deleted, others
-left with their time. The first 10 people count. The author is never recorded.
+Table `mentions`: item, person here, when first, and whether it still holds. One function,
+`recordMentions(tx, itemId, html, now)`, takes the `href`s out of the sanitized HTML
+(`renderPostHtml`, so markdown when the item has it), keeps those that are a profile address of
+this site (compared with `pageKey`, handle in lower case), looks the handles up, and brings the
+rows in line: new ones added, gone ones marked, returning ones restored **with their first
+time**, so that an author cannot ring someone's bell again by editing. The first 10 people
+count. The author is never recorded.
 
 It runs where text is written:
 
 - `createLocalPost` and `editLocalPost`;
-- `reconcileClaim`, when the presentation of a remote item changed, only if the source's host
-  is a **mutual peer** and also owns the item's permalink (`sameHost`). A relay or a blog
-  cannot put itself on someone's page.
+- `reconcileClaim` and the verified copy in `verification.ts`, which writes the presentation
+  itself. New rows only if the source's host is a **mutual peer** and also owns the item's
+  permalink (`sameHost`). Marking a mention as gone needs no mutual peer.
 
-A plain link to a profile counts like a picked name: that is what travels.
+A mention never costs a post: linking and recording each run in a savepoint; if one fails it is
+logged and the post is stored without.
 
-An item of a peer that arrived just before the peer became mutual is not looked at again.
+A blog or a relay therefore cannot put itself on someone's page **by a mention**. A plain link
+to a profile counts like a picked name: that is what travels.
+
+Items that arrived before a peer became mutual are not looked at again.
 
 ## 5. The "For you" page
 
@@ -143,13 +168,16 @@ from 100.
 
 **What is in it:** items that mention the member, and items whose parent is a post by the
 member; not their own; only what is visible to them anywhere else. An item that is both is a
-reply. Newest first by **arrival here** (`logical_items_v2.created_at` for a reply, the row's
-time for a mention): a post that arrives late is still seen. 30 a page, with the usual cursor.
+reply. Replies count from everywhere they show in the conversation, also from rss.chat or a
+feed a member added: whoever can answer under your post today can appear here. Newest first by
+**arrival here** (`logical_items_v2.created_at` for a reply, the row's time for a mention), then by date: a post that arrives late is still seen. 30 a page, with the
+usual cursor. A post released from quarantine keeps its old place and does not count as new.
 
-`projectForYou` in `projector.ts` uses the visibility rules of the timeline
-(`ORDINARY_ITEM_VISIBLE_SQL`, `REMOTE_VISIBLE`, `personVisibleSql`) and `projectItem`. Hidden,
-deleted and banned things therefore vanish here as everywhere, and from the number. Nothing is
-copied.
+`projectForYou` in `projector.ts` uses the timeline's own conditions: local posts through the
+`posts` table, which a deleted post has left (its logical row stays and looks visible), remote
+ones through `ORDINARY_ITEM_VISIBLE_SQL` and `REMOTE_VISIBLE`; then `projectItem`. Hidden,
+deleted and banned things therefore vanish here as everywhere, and from the number, which uses
+the same conditions. Nothing is copied.
 
 **Each entry** is the post as in a timeline, with a line above: "Mentioned you" or "Replied to
 you", and for a reply the start of the member's post (`cut`, 140 characters), linked. Reply
@@ -163,7 +191,8 @@ through the site.
 page answers `asOf`, the newest arrival it knows, and marks what is newer than `seen_at` as
 new. Shown in a browser, it sends `?/seen` with `asOf`; without JavaScript there is a button
 "Mark all as seen". `POST /me/for-you/seen` never moves backwards and never past now. The
-marks stay for that visit; the number in the menu goes away at once.
+marks stay for that visit, also on older pages (their links carry the old time); after a
+reload they are gone. The number in the menu goes away at once.
 
 At the upgrade every existing account counts as having seen everything. A new account has no
 row and nothing to see.
@@ -178,14 +207,13 @@ first). `IF NOT EXISTS` throughout and new tables only, so going back works as d
 `RUNNING.md`.
 
 - `mentions`: `logical_item_id` → `logical_items_v2` ON DELETE CASCADE, `user_id` → `users`
-  ON DELETE CASCADE, `created_at`; primary key (`user_id`, `logical_item_id`), index on the
-  item.
+  ON DELETE CASCADE, `created_at`, `gone`; primary key (`user_id`, `logical_item_id`), index on
+  the item.
 - `for_you_seen`: `user_id` → `users` ON DELETE CASCADE, primary key; `seen_at`. Filled for
   all existing local users with the time of the migration (`INSERT OR IGNORE`).
-- `peer_sites`: `origin` primary key, `mutual_at` (last good answer that listed us, null when
-  not mutual).
-- `peer_people`: `origin` → `peer_sites` ON DELETE CASCADE, `handle`, `display_name`,
-  `avatar`, `bio`, `link`, `verified`, `place`; primary key (`origin`, `handle`).
+- `peer_sites`: `origin` primary key; `mutual_at`, the last good answer that listed us, null
+  when not mutual; `people`, the checked list as JSON. It is always replaced whole and read by
+  one function. On disk, so that posts arriving right after a restart find their people.
 
 `peer_sites` rows whose origin is no longer a peer are deleted by the timer.
 
@@ -195,26 +223,32 @@ The webmentions branch has its own page `/responses`, where a member decides abo
 "For you" does not decide anything. Once both are on main, shown replies and mentions from
 webmentions can be added to `projectForYou`; that is a change of its own. A post mentioning
 someone on a peer may also cause a webmention to their profile address, which RSC refuses
-(only posts are targets). Nothing appears twice because of this design.
+(only posts are targets). To save its hourly
+allowance the sender should skip profile addresses of peers; the other session is told.
 
 ## 8. Failure behaviour
 
 - Peers down: mentions of people here keep working; people there stay for 24 hours.
 - The count or the page cannot be read: the menu shows no number; the page says so.
-- Naming people fails: the post is stored as typed. A mention never costs a post.
+- Linking or recording fails: the post is stored without it. A mention never costs a post.
 - The hover card of someone who left between two readings leads to their site's 404.
 
 ## 9. Tests
 
-- **`linkMentions`:** a table of texts: start, brackets, punctuation, code, fence, link,
-  image, HTML, e-mail, `@a@b`, escape, entity, emoji before the name, capitals, 11 people, an
-  unknown name, two people of one name, 2 MB of `@`.
+- **`linkMentions`:** a table of texts: start, brackets, punctuation, bold, code, fence, link,
+  image, definition, HTML, e-mail, `@a@b`, `\@paul`, a quote and a list over two lines, a text
+  with an escape or entity elsewhere, emoji before the name, capitals, 11 people, an unknown
+  name, two people of one name, 100,000 characters of `@a`.
 - **Saving:** create, edit, API, approval of a waiting post, a guest, no public address, too
-  long after linking; editing shows `@paul`, and saving unchanged changes nothing.
+  long or too many marks after linking. Editing shows `@paul`; saving unchanged makes no
+  revision and no message; a name keeps its person when the peer lapses or somebody here takes
+  the name meanwhile.
 - **Peers:** mutual, one way, 404, 500, time-out, 25 hours, blocked, paused, itself, a list
-  with hostile texts, 5,001 people, a redirect to another host and to a private address.
+  with hostile texts, 5,001 people, more than
+  4 MB, a redirect to another host and to a private address.
 - **Recording:** a peer's post, its edit that drops the name, its removal; a relay; a one-way
-  peer; a blog; an own mention; 11 people.
+  peer; a quarantined one; a blog; a verified copy; a name dropped and added again (old time,
+  not new); a failure while recording keeps the post; an own mention; 11 people.
 - **"For you":** reply, mention, both, own, hidden, deleted, a waiting author, order by
   arrival, pages; count equals entries for each of these; seen never backwards; pointing at
   the link changes nothing; another member's page cannot be read.
