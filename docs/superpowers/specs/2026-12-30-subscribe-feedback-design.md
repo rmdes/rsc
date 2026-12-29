@@ -1,6 +1,6 @@
 # Subscribing that explains itself
 
-Status: rev 2, for the operator's review (rev 1 plus an independent check against the code).
+Status: rev 2, approved by the operator 2026-12-30. Not built yet.
 Date: 2026-12-30. Replaces two backlog entries: "HTML rel=alternate feed autodiscovery for v2
 subscribe (GAP 2)" and "Establish-time feed validation".
 
