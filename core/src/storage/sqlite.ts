@@ -818,8 +818,9 @@ export const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS for_you_seen (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, seen_at TEXT NOT NULL)`,
     // Everybody who is here at the upgrade has seen everything.
     `INSERT OR IGNORE INTO for_you_seen SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users WHERE kind = 'local'`,
-    // The people of connected sites that list this one too; no row for the others.
-    `CREATE TABLE IF NOT EXISTS peer_sites (origin TEXT PRIMARY KEY, mutual_at TEXT, people TEXT NOT NULL DEFAULT '[]')`,
+    // Connected sites that list this one too, no row for the others: when they last did, and
+    // their people with the time of that answer.
+    `CREATE TABLE IF NOT EXISTS peer_sites (origin TEXT PRIMARY KEY, mutual_at TEXT NOT NULL, people TEXT NOT NULL DEFAULT '[]', people_at TEXT)`,
   ],
 ]
 

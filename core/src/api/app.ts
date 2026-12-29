@@ -15,7 +15,7 @@ import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
-import { UNSEEN } from '../domain/profile.ts'
+import { MAX_NAME, UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import type { Cursor, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
@@ -744,7 +744,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { handle, displayName } = body
     if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    if (displayName !== undefined && !isString(displayName, 1, 200)) return c.json({ error: 'displayName invalid' }, 400)
+    if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
     if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
     try {
       const user = await service.updateUserProfile(c.get('coreUser').id, {

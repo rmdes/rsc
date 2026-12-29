@@ -3,7 +3,7 @@ import { createPhotoFetcher, type PhotoAnswer } from '../cards/photo.ts'
 import { squarePicture } from '../cards/draw.ts'
 import { createPageFetcher, type PageAnswer } from '../domain/fetch-page.ts'
 import type { PageProfile } from '../domain/hcard.ts'
-import { MAX_LINKS, PROFILE_LIMITS, UNSEEN, validateProfile, type PublicProfile } from '../domain/profile.ts'
+import { MAX_LINKS, MAX_NAME, PROFILE_LIMITS, UNSEEN, validateProfile, type PublicProfile } from '../domain/profile.ts'
 import { readPageProfile } from '../domain/read-page.ts'
 import { samePage } from '../domain/same-page.ts'
 import type { Service } from '../domain/service.ts'
@@ -36,7 +36,6 @@ export function publicProfile(service: Service, userId: string): PublicProfile {
 
 const HOUR_MS = 3_600_000
 const NO_CARD = 'No h-card found on that page. You can fill in the form.'
-const MAX_NAME = 200 // UTF-16 units, as PATCH /me counts them
 
 // An address as people type it: "ann.example" means https. Null: not usable at all.
 function typedAddress(v: unknown): string | null {

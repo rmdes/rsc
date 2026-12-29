@@ -162,8 +162,8 @@ test('what a site says about people is checked; who fails is left out', async ()
   const bad = [
     null, 7, 'x', [], {},
     { ...cat, handle: 'Bad Handle' }, { ...cat, handle: 'UP' }, { ...cat, handle: 'a\n' }, { ...cat, handle: 'x'.repeat(65) }, { ...cat, handle: 7 },
-    { ...cat, handle: 'n1', displayName: '\u202E\u200B' }, { ...cat, handle: 'n2', displayName: 'x'.repeat(101) }, { ...cat, handle: 'n3', displayName: null },
-    { ...cat, handle: 'l1', link: 'javascript:alert(1)' }, { ...cat, handle: 'l2', link: 'https://u:p@cat.test/' }, { ...cat, handle: 'l3', link: { a: 1 } },
+    { ...cat, handle: 'n1', displayName: '\u202E\u200B' }, { ...cat, handle: 'n2', displayName: '😀'.repeat(101) }, { ...cat, handle: 'n4', displayName: '\u200C \u200D' }, { ...cat, handle: 'n3', displayName: null },
+    { ...cat, handle: 'l1', link: 'javascript:alert(1)' }, { ...cat, handle: 'l2', link: 'https://u:p@cat.test/' }, { ...cat, handle: 'l3', link: { a: 1 } }, { ...cat, handle: 'l4', link: 'https://\u4e2d.test/' }, { ...cat, handle: 'l5', link: `https://cat.test/${'x'.repeat(2048)}` },
     { ...cat, handle: 'b1', bio: 'x'.repeat(3000) }, { ...cat, handle: 'b2', bio: 'a\u202Eb' }, { ...cat, handle: 'b3', bio: undefined },
     { ...cat, handle: 'p1', place: 'x'.repeat(101) }, { ...cat, handle: 'p2', place: 7 },
     { ...cat, handle: 'a1', avatar: '../../x' }, { ...cat, handle: 'a2', avatar: 1234567890123456 }, { ...cat, handle: 'a3', avatar: '0123456789abcdef\n' },
@@ -181,6 +181,66 @@ test('what a site says about people is checked; who fails is left out', async ()
   expect([...first.bio].length).toBeLessThanOrEqual(150)
   expect(second).toEqual({ ...cat, origin: PEER, handle: 'dog', avatar: null, link: null, verified: false })
   expect(rest).toEqual([])
+})
+
+test.each(['😀', '٣', '★', '\u200Dک\u200C', 'x'.repeat(200)])('the name %s is a name', async (displayName) => {
+  const t = await mutual()
+  t.site(PEER, LISTED, json({ people: [{ ...cat, displayName }] }))
+  t.clock.now = later(1)
+  await t.reader.readAll()
+  expect(mutualPeople(t.raw, PUB, t.clock.now)[0].displayName).toBe(displayName)
+})
+
+test('long addresses in other scripts do not hold up the process', async () => {
+  const t = await setup(PEER)
+  // different characters: one repeated is parsed quickly
+  const han = (n: number, from: number) => Array.from({ length: n }, (_, i) => String.fromCodePoint(0x4e00 + ((i * 7 + from) % 20_000))).join('')
+  const feeds = Array.from({ length: 300 }, (_, i) => `https://${han(4000, i)}.test/users/rss.xml`)
+  const people = Array.from({ length: 800 }, (_, i) => ({ ...cat, handle: `p${i}`, link: `https://${han(2000, i)}.test/` }))
+  t.site(PEER, listing(...feeds, `${PUB}/users/rss.xml`), json({ people: [...people, cat] }))
+  const start = performance.now()
+  await t.reader.readAll()
+  expect(performance.now() - start).toBeLessThan(2000)
+  expect(t.people()).toEqual(['cat@peer.test'])
+})
+
+test('with /people broken for three days the site stays mutual; its people end after 24 hours', async () => {
+  const t = await mutual()
+  t.site(PEER, LISTED, json({}, 500))
+  for (let hours = 61 / 60; hours < 72; hours += 61 / 60) {
+    t.clock.now = later(hours)
+    expect([hours, t.peers()]).toEqual([hours, [PEER]])
+    await t.reader.readAll()
+    expect([hours, t.peers(), t.people().length]).toEqual([hours, [PEER], hours <= 24 ? 1 : 0])
+  }
+})
+
+test.each(['mutual_at', 'people_at'])('a %s more than an hour ahead does not count', async (column) => {
+  const t = await mutual()
+  const people = (at: string) => {
+    t.raw.prepare(`UPDATE peer_sites SET ${column} = ?`).run(at)
+    return [t.people().length, t.peers().length]
+  }
+  expect(people(later(1))).toEqual([1, 1])
+  expect(people(later(1.01))).toEqual(column === 'mutual_at' ? [0, 0] : [0, 1])
+})
+
+test('a site connected as http and as https is one, by https', async () => {
+  const t = await setup('http://peer.test', PEER, 'http://www.second.test')
+  expect(activePeers(t.raw, PUB).sort()).toEqual(['http://www.second.test', PEER])
+  t.site(PEER, LISTED, json({ people: [cat] }))
+  await t.reader.readAll()
+  expect(t.people()).toEqual(['cat@peer.test'])
+})
+
+test('a site blocked during a reading is not asked any more', async () => {
+  const t = await setup(PEER, 'https://second.test')
+  t.site(PEER, () => {
+    t.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id LIKE '%second%'`).run()
+    return new Response('{}')
+  })
+  await t.reader.readAll()
+  expect(t.asked()).toEqual([`${PEER}/api/v1/peers`])
 })
 
 test('at most 5,000 people of a site', async () => {

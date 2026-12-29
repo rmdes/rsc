@@ -11,6 +11,7 @@ export interface PublicProfile { bio: string; role: string; pronouns: string; pl
 export const UNSEEN = /[\x00-\x1F\x7F-\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
 
 export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } as const
+export const MAX_NAME = 200 // UTF-16 units, as PATCH /me counts them
 export const MAX_LINKS = 10
 const MAX_LINK_CHARS = 2048
 

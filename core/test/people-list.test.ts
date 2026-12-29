@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest'
+import { test, expect, vi, afterEach } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,8 @@ import { makeTestApp } from './approval-helper.ts'
 const T = '2026-12-29T00:00:00.000Z'
 const FIELDS = { bio: '', role: '', pronouns: '', place: '', links: [] as string[] }
 type Raw = InstanceType<typeof Database>
+
+afterEach(() => { vi.useRealTimers() })
 
 function person(raw: Raw, id: string, { anon = 0, approved = true, name = id }: { anon?: 0 | 1 | null; approved?: boolean; name?: string } = {}) {
   raw.prepare(`INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt, isAnonymous) VALUES (?, ?, ?, 1, ?, ?, ?)`).run(`auth-${id}`, id, `${id}@mail.test`, T, T, anon)
@@ -62,13 +64,26 @@ test('at most 5,000 people and 4 MB', async () => {
   expect(JSON.parse(body).people[0].handle).toBe('p0000')
 })
 
+test('GET /people keeps its answer for a minute', async () => {
+  vi.useFakeTimers({ toFake: ['performance'] })
+  const { app, repo } = await makeTestApp()
+  person(repo.raw, 'ann')
+  const names = async () => (await (await app.request('/people')).json()).people.map((p: { handle: string }) => p.handle)
+  expect(await names()).toEqual(['ann'])
+  person(repo.raw, 'bo')
+  vi.advanceTimersByTime(59_000)
+  expect(await names()).toEqual(['ann'])
+  vi.advanceTimersByTime(1_000)
+  expect(await names()).toEqual(['ann', 'bo'])
+})
+
 test('GET /people/:host/:handle: someone on a site connected both ways, while it is', async () => {
   const { app, repo } = await makeTestApp()
   const { raw } = repo
   const cat = { handle: 'cat', displayName: 'Cat', avatar: null, bio: 'hi', link: null, verified: false, place: '' }
   raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('s', 'https://peer.test/users/rss.xml', 'aggregate', 'enabled', 'allowed', 'admin_federation', ?)`).run(T)
   raw.prepare(`INSERT INTO federation_relationships_v2 (source_id, status, created_at, updated_at) VALUES ('s', 'approved', ?, ?)`).run(T, T)
-  const mutualAt = (hoursAgo: number) => raw.prepare(`INSERT OR REPLACE INTO peer_sites (origin, mutual_at, people) VALUES ('https://peer.test', ?, ?)`).run(new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), JSON.stringify([cat]))
+  const mutualAt = (hoursAgo: number) => raw.prepare(`INSERT OR REPLACE INTO peer_sites (origin, mutual_at, people_at, people) VALUES ('https://peer.test', @at, @at, @people)`).run({ at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), people: JSON.stringify([cat]) })
   const status = async (path: string) => (await app.request(path)).status
   mutualAt(1)
   const res = await app.request('/people/PEER.test/Cat')

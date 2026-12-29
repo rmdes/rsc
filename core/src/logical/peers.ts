@@ -12,10 +12,14 @@ export interface PeerPerson extends ListedPerson { origin: string } // 'https://
 
 export const MAX_PEOPLE = 5000
 const MAX_LIST_BYTES = 4_000_000
-const DAY_MS = 86_400_000
+const HOUR_MS = 3_600_000
 
-// A site whose last good answer is older no longer counts.
-export const mutualSince = (now: string): string => new Date(Date.parse(now) - DAY_MS).toISOString()
+// An answer counts for 24 hours. One from more than an hour ahead does not: the clock was
+// wrong, and it would count for too long.
+function counting(now: string): [from: string, to: string] {
+  const t = Date.parse(now)
+  return [new Date(t - 24 * HOUR_MS).toISOString(), new Date(t + HOUR_MS).toISOString()]
+}
 
 // Narrower than approvedInstancePrefixes' activeOnly, which lets quarantined sources and
 // addresses other than a site-wide feed pass.
@@ -25,17 +29,19 @@ export function activePeers(tx: ReadTx, publicUrl: string | null): string[] {
      WHERE f.status = 'approved' AND s.governance = 'allowed' AND s.operation = 'enabled' ORDER BY s.canonical_url`,
   ).pluck().all() as string[]
   const own = publicUrl && pageKey(`${publicUrl}/users/rss.xml`)
-  const origins = urls.flatMap((url) => {
+  const origins = new Map<string, string>() // one a site, by https if it is connected twice
+  for (const url of urls) {
     const key = pageKey(url)
-    if (key === null || key === own) return []
+    if (key === null || key === own) continue
     const { origin } = new URL(url)
-    return key === pageKey(`${origin}/users/rss.xml`) ? [origin] : []
-  })
-  return [...new Set(origins)]
+    if (key !== pageKey(`${origin}/users/rss.xml`)) continue
+    if (!origins.get(key)?.startsWith('https:')) origins.set(key, origin)
+  }
+  return [...origins.values()]
 }
 
 export function mutualPeers(tx: ReadTx, publicUrl: string | null, now: string): string[] {
-  const confirmed = new Set(tx.prepare(`SELECT origin FROM peer_sites WHERE mutual_at >= ?`).pluck().all(mutualSince(now)))
+  const confirmed = new Set(tx.prepare(`SELECT origin FROM peer_sites WHERE mutual_at BETWEEN ? AND ?`).pluck().all(...counting(now)))
   return activePeers(tx, publicUrl).filter((origin) => confirmed.has(origin))
 }
 
@@ -45,13 +51,17 @@ const parsed = new WeakMap<ReadTx, Map<string, { at: string; people: PeerPerson[
 
 export function mutualPeople(tx: ReadTx, publicUrl: string | null, now: string): PeerPerson[] {
   const had = parsed.get(tx)
-  const lists = new Map(mutualPeers(tx, publicUrl, now).map((origin) => {
-    const at = tx.prepare(`SELECT mutual_at FROM peer_sites WHERE origin = ?`).pluck().get(origin) as string
-    const known = had?.get(origin)
-    if (known?.at === at) return [origin, known]
-    const people = JSON.parse(tx.prepare(`SELECT people FROM peer_sites WHERE origin = ?`).pluck().get(origin) as string) as ListedPerson[]
-    return [origin, { at, people: people.map((p) => ({ ...p, origin })) }]
-  }))
+  const lists: typeof had = new Map()
+  for (const origin of mutualPeers(tx, publicUrl, now)) {
+    const at = tx.prepare(`SELECT people_at FROM peer_sites WHERE origin = ? AND people_at BETWEEN ? AND ?`).pluck().get(origin, ...counting(now)) as string | undefined
+    if (at === undefined) continue
+    let list = had?.get(origin)
+    if (list?.at !== at) {
+      const people = JSON.parse(tx.prepare(`SELECT people FROM peer_sites WHERE origin = ?`).pluck().get(origin) as string) as ListedPerson[]
+      list = { at, people: people.map((p) => ({ ...p, origin })) }
+    }
+    lists.set(origin, list)
+  }
   parsed.set(tx, lists)
   return [...lists.values()].flatMap((l) => l.people)
 }

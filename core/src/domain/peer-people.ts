@@ -1,15 +1,18 @@
 import { fetchBounded, raceDeadline, readCappedBody, type FetchCtx } from '../logical/acquisition.ts'
 import type { DatabaseContext } from '../logical/database.ts'
-import { activePeers, MAX_PEOPLE, mutualSince, type ListedPerson } from '../logical/peers.ts'
-import { cardBio, UNSEEN, validateProfile } from './profile.ts'
+import { activePeers, MAX_PEOPLE, type ListedPerson } from '../logical/peers.ts'
+import { cardBio, MAX_NAME, UNSEEN, validateProfile } from './profile.ts'
 import type { LookupFn } from './push-guard.ts'
 import { pageKey } from './same-page.ts'
 import { HANDLE_RE } from './service.ts'
 
 const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'application/json' }
 const DEADLINE_MS = 10_000
-const MAX_NAME = 100
 const UNSEEN_ALL = new RegExp(UNSEEN, 'g')
+// Parsing a long host of other characters takes time that grows with its square and would
+// block the process. RSC sends addresses in this form.
+const SHORT_ASCII = /^[\x21-\x7e]{1,2048}$/
+const parseable = (v: unknown): v is string => typeof v === 'string' && SHORT_ASCII.test(v)
 
 // One person as another site describes them, or null. Their own site saved bio, place and
 // link through validateProfile too, so an honest one passes.
@@ -18,8 +21,10 @@ function checked(raw: unknown): ListedPerson | null {
   const p = raw as Record<string, unknown>
   if (typeof p.handle !== 'string' || !HANDLE_RE.test(p.handle) || typeof p.displayName !== 'string') return null
   const displayName = p.displayName.replace(UNSEEN_ALL, '').trim()
-  if (!displayName || [...displayName].length > MAX_NAME) return null
+  // Something to see besides the two joiners UNSEEN leaves.
+  if (displayName.length > MAX_NAME || !/[^\s\u200C\u200D]/.test(displayName)) return null
   if (p.avatar !== null && !(typeof p.avatar === 'string' && /^[0-9a-f]{16}$/.test(p.avatar))) return null
+  if (p.link !== null && !parseable(p.link)) return null
   const v = validateProfile({ bio: p.bio, role: '', pronouns: '', place: p.place, links: p.link === null ? [] : [p.link] }, null)
   if ('error' in v) return null
   const link = v.ok.links[0] ?? null
@@ -77,20 +82,16 @@ export function createPeerReader({ db, publicUrl, isTombstoned, fetchFn = fetch,
     if (peers === null) return
     const list = peers === 'missing' ? [] : (peers.json as { peers?: unknown } | null)?.peers
     if (!Array.isArray(list)) return
-    if (!list.some((p) => typeof p?.feedUrl === 'string' && pageKey(p.feedUrl) === own)) {
+    if (!list.some((p) => parseable(p?.feedUrl) && pageKey(p.feedUrl) === own)) {
       db.write((tx) => tx.prepare(`DELETE FROM peer_sites WHERE origin = ?`).run(origin))
       return
     }
+    db.write((tx) => tx.prepare(
+      `INSERT INTO peer_sites (origin, mutual_at) VALUES (?, ?) ON CONFLICT (origin) DO UPDATE SET mutual_at = excluded.mutual_at`,
+    ).run(origin, now()))
     const answer = await ask(origin, '/api/v1/people')
     const people = answer === 'missing' ? [] : answer && peopleIn(answer.json) // 404: an RSC from before the list
-    // Without a usable list the row stays as it is, time included: the old list ends after
-    // a day, and only then does the site count as mutual without people.
-    const at = now()
-    db.write((tx) => tx.prepare(
-      `INSERT INTO peer_sites (origin, mutual_at, people) VALUES (?, ?, ?)
-       ON CONFLICT (origin) DO UPDATE SET mutual_at = excluded.mutual_at, people = excluded.people
-       WHERE ? OR mutual_at IS NULL OR mutual_at < ?`,
-    ).run(origin, at, JSON.stringify(people ?? []), people ? 1 : 0, mutualSince(at)))
+    if (people) db.write((tx) => tx.prepare(`UPDATE peer_sites SET people = ?, people_at = ? WHERE origin = ?`).run(JSON.stringify(people), now(), origin))
   }
 
   async function readOnce(): Promise<void> {
@@ -98,6 +99,8 @@ export function createPeerReader({ db, publicUrl, isTombstoned, fetchFn = fetch,
     db.write((tx) => tx.prepare(`DELETE FROM peer_sites WHERE origin NOT IN (SELECT value FROM json_each(?))`).run(JSON.stringify(origins)))
     for (const origin of origins) {
       try {
+        // It may have been blocked or disconnected since.
+        if (!db.read((tx) => activePeers(tx, publicUrl)).includes(origin)) continue
         await read(origin)
       } catch (err) {
         console.error(`people of ${origin} failed:`, err instanceof Error ? err.message : err)
