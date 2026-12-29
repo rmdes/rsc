@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { createPhotoLoader } from '../src/cards/photo.ts'
+import { createPhotoFetcher, createPhotoLoader } from '../src/cards/photo.ts'
 
 const jpeg = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
 const lookupFn = async (host: string) => [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
@@ -87,4 +87,44 @@ test('a redirect to a blocked source is refused without asking it', async () => 
   )
   expect(await load('https://a.test/p')).toBeNull()
   expect(fetchFn.mock.calls.map((c) => String(c[0]))).toEqual(['https://a.test/p'])
+})
+
+// --- a picture someone chose for a profile: every refusal says why ---
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64')
+function fetcher(route: () => Response | Promise<Response>, over = {}) {
+  const fetchFn = vi.fn(async (_u: string | URL | Request, _init?: RequestInit) => route())
+  return { fetchFn, get: createPhotoFetcher({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isTombstoned: (u) => u.includes('blocked.test'), ...over }, { minBytes: 0 }) }
+}
+
+test('the fetcher takes a small picture when there is no least size', async () => {
+  const small = Buffer.concat([png, Buffer.alloc(2048 - png.length)])
+  expect(await fetcher(() => new Response(small)).get('https://a.test/p')).toEqual({ ok: small })
+  const strict = createPhotoFetcher({ fetchFn: (async () => new Response(small)) as unknown as typeof fetch, lookupFn, isTombstoned: () => false }, { minBytes: 5000 })
+  expect(await strict('https://a.test/p')).toEqual({ why: 'that picture is too small' })
+})
+
+test.each<[string, string, () => Response, string]>([
+  ['plain http', 'http://a.test/p', () => new Response(png), 'the address of a picture must start with https://'],
+  ['a redirect to plain http', 'https://a.test/p', () => to('http://a.test/p'), 'the address of a picture must start with https://'],
+  ['a private address', 'https://inside.test/p', () => new Response(png), 'that address cannot be used'],
+  ['a redirect to a private address', 'https://a.test/p', () => to('https://inside.test/p'), 'that address cannot be used'],
+  ['a blocked source, told like a private address', 'https://blocked.test/p', () => new Response(png), 'that address cannot be used'],
+  ['a missing picture', 'https://a.test/p', () => new Response('', { status: 404 }), 'that address answered with error 404'],
+  ['a server error', 'https://a.test/p', () => new Response('', { status: 503 }), 'that address answered with error 503'],
+  ['a page', 'https://a.test/p', () => new Response('<html>'), 'that address does not give a picture RSC can read (JPEG, PNG, WebP or GIF, at most 16 megapixels)'],
+  ['a file over 5 MB', 'https://a.test/p', () => new Response(Buffer.alloc(5 * 1024 * 1024 + 1)), 'that picture is too large: at most 5 MB'],
+  ['a failed connection', 'https://a.test/p', () => { throw new Error('ECONNRESET 10.0.0.5') }, 'that picture could not be reached'],
+  ['a malformed redirect', 'https://a.test/p', () => to('https://['), 'that picture could not be reached'],
+])('the fetcher says why: %s', async (_n, url, route, why) => {
+  expect(await fetcher(route).get(url)).toEqual({ why })
+})
+
+test.each<[string, () => Response | Promise<Response>, object]>([
+  ['answer', () => new Promise<Response>(() => {}), {}],
+  ['answer, when the request ends first', () => new Response(png), { fetchFn: (_u: string, { signal }: RequestInit) => new Promise((_, no) => signal!.addEventListener('abort', () => no(signal!.reason))) }],
+  ['body', () => new Response(new ReadableStream({ start: (c) => c.enqueue(png) })), {}],
+  ['DNS lookup', () => new Response(png), { lookupFn: () => new Promise(() => {}) }],
+])('the fetcher says why: a slow %s', async (_n, route, over) => {
+  expect(await fetcher(route, { deadlineMs: 50, ...over }).get('https://a.test/p')).toEqual({ why: 'that picture took too long to arrive' })
 })
