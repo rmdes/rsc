@@ -1,6 +1,6 @@
 # One site, one post
 
-Status: rev 1, waiting for approval. Replaces the rule "same permalink, same post"
+Status: rev 2 (checked against the code), waiting for approval. Replaces the rule "same permalink, same post"
 (2026-07-22 logical items, §2.5) for posts that arrive by feed.
 
 ## The rule
@@ -30,52 +30,66 @@ the post.
 ## What people see
 
 - A link blog's entry shows as its own post, with its own words. Today it can be missing.
+- That also holds for an entry about a post written here, which today never shows.
 - Someone who follows several Hacker News feeds sees a story once per feed.
 - Nothing changes for posts between RSC sites, or for rss.chat.
 
 ## How
 
-**Joining.** The key an entry is joined by gets the site in it: `permalink:<site>`, next to the
-publisher-scoped keys that exist. `<site>` is the host of the feed's address, without `www.`, if
-its path starts with `/users/` and it answered from that host at every stop. Any other feed has
-no such key, and its entries are joined by nothing but their own feed's id.
+**Joining.** The key an entry is joined by says whose it is: `permalink:<site>` for a `/users/…`
+feed, `permalink:<feed>` for any other. `<site>` is the host of the feed's address without
+`www.`. So a feed that gives an entry a new id still does not show it twice.
 
-**A feed that moves.** If a `/users/…` address starts to answer from another site, its entries
-leave the shared post and stand alone.
+**Feeds that answer from another site.** An address can send on to another site, as RSC does
+for somebody who moved. What is read there does not count as the first site's: a new entry
+stands alone, and an entry of a shared post is not changed by it. That is one condition where
+fetched entries are stored (`commitAcquisition`), before the old text is overwritten.
 
-**Replies from other sites.** A reply names a link. It hangs under the post whose feed is on
-that link's own site, or under our own post. If there is none, it waits as it does today, and
-shows "in reply to" with the link. The plain `permalink` key stays for this, and only entries
-from the link's own site get one. Webmentions look posts up by the same key.
+**Replies from other sites.** A reply names a link. It hangs under our own post, or under the
+post whose feed is on that link's own site. If there is none, it waits as it does today, and
+shows "in reply to" with the link. The plain `permalink` key stays for this. Only an entry from
+the link's own site gets it, and one from a `/users/…` feed takes it over from another (RSC's
+`comments.xml` is on the same site). Webmentions and mentions use the same key.
 
-**Verified authors.** The author feed named in `/users/rss.xml` is joined only if it is on the
-same site. An author named by a planet is no longer verified. No live post depends on that.
+**Our own posts coming back.** An entry in a `/users/…` feed elsewhere that has the address of
+one of our posts is that post coming back, and stays out, as today. In any other feed it is
+somebody's entry about it, and shows.
+
+**Verified authors.** The author feed named in an entry is joined only if the post holds the
+`permalink:<site>` key of that feed's site. An author named by a planet is no longer verified.
+No live post depends on that.
 
 **Removing and mentioning.** An entry can remove only its own post, which now follows by itself.
 Only the site a post links to can mention people here, as today.
 
 ## What goes
 
-- In `projector.ts`: `ownCopySql`, `ownDeliveries`, `SITE_BLOCKED_SQL`, and "own" in the choice of
+- `projector.ts`: `ownCopySql`, `ownDeliveries`, `SITE_BLOCKED_SQL`, and "own" in the choice of
   text, author and name. The choice between a site's own two feeds stays as it was before.
-- In `reconcile.ts`: `placeAsItsSite`, and the part of `removeItems` that reaches other items.
-- In `tombstones.ts`: `LAST_OWN_COPY_SQL`, `holdsLastOwnCopy`, `hasOwnCopy`, `startOver`, and the
-  reason `last_own_copy`.
-- In `verification.ts`: `namedByItsSite`, and passing a check on to another source.
-- In `webmentions/store.ts`: the question whose copy is shown.
+- `reconcile.ts`: `placeAsItsSite`, and the part of `removeItems` that reaches other posts.
+- `tombstones.ts`: `LAST_OWN_COPY_SQL`, `holdsLastOwnCopy`, `hasOwnCopy`, `startOver`.
+- `source-repository.ts`: the reason `last_own_copy`, and asking other feeds again.
+- `verification.ts`: `namedByItsSite`, and passing a check on to another source.
+- `threading.ts`: the site's copy first in `awaitedReference`.
+- `webmentions/store.ts`: the question whose copy is shown (`SPEAKS`).
 
-If one of these turns out to be needed, the design is wrong somewhere: stop and look again,
-rather than keep it.
+`answersItself` stays, for the condition above, and `isOfItsSite` for mentions. If something
+on the list turns out to be needed, the design is wrong somewhere: stop and look again.
 
 ## Existing posts
 
-One migration (32). For each post with entries from more than one site or feed, the entry from
-the link's own site keeps the post, its address and its replies; without one, the entry shown
-today does. The others become posts of their own, at the date they were published, so they do
-not jump to the top. A hidden post is not split: its text would come back.
+Migration 32, inside the transaction that sets the version, so that it happens fully or not
+at all:
 
-The older version of RSC cannot read the new keys. Going back means restoring the backup, so
-this deploy makes one.
+1. Every post that came by feed gets its new key. Plain keys not held by the link's own site
+   go: today a Hacker News entry can hold the address of somebody's page.
+2. In a post with entries of more than one site or feed, the entry from the link's own site
+   keeps the post, its address and its replies; without one, the entry shown today does. The
+   others are taken out and handed to the normal processing again, which makes them posts of
+   their own at the date they were published. They do not jump to the top.
+
+An older version of RSC does not start on the new database, and lowering the version number by
+hand, as RUNNING.md describes, does not undo this. So this deploy makes a backup first.
 
 ## Tests
 
@@ -83,9 +97,13 @@ this deploy makes one.
 - An entry from another site with the same link is a post of its own, in both orders, and
   changes nothing about the first: text, name, date, thread, replies, removal.
 - The tests in `takeover.test.ts` keep their attacks. What they expect becomes "two posts".
+- An entry about a post written here shows; our own post coming back does not.
+- An address that starts to answer from another site changes no shared post.
 - The migration, on a copy of the live database: counts before and after, no reply moved.
 
 ## Accepted
 
-- A blog that is read through two of its own feeds shows a post twice.
+- A blog that is read through two of its own feeds shows a post twice. So does a connected
+  site whose `comments.xml` is followed as well.
 - A reply to a post whose feed is on another host than the post is not put under it.
+- A feed that moved to another site no longer updates the posts it shared before.
