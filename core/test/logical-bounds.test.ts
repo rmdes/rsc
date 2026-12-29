@@ -192,6 +192,7 @@ test('an RSS feed over the cap keeps every whole item before the cut and counts 
   expect(titles).toEqual(titles.map((_, n) => `Episode ${n}`)) // from the newest on, none broken or missing
   expect([run.outcome, run.failure_category]).toEqual(['completed_truncated', null])
   expect([counters.bodyLimitExceeded, counters.itemsTruncated]).toEqual([true, true])
+  expect(counters.candidates).toBe(titles.length) // each item counted once
   expect(count(raw, 'source_validators_v2')).toBe(1) // so the next poll can be a cheap 304
 })
 

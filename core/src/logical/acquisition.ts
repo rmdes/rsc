@@ -705,7 +705,6 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
 
   for (const obs of input.observations) {
     const norm = JSON.parse(obs.normalizedJson) as { keyKind: KeyKind; key: string; contentMarkdown?: string | null }
-    counters.candidates++
     counters.seen++
     // resolve-or-create the delivery (spec §2.2 identity update rides here).
     const existing = findDelivery.get(sourceId, norm.keyKind, norm.key) as { id: string } | undefined

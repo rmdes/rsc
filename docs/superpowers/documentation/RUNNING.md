@@ -341,6 +341,11 @@ package's start script or manifest env mapping; core itself only ever reads
 
 ## Feeds & push
 
+**Very large feeds.** At most 5 MB of a feed is read. A longer one, usually a podcast with
+every episode it ever had, is read up to its last whole item: feeds list the newest first.
+It shows as "completed truncated" in the source's run history. A longer feed that starts
+with its oldest item, or is not RSS or Atom, is refused ("body_limit").
+
 Every local user's posts are published as standard feeds:
 
 - `GET /users/<handle>/feed.xml` — RSS 2.0
