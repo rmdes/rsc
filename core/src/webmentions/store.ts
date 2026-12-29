@@ -60,6 +60,11 @@ export class WebmentionStore {
     return rows.map((r) => ({ ...r, byAdmin: r.byAdmin === 1 }))
   }
 
+  // Arrival and redirects know a page only by its site.
+  blocksSite(ownerId: string, site: string): boolean {
+    return decide({ site, authorUrl: '' }, 'accept', this.rulesFor(ownerId)) === 'drop'
+  }
+
   // The same pair again replaces its job. When too many wait, the oldest retry goes.
   queueRead(input: { postId: string; source: string; now: string }): 'queued' | 'full' {
     const { postId, source, now } = input

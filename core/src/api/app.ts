@@ -9,6 +9,7 @@ import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mou
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
+import { mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
@@ -163,6 +164,7 @@ const rejectOversized = (c: Context) => c.text('payload too large', 413)
 // EXPORTED (rev 5 pin): logical-routes.ts (and V3+) composes the SAME authed-JSON
 // body guard by import instead of redefining it.
 export const jsonWrite = bodyLimit({ maxSize: MAX_JSON_BYTES, onError: rejectOversized })
+export const formLimit = bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized })
 
 // Frozen cross-vertical capability constants (spec §5.6). The journal cursor
 // version is 1 (Task 2's journal.ts encodes version 1); the stream protocol
@@ -237,7 +239,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
 
 // ponytail: deps.bus kept dead in the type to avoid touching every createApp
 // call site; remove when a call site changes anyway.
-export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools }): Hono {
+export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -790,6 +792,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     }
     return c.json({ peers })
   })
+
+  if (deps.webmentions) mountWebmentionRoutes(app, deps.webmentions)
 
   app.post('/hub', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

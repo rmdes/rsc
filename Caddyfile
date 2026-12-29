@@ -28,6 +28,7 @@
 		path /websub/callback/*
 		path /rsscloud/notify /rsscloud/pleaseNotify
 		path /hub
+		path /webmention
 	}
 	handle @core {
 		reverse_proxy core:8787

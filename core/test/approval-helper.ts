@@ -6,12 +6,14 @@ import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createApp } from '../src/api/app.ts'
+import { WebmentionStore } from '../src/webmentions/store.ts'
+import type { WebmentionRouteDeps } from '../src/webmentions/routes.ts'
 import type { Cards } from '../src/cards/cards.ts'
 import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools } = {}) {
+export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
@@ -20,12 +22,14 @@ export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools
   const { sent, mailer } = fakeMailer()
   const adminEmails = new Set(['boss@x.test'])
   const auth = makeAuth(repo, mailer, false, adminEmails)
+  const webmentions: WebmentionRouteDeps = { store: new WebmentionStore(repo.raw), publicUrl: PUB, wake: () => {}, ...over.webmentions }
   const app = createApp({
     service, bus, token: 'secret', auth, users: repo, adminEmails,
     feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, PUB), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
     ...over,
+    webmentions,
   })
   const send = (method: string, path: string, cookie = '', body?: unknown) =>
     app.request(path, {
@@ -35,7 +39,7 @@ export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools
     })
   const me = async (cookie: string) => (await (await send('GET', '/me', cookie)).json()) as { user: { id: string; handle: string; displayName: string }; isWaiting: boolean }
   return {
-    app, repo, bus, db, store, service, auth, sent, mailer, send, me,
+    app, repo, bus, db, store, service, auth, sent, mailer, send, me, webmentions: webmentions.store,
     guest: () => anonSession(app),
     register: (email: string) => registeredSession(app, email, repo),
     admin: () => registeredSession(app, 'boss@x.test', repo),

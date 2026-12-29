@@ -21,6 +21,14 @@ export function decide(sender: { site: string; authorUrl: string }, mode: Mode, 
   return rules.some((r) => r.action === 'allow' && covers(r)) ? 'shown' : 'waiting'
 }
 
+// An address a stranger gave, or null. The fragment names no other page, so it goes.
+export function webUrl(v: unknown): URL | null {
+  if (typeof v !== 'string' || !URL.canParse(v)) return null
+  const u = new URL(v)
+  u.hash = ''
+  return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password && u.href.length <= 2048 ? u : null
+}
+
 // "a.example." is "a.example": the dot must not get anyone past a block.
 const bare = (hostname: string): string => hostname.replace(/\.+$/, '')
 

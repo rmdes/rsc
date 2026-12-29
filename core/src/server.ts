@@ -21,6 +21,10 @@ import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
+import { createPageFetcher } from './domain/fetch-page.ts'
+import { readPageResponse } from './domain/read-page.ts'
+import { WebmentionStore } from './webmentions/store.ts'
+import { createWebmentionWorker } from './webmentions/worker.ts'
 
 const config = loadConfig()
 
@@ -58,9 +62,20 @@ if (config.pushIn && !config.publicUrl) console.log('push-in inactive: no public
 const sources = createSourcePlane(repo, config.publicUrl, logicalStore)
 const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
 const profiles = createProfileTools({ profiles: repo.profiles, isTombstoned: (url) => logicalStore.isTombstoned(url), publicUrl: config.publicUrl })
+const webmentions = new WebmentionStore(repo.raw)
+const webmentionWorker = config.publicUrl
+  ? createWebmentionWorker({
+      store: webmentions,
+      publicUrl: config.publicUrl,
+      // Not the feeds' list of removed sources: webmentions have their own rules.
+      fetchPage: createPageFetcher({ isTombstoned: () => false }),
+      readPageResponse,
+    })
+  : null
 const app = createApp({
   service,
   profiles,
+  webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
   bus,
   token: config.token,
   adminEmails: config.adminEmails,
@@ -116,7 +131,7 @@ bus.onNewPost((e) => { void push.onLocalPost(e) })
 let sweepTimer: NodeJS.Timeout
 async function sweepLoop() {
   try {
-    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore)
+    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore, webmentions)
     if (anonSwept > 0) console.log(`swept ${anonSwept} abandoned anonymous account(s)`)
     if (unverifiedSwept > 0) console.log(`swept ${unverifiedSwept} never-verified account(s)`)
     // This one DELETES source rows and their evidence, so it is never silent.
@@ -137,9 +152,11 @@ sweepTimer = setTimeout(sweepLoop, 3600_000)
 // checks counts per hour, and must have started afresh.
 const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep()), 3660_000)
 
+webmentionWorker?.start()
+
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); void webmentionWorker?.stop(); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))
