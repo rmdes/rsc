@@ -89,3 +89,33 @@ export interface PageMeta {
 	canonical?: string
 	noindex?: true
 }
+
+// A member's own profile (core/src/domain/profile.ts), as the settings page edits it.
+export interface OwnProfile {
+	bio: string
+	role: string
+	pronouns: string
+	place: string
+	links: { url: string; verified: boolean }[]
+	avatar: string | null
+}
+// pictureUrl: left out keeps the present picture, null removes it, '' is refused.
+export interface ProfileInput {
+	bio: string
+	role: string
+	pronouns: string
+	place: string
+	links: string[]
+	pictureUrl?: string | null
+}
+// What an import found; '' and null mean the page did not say.
+export interface ProfileDraft {
+	name: string
+	bio: string
+	role: string
+	pronouns: string
+	place: string
+	links: string[]
+	pictureUrl: string | null
+	picturePreview: string | null // a data: URI core made
+}

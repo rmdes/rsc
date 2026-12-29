@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { OwnerFollowingView, TimelineEntry } from './types.ts'
+import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
@@ -442,7 +442,10 @@ async function call<T>(f: typeof fetch, method: string, path: string, body?: unk
 		method,
 		...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `${method} ${path} failed (${res.status})`))
+	if (!res.ok) {
+		const { field } = ((await res.clone().json().catch(() => null)) ?? {}) as { field?: unknown }
+		throw Object.assign(new Error(await errorMessage(res, `${method} ${path} failed (${res.status})`)), { status: res.status, field })
+	}
 	return (await res.json()) as T
 }
 
@@ -470,3 +473,9 @@ export const deleteWaitingGuests = (f: typeof fetch) => call<{ deleted: number }
 export const getBans = async (f: typeof fetch) => (await call<{ bans: Ban[] }>(f, 'GET', '/admin/bans')).bans
 export const addBan = (f: typeof fetch, kind: string, value: string) => call<BanResult>(f, 'POST', '/admin/bans', { kind, value })
 export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f, 'DELETE', '/admin/bans', { kind, value })
+
+// --- a member's own profile ------------------------------------------------------
+
+export const getOwnProfile = (f: typeof fetch) => call<{ profile: OwnProfile; picture: string | null }>(f, 'GET', '/me/profile')
+export const saveOwnProfile = (f: typeof fetch, input: ProfileInput) => call<{ profile: OwnProfile }>(f, 'PUT', '/me/profile', input)
+export const importProfile = (f: typeof fetch, url: string) => call<{ draft: ProfileDraft; found: 'card' | 'links' }>(f, 'POST', '/me/profile/import', { url })
