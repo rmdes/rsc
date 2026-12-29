@@ -8,7 +8,7 @@ import {
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
 import type { ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
-import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordReconciliationFailure } from './reconcile.ts'
+import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordIncomingMentions, recordReconciliationFailure } from './reconcile.ts'
 import { projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
@@ -239,7 +239,7 @@ const ANON_VIEWER: ProjectionViewer = { localAccountId: null, activeSourceIds: [
 // byte-copy, so the two can never drift apart.
 export const EMPTY_COUNTERS = JSON.stringify({ candidates: 0, seen: 0, observed: 0, unchanged: 0, skipped: 0, omitted: 0, itemsTruncated: false, bodyLimitExceeded: false, notModified: false, retentionFiltered: 0 })
 
-export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerificationInput): void {
+export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerificationInput, publicUrl: string | null = null): void {
   const { claim, outcome, now } = input
   const batchKey = claim.batchKey
 
@@ -270,7 +270,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
       originSourceId = findOrCreateOriginSource(tx, batchKey, check.source_id, now)
       originPublisherId = getOrCreatePublisher(tx, batchKey, 'feed_anchored', now)
     }
-    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, now })
+    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, publicUrl, now })
     tx.prepare(`UPDATE verification_checks_v2 SET state = 'verified', resolved_at = ? WHERE id = ?`).run(now, check.id)
     anyVerified = true
   }
@@ -326,7 +326,7 @@ function findOrCreateOriginSource(tx: WriteTx, url: string, assertingSourceId: s
 // is ordinary-eligible), the delivery identity key + a baseline presentation entry,
 // and a verified_origin publisher claim. Then a system-actor audit + inline hint
 // recompute + the §6 journal effect.
-function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; now: string }): void {
+function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; publicUrl: string | null; now: string }): void {
   const { itemId, sourceId, publisherId, match, commandId, batchKey, now } = a
   const ev = match.evidence
   const keyKind = match.opaqueId ? 'opaque' : 'permalink'
@@ -402,7 +402,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // acquisition-written entry does. `now` is this delivery's arrival either way
   // (the synthetic run above commits at `now`).
   const mat = JSON.parse(Buffer.from(ev.canonicalMaterial).toString('utf8')) as { title: string | null; content: string | null; link: string | null; updated: string | null; inReplyTo: string | null }
-  const norm = JSON.parse(ev.normalizedJson) as { permalink: string | null; enclosures: unknown[] }
+  const norm = JSON.parse(ev.normalizedJson) as { permalink: string | null; enclosures: unknown[]; contentMarkdown?: string | null }
   applyPresentation(tx, { version_id: versionId, delivery_id: deliveryId }, mat, norm, now, now)
 
   // link the delivery to the logical item (the first matching item owns the key).
@@ -426,6 +426,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
+  recordIncomingMentions(tx, { itemId, deliveryId, sourceUrl: batchKey, content: mat.content, normalized: norm, publicUrl: a.publicUrl, now })
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }

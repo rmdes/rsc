@@ -473,7 +473,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
       return db.write((tx) => claimReconciliation(tx, now))
     },
     reconcileClaim(input: ReconcileClaimInput): ReconcileResult {
-      return db.write((tx) => reconcileClaim(tx, input))
+      return db.write((tx) => reconcileClaim(tx, input, publicUrl))
     },
     recordReconciliationFailure(input: RecordJobFailureInput): void {
       db.write((tx) => recordReconciliationFailure(tx, input))
@@ -493,7 +493,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // per-check verified/unverified, verified direct-origin evidence, the audit,
     // hint recompute, journal effect, and publisher aliases all commit atomically.
     resolveVerificationBatch(input: ResolveVerificationInput): void {
-      db.write((tx) => resolveVerificationBatch(tx, input))
+      db.write((tx) => resolveVerificationBatch(tx, input, publicUrl))
     },
 
     // --- orphan-work write seam (Task 7) ----------------------------------

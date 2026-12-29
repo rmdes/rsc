@@ -295,6 +295,7 @@ export function convertToStructuralTombstone(tx: WriteTx, id: string): void {
   tx.prepare(`DELETE FROM publisher_claims_v2 WHERE logical_item_id = ?`).run(id)
   tx.prepare(`DELETE FROM logical_conflicts_v2 WHERE logical_item_id = ?`).run(id)
   tx.prepare(`DELETE FROM verification_checks_v2 WHERE logical_item_id = ?`).run(id)
+  tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(id)
   tx.prepare(`UPDATE logical_items_v2 SET structural_tombstone = 1, selected_delivery_id = NULL, selected_publisher_id = NULL, hidden_at = NULL WHERE id = ?`).run(id)
 }
 

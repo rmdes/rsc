@@ -1,5 +1,6 @@
 import type { ReadTx, WriteTx } from './database.ts'
 import { linkMentions, mentionedAddresses, shortenMentions, type Resolve } from '@rsc/render/src/mentions.ts'
+import { pageKey, parseable } from '../domain/same-page.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { mutualPeople, type PeerPerson } from './peers.ts'
 
@@ -110,4 +111,35 @@ export function findPeople(tx: ReadTx, input: { q: string; postId?: string; auth
       insert: !address || resolve(handle) === address ? `@${handle} ` : `[@${handle}](${address}) `,
     }
   })
+}
+
+const MAX_PEOPLE = 10
+const LINK = /<a [^<>]*?href="([^"]*)"/g
+
+// The first people here whose profile a text links to; `html` is sanitized.
+function mentionedHere(tx: ReadTx, html: string, authorId: string | null, publicUrl: string): string[] {
+  const profiles = `${pageKey(new URL(publicUrl).origin)}/u/`
+  const handles = new Set<string>()
+  // `&` stays escaped: an address that has one is no profile address.
+  for (const [, href] of html.matchAll(LINK)) {
+    const key = parseable(href) ? pageKey(href) : null
+    if (key?.startsWith(profiles)) handles.add(key.slice(profiles.length).toLowerCase())
+  }
+  if (handles.size === 0) return []
+  const ids = new Map(tx.prepare(`SELECT u.handle, u.id ${MEMBERS} AND u.handle IN (SELECT value FROM json_each(?))`).raw().all(JSON.stringify([...handles])) as [string, string][])
+  return [...handles].flatMap((h) => ids.get(h) ?? []).filter((id) => id !== authorId).slice(0, MAX_PEOPLE)
+}
+
+// Brings the rows of an item in line with its text (§4). Who was mentioned before keeps the
+// first time, so nobody is told again because of an edit. Without `mayAdd` it only takes away.
+export function recordMentions(tx: WriteTx, input: { itemId: string; html: string; authorId: string | null; mayAdd: boolean; publicUrl: string | null; now: string }): void {
+  const { itemId, publicUrl } = input
+  if (!publicUrl) return
+  const people = JSON.stringify(mentionedHere(tx, input.html, input.authorId, publicUrl))
+  tx.prepare(`UPDATE mentions SET gone = 1 WHERE logical_item_id = ? AND gone = 0 AND user_id NOT IN (SELECT value FROM json_each(?))`).run(itemId, people)
+  if (!input.mayAdd) return
+  tx.prepare(
+    `INSERT INTO mentions (logical_item_id, user_id, created_at) SELECT ?, value, ? FROM json_each(?) WHERE true
+     ON CONFLICT (user_id, logical_item_id) DO UPDATE SET gone = 0 WHERE gone = 1`,
+  ).run(itemId, input.now, people)
 }

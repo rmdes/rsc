@@ -5,6 +5,9 @@ import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
 import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
+import { recordMentions, safely } from './mentions.ts'
+import { mutualPeers } from './peers.ts'
+import { renderPostHtml } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
 import {
@@ -237,7 +240,7 @@ function replyReference(inReplyTo: string | null, publisherId: string): Normaliz
   return { kind: 'opaque', key: inReplyTo, scope: { kind: 'publisher', id: publisherId }, raw: inReplyTo }
 }
 
-export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput): ReconcileResult {
+export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUrl: string | null = null): ReconcileResult {
   const { claim, now } = input
   // The drain dispatches on kind; only observation claims reach here. Verification
   // claims run the async batched fetch (createVerificationRunner), never this path.
@@ -262,7 +265,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput): Reconci
   }
 
   const material = JSON.parse(v.canonical_material.toString('utf8')) as Material
-  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; inReplyTo: string | null; enclosures: unknown[]; originFeedUrl?: string | null }
+  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; inReplyTo: string | null; enclosures: unknown[]; originFeedUrl?: string | null; contentMarkdown?: string | null }
   // raw_evidence title/sourceName may be inert digest-evidence objects when the
   // claim was over-limit (spec §1.5) — those are never presentable names.
   const raw = JSON.parse(v.raw_evidence_json) as { title: unknown; sourceName: unknown }
@@ -416,11 +419,33 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput): Reconci
     appendJournal(tx, { kind: 'upsert', logicalItemId: targetId, changeMask: 'author' }, now)
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
+  // On every pass, not only when the text changed: the verified copy may have written it.
+  recordIncomingMentions(tx, { itemId: targetId, deliveryId: v.delivery_id, sourceUrl: source.canonical_url, content: material.content, normalized, publicUrl, now })
   return { kind: outcome, logicalItemId: targetId }
 }
 
 function sameHost(a: string, b: string | null): boolean {
   return b !== null && URL.canParse(a) && URL.canParse(b) && new URL(a).host === new URL(b).host
+}
+
+// Who an incoming post mentions (spec 2026-12-29-mentions, §4). The copy that is shown
+// decides, so a relay's shortened one cannot take a mention away; only a site connected both
+// ways adds any, and only by its own posts. A removal counts from any feed of the post's
+// host, as above. Never for a post from here that came back.
+export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; deliveryId: string; sourceUrl: string; content: string | null; normalized: { permalink: string | null; contentMarkdown?: string | null }; publicUrl: string | null; now: string }): void {
+  safely(tx, 'recording mentions', undefined, () => {
+    const { itemId, publicUrl, now } = a
+    const shown = tx.prepare(`SELECT selected_delivery_id FROM logical_items_v2 WHERE id = ? AND origin = 'remote' AND structural_tombstone = 0`).pluck().get(itemId)
+    if (shown === undefined) return
+    const own = sameHost(a.sourceUrl, a.normalized.permalink)
+    const removed = own && isRemovalNotice(a.content)
+    if (shown !== a.deliveryId && !removed) return
+    const mayAdd = own && !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, a.sourceUrl))
+    // Most posts end here, before their text is rendered.
+    if (!mayAdd && !tx.prepare(`SELECT 1 FROM mentions WHERE logical_item_id = ? AND gone = 0 LIMIT 1`).get(itemId)) return
+    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.normalized.contentMarkdown, source: 'remote' })
+    recordMentions(tx, { itemId, html, authorId: null, mayAdd, publicUrl, now })
+  })
 }
 
 function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, now: string): string {

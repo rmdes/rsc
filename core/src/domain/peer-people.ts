@@ -3,16 +3,12 @@ import type { DatabaseContext } from '../logical/database.ts'
 import { activePeers, MAX_PEOPLE, type ListedPerson } from '../logical/peers.ts'
 import { cardBio, MAX_NAME, UNSEEN, validateProfile } from './profile.ts'
 import type { LookupFn } from './push-guard.ts'
-import { pageKey } from './same-page.ts'
+import { pageKey, parseable } from './same-page.ts'
 import { HANDLE_RE } from './service.ts'
 
 const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'application/json' }
 const DEADLINE_MS = 10_000
 const UNSEEN_ALL = new RegExp(UNSEEN, 'g')
-// Parsing a long host of other characters takes time that grows with its square and would
-// block the process. RSC sends addresses in this form.
-const SHORT_ASCII = /^[\x21-\x7e]{1,2048}$/
-const parseable = (v: unknown): v is string => typeof v === 'string' && SHORT_ASCII.test(v)
 
 // One person as another site describes them, or null. Their own site saved bio, place and
 // link through validateProfile too, so an honest one passes.

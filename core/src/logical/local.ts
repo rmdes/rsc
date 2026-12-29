@@ -9,7 +9,8 @@ import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
 // already reaches projector.ts through threading.ts, so this adds no cycle.
 import { parentReplyRef } from './projector.ts'
-import { editableText, linkNames } from './mentions.ts'
+import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
+import { renderPostHtml } from '@rsc/render/src/render.ts'
 
 export { resolveInitialParent }
 
@@ -173,6 +174,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   ).run(id, author.id, randomUUID(), content, url, now, now, inReplyToRef, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
+  safely(tx, 'recording mentions', undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
 
   return buildDto(
@@ -213,6 +215,7 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
+  safely(tx, 'recording mentions', undefined, () => recordMentions(tx, { itemId: postId, html: renderPostHtml({ content, source: 'local' }), authorId, mayAdd: true, publicUrl, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: postId, changeMask: 'presentation' }, now)
 
   return dto(now)
@@ -264,6 +267,7 @@ function terminallyDelete(tx: WriteTx, postId: string, actor: RemovalActor, now:
   tx.prepare(`DELETE FROM logical_local_origins_v2 WHERE post_id = ?`).run(postId)
   tx.prepare(`DELETE FROM post_revisions WHERE post_id = ?`).run(postId)
   tx.prepare(`DELETE FROM posts WHERE id = ?`).run(postId)
+  tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(postId)
   tx.prepare(
     `INSERT OR IGNORE INTO logical_deleted_local_v2 (logical_item_id, canonical_permalink, deleted_at, author_id, notice) VALUES (?, ?, ?, ?, ?)`,
   ).run(postId, permalink, now, cur.author_id, cur.local_only ? null : removalNotice(actor))
