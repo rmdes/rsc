@@ -28,25 +28,25 @@ function parseLink(raw: string, own: string | null): { ok: string } | { error: s
 }
 
 // A whole profile, or the reason to refuse it. A missing field is refused, not emptied.
-export function validateProfile(body: Record<string, unknown>, ownHost: string | null): { ok: ProfileFields } | { error: string } {
+export function validateProfile(body: Record<string, unknown>, ownHost: string | null): { ok: ProfileFields } | { error: string; field: keyof ProfileFields } {
   const out: ProfileFields = { bio: '', role: '', pronouns: '', place: '', links: [] }
   for (const field of ['bio', 'role', 'pronouns', 'place'] as const) {
     const raw = body[field]
-    if (typeof raw !== 'string') return { error: `${field} invalid` }
+    if (typeof raw !== 'string') return { error: `${field} invalid`, field }
     const v = (field === 'bio' ? raw.replaceAll('\r\n', '\n') : raw).trim()
-    if (UNSEEN.test(field === 'bio' ? v.replaceAll('\n', '') : v)) return { error: `${field} has invalid characters` }
-    if ([...v].length > PROFILE_LIMITS[field]) return { error: `${field} too long` }
+    if (UNSEEN.test(field === 'bio' ? v.replaceAll('\n', '') : v)) return { error: `${field} has invalid characters`, field }
+    if ([...v].length > PROFILE_LIMITS[field]) return { error: `${field} too long`, field }
     out[field] = v
   }
-  if (!Array.isArray(body.links)) return { error: 'links invalid' }
+  if (!Array.isArray(body.links)) return { error: 'links invalid', field: 'links' }
   const own = ownHost && URL.canParse(`http://${ownHost}`) ? siteName(new URL(`http://${ownHost}`)) : null
   for (const raw of body.links as unknown[]) {
-    if (typeof raw !== 'string') return { error: 'links invalid' }
+    if (typeof raw !== 'string') return { error: 'links invalid', field: 'links' }
     if (raw.trim() === '') continue // an unused row of the form
     const link = parseLink(raw, own)
-    if ('error' in link) return link
+    if ('error' in link) return { ...link, field: 'links' }
     if (out.links.includes(link.ok)) continue
-    if (out.links.length === MAX_LINKS) return { error: `at most ${MAX_LINKS} links` }
+    if (out.links.length === MAX_LINKS) return { error: `at most ${MAX_LINKS} links`, field: 'links' }
     out.links.push(link.ok)
   }
   return { ok: out }

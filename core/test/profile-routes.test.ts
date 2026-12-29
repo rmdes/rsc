@@ -165,11 +165,14 @@ test('one save or import at a time for one person; others are not held up', asyn
   const first = t.put(t.ann, { ...FULL, pictureUrl: PIC })
   await vi.waitFor(() => expect(t.fetchPicture).toHaveBeenCalled())
   expect((await t.put(t.ann, { ...EMPTY, pictureUrl: PIC })).status).toBe(429)
-  expect((await t.imp(t.ann)).status).toBe(429)
+  // refused without having fetched anything, so none of these costs a slot
+  for (let i = 0; i < 30; i++) expect((await t.put(t.ann, FULL)).status).toBe(429)
+  for (let i = 0; i < 10; i++) expect((await t.imp(t.ann)).status).toBe(429)
   expect((await t.put(await t.register('bob@x.test'), FULL)).status).toBe(200)
   finish({ ok: photo })
   expect((await first).status).toBe(200)
   expect((await t.put(t.ann, FULL)).status).toBe(200)
+  expect((await t.imp(t.ann)).body.error).toMatch(/^No h-card/)
   expect(t.fetchPicture).toHaveBeenCalledTimes(1)
 })
 

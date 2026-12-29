@@ -26,7 +26,7 @@ export function createProfileTools({ profiles, isTombstoned, publicUrl }: {
   publicUrl: string | null
 }): ProfileTools {
   const fetchPage = createPageFetcher({ isTombstoned })
-  return { fetchPage, fetchPicture: createPhotoFetcher({ isTombstoned }, { minBytes: 0 }), checker: createLinkChecker({ profiles, fetchPage, readPageProfile, publicUrl }) }
+  return { fetchPage, fetchPicture: createPhotoFetcher({ isTombstoned }, { minBytes: 0, maxOpen: 3 }), checker: createLinkChecker({ profiles, fetchPage, readPageProfile, publicUrl }) }
 }
 
 export function publicProfile(service: Service, userId: string): PublicProfile {
@@ -97,7 +97,8 @@ export function mountProfileRoutes(app: Hono, { service, authed, tools, publicUr
   const imports = fixedWindow(HOUR_MS, 10)
   const allImports = fixedWindow(HOUR_MS, 60)
 
-  // A picture of up to 5 MB stays in memory while it waits for its turn to be drawn.
+  // One person cannot take every place for pictures (the overall limit on memory is
+  // createPhotoFetcher's maxOpen). Before `limited`: what is refused here fetched nothing.
   const busy = new Set<string>()
   const oneAtATime: MiddlewareHandler = async (c, next) => {
     const { id } = c.get('coreUser')
@@ -127,14 +128,11 @@ export function mountProfileRoutes(app: Hono, { service, authed, tools, publicUr
     return c.json({ profile: publicProfile(service, id), picture: service.profiles.pictureUri(id) })
   })
 
-  app.put('/me/profile', authed, registeredOnly(), limited('too many saves; try again in an hour', (id) => saves.take(id)), oneAtATime, jsonWrite, async (c) => {
+  app.put('/me/profile', authed, registeredOnly(), oneAtATime, limited('too many saves; try again in an hour', (id) => saves.take(id)), jsonWrite, async (c) => {
     const body = await readBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const fields = validateProfile(body, ownHost)
-    if ('error' in fields) {
-      const field = (['bio', 'role', 'pronouns', 'place'] as const).find((f) => fields.error.startsWith(`${f} `)) ?? 'links'
-      return c.json({ error: fields.error, field }, 400)
-    }
+    if ('error' in fields) return c.json(fields, 400)
     let picture: Buffer | null | undefined = body.pictureUrl === null ? null : undefined
     if (body.pictureUrl !== undefined && body.pictureUrl !== null) {
       const url = typedAddress(body.pictureUrl)
@@ -152,7 +150,7 @@ export function mountProfileRoutes(app: Hono, { service, authed, tools, publicUr
   })
 
   // A person's own slot goes first, so that someone out of slots uses none of everyone's.
-  app.post('/me/profile/import', authed, registeredOnly(), limited('too many imports; try again in an hour', (id) => imports.take(id) && allImports.take()), oneAtATime, jsonWrite, async (c) => {
+  app.post('/me/profile/import', authed, registeredOnly(), oneAtATime, limited('too many imports; try again in an hour', (id) => imports.take(id) && allImports.take()), jsonWrite, async (c) => {
     const body = await readBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const url = typedAddress(body.url)

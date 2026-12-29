@@ -1,5 +1,6 @@
 import { fetchBounded, readCappedBytes, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
 import { NO_ANSWER, type LookupFn } from '../domain/push-guard.ts'
+import { MAX_ACTIVE } from './cards.ts'
 import { isReadable } from './draw.ts'
 
 // The address comes from someone else's post or profile, so it goes through the same
@@ -9,6 +10,8 @@ const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accep
 // ponytail: file size stands in for picture size, to skip icons and spacers. Read the
 // real dimensions if good small pictures get dropped.
 const CARD_MIN_BYTES = 5 * 1024
+
+const BUSY = 'RSC is busy with other pictures. Try again in a moment.'
 
 // `why` is for the person who typed the address.
 export type PhotoAnswer = { ok: Buffer } | { why: string }
@@ -20,9 +23,10 @@ interface PhotoDeps {
   deadlineMs?: number
 }
 
+// maxOpen: how many pictures may be in memory at once, for everyone together.
 export function createPhotoFetcher(
   { fetchFn = fetch, lookupFn, isTombstoned, deadlineMs = 5000 }: PhotoDeps,
-  { minBytes }: { minBytes: number },
+  { minBytes, maxOpen }: { minBytes: number; maxOpen: number },
 ): (url: string) => Promise<PhotoAnswer> {
   async function load(url: string): Promise<PhotoAnswer> {
     // Aborted on every way out, so a refused or unread response does not keep its
@@ -47,13 +51,21 @@ export function createPhotoFetcher(
       done.abort()
     }
   }
-  // The signal stops the request; the race also covers a DNS lookup, which has no signal.
-  return (url) => raceDeadline(load(url), deadlineMs).catch(() => ({ why: NO_ANSWER }))
+  let open = 0
+  return async (url) => {
+    if (open >= maxOpen) return { why: BUSY }
+    open++
+    // The place comes back when the work ends, not at the deadline: nothing stops a
+    // picture that waits for its turn to be decoded, and it stays in memory until then.
+    const work = load(url).finally(() => { open-- })
+    // The signal stops the request; the race also covers a DNS lookup, which has no signal.
+    return raceDeadline(work, deadlineMs).catch(() => ({ why: NO_ANSWER }))
+  }
 }
 
 // For link preview cards: every failure is null, and the card is drawn without the photo.
 export function createPhotoLoader(deps: PhotoDeps): (url: string) => Promise<Buffer | null> {
-  const get = createPhotoFetcher(deps, { minBytes: CARD_MIN_BYTES })
+  const get = createPhotoFetcher(deps, { minBytes: CARD_MIN_BYTES, maxOpen: MAX_ACTIVE })
   return async (url) => {
     const answer = await get(url)
     return 'ok' in answer ? answer.ok : null

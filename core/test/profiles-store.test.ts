@@ -198,7 +198,7 @@ test('migration 29 leaves the people and posts of a version 28 database as they 
 // --- validateProfile ---------------------------------------------------------
 
 const check = (over: Record<string, unknown>, own: string | null = 'rsc.test') => validateProfile({ ...fields(), ...over }, own)
-const refused = (over: Record<string, unknown>, own?: string | null) => expect(check(over, own), JSON.stringify(over).slice(0, 80)).toHaveProperty('error')
+const refused = (over: Record<string, unknown>, own?: string | null) => expect(check(over, own), JSON.stringify(over).slice(0, 80)).toEqual({ error: expect.any(String), field: Object.keys(over)[0] })
 const links = (...l: string[]) => (check({ links: l }) as { ok: ProfileFields }).ok?.links
 
 test('validateProfile trims, and counts characters, not UTF-16 units', () => {
