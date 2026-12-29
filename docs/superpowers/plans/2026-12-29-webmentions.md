@@ -31,16 +31,16 @@ What to reuse from it, not rebuild:
 
 ## Global Constraints
 
-- Webmention moderation never reads or writes feed governance or email bans. One exception: an item with `hidden_at` hides its webmention copy.
+- Webmention moderation never reads or writes feed governance or email bans. One exception: a feed copy from the page's own site, or a verified one, keeps the webmention away while it is visible (its source allowed) or has `hidden_at`.
 - Nothing received enters a timeline, feed, firehose, journal or reply count.
 - A member's id always comes from the session. Every member query filters on `posts.author_id`.
 - Off without `RSC_PUBLIC_URL`. The endpoint is `<publicUrl>/webmention`, a post is `<publicUrl>/post/<id>`.
 - Addresses: `http(s)`, no credentials, at most 2,048 characters. Author name 100, content 20,000 characters.
-- Arrival per client (an IPv4 address or an IPv6 /64) and hour: 120, and 60 for one site; 600 for an IPv6 /48; 600 for one site over all clients. No source on an IP address. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days; what a feed also brought does not count.
+- Arrival per client (an IPv4 address or an IPv6 /64) and hour: 120, and 60 for one site; 600 for an IPv6 /48, and 120 for one site; 600 for one site over all clients. A site's share is used only by targets that are posts here. No source on an IP address. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days; what a feed also brought does not count.
 - 1,000 rules per owner, hosts of at most 253 characters, 300 actions and rule changes per member and hour.
 - Sending per hour: 100 per member, 60 per host, 600 in total. 20 addresses per post, the page answered included; 100 remembered.
 - Retries after 15 minutes, 1, 4, 12 and 24 hours; then given up. Fetch: 10 seconds, at most four at a time.
-- For counting, a host is its last two labels (`countingHost`). Every host goes through `siteOf` first (lower case, no trailing dot): sites, author keys, typed sites, and the check for our own host.
+- For counting, a host is its last two labels (`countingHost`). Every host goes through `siteOf` first (lower case, no trailing dot, no `www.`): sites, author keys, typed sites, and the check for our own host.
 - A job is finished or retried only if its `next_attempt_at` is still the claimed one; every re-queue changes it. Otherwise news that arrives while the job runs is lost.
 - `mf2` and parse5 on strangers' pages only in the page thread: **no module that the main thread loads may import `webmentions/read.ts` or `domain/hcard.ts`** other than for types (the reason `same-page.ts` is a file of its own). `{@html}` only in `PostBody.svelte`. Preview tags only in `MetaTags.svelte`. No raw hex in components.
 - `core/src` runs by type stripping: no parameter properties, imports end in `.ts`.

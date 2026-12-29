@@ -111,8 +111,10 @@ Load-bearing invariants — don't break these without understanding why:
   is sent to: the receiver looks for exactly the one it was sent.
 - **Webmention moderation is separate from feed governance and from bans**
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
-  exception: an item with `hidden_at` does not come back as a webmention. Nothing received by
-  webmention enters a timeline, a feed, the firehose or a reply count.
+  exception: a post that came by feed from the page's own site keeps its webmention away while
+  it is visible, its source allowed, or while it has `hidden_at` (`SEEN_BY_FEED` in `store.ts`);
+  another site's copy never does. Nothing received by webmention enters a timeline, a feed, the
+  firehose or a reply count.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
   following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`). Everything else reaches

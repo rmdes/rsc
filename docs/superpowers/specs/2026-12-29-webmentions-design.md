@@ -72,8 +72,11 @@ that its removal arrives. The answer is the same, or it would tell anyone which 
 
 Limits, 429 beyond them: per client address 120 an hour, and 60 an hour for one site. An IPv6
 client is its /64, since one connection has that many addresses; one /48 gets 600 an hour in
-total. All clients together get 600 an hour for one site. Ten clients can use that up and so
-keep a site's webmentions out for the hour; it is set high for that reason. Hosts are at most 253 characters. At most 1,000 pages wait to be
+total and 120 for one site. All clients together get 600 an hour for one site. Ten clients, or
+five networks, can use that up and so keep a site's webmentions out for the hour; it is set high for that reason. A shared
+ending (`co.uk`) is one site here. Every request counts for its client and network, but for a
+site only if its target is a post of a visible member, whether or not that member takes
+responses: otherwise the 429 would tell. Hosts are at most 253 characters. At most 1,000 pages wait to be
 read, 50 of them from one site; when full, the oldest retry makes room, otherwise 503.
 
 ### Reading the page
@@ -180,8 +183,14 @@ as for members' replies: shown replies, oldest first, at most 200; and for the o
   below the post it is about or above it, or of any item that an admin hid or its own site
   removed. `http` or `https` and `www.` make no difference here. Left out of the post
   page, the lists, the number waiting, the places for waiting ones and what an approval reaches.
+  A copy counts only if it speaks for the page: one of its deliveries comes from a source on the
+  page's own site, which also answered from there, or is the verified one (`verified_origin`),
+  and for a visible item that source must be allowed. Otherwise a member could follow a feed of
+  their own that names Jane's page, and her response would vanish. The price: a planet's copy of
+  her reply stands beside the response.
   This is asked at each reading: either copy may come first, and when the feed's goes, the
-  response is back. Otherwise a hidden post would come back as a
+  response is back, in the state it had: one that waited still waits, also if its sender has been
+  allowed since. Otherwise a hidden post would come back as a
   webmention. This is the one place where feed moderation is read. After a feed is purged RSC
   no longer knows its posts; such a response then waits or shows like any other. A block hides responses, not what came by
   feed.

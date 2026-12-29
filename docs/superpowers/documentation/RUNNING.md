@@ -338,8 +338,10 @@ page of the post it answers.
   sender from then on. **Hide** hides one response; it stays hidden when the page is sent
   again. **Block** hides every response from a person or a site and drops what they send later.
   It does not touch what comes by feed: if you follow that site, its posts stay.
-- An answer that also came by feed is shown once, as the feed's post. It does not wait and is in
-  no list, for as long as the feed's post is there.
+- An answer that also came by feed, from the site it is on, is shown once, as the feed's post. It
+  does not wait and is in no list, for as long as the feed's post is there. When that goes, the
+  response is back; one that was not shown before waits, even if you have allowed its sender since.
+  A copy in another site's feed, such as a planet, does not count: both are there.
 - A changed page changes the response. If its sender is no longer allowed, it waits again. When
   the page is gone or no longer links to the post, the response goes too.
 - *New responses* has three choices: accept (new senders wait), hold everything, or off. What
@@ -361,19 +363,19 @@ page of the post it answers.
   announced to it.
 - These rules are separate from feeds, bans and approval of members. Blocking a feed does not
   block webmentions from that site, or the reverse. One exception: a post you hid does not
-  come back as a webmention.
+  come back as a webmention, if it came by feed from its own site.
 - Turning the switch off pauses sending as well. What is due goes out when it is on again.
 - The page also shows the last 50 decisions of admins and the sites whose webmention address refused or did not answer.
 - **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
   `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
   on `X-Forwarded-For`, or all senders share one limit.
 - Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 60 of
-  them about one site; 600 from one IPv6 /48; 600 about one site from everybody together. 1,000
+  them about one site; 600 from one IPv6 /48, 120 of them about one site; 600 about one site from everybody together. 1,000
   pages wait to be read, 50 from one site. At most 10 responses from one site and 200 in all wait
   for a member, for 30 days. A page on an IP address instead of a name is refused.
 - A site is counted by the last two labels of its name, so everybody under a shared ending such
-  as `github.io` shares one allowance of 10 waiting responses. Decide about those that wait, and
-  others can come in.
+  as `github.io` or `co.uk` shares the hourly limit, the 50 pages that wait to be read and the 10
+  waiting responses. Decide about those that wait, and others can come in.
 - `www.example.com` and `example.com` are one site, in rules and in limits.
 - One owner, a member or the admin, can have 1,000 rules. A member can make 300 decisions an hour.
 - A blocked site is told "accepted" like any other, and so is everybody who writes to a member
