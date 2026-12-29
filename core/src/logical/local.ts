@@ -174,7 +174,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   ).run(id, author.id, randomUUID(), content, url, now, now, inReplyToRef, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
-  safely(tx, 'recording mentions', undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
+  safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
 
   return buildDto(
@@ -215,7 +215,7 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
-  safely(tx, 'recording mentions', undefined, () => recordMentions(tx, { itemId: postId, html: renderPostHtml({ content, source: 'local' }), authorId, mayAdd: true, publicUrl, now }))
+  safely(tx, `recording mentions of ${postId}`, undefined, () => recordMentions(tx, { itemId: postId, html: renderPostHtml({ content, source: 'local' }), authorId, mayAdd: true, publicUrl, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: postId, changeMask: 'presentation' }, now)
 
   return dto(now)

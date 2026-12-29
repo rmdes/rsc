@@ -7,7 +7,7 @@ import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
-import { renderPostHtml } from '@rsc/render/src/render.ts'
+import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
 import {
@@ -265,7 +265,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   }
 
   const material = JSON.parse(v.canonical_material.toString('utf8')) as Material
-  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; inReplyTo: string | null; enclosures: unknown[]; originFeedUrl?: string | null; contentMarkdown?: string | null }
+  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; inReplyTo: string | null; enclosures: unknown[]; originFeedUrl?: string | null }
   // raw_evidence title/sourceName may be inert digest-evidence objects when the
   // claim was over-limit (spec §1.5) — those are never presentable names.
   const raw = JSON.parse(v.raw_evidence_json) as { title: unknown; sourceName: unknown }
@@ -420,7 +420,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
   // On every pass, not only when the text changed: the verified copy may have written it.
-  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, normalized, publicUrl, now })
+  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, publicUrl, now })
   return { kind: outcome, logicalItemId: targetId }
 }
 
@@ -443,17 +443,20 @@ function fromItsSite(tx: WriteTx, itemId: string, sourceUrl: string, copyPermali
 
 // Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
 // author's site, whichever copy is shown: display may prefer another site's copy, say an
-// excerpt, which must neither add one nor take one away.
-export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; normalized: { permalink: string | null; contentMarkdown?: string | null }; publicUrl: string | null; now: string }): void {
-  safely(tx, 'recording mentions', undefined, () => {
-    const { itemId, sourceUrl, publicUrl, now } = a
-    if (!fromItsSite(tx, itemId, sourceUrl, a.normalized.permalink)) return
+// excerpt, which must neither add one nor take one away. Without a permalink key nobody
+// knows whose post an item is, and another item may hold the same post.
+export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; publicUrl: string | null; now: string }): void {
+  const { itemId, sourceUrl, publicUrl, now } = a
+  safely(tx, `recording mentions of ${itemId}`, undefined, () => {
+    if (!fromItsSite(tx, itemId, sourceUrl, null)) return
     const removed = isRemovalNotice(a.content)
     const mayAdd = !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
       && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
-    // Most posts end here, before their text is rendered.
+    // Most posts end here, before their text is read.
     if (!mayAdd && !tx.prepare(`SELECT 1 FROM mentions WHERE logical_item_id = ? AND gone = 0 LIMIT 1`).get(itemId)) return
-    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.normalized.contentMarkdown, source: 'remote' })
+    // Never the markdown: a feed can be made of texts that take seconds each to render, and
+    // nothing else runs meanwhile. RSC sends the HTML along.
+    const html = removed ? '' : sanitize(a.content ?? '')
     recordMentions(tx, { itemId, html, authorId: null, mayAdd, publicUrl, now })
   })
 }

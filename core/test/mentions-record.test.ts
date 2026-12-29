@@ -114,6 +114,7 @@ test('a failure while recording keeps the post, here too', async () => {
   const { id } = await write(t, 'hi @paul')
   expect((await t.repo.getPost(id))!.content).toBe(`hi ${to('paul')}`)
   expect(log).toHaveBeenCalledTimes(1)
+  expect(log.mock.calls[0][0]).toContain(id)
 })
 
 test('deleting the post, its author or the person mentioned leaves no rows', async () => {
@@ -245,6 +246,25 @@ test('the verified copy before the ordinary job', async () => {
   expect(rows(b)).toEqual([{ id: 'mira', gone: 0 }, { id: 'paul', gone: 1 }])
 })
 
+test('a mention found by verification has the time after the fetch, the evidence the time before', async () => {
+  const { a, b } = await connected()
+  const { id } = await write(a, 'hi')
+  await poll(b, a, FIREHOSE)
+  await edit(a, id, `hi ${to('paul')}`)
+  const before = new Date(Date.now() + 1000).toISOString()
+  const after = new Date(Date.now() + 9000).toISOString()
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(before) })
+  try {
+    const { runVerificationBatch } = createVerificationRunner({
+      db: b.db, store: b.store, lookupFn,
+      fetchFn: (async (url: string | URL) => { const feed = await text(a, new URL(url).pathname); vi.setSystemTime(new Date(after)); return new Response(feed) }) as unknown as typeof fetch,
+    })
+    await drainReconciliationAsync({ store: b.store, now: clock, runVerificationBatch: ({ claim, now }) => runVerificationBatch(claim, now) })
+  } finally { vi.useRealTimers() }
+  expect(times(b)).toEqual([{ user_id: 'paul', created_at: after }])
+  expect(b.repo.raw.prepare(`SELECT resolved_at FROM verification_checks_v2`).pluck().all()).toEqual([before])
+})
+
 test('nothing from a site connected one way, a quarantined one or a blog', async () => {
   const oneWay = await connected({ mutual: false })
   await write(oneWay.a, `hi ${to('paul')}`)
@@ -371,11 +391,37 @@ test('a failure while recording keeps the item and finishes the job', async () =
   expect(shownFrom(b)).toHaveLength(1)
   expect(b.repo.raw.prepare(`SELECT DISTINCT status FROM reconciliation_jobs_v2`).pluck().all()).toEqual(['reconciled'])
   expect(log).toHaveBeenCalledTimes(2)
+  expect(log.mock.calls[0][0]).toContain(b.repo.raw.prepare(`SELECT id FROM logical_items_v2`).pluck().get())
   expect(rows(b)).toEqual([])
   // The next pass makes up for it, though the text is the same.
   b.repo.raw.exec(`DROP TRIGGER broken; UPDATE reconciliation_jobs_v2 SET status = 'pending' WHERE kind = 'observation'`)
   drain(b)
   expect(mentioned(b)).toEqual(['paul'])
+})
+
+const feedOf = (items: string) => `<rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>T</title>${items}</channel></rss>`
+
+test('markdown made to be slow holds up nothing; the HTML is what is read', async () => {
+  const { a, b } = await connected()
+  const slow = (i: number) => `${i} ${'*a '.repeat(2450)}${'b* '.repeat(2450)}`
+  const feed = feedOf(Array.from({ length: 20 }, (_, i) =>
+    `<item><link>https://a.test/post/${i}</link><description>&lt;a href="${HERE}/u/${i ? 'mira' : 'paul'}"&gt;x&lt;/a&gt;</description><source:markdown>${slow(i)}</source:markdown></item>`).join(''))
+  const from = performance.now()
+  await poll(b, a, FIREHOSE, { change: () => feed })
+  expect(performance.now() - from).toBeLessThan(5000)
+  expect(rows(b)).toHaveLength(20)
+}, 120_000)
+
+test('two feeds of a site, one of which gave no address at first: one mention', async () => {
+  const { a, b } = await connected()
+  const item = (guid: string, link: string) => feedOf(`<item><guid isPermaLink="false">${guid}</guid>${link}<description>&lt;a href="${HERE}/u/paul"&gt;x&lt;/a&gt; ${link && 'edited'}</description></item>`)
+  const link = '<link>https://a.test/post/1</link>'
+  await poll(b, a, '/other/users/rss.xml', { change: () => item('g1', '') })
+  expect(rows(b)).toEqual([]) // no address, so nobody knows whose post it is
+  await poll(b, a, '/other/users/rss.xml', { change: () => item('g1', link) })
+  await poll(b, a, FIREHOSE, { change: () => item('g2', link) })
+  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2`).pluck().get()).toBe(2)
+  expect(rows(b)).toEqual([{ id: 'paul', gone: 0 }])
 })
 
 test('purging the source leaves no rows, also where an answer keeps the place of the post', async () => {

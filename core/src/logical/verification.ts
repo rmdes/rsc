@@ -402,7 +402,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // acquisition-written entry does. `now` is this delivery's arrival either way
   // (the synthetic run above commits at `now`).
   const mat = JSON.parse(Buffer.from(ev.canonicalMaterial).toString('utf8')) as { title: string | null; content: string | null; link: string | null; updated: string | null; inReplyTo: string | null }
-  const norm = JSON.parse(ev.normalizedJson) as { permalink: string | null; enclosures: unknown[]; contentMarkdown?: string | null }
+  const norm = JSON.parse(ev.normalizedJson) as { permalink: string | null; enclosures: unknown[] }
   applyPresentation(tx, { version_id: versionId, delivery_id: deliveryId }, mat, norm, now, now)
 
   // link the delivery to the logical item (the first matching item owns the key).
@@ -426,7 +426,10 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
-  recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, normalized: norm, publicUrl: a.publicUrl, now })
+  // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
+  // its mentions, until the feed is read again. Accepted.
+  // Not `now`: that was before the request, and the member may have looked since.
+  recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, publicUrl: a.publicUrl, now: new Date().toISOString() })
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }
