@@ -3,10 +3,12 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { authorKey, countingHost, decide, siteOf, type Kind, type Mode, type Rule } from './rules.ts'
+import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, type Rule } from './rules.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
+import type { WriteTx } from '../logical/database.ts'
+import { projectItem } from '../logical/projector.ts'
 import { normalizePermalink } from '../logical/roots.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
@@ -32,6 +34,25 @@ const MAX_WAITING_PER_SITE = 10
 const MAX_REPLIES = 200
 const MAX_SENDERS = 20
 const KEEP_WAITING_MS = 30 * 24 * HOUR
+const EXPAND_AFTER = 30_000
+const MAX_TOLD = 100
+
+// Due at that time, from the first attempt on. The job may be running, so its next_attempt_at,
+// its claim, always changes, even within the same millisecond.
+function queue(tx: WriteTx, kind: 'expand' | 'send', postId: string, url: string, at: number): void {
+  const [due, orElse] = [at, at + 1].map((ms) => new Date(ms).toISOString())
+  tx.prepare(
+    `INSERT INTO webmention_jobs (kind, post_id, url, next_attempt_at) VALUES (@kind, @postId, @url, @due)
+     ON CONFLICT (kind, post_id, url) DO UPDATE SET state = 'pending', attempts = 0, error = NULL,
+       next_attempt_at = CASE next_attempt_at WHEN @due THEN @orElse ELSE @due END`,
+  ).run({ kind, postId, url, due, orElse })
+}
+
+// In the write that creates, changes or deletes the post. Again moves it back, so quick
+// edits go out once.
+export function queueExpand(tx: WriteTx, postId: string, now: string): void {
+  queue(tx, 'expand', postId, '', Date.parse(now) + EXPAND_AFTER)
+}
 
 // What a rule is about, for the audit.
 const subject = (r: NewRule): string =>
@@ -131,13 +152,17 @@ export class WebmentionStore {
     }).immediate()
   }
 
-  // except: the jobs being worked on now.
-  dueJobs(now: string, limit: number, except: ReadonlySet<number>): Job[] {
-    return this.raw.prepare(
+  // except: the jobs being worked on now. One query for each kind, so that each walks the
+  // index from its first due job, however many others wait or are put off.
+  dueJobs(now: string, limit: number, except: ReadonlySet<number>, kinds: Job['kind'][] = ['read', 'expand', 'send']): Job[] {
+    const due = this.raw.prepare(
       `SELECT id, kind, post_id AS postId, url, attempts, next_attempt_at AS claim FROM webmention_jobs
-       WHERE state = 'pending' AND next_attempt_at <= ? AND id NOT IN (SELECT value FROM json_each(?))
+       WHERE state = 'pending' AND kind = ? AND next_attempt_at <= ? AND id NOT IN (SELECT value FROM json_each(?))
        ORDER BY next_attempt_at, id LIMIT ?`,
-    ).all(now, JSON.stringify([...except]), limit) as Job[]
+    )
+    const jobs: Job[] = []
+    for (const kind of kinds) jobs.push(...due.all(kind, now, JSON.stringify([...except]), limit - jobs.length) as Job[])
+    return jobs
   }
 
   // A sent notice stays: it is the list of those told.
@@ -153,14 +178,52 @@ export class WebmentionStore {
         .run(new Date(Date.parse(now) + wait).toISOString(), error, job.id, job.claim)
       return true
     }
+    return !this.failJob(job, error)
+  }
+
+  // A read or expand job is deleted. False: re-queued meanwhile, nothing was given up.
+  failJob(job: Job, error: string): boolean {
     const given = job.kind === 'send'
       ? this.raw.prepare(`UPDATE webmention_jobs SET state = 'failed', error = ? WHERE id = ? AND next_attempt_at = ?`).run(error, job.id, job.claim)
       : this.raw.prepare(`DELETE FROM webmention_jobs WHERE id = ? AND next_attempt_at = ?`).run(job.id, job.claim)
-    return given.changes === 0 // re-queued meanwhile: nothing was given up
+    return given.changes > 0
   }
 
   postpone(job: Job, until: string): void {
     this.raw.prepare(`UPDATE webmention_jobs SET next_attempt_at = ? WHERE id = ? AND next_attempt_at = ?`).run(until, job.id, job.claim)
+  }
+
+  // --- sending ---
+
+  // The post as others see it now; content null once deleted. Undefined: nothing of it goes out.
+  outgoing(postId: string): { source: string; authorId: string | null; replyAddress: string | null; content: string | null } | undefined {
+    const deleted = this.raw.prepare(
+      `SELECT canonical_permalink AS source, author_id AS authorId FROM logical_deleted_local_v2 WHERE logical_item_id = ?`,
+    ).get(postId) as { source: string; authorId: string | null } | undefined
+    if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, content: null } : undefined
+    const post = this.acceptingPost(postId)
+    // The projected item, so that the address told is the one the page shows.
+    const item = post && projectItem(this.raw, postId, { localAccountId: null, activeSourceIds: [] })
+    return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, content: item.content } : undefined
+  }
+
+  // Whether the author or the admin blocks this address: its site, the person whose page it
+  // is, or the one who sent a response from there.
+  // ponytail: looks through all responses for the page; an index on it if they grow to many thousands.
+  blocksTarget(ownerId: string | null, target: string): boolean {
+    const rules = this.rulesFor(ownerId ?? '')
+    if (!rules.some((r) => r.action === 'block')) return false
+    const authors = this.raw.prepare(`SELECT author_url FROM webmentions WHERE page = ?`).pluck().all(webUrl(target)?.href) as string[]
+    return [target, ...authors].some((a) => decide({ site: siteOf(target), authorUrl: authorKey(a) }, 'accept', rules) === 'drop')
+  }
+
+  // One notice for each target and each of those told before. Those come first: they have
+  // the text, so the limit must not keep news from them.
+  expand(postId: string, targets: string[], now: string): void {
+    this.raw.transaction(() => {
+      const told = this.raw.prepare(`SELECT url FROM webmention_jobs WHERE kind = 'send' AND post_id = ? ORDER BY id`).pluck().all(postId) as string[]
+      for (const url of [...new Set([...told, ...targets])].slice(0, MAX_TOLD)) queue(this.raw, 'send', postId, url, Date.parse(now))
+    }).immediate()
   }
 
   // What a page said. One page is one response to a post; the first address that led to

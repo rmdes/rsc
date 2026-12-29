@@ -847,7 +847,7 @@ export const MIGRATIONS: string[][] = [
       error TEXT,
       UNIQUE (kind, post_id, url)
     )`,
-    `CREATE INDEX IF NOT EXISTS webmention_jobs_due_idx ON webmention_jobs(state, next_attempt_at)`,
+    `CREATE INDEX IF NOT EXISTS webmention_jobs_due_idx ON webmention_jobs(state, kind, next_attempt_at)`,
     `CREATE TABLE IF NOT EXISTS webmention_audit (
       id INTEGER PRIMARY KEY,
       actor_id TEXT NOT NULL,

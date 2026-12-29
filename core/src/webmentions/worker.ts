@@ -1,24 +1,37 @@
-// The one loop over the webmention jobs: fetch a stranger's page, have it read, store what
-// it says. Sending joins it later.
+// The one loop over the webmention jobs. Read: fetch a stranger's page, have it read, store
+// what it says. Expand: turn a changed post into notices. Send: deliver one.
+import { setImmediate as breathe } from 'node:timers/promises'
+import { renderMarkdown } from '@rsc/render/src/render.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
-import type { readPageResponse as ReadPageResponse } from '../domain/read-page.ts'
-import { siteOf, webUrl } from './rules.ts'
+import { unreadable, type readPageResponse as ReadPageResponse } from '../domain/read-page.ts'
+import { fixedWindow } from '../fixed-window.ts'
+import { countingHost, siteOf, webUrl } from './rules.ts'
+import { linksIn, type SendResult } from './send.ts'
 import type { Job, WebmentionStore } from './store.ts'
 
 const AT_ONCE = 4
+// So that slow receivers leave room for reading, and a flood of pages leaves some for sending.
+const SENDING_AT_ONCE = 2
+const MAX_TARGETS = 20
+const HOUR_MS = 3_600_000
+const PER_HOST = 60
+const PER_MEMBER = 100
+const IN_ALL = 600
 const EVERY_MS = 15_000
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
-export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageResponse, now = () => new Date() }: {
+export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageResponse, notify, now = () => new Date() }: {
   store: WebmentionStore
   publicUrl: string
   fetchPage: (url: string) => Promise<PageAnswer>
   readPageResponse: typeof ReadPageResponse
+  notify: (source: string, target: string) => Promise<SendResult>
   now?: () => Date
 }) {
   const ownSite = siteOf(publicUrl)
-  const busy = new Map<number, Promise<void>>() // by job id
+  const busy = new Map<number, { kind: Job['kind']; done: Promise<void> }>() // by job id
+  const [hosts, members, all] = [PER_HOST, PER_MEMBER, IN_ALL].map((max) => fixedWindow(HOUR_MS, max, () => now().getTime()))
   let timer: NodeJS.Timeout | undefined
   let stopped = false
   const at = (): string => now().toISOString()
@@ -42,8 +55,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     try {
       read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`)
     } catch (err) {
-      // It would be so again. Anything else may pass.
-      if (/too large|took too long/.test(message(err)) || (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY') return true
+      if (unreadable(err)) return true
       throw err
     }
     if (!read) return removed(job)
@@ -70,11 +82,58 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     else store.retryJob(job, 'too many pages wait to be read', at())
   }
 
+  // Whom the post tells now. The store adds those it told before.
+  function expand(job: Job): void {
+    const post = store.outgoing(job.postId)
+    if (post) {
+      const { authorId, content } = post
+      const reply = webUrl(post.replyAddress)?.href
+      const links = content === null ? [] : linksIn(renderMarkdown(content)).filter((t) => webUrl(t)?.href !== reply)
+      const targets: string[] = []
+      for (const t of [...(reply ? [reply] : []), ...links]) {
+        if (targets.length < MAX_TARGETS && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)) targets.push(t)
+      }
+      store.expand(job.postId, targets, at())
+    }
+    store.finishJob(job)
+  }
+
+  // A place in every limit, or in none and the time to ask again.
+  function fullUntil(member: string, host: string): string | null {
+    const taken: (() => void)[] = []
+    for (const [limit, key] of [[hosts, host], [members, member], [all, '']] as const) {
+      if (!limit.take(key)) {
+        for (const giveBack of taken) giveBack()
+        return new Date(limit.endsAt()).toISOString()
+      }
+      taken.push(() => limit.release(key))
+    }
+    return null
+  }
+
+  async function send(job: Job): Promise<void> {
+    const post = store.outgoing(job.postId)
+    // Blocked: told before, or blocked since the job was made. The deletion still reaches them.
+    if (!post || (post.content !== null && store.blocksTarget(post.authorId, job.url))) return store.finishJob(job)
+    const until = fullUntil(post.authorId ?? '', countingHost(siteOf(job.url)))
+    if (until) {
+      store.postpone(job, until)
+      await breathe() // thousands may have to be put off in a row
+      return
+    }
+    const result = await notify(post.source, job.url)
+    if (typeof result === 'string') store.finishJob(job)
+    else if ('failed' in result) store.failJob(job, result.failed)
+    else store.retryJob(job, result.later, at())
+  }
+
+  const work = { read, expand, send }
+
   // Never rejects. False when the job could not even be put off: asking again at once
   // would fetch the same page for ever.
   async function run(job: Job): Promise<boolean> {
     try {
-      await read(job)
+      await work[job.kind](job)
     } catch (err) {
       console.error('webmention job failed:', message(err))
       try {
@@ -91,7 +150,12 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     if (stopped) return []
     let due: Job[]
     try {
-      due = store.dueJobs(at(), AT_ONCE - busy.size, new Set(busy.keys()))
+      const running = new Set(busy.keys())
+      const free = AT_ONCE - busy.size
+      const sending = [...busy.values()].filter((j) => j.kind !== 'read').length
+      // While the site is off, what is to be sent stays due.
+      due = store.siteOn() ? store.dueJobs(at(), Math.min(free, SENDING_AT_ONCE - sending), running, ['expand', 'send']) : []
+      due.push(...store.dueJobs(at(), free - due.length, running, ['read']))
     } catch (err) {
       console.error('webmention jobs not read:', message(err))
       return []
@@ -101,7 +165,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
         busy.delete(job.id)
         if (ok && timer) fill()
       })
-      busy.set(job.id, done)
+      busy.set(job.id, { kind: job.kind, done })
       return done
     })
   }
@@ -120,7 +184,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     async stop(): Promise<void> {
       stopped = true
       clearInterval(timer)
-      await Promise.all(busy.values())
+      await Promise.all([...busy.values()].map((j) => j.done))
     },
   }
 }

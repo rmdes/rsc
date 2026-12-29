@@ -5,7 +5,7 @@ import { MAX_CHARS } from './read-page.ts'
 // A web page at an address someone typed, through the same guarded fetch as feeds and
 // photos (cards/photo.ts): private addresses are refused on every redirect.
 
-const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'text/html, application/xhtml+xml;q=0.9' }
+export const FETCH_HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'text/html, application/xhtml+xml;q=0.9' }
 
 // `why` is for the person who typed the address.
 // Never show them the kind: it tells a private name from one that does not exist.
@@ -27,7 +27,7 @@ export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, dea
     // Aborted on every way out, so an unread response does not keep its connection open.
     const done = new AbortController()
     const ctx: FetchCtx = {
-      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.any([done.signal, AbortSignal.timeout(deadlineMs)]), headers: HEADERS,
+      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.any([done.signal, AbortSignal.timeout(deadlineMs)]), headers: FETCH_HEADERS,
       // Not a feed: no aliases, no conditional request, no ownership (as in verification.ts).
       sourceId: 'web-page', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
     }

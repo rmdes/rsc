@@ -22,7 +22,8 @@ import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 import { createPageFetcher } from './domain/fetch-page.ts'
-import { readPageResponse } from './domain/read-page.ts'
+import { readPageEndpoint, readPageResponse } from './domain/read-page.ts'
+import { createSender } from './webmentions/send.ts'
 import { WebmentionStore } from './webmentions/store.ts'
 import { createWebmentionWorker } from './webmentions/worker.ts'
 
@@ -70,6 +71,7 @@ const webmentionWorker = config.publicUrl
       // Not the feeds' list of removed sources: webmentions have their own rules.
       fetchPage: createPageFetcher({ isTombstoned: () => false }),
       readPageResponse,
+      notify: createSender({ readPageEndpoint }),
     })
   : null
 const app = createApp({

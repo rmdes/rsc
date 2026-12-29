@@ -22,10 +22,11 @@ async function setup(over: Partial<WebmentionRouteDeps> = {}) {
   t.repo.people.stampApproved(user.id, T)
   const publish = () => t.store.createLocalPost({ author: { ...user, kind: 'local', feedUrl: null, createdAt: T, authUserId: null }, content: 'hi', replyToId: null, now: T, publicUrl: PUB }).id
   const post = publish()
+  raw.prepare(`DELETE FROM webmention_jobs`).run() // the post's own notice
   const target = `${PUB}/post/${post}`
   const send = (source: string, to = target, headers: Record<string, string> = { 'x-forwarded-for': '192.0.2.1' }) =>
     t.app.request('/webmention', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams({ source, target: to }).toString() })
-  const jobs = () => raw.prepare(`SELECT post_id AS postId, url, attempts, next_attempt_at AS next FROM webmention_jobs ORDER BY id`).all() as
+  const jobs = () => raw.prepare(`SELECT post_id AS postId, url, attempts, next_attempt_at AS next FROM webmention_jobs WHERE kind = 'read' ORDER BY id`).all() as
     { postId: string; url: string; attempts: number; next: string }[]
   const rows = () => raw.prepare(`SELECT source, page, site, kind, content, state FROM webmentions ORDER BY rowid`).all() as
     { source: string; page: string; site: string; kind: string; content: string; state: string }[]
@@ -43,7 +44,7 @@ async function setup(over: Partial<WebmentionRouteDeps> = {}) {
     return answer
   })
   const worker = (deps: Partial<Parameters<typeof createWebmentionWorker>[0]> = {}) =>
-    createWebmentionWorker({ store: wm, publicUrl: PUB, fetchPage, readPageResponse, now: () => new Date(clock.at), ...deps })
+    createWebmentionWorker({ store: wm, publicUrl: PUB, fetchPage, readPageResponse, notify: async () => 'none', now: () => new Date(clock.at), ...deps })
   const w = worker()
   const queue = (source: string, postId = post) => wm.queueRead({ postId, source, now: new Date(clock.at).toISOString() })
   const deliver = async (source: string) => { queue(source); await w.runDue() }

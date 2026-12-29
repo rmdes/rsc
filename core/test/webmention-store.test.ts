@@ -26,6 +26,7 @@ async function setup() {
   const ann = await person('ann')
   const publish = (author = ann) => t.store.createLocalPost({ author: { ...author, kind: 'local', feedUrl: null, createdAt: T, authUserId: null }, content: 'hi', replyToId: null, now: T, publicUrl: PUB }).id
   const post = publish()
+  raw.prepare(`DELETE FROM webmention_jobs`).run() // the post's own notice
   const read = (over: Partial<ReadResponse> = {}): ReadResponse => ({ kind: 'reply', page: PAGE, site: 'a.example', authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: T, ...over })
   // Page n of a host, sent as itself.
   const from = (host: string, n: number, over: { postId?: string; now?: string } = {}) => {
