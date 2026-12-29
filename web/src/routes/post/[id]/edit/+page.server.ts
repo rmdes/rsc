@@ -1,10 +1,10 @@
 import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { editPost } from '#lib/api.ts'
+import { editPost, getPostText } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
-import { ensureSessionFetch } from '#lib/server/session.ts'
+import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 
-export const load: PageServerLoad = async ({ fetch, params, parent }) => {
+export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies }) => {
 	const { me } = await parent()
 	// The v2 /thread path serves the LogicalThreadEnvelope, whose mapped entries
 	// carry source/author so the ownership check below is shape-independent.
@@ -15,7 +15,8 @@ export const load: PageServerLoad = async ({ fetch, params, parent }) => {
 	})().catch(() => undefined)
 	if (!post) throw error(404, 'no such post')
 	if (post.source !== 'local' || !me || me.user.id !== post.author.id) throw error(403, 'not your post')
-	return { post }
+	const text = await getPostText(authedFetch(fetch, url.origin, cookieHeader(cookies)), post.id).catch(() => post.content)
+	return { post, text }
 }
 
 export const actions = {

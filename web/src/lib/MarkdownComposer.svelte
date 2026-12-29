@@ -6,11 +6,12 @@
 		name = 'content',
 		placeholder = '',
 		required = true,
+		post,
 		// Bindable so parents can seed from / persist to a draft store.
 		// One value binds BOTH branches: whatever was typed pre-enhancement seeds
 		// the editor; Carta's own textarea then carries the form semantics.
 		value = $bindable('')
-	}: { name?: string; placeholder?: string; required?: boolean; value?: string } = $props()
+	}: { name?: string; placeholder?: string; required?: boolean; post?: string; value?: string } = $props()
 
 	// Post-mount flag (H4): never gate on `browser` — SSR and the first client
 	// render must both show the plain textarea or hydration mismatches. The
@@ -27,11 +28,12 @@
 			import('rehype-highlight'),
 			import('@cartamd/plugin-slash'),
 			import('@cartamd/plugin-emoji'),
+			import('./MentionList.svelte'),
 			import('carta-md/default.css'),
 			import('@cartamd/plugin-slash/default.css'),
 			import('@cartamd/plugin-emoji/default.css')
 		])
-			.then(([cartaMod, dompurifyMod, breaksMod, highlightMod, slashMod, emojiMod]) => {
+			.then(([cartaMod, dompurifyMod, breaksMod, highlightMod, slashMod, emojiMod, mentionMod]) => {
 				if (cancelled) return
 				const carta = new cartaMod.Carta({
 					// Preview runs client-side on pasteable input — paste-based
@@ -40,6 +42,7 @@
 					extensions: [
 						slashMod.slash(),
 						emojiMod.emoji(), // brings remark-emoji itself — same map as the server
+						{ components: [{ component: mentionMod.default, parent: 'input', props: { post } }] },
 						{
 							// Preview parity with the server twins: same remark-breaks,
 							// same rehype-highlight (NOT shiki/plugin-code — the server

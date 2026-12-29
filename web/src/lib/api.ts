@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { NamedPerson, OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { isWeb } from './link.ts'
 import type { PersonCard } from './person-card.ts'
@@ -85,6 +85,21 @@ export async function editPost(f: typeof fetch, id: string, content: string): Pr
 		body: JSON.stringify({ content })
 	})
 	if (!res.ok) throw new Error(await errorMessage(res, `editPost ${res.status}`))
+}
+
+// Your own post as the edit form shows it: with names instead of the links to them.
+export async function getPostText(f: typeof fetch, id: string): Promise<string> {
+	const res = await f(`${base()}/me/posts/${encodeURIComponent(id)}/text`)
+	if (!res.ok) throw new Error(await errorMessage(res, `postText ${res.status}`))
+	return (await res.json()).content
+}
+
+// Who can be mentioned. Nobody for those core refuses: guests, and who is logged out by now.
+export async function findPeople(f: typeof fetch, q: string, post: string | null): Promise<NamedPerson[]> {
+	const res = await f(`${base()}/me/people?${new URLSearchParams({ q, ...(post && { post }) })}`)
+	if (res.status >= 400 && res.status < 500) return []
+	if (!res.ok) throw new Error(await errorMessage(res, `people ${res.status}`))
+	return (await res.json()).people
 }
 
 // emailVerified is optional and NOT sent by core's /me today (hard verification

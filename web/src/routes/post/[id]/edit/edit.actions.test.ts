@@ -56,26 +56,43 @@ const localDto = (id: string) => ({
 	classification: { personal: true, federated: false }
 })
 
-test('the edit load finds the OWN local post through the logical thread envelope (500 regression)', async () => {
-	const fetch = vi.fn(
-		async () =>
-			new Response(
-				JSON.stringify({
-					model: 'logical-v2',
-					requestedLogicalItemId: 'p1',
-					rootId: 'p1',
-					nodes: [{ kind: 'item', item: localDto('p1') }],
-					truncated: { depth: false, nodes: false, cycle: false },
-					journalCursor: 'x'
-				}),
-				{ status: 200 }
-			)
-	)
-	const result = (await load({
+const thread = () =>
+	Response.json({
+		model: 'logical-v2',
+		requestedLogicalItemId: 'p1',
+		rootId: 'p1',
+		nodes: [{ kind: 'item', item: localDto('p1') }],
+		truncated: { depth: false, nodes: false, cycle: false },
+		journalCursor: 'x'
+	})
+
+async function loaded(text: () => Response) {
+	const fetch = vi.fn(async (url: string, _init?: RequestInit) => (String(url).includes('/me/posts/') ? text() : thread()))
+	const result = await load({
 		fetch,
 		params: { id: 'p1' },
+		url: new URL('http://x/post/p1/edit'),
+		cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] },
 		parent: async () => ({ me: { user: { id: 'u1', handle: 'rick' } } })
-	} as never)) as { post: { id: string; source: string } }
+	} as never)
+	return { fetch, result: result as { post: { id: string; source: string }; text: string } }
+}
+
+test('the edit load finds the OWN local post through the logical thread envelope (500 regression)', async () => {
+	const { result } = await loaded(() => Response.json({ content: 'hi' }))
 	expect(result.post.id).toBe('p1')
 	expect(result.post.source).toBe('local')
+})
+
+test('the form shows the text as core shortens it, asked as the author', async () => {
+	const { result, fetch } = await loaded(() => Response.json({ content: 'hi @paul' }))
+	expect(result.text).toBe('hi @paul')
+	const [url, init] = fetch.mock.calls.find(([u]) => String(u).includes('/me/posts/'))!
+	expect(String(url)).toMatch(/\/me\/posts\/p1\/text$/)
+	expect(new Headers(init!.headers).get('cookie')).toBe('rsc.session_token=s1')
+})
+
+test('and the stored text when core cannot', async () => {
+	expect((await loaded(() => new Response('oops', { status: 500 }))).result.text).toBe('<p>hi</p>')
+	expect((await loaded(() => { throw new Error('down') })).result.text).toBe('<p>hi</p>')
 })

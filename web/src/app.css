@@ -2062,6 +2062,73 @@ body .carta-emoji {
 	--contrast-background: var(--color-background);
 }
 
+/* The people behind `@`. A popover inside the editor: it takes nothing over from it. */
+.mention-list {
+	position: fixed;
+	inset: auto;
+	width: min(360px, calc(100vw - 16px));
+	overflow: auto;
+	overscroll-behavior: contain;
+	margin: 0;
+	padding: 0;
+	border: 2px solid var(--color-foreground);
+	border-radius: var(--radius);
+	background: var(--color-background);
+	color: var(--color-foreground);
+	box-shadow: var(--shadow-lg);
+	font-family: var(--font-body);
+	font-size: 0.9375rem;
+	line-height: 1.2;
+	list-style: none;
+}
+
+.mention-list li {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: 44px;
+	margin: 0;
+	padding: 4px var(--space-3);
+	cursor: pointer;
+}
+
+.mention-list li + li {
+	border-top: 1px solid var(--color-border);
+}
+
+.mention-list li:hover,
+.mention-list [aria-selected='true'] {
+	background: var(--color-surface);
+}
+
+.mention-list [aria-selected='true'] {
+	box-shadow: inset 4px 0 0 var(--color-accent);
+}
+
+.mention-list .who {
+	flex: 1;
+	min-width: 0;
+}
+
+.mention-list .who > * {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mention-list .who span,
+.mention-list .site {
+	color: var(--color-secondary);
+	font-size: 0.875rem;
+}
+
+.mention-list .site {
+	max-width: 45%;
+	overflow-wrap: anywhere;
+	text-align: end;
+}
+
 /* Admin list + open item (/admin/instances, /feeds, /users). One side at a time when
    narrow: `has-open` decides which, so it works without JavaScript. */
 

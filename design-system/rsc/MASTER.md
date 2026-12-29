@@ -427,6 +427,13 @@ Write/Preview tab becomes a solid accent cell with ground-coloured label
 adopt the 11px uppercase style; the icons menu and the slash/emoji popups are
 square with `--shadow-md`, and their `--group-color` is the accent.
 
+**People behind `@`** (`MentionList.svelte`). Opens at the `@` once a letter follows,
+under the line or above it, whichever has room, and never leaves the window: 360px at
+most, 2px ink border, ground colour, `--shadow-lg`, like the card on a name. Rows of
+44px with 1px rules: picture, name over `@handle`, and at the right the site of
+someone who is elsewhere, in secondary, never cut short. The chosen row has the
+surface colour and a 4px accent bar. A search that finds nobody shows nothing.
+
 ---
 
 ## Page Patterns
