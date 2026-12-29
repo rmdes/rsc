@@ -30,7 +30,8 @@ Someone answered from RSC never learns of it. RSC's pages cannot be read by othe
   item) for the page and the sender, because the receiver looks for exactly the address it
   was sent. It replaces the rule in web's `replyTarget()`, also on `/u/:handle`, where web
   cannot know it today. The link stays hidden as built; an answer to a response also names
-  that page visibly in "Replying to".
+  that page visibly in "Replying to", but only while the response is shown: a page hidden as
+  spam gets no visible link.
   1. the stored `in_reply_to`, if the parent is a local post and this is not its address: the
      post answers a response (section 2);
   2. the parent's permalink, if it is `http(s)`;
