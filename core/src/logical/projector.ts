@@ -424,6 +424,17 @@ function selectedDeliveryFor(tx: ReadTx, item: Pick<ItemRow, 'id' | 'selected_de
   return cands.find((d) => d.deliveryId === chosen) ?? null
 }
 
+// The same choice in SQL, for the item `li`: keep it in step with selectDisplayDelivery. The
+// stored hint only breaks a tie, since after a block it is renewed later. Without any eligible
+// delivery it is the one that would be shown if all were.
+export const SHOWN_DELIVERY_SQL = `(
+  SELECT d0.id FROM logical_identity_keys_v2 k0 JOIN deliveries_v2 d0 ON d0.id = k0.key JOIN remote_sources_v2 s0 ON s0.id = d0.source_id
+    JOIN observation_versions_v2 v0 ON v0.delivery_id = d0.id JOIN acquisition_runs_v2 r0 ON r0.id = v0.run_id
+    JOIN reconciliation_jobs_v2 j0 ON j0.observation_version_id = v0.id AND j0.kind = 'observation'
+  WHERE k0.kind = 'delivery' AND k0.logical_item_id = li.id
+  ORDER BY (s0.governance = 'allowed' AND j0.status IN ('reconciled', 'conflicted')) DESC, s0.attribution_mode = 'aggregate',
+    (d0.id IS li.selected_delivery_id) DESC, r0.acquisition_committed_at, v0.run_id, v0.wire_ordinal, v0.id, d0.id LIMIT 1)`
+
 function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
   const rows = tx.prepare(
     `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level,

@@ -341,7 +341,8 @@ page of the post it answers.
 - An answer that also came by feed, from the site it is on, is shown once, as the feed's post. It
   does not wait and is in no list, for as long as the feed's post is there. When that goes, the
   response is back; one that was not shown before waits, even if you have allowed its sender since.
-  A copy in another site's feed, such as a planet, does not count: both are there.
+  A copy in another site's feed, such as a planet, does not count: both are there, also if the
+  site's own feed follows later and the planet's copy stays the one shown.
 - A changed page changes the response. If its sender is no longer allowed, it waits again. When
   the page is gone or no longer links to the post, the response goes too.
 - *New responses* has three choices: accept (new senders wait), hold everything, or off. What

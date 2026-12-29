@@ -183,11 +183,12 @@ as for members' replies: shown replies, oldest first, at most 200; and for the o
   below the post it is about or above it, or of any item that an admin hid or its own site
   removed. `http` or `https` and `www.` make no difference here. Left out of the post
   page, the lists, the number waiting, the places for waiting ones and what an approval reaches.
-  A copy counts only if it speaks for the page: one of its deliveries comes from a source on the
-  page's own site, which also answered from there, or is the verified one (`verified_origin`),
-  and for a visible item that source must be allowed. Otherwise a member could follow a feed of
+  A copy counts only if it speaks for the page: the delivery people see (or, for a hidden item,
+  would see) comes from a source on the page's own site, which also answered from there, or is
+  the verified one (`verified_origin`); for a visible item that source must be allowed. All
+  copies with one address are one item, and the first to come usually stays the one shown. Otherwise a member could follow a feed of
   their own that names Jane's page, and her response would vanish. The price: a planet's copy of
-  her reply stands beside the response.
+  her reply stands beside the response, also when her own feed brings it later.
   This is asked at each reading: either copy may come first, and when the feed's goes, the
   response is back, in the state it had: one that waited still waits, also if its sender has been
   allowed since. Otherwise a hidden post would come back as a

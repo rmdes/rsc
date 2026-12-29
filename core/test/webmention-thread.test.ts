@@ -180,13 +180,52 @@ test.each(['first', 'second'])('a copy from another site keeps no response away,
   }
   expect((await s.reply(s.ann.cookie, { answers: response })).status).toBe(201)
 
-  // Once the page's own site brings it too, it counts.
-  await s.ingest('own', item(P('x'), { to: `${PUB}/post/${s.root}` }), 'https://www.a.example/feed')
+})
+
+// Both copies join one item, and only one of them is seen.
+test.each([
+  ['forged', 'genuine', 'single_publisher'], ['genuine', 'forged', 'single_publisher'],
+  ['genuine', 'forged', 'aggregate'], // a feed of everybody gives way to one person's
+])('%s, then %s (the genuine one from a %s feed): the response goes only for the genuine copy people see', async (first, second, mode) => {
+  const s = await setup()
+  s.response(P('x'))
+  const urls: Record<string, string> = { forged: 'https://evil.test/feed', genuine: mode === 'aggregate' ? 'https://www.a.example/users/rss.xml' : 'https://www.a.example/feed' }
+  for (const name of [first, second]) await s.ingest(name, item(P('x'), { to: `${PUB}/post/${s.root}`, text: name }), urls[name])
+  const id = s.itemAt(P('x'))
+  expect(s.raw.prepare(`SELECT count(*) FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).pluck().get(id)).toBe(2)
+  const govern = (name: string, to: string) => s.raw.prepare(`UPDATE remote_sources_v2 SET governance = ? WHERE id = ?`).run(to, name)
+  const hide = (at: string | null) => s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(at, id)
+  const looked = async (): Promise<unknown> => {
+    const copy = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))?.content ?? null
+    const left = await seen(s, 'shown')
+    hide(T)
+    const hidden = await seen(s, 'shown')
+    hide(null)
+    expect(hidden).toEqual(left)
+    return [copy, left[0], left[3]]
+  }
+  const shows = first === 'genuine' && mode === 'single_publisher' ? ['genuine', 0, 0] : ['forged', 1, 1]
+  expect(await looked()).toEqual(shows)
+  // The stored choice is renewed some time after a block; what is shown changes at once.
+  govern('forged', 'blocked')
+  expect(await looked()).toEqual(['genuine', 0, 0])
+  govern('forged', 'allowed')
+  govern('genuine', 'blocked')
+  expect(await looked()).toEqual(['forged', 1, 1])
+  govern('genuine', 'allowed')
+  s.raw.prepare(`UPDATE logical_items_v2 SET selected_delivery_id = NULL`).run()
+  const [copy, left] = await looked() as [string, number]
+  expect(left).toBe(copy === 'forged' ? 1 : 0)
+})
+
+test('a genuine copy that an admin hid stays away also once its feed is blocked', async () => {
+  const s = await setup()
+  await s.ingest('blog', item(P('x'), { to: `${PUB}/post/${s.root}` }), OWN)
+  s.response(P('x'))
+  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ?`).run(T)
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
+  s.raw.prepare(`UPDATE logical_items_v2 SET selected_delivery_id = NULL`).run() // as the block leaves it
   expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
-  // Blocked, and only the other copy is left to see.
-  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = NULL`).run()
-  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'own'`).run()
-  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
 })
 
 test('what waits beside a copy from another site takes a place, and an allow shows it', async () => {
@@ -248,12 +287,14 @@ test('a post removed by its own site does not come back as a response; another s
   const s = await setup()
   const text = 'This post was removed by its author.'
   await s.ingest('blog', item(P('elsewhere')))
+  await s.ingest('own', item(P('removed')), 'https://www.a.example/feed')
   s.response(P('elsewhere'))
+  s.response(P('removed'))
   const pages = async () => (await s.get(s.root)).body.responses.replies.map((r) => r.page)
   await s.ingest('blog', item(P('elsewhere'), { text }))
+  expect(await pages()).toEqual([P('elsewhere'), P('removed')])
+  await s.ingest('own', item(P('removed'), { text }), 'https://www.a.example/feed')
   expect(await pages()).toEqual([P('elsewhere')])
-  await s.ingest('own', item(P('elsewhere'), { text }), 'https://www.a.example/feed')
-  expect(await pages()).toEqual([])
 })
 
 test('a blocked feed takes no response away: only hidden items count', async () => {

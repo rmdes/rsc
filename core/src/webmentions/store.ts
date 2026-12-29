@@ -9,7 +9,7 @@ import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
 import { sameHost } from '../domain/same-page.ts'
 import type { WriteTx } from '../logical/database.ts'
-import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, remoteVisibleSql } from '../logical/projector.ts'
+import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, remoteVisibleSql, SHOWN_DELIVERY_SQL } from '../logical/projector.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
@@ -56,17 +56,19 @@ const under = (id: string, from: string): string =>
              SELECT i.parent_logical_item_id FROM up JOIN logical_items_v2 i ON i.id = up.id
              WHERE i.parent_state = 'resolved' AND i.parent_logical_item_id IS NOT NULL LIMIT 65)
            SELECT 1 FROM up WHERE id = ${from})`
-// Whether delivery `d` of source `s` speaks for the page: it comes from the page's own site, or
-// it is the verified one. Anybody can put a stranger's address into a feed. The same reading as
+// Whether delivery `d` of source `s` speaks for the page: it is the copy people see, and it comes
+// from the page's own site or is the verified one. Anybody can put a stranger's address into a
+// feed, and all copies with that address are one item. The same reading as
 // answersItself (reconcile.ts): an address that sent on to another site does not count. Fetches
 // are forgotten after some days, except the one a post came with, so both that one and the last
 // are asked, and only a redirect on record speaks against it: a post may leave its feed.
 const answered = (run: string): string =>
   `coalesce((SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ${run} ORDER BY ordinal DESC LIMIT 1), s.canonical_url)`
-const SPEAKS = `(same_host(s.canonical_url, w.page) AND EXISTS (
+const SPEAKS = `d.id = ${SHOWN_DELIVERY_SQL} AND ((same_host(s.canonical_url, w.page) AND EXISTS (
     SELECT 1 FROM observation_versions_v2 ov WHERE ov.delivery_id = d.id
       AND same_host(${answered('ov.run_id')}, w.page) AND same_host(${answered('ov.last_seen_run_id')}, w.page)))
-  OR EXISTS (SELECT 1 FROM publisher_claims_v2 c WHERE c.logical_item_id = li.id AND c.source_id = d.source_id AND c.evidence_level = 'verified_origin')`
+  OR EXISTS (SELECT 1 FROM publisher_claims_v2 c JOIN observation_versions_v2 cv ON cv.id = c.observation_version_id
+    WHERE c.logical_item_id = li.id AND cv.delivery_id = d.id AND c.evidence_level = 'verified_origin'))`
 const HIDDEN = `li.hidden_at IS NOT NULL AND EXISTS (
   SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id
   WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND (${SPEAKS}))`
