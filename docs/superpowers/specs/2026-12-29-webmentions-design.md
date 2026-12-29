@@ -84,13 +84,16 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   fragment are ignored, as on arrival: if the target had to match as sent, a stranger could
   name a target Jane's page does not contain and so have her response removed.
 - The entry is the first `h-entry` at the top level or directly inside a top-level `h-feed`:
-  many WordPress themes wrap a single post in one. The property that holds the target sets the
+  many WordPress themes wrap a single post in one. Only the known microformats count as
+  items: `h-full` and the like are Tailwind's. The property that holds the target sets the
   kind, in this order: `in-reply-to` reply, `repost-of`, `like-of`, `bookmark-of`. Otherwise,
-  and for a page without an entry, a mention.
+  and for a page without an entry, a mention. A link that is only in a comment, like or
+  repost the page shows of others makes a mention by nobody: it is not its author's.
 - Kept: kind, author name (100) and address, content (20,000 characters of HTML), date. A
   date in the future becomes the arrival time. Invisible
-  and direction-changing characters are taken out of the name, as from profiles. Without a
-  name the site is shown. RSC does not
+  and direction-changing characters are taken out of the name, as from profiles. Without an
+  author the feed's author is taken, without a name the site is shown. Without content the
+  summary or title is the text. RSC does not
   fetch a second page to find the author.
 - Every address taken from a page is `http(s)`, without credentials, at most 2,048
   characters, or it is dropped.
