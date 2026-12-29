@@ -20,9 +20,21 @@ test.each([
   ['siteName', 'x'.repeat(41)], ['siteName', 'a\nb'], ['siteName', 5],
   ['siteDescription', 'x'.repeat(201)],
   ['siteImageUrl', 'http://img.test/a.png'], ['siteImageUrl', 'javascript:alert(1)'], ['siteImageUrl', 'https://' + 'a'.repeat(2048)],
+  ['siteImageUrl', 'https://u:p@img.test/a.png'], ['siteImageUrl', 'https://u@img.test/a.png'],
+  // fits as typed, too long once encoded
+  ['siteImageUrl', 'https://img.test/' + ' a'.repeat(700)],
 ])('site settings: %s refuses a bad value', async (field, value) => {
   const t = await makeTestApp()
   const res = await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, [field]: value })
   expect(res.status).toBe(400)
   expect(((await res.json()) as { error: string }).error).toContain(field)
+})
+
+test.each([
+  ['https://img.test/a b.png', 'https://img.test/a%20b.png'],
+  ['HTTPS://IMG.test/a.png', 'https://img.test/a.png'],
+])('site settings: the image address %s is stored as %s', async (sent, stored) => {
+  const t = await makeTestApp()
+  expect((await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, siteImageUrl: sent })).status).toBe(200)
+  expect(((await (await t.send('GET', '/instance/config')).json()) as { site: { imageUrl: string } }).site.imageUrl).toBe(stored)
 })
