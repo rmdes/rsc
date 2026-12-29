@@ -1258,6 +1258,7 @@ sub-tracks, each its own spec when picked up:
   hover card can honestly display as verified. **No-JS constraint is load-bearing:**
   a hover card is an enhancement — the profile must be a plain link to
   `/p/:id` (or the person route CS-1 picks) without JS.
+  Open: following from the card does not update the row behind it on the following page until the next load.
 - **CS-3 — Web actions on the card (configurable).** A toggleable action row
   (favorite / bookmark / like) rendered on the card and in the post-detail footer,
   off by default and switchable per instance (and possibly per user). The value of

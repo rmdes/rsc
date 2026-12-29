@@ -12,11 +12,6 @@
 	// A member's name: a link to their profile. With JavaScript a small card opens on it.
 	let { handle, class: cls, id }: { handle: string; class?: ClassValue; id?: string } = $props()
 
-	const HOVER_MS = 300
-	// Tabbing past a row of names asks for none of them, and the browser has scrolled to
-	// the name before the card is placed under it.
-	const FOCUS_MS = 100
-
 	let link: HTMLAnchorElement
 	let box = $state<HTMLElement>()
 	let card = $state.raw<PersonCard | null>(null)
@@ -39,7 +34,8 @@
 				returning = false
 			}
 			card = null
-		}
+		},
+		(target) => target instanceof Node && (link.contains(target) || !!box?.contains(target))
 	)
 	beforeNavigate(() => {
 		opener.close()
@@ -47,14 +43,10 @@
 	})
 	$effect(() => opener.close)
 
-	const enter = (e: PointerEvent) => e.pointerType !== 'touch' && opener.ask(handle, HOVER_MS)
+	const enter = (e: PointerEvent) => e.pointerType !== 'touch' && opener.ask(handle, 'hover')
 	function leave(e: PointerEvent) {
 		// Somebody using the keyboard here keeps the card when the mouse is moved away.
 		if (e.pointerType !== 'touch' && !link.matches(':focus-visible') && !box?.querySelector(':focus-visible')) opener.leave()
-	}
-	function focusout(e: FocusEvent) {
-		const to = e.relatedTarget as Node | null // null: nothing took it, or another window
-		if (to && !link.contains(to) && !box?.contains(to)) opener.close()
 	}
 	function click(e: MouseEvent) {
 		// detail is 0 for the keyboard and for screen readers: those follow the link.
@@ -63,10 +55,7 @@
 		if (!tap || card || tapped) return
 		e.preventDefault()
 		tapped = true
-		opener.ask(handle, 0, () => {
-			tapped = false
-			goto(link.href)
-		})
+		opener.ask(handle, 'tap', () => goto(link.href))
 	}
 
 	// Under the name, or above it when there is no room; always inside the window.
@@ -82,13 +71,7 @@
 	function opened(el: HTMLElement) {
 		el.showPopover?.()
 		place(el)
-		const off = [
-			on(window, 'keydown', (e) => e.key === 'Escape' && opener.close()),
-			on(window, 'scroll', opener.close),
-			on(window, 'resize', () => place(el)),
-			on(window, 'pointerdown', (e) => !e.composedPath().some((t) => t === el || t === link) && opener.close())
-		]
-		return () => off.forEach((f) => f())
+		return on(window, 'resize', () => place(el))
 	}
 
 	// Not enhance's own way of ending: that goes to the profile page.
@@ -122,8 +105,7 @@
 	onpointerdown={(e) => (touched = e.pointerType === 'touch')}
 	onpointerenter={enter}
 	onpointerleave={leave}
-	onfocus={() => !returning && link.matches(':focus-visible') && opener.ask(handle, FOCUS_MS)}
-	onfocusout={focusout}
+	onfocus={() => !returning && link.matches(':focus-visible') && opener.ask(handle, 'focus')}
 	onclick={click}>@{handle}</a>{#if card}<div
 	bind:this={box}
 	class="person-card"
@@ -132,7 +114,6 @@
 	aria-label="About {card.displayName}"
 	onpointerenter={enter}
 	onpointerleave={leave}
-	onfocusout={focusout}
 	{@attach opened}
 >
 	<div class="who">
