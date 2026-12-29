@@ -108,6 +108,12 @@ test.each(['h-full', 'h-screen', 'h-auto', 'h-x-wrap'])('%s is styling, not an i
   expect(read(html(`<div class="h-feed ${cls}"><div class="${cls}">${post}</div></div>`))).toMatchObject(reply)
 })
 
+test.each(['item', 'adr', 'geo'])('class="%s" is a wrapper, not an item', (cls) => {
+  const post = replyBy('Jane')
+  expect(read(html(`<div class="${cls}">${post}</div>`))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+  expect(read(feed(`<div class="${cls}">${post}</div>`))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
 test('p-author h-full is an author given as text', () => {
   expect(read(entry(`${LINK}<a class="p-author h-full" href="https://other.example/">Jane</a>`))).toMatchObject({ authorName: 'Jane', authorUrl: '' })
 })

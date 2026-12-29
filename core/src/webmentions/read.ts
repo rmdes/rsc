@@ -10,9 +10,11 @@ const MAX_NAME = 100
 const MAX_CONTENT = 20_000
 const LINK_ATTRS = new Set(['href', 'src', 'cite', 'poster', 'data'])
 // What makes an element an item of its own: the known microformats and the parser's old names.
-// Other h-* classes (Tailwind's h-full) are taken out before the parser can see them.
-const ROOT = /^(?:h-(?:entry|feed|card|cite|event|adr|geo|item|product|recipe|resume|review|review-aggregate)|hentry|hfeed|hnews|hproduct|hresume|hreview|hreview-aggregate|vcard|vevent|adr|geo|item)$/
+// Other h-* classes (Tailwind's h-full) and the old item, adr and geo, common names
+// for any wrapper, are taken out before the parser can see them.
+const ROOT = /^(?:h-(?:entry|feed|card|cite|event|adr|geo|item|product|recipe|resume|review|review-aggregate)|hentry|hfeed|hnews|hproduct|hresume|hreview|hreview-aggregate|vcard|vevent)$/
 // What a page shows of others: a link in there is not its author's.
+const STYLING = /^(?:item|adr|geo)$/
 const RECEIVED = /^[up]-(?:comment|like|repost)$/
 const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
 
@@ -38,7 +40,7 @@ function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void
     if (isElement(node as Tree.ChildNode)) {
       const e = node as Tree.Element
       const all = (attr(e, 'class') ?? '').split(/\s+/)
-      const classes = all.filter((c) => !c.startsWith('h-') || ROOT.test(c))
+      const classes = all.filter((c) => (c.startsWith('h-') ? ROOT.test(c) : !STYLING.test(c)))
       if (classes.length < all.length) for (const a of e.attrs) if (a.name === 'class') a.value = classes.join(' ')
       if (inEntry) received ||= classes.some((c) => RECEIVED.test(c))
       if (where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) {
