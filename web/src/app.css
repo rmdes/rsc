@@ -1718,6 +1718,47 @@ img.avatar {
 	border-bottom: 1px solid var(--color-border);
 }
 
+/* Second step before something with consequences: a native <details>. */
+.action-name {
+	font-weight: 600;
+}
+
+.consequence {
+	margin: 0;
+	color: var(--color-secondary);
+	font-size: 0.8125rem;
+}
+
+.confirm-gate summary {
+	cursor: pointer;
+	list-style: none;
+}
+
+.confirm-gate summary::-webkit-details-marker {
+	display: none;
+}
+
+/* In place of the native marker, or nothing would hint that it opens. */
+.confirm-gate summary::before {
+	content: '▸';
+	display: inline-block;
+	margin-right: var(--space-xs);
+	color: var(--color-secondary);
+	transition: transform 0.15s ease;
+}
+
+.confirm-gate[open] summary::before {
+	transform: rotate(90deg);
+}
+
+.confirm-gate[open] summary .action-name {
+	color: var(--color-secondary);
+}
+
+.confirm-gate .consequence {
+	margin: var(--space-sm) 0;
+}
+
 /* Admin section nav — same treatment as the header nav's rivers. The old soft
    box-shadow focus override is gone; the global accent ring applies. */
 

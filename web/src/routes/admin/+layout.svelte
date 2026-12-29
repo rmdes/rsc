@@ -10,6 +10,7 @@
 		{ href: '/admin/feeds', label: 'Feeds' },
 		{ href: '/admin/users', label: 'Users' },
 		{ href: '/admin/bans', label: 'Bans' },
+		{ href: '/admin/webmentions', label: 'Responses' },
 		{ href: '/admin/settings', label: 'Settings' }
 	])
 </script>

@@ -1,6 +1,7 @@
 import { base } from '#lib/server/session.ts'
 import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
+import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
 	try {
@@ -480,3 +481,26 @@ export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f,
 export const getOwnProfile = (f: typeof fetch) => call<{ profile: OwnProfile; picture: string | null }>(f, 'GET', '/me/profile')
 export const saveOwnProfile = (f: typeof fetch, input: ProfileInput) => call<{ profile: OwnProfile }>(f, 'PUT', '/me/profile', input)
 export const importProfile = (f: typeof fetch, url: string) => call<{ draft: ProfileDraft; found: 'card' | 'links' }>(f, 'POST', '/me/profile/import', { url })
+
+// --- responses from other sites: the same calls for a member and for the admin ---------
+// Core takes the member from the session; no request here names one.
+
+export type ResponsesBase = '/me/webmentions' | '/admin/webmentions'
+export interface MemberResponseSettings { mode: Mode; siteOn: boolean; rules: SenderRule[]; waiting: number }
+export interface AdminResponseSettings {
+	on: boolean
+	defaultMode: Mode
+	rules: SenderRule[]
+	audit: { actorHandle: string | null; action: string; about: string; createdAt: string }[]
+	failures: { postId: string; target: string; error: string }[]
+}
+
+export const listResponses = (f: typeof fetch, b: ResponsesBase, at: Place) => call<{ items: ModeratedResponse[]; nextCursor: string | null }>(f, 'GET', `${b}?${place(at)}`)
+export const actOnResponse = (f: typeof fetch, b: ResponsesBase, id: string, action: string, changedAt: string) =>
+	call(f, 'POST', `${b}/${encodeURIComponent(id)}`, { action, changedAt })
+export const addSenderRule = (f: typeof fetch, b: ResponsesBase, action: string, site: string) => call(f, 'POST', `${b}/rules`, { action, site })
+export const removeSenderRule = (f: typeof fetch, b: ResponsesBase, id: string) => call(f, 'DELETE', `${b}/rules/${encodeURIComponent(id)}`)
+export const getResponseSettings = (f: typeof fetch) => call<MemberResponseSettings>(f, 'GET', '/me/webmentions/settings')
+export const getAdminResponseSettings = (f: typeof fetch) => call<AdminResponseSettings>(f, 'GET', '/admin/webmentions/settings')
+export const saveResponseSettings = (f: typeof fetch, b: ResponsesBase, body: { mode: string } | { on: boolean; defaultMode: string }) =>
+	call(f, 'PUT', `${b}/settings`, body)

@@ -80,9 +80,7 @@
 	/* Duplicated verbatim from settings/api-keys/+page.svelte's own <style>
 	   block — Svelte style scoping is per-component, these class names live
 	   nowhere global, and this page renders the identical list/create/
-	   revoke/show-key-once shape. Same duplication precedent .confirm-gate
-	   already follows across every page that owns it (admin/feeds,
-	   settings/api-keys). */
+	   revoke/show-key-once shape. */
 	.key-value {
 		display: inline-block;
 		margin-top: var(--space-xs);
@@ -131,44 +129,5 @@
 		align-items: center;
 		gap: var(--space-xs);
 		font-size: 0.875rem;
-	}
-
-	.action-name {
-		font-weight: 600;
-	}
-
-	.consequence {
-		margin: 0;
-		color: var(--color-secondary);
-		font-size: 0.8125rem;
-	}
-
-	.confirm-gate summary {
-		cursor: pointer;
-		list-style: none;
-	}
-
-	.confirm-gate summary::-webkit-details-marker {
-		display: none;
-	}
-
-	.confirm-gate summary::before {
-		content: '▸';
-		display: inline-block;
-		margin-right: var(--space-xs);
-		color: var(--color-secondary);
-		transition: transform 0.15s ease;
-	}
-
-	.confirm-gate[open] summary::before {
-		transform: rotate(90deg);
-	}
-
-	.confirm-gate[open] summary .action-name {
-		color: var(--color-secondary);
-	}
-
-	.confirm-gate .consequence {
-		margin: var(--space-sm) 0;
 	}
 </style>

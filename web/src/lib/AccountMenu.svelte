@@ -8,6 +8,7 @@
 		emailVerified?: boolean
 		isAdmin?: boolean
 		isWaiting?: boolean
+		waitingResponses?: number
 	} | null
 
 	let { me, registrationOpen = true }: { me: Me; registrationOpen?: boolean } = $props()
@@ -47,6 +48,7 @@
 						<a class="accent" href="/login">Verify your email — email me a login link</a>
 					{/if}
 					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Your lens</a>{/if}
+					{#if !me.isAnonymous}<a href="/responses">{me.waitingResponses ? `Responses (${me.waitingResponses})` : 'Responses'}</a>{/if}
 					<a href="/settings">Settings</a>
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}

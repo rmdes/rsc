@@ -137,47 +137,4 @@
 		gap: var(--space-xs);
 		font-size: 0.875rem;
 	}
-
-	/* Duplicated verbatim in every page that owns .confirm-gate (see
-	   admin/feeds/+page.svelte's comment on the same rule) — .action-name /
-	   .consequence / the disclosure glyph are house primitives, not a
-	   shared stylesheet import. */
-	.action-name {
-		font-weight: 600;
-	}
-
-	.consequence {
-		margin: 0;
-		color: var(--color-secondary);
-		font-size: 0.8125rem;
-	}
-
-	.confirm-gate summary {
-		cursor: pointer;
-		list-style: none;
-	}
-
-	.confirm-gate summary::-webkit-details-marker {
-		display: none;
-	}
-
-	.confirm-gate summary::before {
-		content: '▸';
-		display: inline-block;
-		margin-right: var(--space-xs);
-		color: var(--color-secondary);
-		transition: transform 0.15s ease;
-	}
-
-	.confirm-gate[open] summary::before {
-		transform: rotate(90deg);
-	}
-
-	.confirm-gate[open] summary .action-name {
-		color: var(--color-secondary);
-	}
-
-	.confirm-gate .consequence {
-		margin: var(--space-sm) 0;
-	}
 </style>
