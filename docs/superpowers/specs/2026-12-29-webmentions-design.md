@@ -176,7 +176,8 @@ as for members' replies: shown replies, oldest first, at most 200; and for the o
   links. If the author's address is on another host than the response, that host is named:
   "Jane (from shop.example)". Links to senders carry `nofollow noopener`.
 - **Seen by feed too:** a response is left out when its page is the permalink of a visible item
-  below the post it is about or above it, or of any item that an admin hid. Left out of the post
+  below the post it is about or above it, or of any item that an admin hid or its own site
+  removed. Left out of the post
   page, the lists, the number waiting, the places for waiting ones and what an approval reaches.
   This is asked at each reading: either copy may come first, and when the feed's goes, the
   response is back. Otherwise a hidden post would come back as a
@@ -200,11 +201,13 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
 
 - `createLocalPost`, `editLocalPost` and `terminallyDelete` add a job in the same
   transaction, due in 30 seconds, so quick edits go out once. Guest posts never get one.
-  Waiting posts are created only when approved, so they need no rule.
+  Waiting posts are created only when approved, so they need no rule. An edit that changes
+  nothing adds no job.
 - When due, the targets are the reply address and the links in the rendered text, the first
   20 addresses in total, plus those told before, at most 100 for one post. For a deleted post, only those told
   before.
-- Skipped: this site; a site or person the author or the admin blocks, also when a redirect
+- Skipped: mentions (`@name` that leads to `/u/<that name>`, on any site): their own site
+  tells them; this site; a site or person the author or the admin blocks, also when a redirect
   leads there. Notices of deletion go to blocked sites too, so that they can remove our text,
   but only to pages that were told before.
 - Discovery follows the W3C order: `Link` header, then the first `<link>` or `<a>` with

@@ -85,6 +85,40 @@ test('the links of a text: only <a>, only http(s), in order, each once, as writt
   expect(linksIn(`${'a<br>'.repeat(200_000)}<a href="${A}">x</a>`)).toEqual([A])
 })
 
+test('a mention is no target, on any site; what only looks a little like one is', () => {
+  const link = (text: string, href: string) => `<a href="${href}" rel="noreferrer">${text}</a>`
+  const mentions = [['@bob', 'https://peer.example/u/bob'], ['@Bob', 'http://PEER.example:8080/u/bOB'], ['@<em>bob</em>', 'https://x.example/u/bob']]
+  const links = [
+    ['@bob', 'https://bob.example/'], ['Bob', 'https://x.example/u/bob'], ['@bob', 'https://x.example/u/ann'],
+    ['see @bob', 'https://y.example/u/bob'], ['@bob', 'https://x.example/u/bob/'], ['@bob', 'https://x.example/u/bob/following'],
+  ]
+  expect(linksIn([...mentions, ...links].map(([text, href]) => link(text, href)).join(' '))).toEqual(links.map(([, href]) => href))
+  // The same address as a mention and as an ordinary link.
+  expect(linksIn(link('@bob', 'https://x.example/u/bob') + link('Bob', 'https://x.example/u/bob'))).toEqual(['https://x.example/u/bob'])
+})
+
+test('mentions use none of the 20 places', async () => {
+  const s = await setup()
+  const links = Array.from({ length: 20 }, (_, i) => `https://h${i}.example/`)
+  s.post(`@${s.ann.handle} [@bob](https://peer.example/u/bob) ${links.join(' ')}`)
+  expect(await s.after(30 * SEC)).toEqual(links)
+})
+
+test('an edit that changes nothing tells nobody again, also as the form shows it', async () => {
+  const s = await setup()
+  const name = `@${s.ann.handle}`
+  const id = s.post(`${name} ${A}`)
+  expect(await s.after(30 * SEC)).toEqual([A])
+  const stored = s.raw.prepare(`SELECT content FROM posts WHERE id = ?`).pluck().get(id) as string
+  expect(stored).toBe(`[${name}](${PUB}/u/${s.ann.handle}) ${A}`)
+  for (const text of [stored, `${name} ${A}`]) {
+    expect(s.edit(id, text).unchanged).toBe(true)
+    expect(s.jobs('expand')).toEqual([])
+  }
+  s.edit(id, `${name} ${A} ${B}`)
+  expect(s.jobs('expand')).toHaveLength(1)
+})
+
 test('a post tells what it links: not this site, code or pictures, each page once', async () => {
   const s = await setup()
   const id = s.post(`[one](${A}) ${B} [again](${A}#x) ${PUB}/post/x https://rsc.test./u/ann ![p](https://img.example/i.png) \`https://c1.example/\`\n\n\`\`\`\nhttps://c2.example/\n\`\`\`\n`)

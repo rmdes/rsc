@@ -15,14 +15,30 @@ export type SendResult = 'sent' | 'none' | 'stopped' | { failed: string } | { la
 export type MayPost = (page: string, endpoint: string) => boolean
 export type Notify = (source: string, target: string, mayPost: MayPost) => Promise<SendResult>
 
+// A mention: `@name` that leads to /u/<that name>, on any site. The same rule as mentionOf in
+// web/src/lib/mention-card.ts. The person is told by their own site, and a profile takes no
+// webmentions.
+function isMention(a: Tree.Element, page: string): boolean {
+  const handle = /^\/u\/([a-z0-9-]{1,64})$/i.exec(new URL(page).pathname)?.[1]
+  if (!handle) return false
+  let text = ''
+  const queue: Tree.Node[] = [a]
+  for (let node = queue.pop(); node; node = queue.pop()) {
+    if (node.nodeName === '#text') text += (node as Tree.TextNode).value
+    else if ('childNodes' in node) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i])
+  }
+  return text.toLowerCase() === `@${handle.toLowerCase()}`
+}
+
 // The links of our own HTML, as written: a receiver looks for exactly what it was sent.
+// Without the mentions in it.
 export function linksIn(html: string): string[] {
   const found = new Map<string, string>()
   const queue: Tree.ParentNode[] = [parse(html)] // not parseFragment, which is quadratic in the number of paragraphs
   for (let node = queue.pop(); node; node = queue.pop()) {
     const href = 'tagName' in node && node.tagName === 'a' ? node.attrs.find((a) => a.name === 'href')?.value : undefined
     const page = webUrl(href)?.href
-    if (href !== undefined && page && !found.has(page)) found.set(page, href)
+    if (href !== undefined && page && !found.has(page) && !isMention(node as Tree.Element, page)) found.set(page, href)
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]
       if ('childNodes' in child) queue.push(child)

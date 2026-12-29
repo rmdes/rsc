@@ -347,7 +347,8 @@ page of the post it answers.
 - Below every post that takes responses is a form for people whose site cannot send webmentions: they give the
   address of their answer.
 - A post you publish or edit goes out about 30 seconds later, to at most 20
-  addresses: the page it answers, then the links in it. When you delete it, everyone who was told is told again. Posts by
+  addresses: the page it answers, then the links in it. Mentions of people are not among them.
+  When you delete it, everyone who was told is told again. Posts by
   guests are never sent.
 
 **For operators**: Admin → Webmentions.
