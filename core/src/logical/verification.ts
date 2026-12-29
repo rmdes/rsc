@@ -8,7 +8,7 @@ import {
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
 import type { ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
-import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordIncomingMentions, recordReconciliationFailure } from './reconcile.ts'
+import { applyPresentation, applySelectionHints, getOrCreatePublisher, isOfItsSite, recordIncomingMentions, recordReconciliationFailure } from './reconcile.ts'
 import { projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
@@ -63,8 +63,22 @@ export function scheduleVerification(
   const url = normalizeVerificationUrl(input.publisherFeedUrl)
   if (!url) return // fails normalization / sync SSRF gate
 
-  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it)
-  if (tx.prepare(`SELECT 1 FROM verification_checks_v2 WHERE logical_item_id = ? AND publisher_feed_url = ?`).get(logicalItemId, url)) return
+  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it), with one
+  // exception: whose word it is decides whether the author feed may be joined (mayJoin). When
+  // a relay named the author first and the post's own site says so now, the check passes to
+  // the site, and one that has failed runs again. That happens once for a check.
+  const known = tx.prepare(
+    `SELECT c.id, c.state, s.canonical_url AS claimedBy FROM verification_checks_v2 c JOIN remote_sources_v2 s ON s.id = c.source_id
+     WHERE c.logical_item_id = ? AND c.publisher_feed_url = ?`,
+  ).get(logicalItemId, url) as { id: string; state: string; claimedBy: string } | undefined
+  if (known) {
+    const sourceUrl = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string
+    if (known.state === 'verified' || isOfItsSite(tx, logicalItemId, known.claimedBy) || !isOfItsSite(tx, logicalItemId, sourceUrl)) return
+    if (known.state === 'pending') {
+      tx.prepare(`UPDATE verification_checks_v2 SET source_id = ? WHERE id = ?`).run(sourceId, known.id)
+      return
+    }
+  }
 
   // cap: at most 50 pending checks per publisher URL
   const perPublisher = (tx.prepare(`SELECT COUNT(*) AS n FROM verification_checks_v2 WHERE publisher_feed_url = ? AND state = 'pending'`).get(url) as { n: number }).n
@@ -86,7 +100,8 @@ export function scheduleVerification(
     if (distinctUrls >= VERIFICATION_MAX_NEW_PER_RESPONSE) return
   }
 
-  tx.prepare(
+  if (known) tx.prepare(`UPDATE verification_checks_v2 SET source_id = ?, state = 'pending', resolved_at = NULL WHERE id = ?`).run(sourceId, known.id)
+  else tx.prepare(
     `INSERT INTO verification_checks_v2 (id, logical_item_id, source_id, publisher_feed_url, batch_key, state, created_at, resolved_at)
      VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
   ).run(randomUUID(), logicalItemId, sourceId, url, url, now)
@@ -261,7 +276,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   let originPublisherId: string | null = null
 
   for (const check of checks) {
-    const match = matchContainment(tx, check.logical_item_id, parsedItems)
+    const match = mayJoin(tx, check.logical_item_id, batchKey, check.source_id) ? matchContainment(tx, check.logical_item_id, parsedItems) : null
     if (!match) {
       tx.prepare(`UPDATE verification_checks_v2 SET state = 'unverified', resolved_at = ? WHERE id = ?`).run(now, check.id)
       continue
@@ -281,6 +296,17 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   if (anyVerified && outcome.publisherRedirect) writePublisherFeedAlias(tx, outcome.publisherRedirect, originPublisherId!, now)
 
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = 'reconciled' WHERE id = ?`).run(claim.jobId)
+}
+
+// An author feed is joined only if it is of the post's own site, or if that site named it: a
+// planet may say who wrote what it publishes under its own address. Otherwise any feed could
+// name itself as author of another site's post and show its own text there. Accepted loss: an
+// author feed on a third host (a feed service), named by a planet that links to the original
+// post, looks just the same and is not joined; the planet's copy stays, without a verified
+// author. An item without a permalink key is reached only by the source that names the feed.
+function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, claimingSourceId: string): boolean {
+  const claimedBy = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(claimingSourceId) as string
+  return isOfItsSite(tx, itemId, feedUrl, () => true) || isOfItsSite(tx, itemId, claimedBy)
 }
 
 // Containment holds ONLY by the two convergence keys (spec §4.2): exact normalized

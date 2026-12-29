@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { WriteTx } from './database.ts'
+import type { ReadTx, WriteTx } from './database.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput, NormalizedReplyReference } from './types.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
@@ -7,6 +7,7 @@ import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
+import { sameHost } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
@@ -399,12 +400,24 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
 
   // ---- the origin deleted it: drop our copy ------------------------------
   // hidden_at is the one item-level visibility gate, so this covers every surface,
-  // and the upsert journalled below projects as a remove. Honoured only from the
-  // post's own site — a relay may not delete someone else's post —
-  // and for ANY of that host's feeds, not just the displayed delivery: that one is
-  // often the author's own feed, which 404s once the account is gone.
-  if (isRemovalNotice(material.content) && fromItsSite(tx, targetId, source.canonical_url, normalized.permalink)) {
-    tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`).run(now, targetId)
+  // and the upsert journalled below projects as a remove. Honoured from the post's own
+  // site — a relay may not delete someone else's post — for ANY of its feeds, not just
+  // the displayed delivery: that one is often the author's own feed, which 404s once the
+  // account is gone. Without a permalink key the address in the copy says whose post it is:
+  // such an item is reached only by its own source and by the author feed that source
+  // named and verification joined.
+  // The author's verified feed also removes what another site published under its own
+  // address; one copy can be the verified one of several items.
+  if (isRemovalNotice(material.content)) {
+    const copies = tx.prepare(
+      `SELECT DISTINCT c.logical_item_id FROM publisher_claims_v2 c JOIN logical_items_v2 i ON i.id = c.logical_item_id
+       WHERE c.observation_version_id = ? AND c.evidence_level = 'verified_origin' AND i.origin = 'remote' AND i.structural_tombstone = 0`,
+    ).pluck().all(v.version_id) as string[]
+    const ofSite = isOfItsSite(tx, targetId, source.canonical_url, () => normalized.permalink !== null && sameHost(source.canonical_url, normalized.permalink))
+    for (const id of new Set(ofSite ? [targetId, ...copies] : copies)) {
+      const hidden = tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`).run(now, id).changes > 0
+      if (hidden && id !== targetId) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
+    }
   }
 
   // ---- journal + job terminalisation --------------------------------------
@@ -424,21 +437,16 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   return { kind: outcome, logicalItemId: targetId }
 }
 
-function sameHost(a: string, b: string | null): boolean {
-  return b !== null && URL.canParse(a) && URL.canParse(b) && new URL(a).host === new URL(b).host
-}
-
-// Does a copy come from the site of the post? Told by the item's own permalink, not by the
-// one in the copy: its sender can join an item by the right address and change it later. An
-// item without that key (the address came later, or another item holds it) is joined by no
-// other source's address, so there the copy may say. No for a post from here that came
-// back, and for one whose content is gone.
-function fromItsSite(tx: WriteTx, itemId: string, sourceUrl: string, copyPermalink: string | null): boolean {
+// Whether an address is of the site of the post. Told by the item's own permalink, not by the
+// one in a copy: its sender can join an item by the right address and change it later.
+// `otherwise` answers for an item without that key: the address came later, or another item
+// holds it. No for a post from here that came back, and for one whose content is gone.
+export function isOfItsSite(tx: ReadTx, itemId: string, url: string, otherwise: (() => boolean) = () => false): boolean {
   const item = tx.prepare(
     `SELECT (SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = i.id) AS permalink
      FROM logical_items_v2 i WHERE i.id = ? AND i.origin = 'remote' AND i.structural_tombstone = 0`,
   ).get(itemId) as { permalink: string | null } | undefined
-  return item !== undefined && sameHost(sourceUrl, item.permalink ?? copyPermalink)
+  return item !== undefined && (item.permalink === null ? otherwise() : sameHost(url, item.permalink))
 }
 
 // Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
@@ -448,7 +456,7 @@ function fromItsSite(tx: WriteTx, itemId: string, sourceUrl: string, copyPermali
 export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; publicUrl: string | null; now: string }): void {
   const { itemId, sourceUrl, publicUrl, now } = a
   safely(tx, `recording mentions of ${itemId}`, undefined, () => {
-    if (!fromItsSite(tx, itemId, sourceUrl, null)) return
+    if (!isOfItsSite(tx, itemId, sourceUrl)) return
     const removed = isRemovalNotice(a.content)
     const mayAdd = !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
       && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
