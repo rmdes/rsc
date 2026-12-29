@@ -157,8 +157,8 @@ that site is the remedy.
 
 ### On the post page
 
-`GET /post/:id/thread` gains `responses` for the posts it returns: shown replies, oldest
-first, at most 200; and for the other kinds the count and the newest 20 senders.
+`GET /post/:id/thread` gains `responses` for the post that was asked for and those below it,
+as for members' replies: shown replies, oldest first, at most 200; and for the other kinds the count and the newest 20 senders.
 
 - **Replies** sit in the tree under the post they answer, marked with their site, content
   through the one sanitizer like any remote post. They have no page here; "source" leads to

@@ -341,6 +341,8 @@ export function linksIn(html: string): string[] // href of <a>, http(s), in orde
 
 ### Task 7: The post page and the home timeline
 
+**Also:** the review page's sentence about dropped replies ("because the post they answer is gone") now covers a response that is gone too.
+
 **Files:** Create `web/src/lib/ResponseReply.svelte`, `web/src/lib/ResponseLines.svelte`. Modify `web/src/lib/logical-types.ts`, `web/src/lib/logical-api.ts`, `web/src/lib/types.ts`, `web/src/lib/api.ts` (`createPost` takes `answers`), `web/src/lib/server/render.ts`, `web/src/lib/wedge.ts`, `web/src/lib/ReplyTree.svelte`, `web/src/routes/u/[handle]/+page.svelte`, `web/src/routes/post/[id]/+page.server.ts`, `+page.svelte`, `thread.json/+server.ts`, `edit/+page.server.ts`, `web/src/hooks.server.ts`, `web/src/app.d.ts`, `web/src/routes/+page.svelte`. Test `web/src/routes/post/[id]/thread.render.test.ts` and `web/src/lib/wedge.test.ts` (extend), the page's load and action tests, `web/src/hooks.server.test.ts`, `web/src/routes/page.render.test.ts` (extend). Pages that show a member's name need the `$app/navigation` stub, as in `thread.render.test.ts`.
 
 - [ ] Invoke `ui-ux-pro-max`, `svelte-skills:sveltekit-data-flow` and read MASTER.md first.
