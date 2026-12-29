@@ -957,14 +957,15 @@ export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asO
 // are read from `posts`: a deleted one has left it, while its logical row stays and looks
 // visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
 // item that answers and mentions is a reply, with the reply's arrival.
+// CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
 const FOR_YOU_SQL = `
   SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
     SELECT p.id, 0 AS kind, COALESCE(li.created_at, p.published_at) AS arrived, p.published_at AS sort_at
-      FROM posts mine JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id
+      FROM posts mine CROSS JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me
     UNION ALL
     SELECT li.id, 0, li.created_at, li.timeline_sort_at
-      FROM posts mine JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
+      FROM posts mine CROSS JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
       WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
     UNION ALL
     SELECT m.logical_item_id, 1, m.created_at, p.published_at
