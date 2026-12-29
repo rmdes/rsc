@@ -141,7 +141,8 @@ blocking, pausing or disconnecting a site takes effect at once.
 
 Table `mentions`: item, person here, when first, and whether it still holds. One function,
 `recordMentions(tx, itemId, html, now)`, takes the `href`s out of the sanitized HTML
-(`renderPostHtml`, so markdown when the item has it), keeps those that are a profile address of
+(`renderPostHtml` for posts written here; `sanitize` of the HTML for incoming ones, never their
+markdown: rendering a hostile feed would hold up everything else), keeps those that are a profile address of
 this site (compared with `pageKey`, handle in lower case), looks the handles up, and brings the
 rows in line: new ones added, gone ones marked, returning ones restored **with their first
 time**, so that an author cannot ring someone's bell again by editing. The first 10 people
