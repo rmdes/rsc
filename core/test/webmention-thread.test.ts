@@ -51,8 +51,7 @@ async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   }
   const storedAddress = (id: string) => raw.prepare(`SELECT in_reply_to FROM posts WHERE id = ?`).pluck().get(id)
   // The items of one followed feed. Returns the id of each by its permalink.
-  const ingest = async (name: string, items: string) => {
-    const url = `https://${name}.test/feed`
+  const ingest = async (name: string, items: string, url = `https://${name}.test/feed`) => {
     raw.prepare(
       `INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
        VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`,
@@ -65,8 +64,8 @@ async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   const itemAt = (key: string) => raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(key) as string
   return { ...t, raw, wm, person, ann, post, root, response, setState, get, addressOf, reply, storedAddress, ingest, itemAt }
 }
-const item = (link: string, over: { guid?: string; to?: string } = {}) =>
-  `<item><guid isPermaLink="false">${over.guid ?? link}</guid>${link ? `<link>${link}</link>` : ''}<title>t</title><description>d</description>${over.to ? `<source:inReplyTo>${over.to}</source:inReplyTo>` : ''}</item>`
+const item = (link: string, over: { guid?: string; to?: string; text?: string } = {}) =>
+  `<item><guid isPermaLink="false">${over.guid ?? link}</guid>${link ? `<link>${link}</link>` : ''}<title>t</title><description>${over.text ?? 'd'}</description>${over.to ? `<source:inReplyTo>${over.to}</source:inReplyTo>` : ''}</item>`
 
 test('the thread carries shown replies, oldest first, and nothing of waiting, hidden or emptied ones', async () => {
   const s = await setup()
@@ -136,6 +135,18 @@ test('left out when the feed copy is in this conversation or hidden by an admin;
   s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id IN (?, ?)`).run(T, s.itemAt(P('here')), s.itemAt(P('elsewhere')))
   expect(await pages()).toEqual([])
   expect((await s.reply(s.ann.cookie, { answers: kept })).status).toBe(404)
+})
+
+test('a post removed by its own site does not come back as a response; another site cannot remove it so', async () => {
+  const s = await setup()
+  const text = 'This post was removed by its author.'
+  await s.ingest('blog', item(P('elsewhere')))
+  s.response(P('elsewhere'))
+  const pages = async () => (await s.get(s.root)).body.responses.replies.map((r) => r.page)
+  await s.ingest('blog', item(P('elsewhere'), { text }))
+  expect(await pages()).toEqual([P('elsewhere')])
+  await s.ingest('own', item(P('elsewhere'), { text }), 'https://www.a.example/feed')
+  expect(await pages()).toEqual([])
 })
 
 test('a blocked feed takes no response away: only hidden items count', async () => {

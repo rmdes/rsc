@@ -53,8 +53,9 @@ const under = (id: string, from: string): string =>
            SELECT 1 FROM up WHERE id = ${from})`
 const HIDDEN_BY_ADMIN = copyWhere(`li.hidden_at IS NOT NULL`)
 // Left out wherever responses are listed or counted: a feed's item that people see below the
-// post, or that the post answers, says the same; one that an admin hid stays away. Asked each
-// time, because either copy may come first, and when the feed's goes the response is back.
+// post, or that the post answers, says the same; one that an admin hid, or that its own site
+// removed, stays away. Asked each time, because either copy may come first, and when the
+// feed's goes the response is back.
 const SEEN_BY_FEED = copyWhere(
   `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)
