@@ -13,6 +13,7 @@ export interface StoredResponse extends ReadResponse { id: string; postId: strin
 export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string }
 export type Owner = string | null // a member's id, or null for the admin
 export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
+export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member'
 export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
 type StoredRule = Rule & { id: number; createdAt: string }
 interface Sender { site: string; authorUrl: string }
@@ -25,6 +26,12 @@ const MAX_READS_PER_SITE = 50
 const MAX_WAITING = 200
 const MAX_WAITING_PER_SITE = 10
 const KEEP_WAITING_MS = 30 * 24 * HOUR
+
+// What a rule is about, for the audit.
+const subject = (r: NewRule): string =>
+  r.covers === 'site' ? `the site ${r.site}`
+    : r.authorUrl ? `the author ${r.authorUrl}${r.site ? ` on ${r.site}` : ''}`
+      : `pages without an author on ${r.site}`
 
 export class WebmentionStore {
   private raw: Database.Database
@@ -260,14 +267,14 @@ export class WebmentionStore {
   }
 
   // The row is read with the owner condition, inside the transaction that writes.
-  act(owner: Owner, actorId: string, input: { id: string; action: Action; changedAt: string; now: string }): 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' {
+  act(owner: Owner, actorId: string, input: { id: string; action: Action; changedAt: string; now: string }): Acted {
     const { id, action, now } = input
     return this.raw.transaction(() => {
       const row = this.raw.prepare(
-        `SELECT w.page, w.site, w.author_url AS authorUrl, w.changed_at AS changedAt, w.decided_by_admin AS byAdmin
+        `SELECT w.page, w.site, w.author_url AS authorUrl, w.changed_at AS changedAt, w.decided_by_admin AS byAdmin, p.author_id AS ownerId
          FROM webmentions w JOIN posts p ON p.id = w.post_id
          WHERE w.id = @id AND w.published_at <> '' AND (@owner IS NULL OR p.author_id = @owner)`,
-      ).get({ id, owner }) as (Sender & { page: string; changedAt: string; byAdmin: number }) | undefined
+      ).get({ id, owner }) as (Sender & { page: string; changedAt: string; byAdmin: number; ownerId: string }) | undefined
       if (!row) return 'unknown'
       if (row.changedAt !== input.changedAt) return 'changed'
       const sender = { site: row.site, authorUrl: authorKey(row.authorUrl) }
@@ -278,12 +285,18 @@ export class WebmentionStore {
           : { action: 'block', covers: 'site', site: row.site, authorUrl: '' }, now)
       } else {
         if (owner !== null && row.byAdmin) return 'admin'
+        // Blocked means not shown: the block is lifted first.
+        if (action !== 'hide') {
+          const blocks = this.rulesFor(row.ownerId).filter((r) => decide(sender, 'accept', [r]) === 'drop')
+          if (blocks.some((r) => r.byAdmin === (owner === null))) return 'blocked-by-you'
+          if (blocks.length) return owner === null ? 'blocked-by-member' : 'blocked-by-admin'
+        }
         this.raw.prepare(`UPDATE webmentions SET state = ?, decided_by_admin = ?, changed_at = ? WHERE id = ?`)
           .run(action === 'hide' ? 'hidden' : 'shown', owner === null ? 1 : 0, now, id)
         // After the row itself: it is shown even if its owner holds everything.
         if (action === 'approve') this.addRule(owner, { action: 'allow', covers: 'person', ...sender }, now)
       }
-      this.audit(owner, actorId, action, `Response from ${row.page}`, now)
+      this.audit(owner, actorId, action, `Response from ${row.page}, on ${row.site}, by ${row.authorUrl || 'no author address'}`, now)
       return 'ok'
     }).immediate()
   }
@@ -308,7 +321,7 @@ export class WebmentionStore {
       const rule = this.listRules(owner).find((r) => r.id === id)
       if (!rule) return false
       this.raw.prepare(`DELETE FROM webmention_rules WHERE id = ?`).run(id)
-      this.audit(owner, actorId, 'remove-rule', `Removed the ${rule.action} rule for the ${rule.covers} ${rule.authorUrl || rule.site}`, now)
+      this.audit(owner, actorId, 'remove-rule', `Removed the ${rule.action} rule for ${subject(rule)}`, now)
       return true
     }).immediate()
   }
@@ -325,23 +338,23 @@ export class WebmentionStore {
         if (old.action === 'allow' && covered(old)) this.raw.prepare(`DELETE FROM webmention_rules WHERE id = ?`).run(old.id)
       }
     }
-    // ponytail: matches every response in reach here, not in SQL; fine for one click.
+    // What the rule can change: an allow what waits on its site, a block what is not hidden.
+    // ponytail: the author and the hosts under a site are matched here, not in SQL.
     const rows = this.raw.prepare(
-      `SELECT w.id, w.site, w.author_url AS authorUrl, w.state, p.author_id AS ownerId
-       FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE @owner IS NULL OR p.author_id = @owner`,
-    ).all({ owner }) as (Sender & { id: string; state: StoredResponse['state']; ownerId: string })[]
+      `SELECT w.id, w.site, w.author_url AS authorUrl, p.author_id AS ownerId
+       FROM webmentions w JOIN posts p ON p.id = w.post_id
+       WHERE (@owner IS NULL OR p.author_id = @owner)
+         AND ${rule.action === 'allow' ? `w.state = 'waiting' AND w.site = @site` : `w.state <> 'hidden'`}`,
+    ).all({ owner, site: rule.site }) as (Sender & { id: string; ownerId: string })[]
     for (const w of rows) {
       if (!covered({ site: w.site, authorUrl: authorKey(w.authorUrl) })) continue
-      if (rule.action === 'allow') {
-        // Allowing shows what waits, except for members who hold everything.
-        if (w.state === 'waiting' && this.choiceFor(w.ownerId) !== 'hold') {
-          this.raw.prepare(`UPDATE webmentions SET state = 'shown', changed_at = ? WHERE id = ?`).run(now, w.id)
-        }
-      } else if (owner === null) {
-        // The admin's block is the admin's decision, on what was hidden already too.
-        this.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = 1, changed_at = ? WHERE id = ?`).run(now, w.id)
-      } else if (w.state !== 'hidden') {
+      if (rule.action === 'block') {
+        // No longer anyone's decision on this one response: lifting the block frees it.
         this.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = 0, changed_at = ? WHERE id = ?`).run(now, w.id)
+      // The admin publishes only for members who accept. A member's own approve shows the
+      // rest unless they hold everything.
+      } else if (owner === null ? this.modeFor(w.ownerId) === 'accept' : this.choiceFor(w.ownerId) !== 'hold') {
+        this.raw.prepare(`UPDATE webmentions SET state = 'shown', changed_at = ? WHERE id = ?`).run(now, w.id)
       }
     }
   }

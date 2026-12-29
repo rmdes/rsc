@@ -84,7 +84,7 @@ test('an admin approving shows that sender\'s waiting ones for everyone, except 
   s.wm.setMode(s.bob.id, 'accept')
   await s.act(s.admin, s.response(P(3)), 'approve')
   expect(s.states(two, cat)).toEqual(['shown', 'shown'])
-  expect(s.audit()).toEqual([{ action: 'approve', about: `Response from ${P(1)}` }, { action: 'approve', about: `Response from ${P(3)}` }])
+  expect(s.audit()).toEqual([{ action: 'approve', about: `Response from ${P(1)}, on a.example, by ${AL}` }, { action: 'approve', about: `Response from ${P(3)}, on a.example, by ${AL}` }])
 })
 
 test('a member who holds everything approves one and no other follows', async () => {
@@ -186,14 +186,75 @@ test('a member cannot reverse an admin\'s hide or show, but can still block', as
   expect(s.states(hidden, shown)).toEqual(['hidden', 'hidden'])
 })
 
-test('what an admin\'s block hid, also what was hidden before, a member cannot show', async () => {
+test.each(['block-person', 'block-site'])('while the member\'s %s stands, neither the member nor the admin can show or approve', async (action) => {
   const s = await setup()
-  const mine = s.response(P(1)), waiting = s.response(P(2)), bobs = s.response(P(3), { postId: s.bob.post })
+  const one = s.response(P(1))
+  await s.act(s.ann.cookie, one, action)
+  const rules = (await s.settings(s.ann.cookie)).rules
+  for (const verb of ['show', 'approve']) {
+    expect(await s.act(s.ann.cookie, one, verb)).toEqual([409, 'blocked-by-you'])
+    expect(await s.act(s.admin, one, verb)).toEqual([409, 'blocked-by-member'])
+  }
+  expect([s.states(one), (await s.settings(s.ann.cookie)).rules, s.audit()]).toEqual([['hidden'], rules, []])
+  expect(await s.act(s.ann.cookie, one, 'hide')).toEqual([200, null]) // hiding shows nothing
+  await s.drop(s.ann.cookie, rules[0].id)
+  expect(await s.act(s.ann.cookie, one, 'approve')).toEqual([200, null])
+  expect(s.states(one)).toEqual(['shown'])
+})
+
+test('while an admin\'s block stands, neither can show; lifted, the member can, and what they had hidden was never touched', async () => {
+  const s = await setup()
+  const mine = s.response(P(1)), waiting = s.response(P(2)), shown = s.response(P(3))
   await s.act(s.ann.cookie, mine, 'hide')
-  await s.act(s.admin, waiting, 'block-site')
-  expect(s.states(mine, waiting, bobs)).toEqual(['hidden', 'hidden', 'hidden'])
-  for (const id of [mine, waiting]) expect(await s.act(s.ann.cookie, id, 'show')).toEqual([409, 'admin'])
-  expect(await s.act(s.admin, mine, 'show')).toEqual([200, null])
+  await s.act(s.admin, shown, 'show')
+  const before = s.row(mine)
+  await s.addRule(s.admin, 'block', 'a.example')
+  expect(s.states(mine, waiting, shown)).toEqual(['hidden', 'hidden', 'hidden'])
+  expect(s.row(mine)).toEqual(before)
+  expect([s.row(waiting).byAdmin, s.row(shown).byAdmin]).toEqual([0, 0])
+  for (const id of [mine, waiting, shown]) {
+    expect(await s.act(s.ann.cookie, id, 'show')).toEqual([409, 'blocked-by-admin'])
+    expect(await s.act(s.admin, id, 'approve')).toEqual([409, 'blocked-by-you'])
+  }
+  await s.drop(s.admin, (await s.settings(s.admin)).rules[0].id)
+  for (const id of [mine, waiting, shown]) expect(await s.act(s.ann.cookie, id, 'show')).toEqual([200, null])
+})
+
+test('a refusal names a stale screen first, then the admin\'s decision, then the block', async () => {
+  const s = await setup()
+  const one = s.response(P(1))
+  await s.act(s.admin, one, 'hide')
+  await s.addRule(s.ann.cookie, 'block', 'a.example')
+  await s.addRule(s.admin, 'block', 'a.example')
+  expect(await s.act(s.ann.cookie, one, 'show', T)).toEqual([409, 'changed'])
+  expect(await s.act(s.ann.cookie, one, 'show')).toEqual([409, 'admin'])
+  const two = s.row(one).changedAt
+  s.raw.prepare(`UPDATE webmentions SET decided_by_admin = 0`).run()
+  expect(await s.act(s.ann.cookie, one, 'show', two)).toEqual([409, 'blocked-by-you'])
+})
+
+test('an admin\'s allow publishes only for members who accept; a member\'s own approve still shows the others', async () => {
+  const s = await setup()
+  const one = s.response(P(1)), two = s.response(P(2)), bobs = s.response(P(3), { postId: s.bob.post })
+  s.wm.setMode(s.ann.id, 'off')
+  await s.addRule(s.admin, 'allow', 'a.example')
+  expect(s.states(one, two, bobs)).toEqual(['waiting', 'waiting', 'shown'])
+  await s.act(s.ann.cookie, one, 'approve')
+  expect(s.states(one, two)).toEqual(['shown', 'shown'])
+})
+
+test('the audit names the author address and the site, also of a removed rule and a page without an author', async () => {
+  const s = await setup()
+  const named = s.response(P(1)), bare = s.response(P(2, 'b.example'), { authorUrl: '' })
+  await s.act(s.admin, named, 'block-person')
+  await s.act(s.admin, bare, 'approve')
+  for (const rule of (await s.settings(s.admin)).rules) await s.drop(s.admin, rule.id)
+  expect(s.audit().map((a) => a.about)).toEqual([
+    `Response from ${P(1)}, on a.example, by ${AL}`,
+    `Response from ${P(2, 'b.example')}, on b.example, by no author address`,
+    `Removed the block rule for the author ${authorKey(AL)}`,
+    'Removed the allow rule for pages without an author on b.example',
+  ])
 })
 
 test('an action on a response that changed since is refused', async () => {
