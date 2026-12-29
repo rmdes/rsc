@@ -370,6 +370,9 @@ export interface FetchCtx {
   // V3 Task 7 (spec §5.1): a redirect hop landing on a tombstoned URL is rejected
   // exactly like an SSRF-blocked hop — indistinguishable network failure, no fetch.
   isTombstoned?: (url: string) => boolean
+  // For a caller that wants something other than a feed (cards/photo.ts).
+  headers?: Record<string, string>
+  httpsOnly?: boolean
 }
 
 export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<FetchResult> {
@@ -383,6 +386,7 @@ export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<Fet
   let chainPermanent = true
 
   for (let hop = 0; ; hop++) {
+    if (ctx.httpsOnly && !current.startsWith('https://')) return { kind: 'failure', category: 'network', diagnostic: 'blocked not https', redirects }
     // SSRF + credential guard at fetch time AND on every hop (V1 security handoff):
     // never assume a stored row's URL was guarded at creation.
     const guard = await checkFetchHop(current, ctx.lookupFn)
@@ -399,7 +403,7 @@ export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<Fet
     if (seen.has(normalized)) return { kind: 'loop', redirects }
     seen.add(normalized)
 
-    const headers: Record<string, string> = { ...FEED_FETCH_HEADERS }
+    const headers: Record<string, string> = { ...(ctx.headers ?? FEED_FETCH_HEADERS) }
     if (ctx.validators && ctx.validators.effectiveUrl === current) {
       if (ctx.validators.etag) headers['if-none-match'] = ctx.validators.etag
       if (ctx.validators.lastModified) headers['if-modified-since'] = ctx.validators.lastModified
@@ -431,15 +435,15 @@ export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<Fet
   }
 }
 
-// Read the streamed body under the 5 MiB decoded cap (spec §1.5). The cap is
-// enforced WHILE streaming — chunks are counted and the stream is cancelled the
-// moment the total crosses the cap, so an oversized body is never fully buffered.
-export async function readCappedBody(res: Response): Promise<{ body: string | null; exceeded: boolean }> {
+// Read the streamed body under the 5 MiB decoded cap (spec §1.5); null means over it.
+// The cap is enforced WHILE streaming — chunks are counted and the stream is cancelled
+// the moment the total crosses the cap, so an oversized body is never fully buffered.
+export async function readCappedBytes(res: Response): Promise<Buffer | null> {
   const declared = Number(res.headers.get('content-length') ?? '0')
-  if (Number.isFinite(declared) && declared > BOUNDS.maxBodyBytes) return { body: null, exceeded: true }
+  if (Number.isFinite(declared) && declared > BOUNDS.maxBodyBytes) return null
   if (!res.body) {
     const buf = Buffer.from(await res.arrayBuffer())
-    return buf.byteLength > BOUNDS.maxBodyBytes ? { body: null, exceeded: true } : { body: buf.toString('utf8'), exceeded: false }
+    return buf.byteLength > BOUNDS.maxBodyBytes ? null : buf
   }
   const reader = res.body.getReader()
   const chunks: Uint8Array[] = []
@@ -449,11 +453,16 @@ export async function readCappedBody(res: Response): Promise<{ body: string | nu
     if (done) break
     if (value) {
       total += value.byteLength
-      if (total > BOUNDS.maxBodyBytes) { await reader.cancel().catch(() => {}); return { body: null, exceeded: true } }
+      if (total > BOUNDS.maxBodyBytes) { await reader.cancel().catch(() => {}); return null }
       chunks.push(value)
     }
   }
-  return { body: Buffer.concat(chunks).toString('utf8'), exceeded: false }
+  return Buffer.concat(chunks)
+}
+
+export async function readCappedBody(res: Response): Promise<{ body: string | null; exceeded: boolean }> {
+  const bytes = await readCappedBytes(res)
+  return bytes ? { body: bytes.toString('utf8'), exceeded: false } : { body: null, exceeded: true }
 }
 
 export function raceDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
