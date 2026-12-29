@@ -3,7 +3,7 @@ import { renderMarkdown } from '@rsc/render/src/render.ts'
 import Database from 'better-sqlite3'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
-import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount, removalNotice, isRemovalNotice, synthesizeLocalItem, materializeLocalChain, PostRemovedError } from '../src/logical/local.ts'
+import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount, removalNotice, isRemovalNotice, materializeLocalChain, PostRemovedError } from '../src/logical/local.ts'
 import { getJournalMetadata, readJournalBatch } from '../src/logical/journal.ts'
 import type { User } from '../src/domain/types.ts'
 
@@ -191,22 +191,6 @@ test('a remote echo can attach an identity key to a local item but never creates
   expect(key?.logical_item_id).toBe(created.id)
   // exactly one ordinary (non-deleted) local item exists; an echo resolves here, it does not fork
   expect(count(raw, 'logical_items_v2', 'WHERE origin = ?', 'local')).toBe(1)
-})
-
-test('synthesizeLocalItem projects a post as a logical item WITHOUT writing a logical row', async () => {
-  const { raw } = await fresh()
-  const author = seedUser(raw, 'u1', 'alice')
-  const post = {
-    id: 'p1', authorId: 'u1', source: 'local' as const, guid: 'g1', title: null, content: 'read me',
-    url: '/post/p1', publishedAt: NOW, createdAt: NOW, inReplyTo: null, inReplyToPostId: null, threadRootId: null,
-  }
-  const dto = synthesizeLocalItem(post, author)
-  expect(dto.id).toBe('p1')
-  expect(dto.origin).toBe('local')
-  expect(dto.content).toBe('read me')
-  // read-without-write: nothing was materialized
-  expect(count(raw, 'logical_items_v2')).toBe(0)
-  expect(count(raw, 'logical_local_origins_v2')).toBe(0)
 })
 
 test('materialization is race-safe: a second create-time materialize of the same post inserts nothing new', async () => {

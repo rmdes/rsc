@@ -638,6 +638,26 @@ export function parentReplyRef(tx: ReadTx, parentId: string): string | null {
   return k ? k.key : null
 }
 
+// The permalink an item is shown with.
+function permalinkOf(tx: ReadTx, id: string): string | null {
+  const local = tx.prepare(`SELECT url FROM posts WHERE id = ? AND source = 'local'`).get(id) as { url: string | null } | undefined
+  if (local) return safeUrl(local.url)
+  const row = tx.prepare(`SELECT id, selected_delivery_id FROM logical_items_v2 WHERE id = ? AND origin = 'remote'`).get(id) as Pick<ItemRow, 'id' | 'selected_delivery_id'> | undefined
+  const cur = row && currentPresentation(tx, row)
+  const mat = cur && materialOf(tx, cur.entry.observation_version_id)
+  return mat ? shownPermalink(mat) : null
+}
+const shownPermalink = (mat: NonNullable<ReturnType<typeof materialOf>>): string | null => safeUrl(mat.normalized.permalink ?? mat.material.link)
+
+// LogicalItemDto.replyAddress of a local post.
+function replyAddressOf(tx: ReadTx, post: PostRow): string | null {
+  const stored = safeUrl(post.in_reply_to)
+  if (!post.in_reply_to_post_id) return stored
+  const local = tx.prepare(`SELECT url FROM posts WHERE id = ? AND source = 'local'`).get(post.in_reply_to_post_id) as { url: string | null } | undefined
+  if (local) return stored ?? safeUrl(local.url) // another address than the parent's: it answers a response
+  return permalinkOf(tx, post.in_reply_to_post_id) ?? stored
+}
+
 function projectEnclosures(encs: EnclosureDto[] | undefined): EnclosureDto[] {
   return (encs ?? [])
     .filter((e) => safeUrl(e.url) != null)
@@ -715,6 +735,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     // migration. posts.in_reply_to stays the fallback: a v1-archive or seeded reply
     // whose parent has no identity keys left has nothing to re-derive from.
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
+    replyAddress: replyAddressOf(tx, post),
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -758,7 +779,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     // acquisition captures it for post-cutover ones. Textcasting's point: the
     // writer's markdown is the original, the HTML is derived.
     contentMarkdown: mat.normalized.contentMarkdown ?? null,
-    permalink: safeUrl(mat.normalized.permalink ?? mat.material.link),
+    permalink: shownPermalink(mat),
     // The delivery key IS the origin wire guid (v1 re-emitted posts.guid): the bare
     // <guid> for an opaque delivery, the normalized permalink for a permalink one
     // (both === normalized.key). Outbound re-emission (feed.ts) uses it so a peer
@@ -775,6 +796,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     inReplyToRef: safeReplyRef((state === 'resolved' && item.parent_logical_item_id !== null
       ? parentReplyRef(tx, item.parent_logical_item_id)
       : null) ?? mat.material.inReplyTo),
+    replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: projectEnclosures(mat.normalized.enclosures),
@@ -934,7 +956,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))

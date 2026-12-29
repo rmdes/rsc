@@ -73,6 +73,10 @@ export type LogicalItemDto = {
   // parentLogicalItemId (the internal ancestry edge) and replyContext (a remote
   // unresolved-reply hint) — this is the on-the-wire ref v1 stored at create.
   inReplyToRef: string | null
+  // The address a reply points at, on the page and in the webmention it sends: they must be
+  // the same. http(s) or null. For an answer to a webmention response it is that page, while
+  // inReplyToRef stays the RSC post.
+  replyAddress: string | null
   sourceLink: string | null
   replyContext: ReplyContextDto | null
   enclosures: EnclosureDto[]
@@ -138,6 +142,7 @@ export type LogicalThreadEnvelope = {
   >
   truncated: { depth: boolean; nodes: boolean; cycle: boolean }
   journalCursor: string
+  deleted: boolean // the requested post was: answered with 410
 }
 
 export type LogicalHistoryEnvelope = {

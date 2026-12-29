@@ -73,8 +73,10 @@ export interface V2Thread {
 export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2Thread | null> {
 	const res = await f(`${base()}/post/${encodeURIComponent(id)}/thread`)
 	if (res.status === 404) return null
-	if (!res.ok) throw new Error(`thread ${res.status}`)
+	// 410: the post was deleted. What hangs from it is still a conversation.
+	if (!res.ok && res.status !== 410) throw new Error(`thread ${res.status}`)
 	const env = asLogicalThread(await res.json())
+	if (env.nodes.length === 0) return null
 	// Placeholders are neutral connective markers (an unavailable ancestor): each
 	// flows through as a marker entry keyed off its parent id, so the flat
 	// ReplyTree nests its reply subtree under it and renders "post unavailable"

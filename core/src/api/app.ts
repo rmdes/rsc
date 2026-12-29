@@ -309,7 +309,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   ))
 
   // --- ordinary read + feed surface ---
-  mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds })
+  mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds, webmentions: deps.webmentions })
 
   // --- link preview cards (public) ---
   mountCardRoutes(app, {
@@ -334,9 +334,11 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { content, inReplyTo } = body
+    const { content, inReplyTo, answers } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
+    // The id of a webmention response to that post.
+    if (answers !== undefined && (!isString(answers, 1, 64) || inReplyTo === undefined)) return c.json({ error: 'answers invalid' }, 400)
     let replyTarget
     if (typeof inReplyTo === 'string') {
       // Under v2 the target may be a remote logical item with no posts row —
@@ -344,8 +346,14 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       replyTarget = await service.resolveReplyTarget(inReplyTo)
       if (!replyTarget) return c.json({ error: 'unknown post' }, 404)
     }
+    let answered
+    if (answers !== undefined && replyTarget) {
+      const page = deps.webmentions?.store.shownPage(answers, replyTarget.id)
+      if (!page) return c.json({ error: 'unknown response' }, 404)
+      answered = { id: answers, page }
+    }
     const me = c.get('coreUser')
-    const result = await service.submitPost(me, content, replyTarget)
+    const result = await service.submitPost(me, content, replyTarget, answered)
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)

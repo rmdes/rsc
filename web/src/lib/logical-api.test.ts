@@ -227,4 +227,11 @@ describe('getLogicalThread', () => {
 		expect(ph?.inReplyToPostId).toBe('i1')
 		expect(ph?.publishedAt).toBe('t')
 	})
+	test('a deleted post (410) is its conversation while something hangs from it, else null as for an unknown one', async () => {
+		const gap = { kind: 'placeholder', logicalItemId: 'x', parentLogicalItemId: null, timelineSortAt: 't', placeholderKind: 'unavailable' }
+		const answer = (nodes: unknown[]) => vi.fn(async () => new Response(JSON.stringify({ model: 'logical-v2', requestedLogicalItemId: 'x', rootId: null, nodes, truncated: { depth: false, nodes: false, cycle: false }, journalCursor: 'c', deleted: true }), { status: 410 }))
+		const r = await getLogicalThread(answer([gap, { kind: 'item', item: dto() }]) as never, 'x')
+		expect(r?.entries.map((e) => e.id)).toEqual(['x', 'i1'])
+		expect(await getLogicalThread(answer([]) as never, 'x')).toBeNull()
+	})
 })

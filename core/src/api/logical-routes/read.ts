@@ -5,7 +5,8 @@ import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
 import type { FeedContext } from '../../domain/feed.ts'
-import type { TimelineLens, ProjectionViewer, LogicalItemDto } from '../../logical/types.ts'
+import type { TimelineLens, ProjectionViewer, LogicalItemDto, LogicalThreadEnvelope } from '../../logical/types.ts'
+import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
 import { clampLimit, decodeBeforeCursor } from './shared.ts'
 
 // =============================================================================
@@ -21,6 +22,7 @@ export interface LogicalReadDeps {
   users: UserDirectory
   service: Service
   feeds: FeedContext
+  webmentions?: WebmentionRouteDeps
 }
 
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
@@ -60,7 +62,7 @@ function parseLensSpec(c: Context): LensSpec | 'invalid' {
 }
 
 export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
-  const { store, auth, users, service, feeds } = deps
+  const { store, auth, users, service, feeds, webmentions } = deps
   const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
   const NOT_FOUND = { error: 'not found' }
 
@@ -111,12 +113,29 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     return c.json(env)
   })
 
+  // Beside the thread, never in it. If they cannot be read, it is shown without them.
+  function responsesTo(env: LogicalThreadEnvelope) {
+    try {
+      if (webmentions) {
+        const { store: responses, publicUrl } = webmentions
+        const mode = responses.acceptingPost(env.requestedLogicalItemId)?.mode ?? 'off'
+        return {
+          responses: responses.forThread(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item.id] : []))),
+          webmentionEndpoint: publicUrl !== null && mode !== 'off' ? `${publicUrl}/webmention` : null,
+        }
+      }
+    } catch (err) {
+      console.error(err)
+    }
+    return { responses: { replies: [], lines: [] }, webmentionEndpoint: null }
+  }
+
   // --- GET /post/:id/thread (spec §4.3) ------------------------------------
   app.get('/post/:id/thread', async (c) => {
     const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c), activeSourceIds: [] }
     const env = store.snapshot((tx) => tx.projectThread(c.req.param('id') ?? '', viewer))
     if (!env) return c.json(NOT_FOUND, 404)
-    return c.json(env)
+    return c.json({ ...env, ...responsesTo(env) }, env.deleted ? 410 : 200)
   })
 
   // --- GET /posts/:id/revisions — history (spec §4.5) ----------------------

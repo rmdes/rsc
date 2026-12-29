@@ -715,6 +715,20 @@ describe('rsc_thread', () => {
     const r = await toolHandlers.thread({ postId: 'nope' }, cfgOne)
     expect(r.isError).toBe(true)
   })
+
+  it('shows the conversation around a deleted post, and says so when there is none', async () => {
+    const env = { requestedLogicalItemId: 'gone', rootId: 'gone', deleted: true, truncated: { depth: false, nodes: false, cycle: false } }
+    const gap = { kind: 'placeholder', logicalItemId: 'gone', parentLogicalItemId: null, timelineSortAt: 't', placeholderKind: 'unavailable' }
+    stubFetch(410, { ...env, nodes: [gap, { ...gap, logicalItemId: 'below' }] })
+    const kept = await toolHandlers.thread({ postId: 'gone' }, cfgOne)
+    expect(kept.isError).toBeUndefined()
+    expect(textOf(kept)).toContain('id=below')
+
+    stubFetch(410, { ...env, rootId: null, nodes: [] })
+    const empty = await toolHandlers.thread({ postId: 'gone' }, cfgOne)
+    expect(empty.isError).toBe(true)
+    expect(textOf(empty)).toContain('was deleted')
+  })
 })
 
 describe('rsc_post', () => {

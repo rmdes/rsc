@@ -90,14 +90,14 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return result
     },
 
-    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post): Promise<PostWithAuthor> {
+    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, answersPage?: string): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // v2-on: the command atomically commits the post + logical metadata +
       // journal upsert in one write. Read the stored post back (the write API's response shape)
       // (posts stays the content authority), then emit only the after-commit
       // local-feed push hint. Logical threading owns adoption (Task 7), so the v1
       // adoptOrphans sweep is not run here.
-      const dto = logical.createLocalPost({ author, content, replyToId: replyTo?.id ?? null, now: new Date().toISOString(), publicUrl: publicUrl ?? null })
+      const dto = logical.createLocalPost({ author, content, replyToId: replyTo?.id ?? null, now: new Date().toISOString(), publicUrl: publicUrl ?? null, answersPage })
       const stored = await repo.getPost(dto.id)
       const entry: PostWithAuthor = { ...(stored as Post), author }
       bus.emitNewPost({ authorId: author.id, handle: author.handle })
@@ -107,13 +107,13 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     profiles: repo.profiles,
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
-    // public post is always approved.
-    async submitPost(author: User, content: string, replyTo?: Post): Promise<SubmitResult> {
+    // public post is always approved. `answers`: the shown response to replyTo it answers.
+    async submitPost(author: User, content: string, replyTo?: Post, answers?: { id: string; page: string }): Promise<SubmitResult> {
       const now = new Date().toISOString()
       if (!repo.people.isVisible(author.id)) {
-        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, now }) }
+        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, answers: answers?.id, now }) }
       }
-      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo)
+      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, answers?.page)
       repo.people.stampApproved(author.id, now)
       return { kind: 'published', post }
     },

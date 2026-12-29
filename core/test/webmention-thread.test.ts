@@ -1,0 +1,320 @@
+import { test, expect, vi } from 'vitest'
+import { createAcquisition } from '../src/logical/acquisition.ts'
+import { drainReconciliation } from '../src/logical/reconcile.ts'
+import { createStreamSource } from '../src/logical/runtime.ts'
+import { mountPublicFirehoseRoute } from '../src/api/logical-routes.ts'
+import type { LogicalThreadEnvelope } from '../src/logical/types.ts'
+import type { PublicResponse, ReadResponse, ResponseLine } from '../src/webmentions/store.ts'
+import { asLogicalThread } from '../../web/src/lib/logical-types.ts'
+import { Hono } from 'hono'
+import { makeTestApp, PUB } from './approval-helper.ts'
+
+const T = '2026-12-29T00:00:00.000Z'
+const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString()
+const P = (n: number | string) => `https://a.example/${n}`
+const NONE = { replies: [], lines: [] }
+type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[]; lines: ResponseLine[] }; webmentionEndpoint: string | null }
+
+async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
+  const t = await makeTestApp(over)
+  const raw = t.repo.raw
+  const wm = t.webmentions
+  const person = async (name: string, approved = true) => {
+    const cookie = await t.register(`${name}@x.test`)
+    const { user } = await t.me(cookie)
+    if (approved) t.repo.people.stampApproved(user.id, T)
+    return { ...user, cookie }
+  }
+  const ann = await person('ann')
+  const post = (content: string, replyToId: string | null = null, min = 0): string =>
+    t.store.createLocalPost({ author: { ...ann, kind: 'local', feedUrl: null, createdAt: T, authUserId: null }, content, replyToId, now: at(min), publicUrl: PUB }).id
+  const root = post('root')
+  // One response, shown unless told otherwise. Returns its id.
+  const response = (page: string, state = 'shown', read: Partial<ReadResponse> = {}, postId = root): string => {
+    wm.apply({ postId, source: page, read: { kind: 'reply', page, site: new URL(page).hostname, authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: T, ...read }, now: T })
+    raw.prepare(`UPDATE webmentions SET state = ? WHERE post_id = ? AND page = ?`).run(state, postId, page)
+    return raw.prepare(`SELECT id FROM webmentions WHERE post_id = ? AND page = ?`).pluck().get(postId, page) as string
+  }
+  const setState = (id: string, state: string) => raw.prepare(`UPDATE webmentions SET state = ? WHERE id = ?`).run(state, id)
+  const get = async (id: string) => {
+    const res = await t.app.request(`/post/${id}/thread`)
+    return { status: res.status, body: (await res.json()) as Thread }
+  }
+  const addressOf = async (id: string) => {
+    const { body } = await get(id)
+    return body.nodes.flatMap((n) => (n.kind === 'item' && n.item.id === id ? [n.item] : []))[0].replyAddress
+  }
+  const reply = async (cookie: string, body: Record<string, unknown>) => {
+    const res = await t.send('POST', '/posts', cookie, { content: 'answer', inReplyTo: root, ...body })
+    return { status: res.status, body: (await res.json()) as { post: { id: string }; error?: string } }
+  }
+  const storedAddress = (id: string) => raw.prepare(`SELECT in_reply_to FROM posts WHERE id = ?`).pluck().get(id)
+  // The items of one followed feed. Returns the id of each by its permalink.
+  const ingest = async (name: string, items: string) => {
+    const url = `https://${name}.test/feed`
+    raw.prepare(
+      `INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
+       VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`,
+    ).run(name, url, T)
+    const feed = `<?xml version="1.0"?><rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>Blog</title>${items}</channel></rss>`
+    const engine = createAcquisition({ db: t.db, fetchFn: (async () => new Response(feed)) as unknown as typeof fetch, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T })
+    await engine.acquireSource(name, { kind: 'scheduled' }, undefined)
+    drainReconciliation({ store: t.store, now: () => T })
+  }
+  const itemAt = (key: string) => raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(key) as string
+  return { ...t, raw, wm, person, ann, post, root, response, setState, get, addressOf, reply, storedAddress, ingest, itemAt }
+}
+const item = (link: string, over: { guid?: string; to?: string } = {}) =>
+  `<item><guid isPermaLink="false">${over.guid ?? link}</guid>${link ? `<link>${link}</link>` : ''}<title>t</title><description>d</description>${over.to ? `<source:inReplyTo>${over.to}</source:inReplyTo>` : ''}</item>`
+
+test('the thread carries shown replies, oldest first, and nothing of waiting, hidden or emptied ones', async () => {
+  const s = await setup()
+  const two = s.response(P(2), 'shown', { publishedAt: at(-1), authorUrl: '' })
+  const three = s.response(P(3), 'shown', { publishedAt: at(-2) })
+  s.response(P('waits'), 'waiting')
+  s.response(P('hides'), 'hidden')
+  s.response(P('waits-like'), 'waiting', { kind: 'like' })
+  const gone = s.response(P('gone'), 'hidden')
+  s.wm.removed({ postId: s.root, source: P('gone') })
+  s.setState(gone, 'shown') // even then
+  const { status, body } = await s.get(s.root)
+  expect(status).toBe(200)
+  expect(body.deleted).toBe(false)
+  expect(body.responses).toEqual({
+    replies: [
+      { id: three, postId: s.root, page: P(3), site: 'a.example', authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: at(-2), answers: [] },
+      { id: two, postId: s.root, page: P(2), site: 'a.example', authorName: 'Al', authorUrl: null, content: '<p>one</p>', publishedAt: at(-1), answers: [] },
+    ],
+    lines: [],
+  })
+  for (const word of ['waits', 'hides', 'gone']) expect(JSON.stringify(body)).not.toContain(P(word))
+})
+
+test('at most 200 replies, the oldest', async () => {
+  const s = await setup()
+  for (let i = 0; i < 203; i++) s.response(P(i), 'shown', { publishedAt: at(-i) })
+  const { replies } = s.wm.forThread([s.root])
+  expect(replies).toHaveLength(200)
+  expect([replies[0].page, replies[199].page]).toEqual([P(202), P(3)])
+})
+
+test('the other kinds are lines: all counted, the newest 20 named, by the author or else the page', async () => {
+  const s = await setup()
+  const other = s.post('other')
+  for (let i = 0; i < 23; i++) s.response(P(`l${i}`), 'shown', { kind: 'like', authorName: `n${i}`, authorUrl: i === 22 ? '' : `https://a.example/n${i}`, publishedAt: at(i - 30) })
+  s.response(P('r'), 'shown', { kind: 'repost' })
+  s.response(P('o'), 'shown', { kind: 'like' }, other)
+  const { replies, lines } = s.wm.forThread([s.root, other])
+  expect(replies).toEqual([])
+  const of = (postId: string, kind: string) => lines.find((l) => l.postId === postId && l.kind === kind)!
+  expect(lines).toHaveLength(3)
+  expect(of(s.root, 'like').count).toBe(23)
+  expect(of(s.root, 'like').senders).toHaveLength(20)
+  expect(of(s.root, 'like').senders.slice(0, 2)).toEqual([{ name: 'n22', url: P('l22') }, { name: 'n21', url: 'https://a.example/n21' }])
+  expect(of(s.root, 'repost')).toMatchObject({ count: 1 })
+  expect(of(other, 'like').count).toBe(1)
+  expect(s.wm.forThread([other]).lines).toHaveLength(1)
+})
+
+test('left out when the feed copy is in this conversation or hidden by an admin; kept when it is elsewhere', async () => {
+  const s = await setup()
+  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }) + item(P('elsewhere')))
+  // Another spelling of the same address still names the feed's item.
+  s.response('https://A.example/here')
+  const kept = s.response(P('elsewhere'))
+  s.response(P('elsewhere-like'), 'shown', { kind: 'like' })
+  const pages = async () => (await s.get(s.root)).body.responses.replies.map((r) => r.page)
+  expect((await s.get(s.root)).body.nodes.map((n) => (n.kind === 'item' ? n.item.id : n.kind))).toContain(s.itemAt(P('here')))
+  expect(await pages()).toEqual([P('elsewhere')])
+
+  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id IN (?, ?)`).run(T, s.itemAt(P('here')), s.itemAt(P('elsewhere')))
+  expect(await pages()).toEqual([])
+  expect((await s.reply(s.ann.cookie, { answers: kept })).status).toBe(404)
+})
+
+test('a blocked feed takes no response away: only hidden items count', async () => {
+  const s = await setup()
+  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }))
+  s.response(P('here'))
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
+  expect((await s.get(s.root)).body.responses.replies.map((r) => r.page)).toEqual([P('here')])
+})
+
+test('a member answers a shown response: stored under its page, listed with it while it is shown', async () => {
+  const s = await setup()
+  const r = s.response(P(1))
+  s.response(P(2))
+  const plain = await s.reply(s.ann.cookie, {})
+  const { status, body } = await s.reply(s.ann.cookie, { answers: r })
+  expect(status).toBe(201)
+  expect(s.storedAddress(body.post.id)).toBe(P(1))
+  expect((await s.get(s.root)).body.responses.replies.map((x) => x.answers)).toEqual([[body.post.id], []])
+  expect(await s.addressOf(plain.body.post.id)).toBe(`${PUB}/post/${s.root}`)
+
+  // An edit keeps the address, and so does a response that is hidden or gone.
+  await s.send('PATCH', `/posts/${body.post.id}`, s.ann.cookie, { content: 'edited' })
+  s.setState(r, 'hidden')
+  expect((await s.get(s.root)).body.responses.replies.map((x) => x.answers)).toEqual([[]])
+  expect(await s.addressOf(body.post.id)).toBe(P(1))
+  s.wm.removed({ postId: s.root, source: P(1) })
+  expect(await s.addressOf(body.post.id)).toBe(P(1))
+
+  // To feeds it answers the RSC post, also once that is deleted.
+  const feed = async () => (await s.app.request(`/users/${s.ann.handle}/feed.xml`)).text()
+  const parent = `<source:inReplyTo>${PUB}/post/${s.root}</source:inReplyTo>`
+  expect((await feed()).split(parent)).toHaveLength(3)
+  expect(await feed()).not.toContain(P(1))
+  await s.send('DELETE', `/posts/${s.root}`, s.ann.cookie)
+  expect((await feed()).split(parent)).toHaveLength(3)
+  expect(await feed()).not.toContain(P(1))
+  expect(await s.addressOf(body.post.id)).toBe(P(1))
+})
+
+test('only a shown response to that very post can be answered', async () => {
+  const s = await setup()
+  const other = s.post('other')
+  const shown = s.response(P(1))
+  for (const [answers, status] of [
+    [s.response(P('w'), 'waiting'), 404], [s.response(P('h'), 'hidden'), 404], [s.response(P('o'), 'shown', {}, other), 404],
+    ['no-such-id', 404], ['', 400], [7, 400],
+  ] as const) {
+    const r = await s.reply(s.ann.cookie, { answers })
+    expect([answers, r.status]).toEqual([answers, status])
+    expect(JSON.stringify(r.body)).not.toContain('a.example')
+  }
+  expect((await s.reply(s.ann.cookie, { answers: shown, inReplyTo: undefined })).status).toBe(400)
+  expect((await s.get(s.root)).body.nodes).toHaveLength(1)
+})
+
+test('the answer of someone waiting keeps the response, and is dropped if that is hidden by then', async () => {
+  const s = await setup()
+  const bob = await s.person('bob', false)
+  const kept = s.response(P(1)), lost = s.response(P(2))
+  expect((await s.reply(bob.cookie, { answers: kept })).status).toBe(202)
+  expect((await s.reply(bob.cookie, { answers: lost })).status).toBe(202)
+  expect((await s.reply(bob.cookie, {})).status).toBe(202)
+  const held = s.repo.people.listHeld(bob.id)
+  expect(held.map((h) => h.answers)).toEqual([kept, lost, null])
+  expect(s.raw.prepare(`SELECT webmention_id FROM held_answers ORDER BY rowid`).pluck().all()).toEqual([kept, lost])
+  s.setState(lost, 'hidden')
+  const done = await s.service.approvePerson({ userId: bob.id, handle: bob.handle, displayName: bob.displayName, postIds: held.map((h) => h.id), profileUpdatedAt: null })
+  expect(done).toEqual({ kind: 'approved', published: 2, dropped: 1 })
+  const [first, ...more] = (await s.get(s.root)).body.responses.replies.flatMap((r) => r.answers)
+  expect(more).toEqual([])
+  expect(await s.addressOf(first)).toBe(P(1))
+  expect(s.raw.prepare(`SELECT count(*) FROM held_answers`).pluck().get()).toBe(0)
+})
+
+test('the reply address: the parent\'s permalink, else the address cited, else nothing', async () => {
+  const s = await setup()
+  await s.ingest('blog', item('https://blog.test/p', { guid: 'tag:blog.test,1' }) + item('', { guid: 'opaque-1' }))
+  // Apart, since one poll is worked off in no fixed order: this one's parent is there first.
+  await s.ingest('blog', item('https://blog.test/r', { to: 'tag:blog.test,1' }) + item('https://blog.test/l', { to: `${PUB}/post/${s.root}` })
+    + item('https://blog.test/far', { to: 'https://far.test/x' }) + item('https://blog.test/odd', { to: 'urn:x:1' }))
+  const top = s.itemAt('https://blog.test/p')
+  expect(await s.addressOf(s.post('to a remote post', top))).toBe('https://blog.test/p')
+  expect(await s.addressOf(s.post('to one without an address', s.itemAt('opaque-1')))).toBeNull()
+  expect(await s.addressOf(s.itemAt('https://blog.test/r'))).toBe('https://blog.test/p')
+  expect(await s.addressOf(s.itemAt('https://blog.test/l'))).toBe(`${PUB}/post/${s.root}`)
+  expect(await s.addressOf(s.itemAt('https://blog.test/far'))).toBe('https://far.test/x')
+  expect(await s.addressOf(s.itemAt('https://blog.test/odd'))).toBeNull()
+  expect(await s.addressOf(s.root)).toBeNull()
+})
+
+test('a deleted post answers 410, with what hangs from it or empty; an unknown one 404', async () => {
+  const s = await setup()
+  const leaf = s.post('leaf', s.root)
+  const parent = s.post('parent', s.root)
+  const child = s.post('child', parent)
+  for (const id of [leaf, parent]) await s.send('DELETE', `/posts/${id}`, s.ann.cookie)
+
+  const gone = await s.get(leaf)
+  expect(gone.status).toBe(410)
+  expect(gone.body).toMatchObject({ requestedLogicalItemId: leaf, deleted: true, rootId: null, nodes: [], responses: NONE, webmentionEndpoint: null })
+  expect(asLogicalThread(gone.body).nodes).toEqual([])
+
+  s.response(P(1), 'shown', {}, child)
+  const held = await s.get(parent)
+  expect(held.status).toBe(410)
+  expect(held.body).toMatchObject({ deleted: true, rootId: s.root, webmentionEndpoint: null })
+  expect(asLogicalThread(held.body).nodes.map((n) => n.kind)).toEqual(['item', 'placeholder', 'item'])
+  expect(held.body.responses.replies.map((r) => r.postId)).toEqual([child])
+
+  // The conversation around it is not deleted.
+  expect(await s.get(child)).toMatchObject({ status: 200, body: { deleted: false } })
+  expect((await s.get('no-such-post')).status).toBe(404)
+})
+
+test('the endpoint is named only where a webmention is accepted', async () => {
+  const s = await setup()
+  const endpoint = async (id: string) => (await s.get(id)).body.webmentionEndpoint
+  expect(await endpoint(s.root)).toBe(`${PUB}/webmention`)
+  s.wm.setMode(s.ann.id, 'hold')
+  expect(await endpoint(s.root)).toBe(`${PUB}/webmention`)
+  const shown = s.response(P(1))
+  s.wm.setMode(s.ann.id, 'off')
+  expect(await endpoint(s.root)).toBeNull()
+  expect((await s.get(s.root)).body.responses.replies.map((r) => r.id)).toEqual([shown]) // what is shown stays
+  s.wm.setMode(s.ann.id, 'accept')
+  s.wm.setSiteSettings(s.ann.id, { on: false, now: T })
+  expect(await endpoint(s.root)).toBeNull()
+  s.wm.setSiteSettings(s.ann.id, { on: true, now: T })
+
+  await s.ingest('blog', item('https://blog.test/p'))
+  expect(await endpoint(s.itemAt('https://blog.test/p'))).toBeNull()
+  s.raw.prepare(`UPDATE posts SET local_only = 1 WHERE id = ?`).run(s.root) // a guest's
+  expect(await endpoint(s.root)).toBeNull()
+  s.raw.prepare(`UPDATE posts SET local_only = 0 WHERE id = ?`).run(s.root)
+  s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = ?`).run(s.ann.id)
+  expect(await endpoint(s.root)).toBeNull()
+
+  const off = await setup({ webmentions: { publicUrl: null } })
+  expect((await off.get(off.root)).body.webmentionEndpoint).toBeNull()
+})
+
+test('the conversation is shown without responses when they cannot be read', async () => {
+  const s = await setup()
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  s.raw.exec(`DROP TABLE webmentions`)
+  const { status, body } = await s.get(s.root)
+  expect([status, body.nodes.length, body.responses]).toEqual([200, 1, NONE])
+  expect(log).toHaveBeenCalledOnce()
+  log.mockRestore()
+})
+
+test('a response enters no timeline, feed, firehose, journal or count', async () => {
+  const s = await setup()
+  await s.reply(s.ann.cookie, {})
+  const firehose = new Hono()
+  mountPublicFirehoseRoute(firehose, { source: createStreamSource(s.db), bus: s.bus, feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false }, pollMs: 5, heartbeatMs: 20 })
+  const start = s.store.snapshot((tx) => tx.journalCursor())
+  s.post('live')
+  // From before the last post on: its event, and whatever came after, up to the heartbeat.
+  const stream = async () => {
+    const reader = (await firehose.request('/firehose/stream', { headers: { 'Last-Event-ID': start } })).body!.getReader()
+    let out = ''
+    while (!/(^|\n):/.test(out)) out += new TextDecoder().decode((await reader.read()).value)
+    await reader.cancel()
+    return out.split('\n').filter((l) => !l.startsWith(':')).join('\n').trim()
+  }
+  const paths = ['/timeline', `/timeline?author=${s.ann.handle}`, '/timeline?origin=local', `/post/${s.root}`, '/users/rss.xml', `/users/${s.ann.handle}/feed.xml`, `/users/${s.ann.handle}/feed.json`, `/post/${s.root}/comments.xml`]
+  const outputs = async () => [
+    ...await Promise.all(paths.map(async (p) => {
+      const res = await s.app.request(p)
+      expect([p, res.status]).toEqual([p, 200])
+      // The channel's own time of writing is not an answer to anything.
+      return (await res.text()).replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, '')
+    })),
+    await stream(),
+    JSON.stringify(s.raw.prepare(`SELECT * FROM logical_journal_v2`).all()),
+    JSON.stringify((await s.get(s.root)).body.nodes),
+  ]
+  const before = await outputs()
+  expect(before.join()).toContain('"directReplyCount":1')
+  expect(before[paths.length]).toContain('live')
+  s.response(P(1))
+  s.response(P(2), 'shown', { kind: 'like' })
+  s.response(P(3), 'waiting')
+  expect((await s.get(s.root)).body.responses).toMatchObject({ replies: [{ page: P(1) }], lines: [{ kind: 'like' }] })
+  expect(await outputs()).toEqual(before)
+})

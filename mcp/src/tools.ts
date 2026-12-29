@@ -322,6 +322,9 @@ export async function rscFetch(baseUrl: string, path: string, opts: FetchOpts = 
         }
   }
 
+  // Core answers a deleted post with 410 and the whole thread.
+  if (res.status === 410 && Array.isArray((parsed as { nodes?: unknown } | null | undefined)?.nodes)) return { ok: true, data: parsed }
+
   const core = typeof parsed === 'object' && parsed !== null && typeof (parsed as { error?: unknown }).error === 'string'
     ? (parsed as { error: string }).error
     : null
@@ -382,7 +385,9 @@ export const toolHandlers = {
     if ('error' in picked) return fail(picked.error)
     const res = await rscFetch(picked.url, `/post/${encodeURIComponent(args.postId)}/thread`, { hosted: cfg.hosted })
     if (!res.ok) return fail(res.message)
-    return ok(renderThread(res.data as ThreadEnvelope))
+    const env = res.data as ThreadEnvelope
+    if (env.nodes.length === 0) return fail('That post was deleted, and nothing hangs from it.')
+    return ok(renderThread(env))
   },
 
   async post(args: { content: string; inReplyTo?: string; as?: string }, cfg: Config): Promise<ToolResult> {

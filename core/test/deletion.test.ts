@@ -66,7 +66,7 @@ test('a moderator deletion removes the post from every surface and keeps none of
 
   expect(a.river()).toEqual([keep.id])
   expect((await a.app.request(`/post/${spam.id}`)).status).toBe(404)
-  expect((await a.app.request(`/post/${spam.id}/thread`)).status).toBe(404)
+  expect((await a.app.request(`/post/${spam.id}/thread`)).status).toBe(410)
   expect((await a.app.request(`/post/${spam.id}/comments.xml`)).status).toBe(404)
   expect(a.store.replyTargetVisible(spam.id)).toBe(false)
   expect(await a.repo.getPost(spam.id)).toBeUndefined()

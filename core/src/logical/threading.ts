@@ -344,6 +344,7 @@ export function projectThread(
   const childrenOf = tx.prepare(`SELECT id, parent_logical_item_id, timeline_sort_at FROM logical_items_v2 WHERE parent_logical_item_id = ?`)
   const requested = itemRow.get(requestedLogicalItemId) as ItemRow | undefined
   if (!requested) return undefined // the item does not exist -> ordinary 404
+  const deleted = isDeletedMarker(tx, requestedLogicalItemId)
 
   const truncated = { depth: false, nodes: false, cycle: false }
 
@@ -415,8 +416,11 @@ export function projectThread(
   }
   // An unavailable requested item is returned only when its placeholder connects
   // ordinary-visible descendants; an unavailable leaf (no visible descendant) is
-  // an ordinary 404 even with visible ancestors (spec §4.3).
-  if (!keepDescendant(requestedLogicalItemId)) return undefined
+  // an ordinary 404 even with visible ancestors (spec §4.3). A deleted post says so.
+  if (!keepDescendant(requestedLogicalItemId)) {
+    if (!deleted) return undefined
+    return { model: 'logical-v2', requestedLogicalItemId, rootId: null, nodes: [], truncated, journalCursor: snapshotJournalCursor(tx), deleted }
+  }
 
   // --- 4. assemble kept nodes: reserved ancestors (connective) + kept D ----
   const kept: string[] = []
@@ -440,6 +444,7 @@ export function projectThread(
     nodes: out,
     truncated,
     journalCursor: snapshotJournalCursor(tx),
+    deleted,
   }
 }
 

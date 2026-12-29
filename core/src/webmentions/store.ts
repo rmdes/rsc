@@ -1,4 +1,5 @@
-// The webmention tables. Nothing here touches items, feeds or feed governance.
+// The webmention tables. Nothing here writes items, feeds or feed governance; of these only
+// the items' addresses and hidden_at are read, so that a post is not shown twice or again.
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
@@ -6,6 +7,7 @@ import { authorKey, countingHost, decide, siteOf, type Kind, type Mode, type Rul
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
+import { normalizePermalink } from '../logical/roots.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; source: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
@@ -15,6 +17,8 @@ export type Owner = string | null // a member's id, or null for the admin
 export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
 export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member'
 export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
+export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; answers: string[] } // ids of members' answers
+export interface ResponseLine { postId: string; kind: Exclude<Kind, 'reply'>; count: number; senders: { name: string; url: string }[] }
 type StoredRule = Rule & { id: number; createdAt: string }
 interface Sender { site: string; authorUrl: string }
 type NewRule = Omit<Rule, 'byAdmin'>
@@ -25,6 +29,8 @@ const MAX_READS = 1000
 const MAX_READS_PER_SITE = 50
 const MAX_WAITING = 200
 const MAX_WAITING_PER_SITE = 10
+const MAX_REPLIES = 200
+const MAX_SENDERS = 20
 const KEEP_WAITING_MS = 30 * 24 * HOUR
 
 // What a rule is about, for the audit.
@@ -237,6 +243,57 @@ export class WebmentionStore {
         .pluck().get(postId, source) as string | undefined
       return led ?? null
     }).immediate()
+  }
+
+  // --- shown on the post page ---
+
+  // Which of these pages (normalized) are also a feed's item: one of `ids`, or one that an
+  // admin hid.
+  private asItems(pages: string[], ids: string[]): Set<string | null> {
+    return new Set(this.raw.prepare(
+      `SELECT k.key FROM logical_identity_keys_v2 k JOIN logical_items_v2 i ON i.id = k.logical_item_id
+       WHERE k.kind = 'permalink' AND k.key IN (SELECT value FROM json_each(?))
+         AND (i.hidden_at IS NOT NULL OR i.id IN (SELECT value FROM json_each(?)))`,
+    ).pluck().all(JSON.stringify(pages.map(normalizePermalink)), JSON.stringify(ids)) as string[])
+  }
+
+  // postIds: the items the thread shows. Texts are read last, for the replies that are sent.
+  // ponytail: reads every shown row, without its text, to count; counts in SQL if one post
+  // ever has many thousands.
+  forThread(postIds: string[]): { replies: PublicResponse[]; lines: ResponseLine[] } {
+    const all = this.raw.prepare(
+      `SELECT id, post_id AS postId, page, kind, author_name AS name, author_url AS authorUrl FROM webmentions
+       WHERE post_id IN (SELECT value FROM json_each(?)) AND state = 'shown' AND published_at <> '' ORDER BY published_at, rowid`,
+    ).all(JSON.stringify(postIds)) as { id: string; postId: string; page: string; kind: Kind; name: string; authorUrl: string }[]
+    const copies = this.asItems(all.map((r) => r.page), postIds)
+    const shown = all.filter((r) => !copies.has(normalizePermalink(r.page)))
+
+    const lines = new Map<string, ResponseLine>()
+    for (const { postId, kind, name, authorUrl, page } of [...shown].reverse()) { // newest first
+      if (kind === 'reply') continue
+      const key = `${postId} ${kind}`
+      const line = lines.get(key) ?? { postId, kind, count: 0, senders: [] }
+      lines.set(key, line)
+      if (++line.count <= MAX_SENDERS) line.senders.push({ name, url: authorUrl || page })
+    }
+
+    const ids = JSON.stringify(shown.filter((r) => r.kind === 'reply').slice(0, MAX_REPLIES).map((r) => r.id))
+    const replies = this.raw.prepare(
+      `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt
+       FROM webmentions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at, rowid`,
+    ).all(ids) as Omit<PublicResponse, 'answers'>[]
+    const answers = this.raw.prepare(
+      `SELECT w.id, p.id AS answer FROM webmentions w JOIN posts p ON p.in_reply_to_post_id = w.post_id AND p.in_reply_to = w.page
+       WHERE w.id IN (SELECT value FROM json_each(?)) AND p.source = 'local' ORDER BY p.published_at, p.id`,
+    ).all(ids) as { id: string; answer: string }[]
+    return { replies: replies.map((r) => ({ ...r, answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })), lines: [...lines.values()] }
+  }
+
+  // The response's page, only while it is shown and about that post.
+  shownPage(id: string, postId: string): string | undefined {
+    const page = this.raw.prepare(`SELECT page FROM webmentions WHERE id = ? AND post_id = ? AND state = 'shown' AND published_at <> ''`)
+      .pluck().get(id, postId) as string | undefined
+    return page === undefined || this.asItems([page], []).size ? undefined : page
   }
 
   // --- moderating: a member on their own posts, the admin on all ---

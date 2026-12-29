@@ -8,12 +8,13 @@ import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page, User } from '../domain/types.ts'
 import { createLocalPost } from '../logical/local.ts'
 import { itemOrdinaryVisible } from '../logical/projector.ts'
+import { WebmentionStore } from '../webmentions/store.ts'
 
 export const MAX_HELD = 10
 // Lower than an approved person's 100,000: a waiting post is text nobody has vetted yet.
 export const MAX_HELD_CHARS = 10_000
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
+export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; answers: string | null } // answers: a response's id
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[]; profile: ReviewProfile }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
@@ -28,10 +29,12 @@ const REVIEW_FROM = `FROM users u JOIN user au ON au.id = u.auth_user_id
 export class SqlitePeople {
   private raw: Database.Database
   private profiles: SqliteProfiles
+  private webmentions: WebmentionStore
 
   constructor(raw: Database.Database) {
     this.raw = raw
     this.profiles = new SqliteProfiles(raw)
+    this.webmentions = new WebmentionStore(raw)
   }
 
   // One transaction for work that spans stores; nested writes become savepoints.
@@ -56,13 +59,15 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; now: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
       if (n >= MAX_HELD) return 'full'
+      const id = randomUUID()
       this.raw.prepare(`INSERT INTO held_posts (id, author_id, content, in_reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)`)
-        .run(randomUUID(), input.authorId, input.content, input.replyToId, input.now)
+        .run(id, input.authorId, input.content, input.replyToId, input.now)
+      if (input.answers) this.raw.prepare(`INSERT INTO held_answers (held_post_id, webmention_id) VALUES (?, ?)`).run(id, input.answers)
       return 'held'
     })
   }
@@ -70,7 +75,8 @@ export class SqlitePeople {
   // rowid breaks ties: two posts can share a millisecond.
   listHeld(authorId: string): HeldPost[] {
     return this.raw.prepare(
-      `SELECT id, content, in_reply_to_id AS inReplyToId, created_at AS createdAt FROM held_posts WHERE author_id = ? ORDER BY created_at, rowid`,
+      `SELECT h.id, h.content, h.in_reply_to_id AS inReplyToId, h.created_at AS createdAt, a.webmention_id AS answers
+       FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id WHERE h.author_id = ? ORDER BY h.created_at, h.rowid`,
     ).all(authorId) as HeldPost[]
   }
 
@@ -120,8 +126,10 @@ export class SqlitePeople {
       let published = 0, dropped = 0
       for (const h of held) {
         if (h.inReplyToId && !itemOrdinaryVisible(this.raw, h.inReplyToId)) { dropped++; continue }
+        const answersPage = h.answers && h.inReplyToId ? this.webmentions.shownPage(h.answers, h.inReplyToId) : undefined
+        if (h.answers && !answersPage) { dropped++; continue } // no longer shown
         // One millisecond apart: equal times would sort by random id.
-        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl })
+        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage })
         published++
       }
       this.raw.prepare(`DELETE FROM held_posts WHERE author_id = ?`).run(u.id)

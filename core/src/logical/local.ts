@@ -19,8 +19,8 @@ export { resolveInitialParent }
 // commit local storage + logical metadata + journal effects in the caller's ONE
 // write transaction (the passed `tx`) — a fault before commit rolls back all of it.
 //
-// ponytail: reply counts and Local/Public classification in the returned DTO are
-// read-time projection authority (spec §3.1); the commands return them as 0/false
+// ponytail: reply counts, the reply address and Local/Public classification in the returned DTO are
+// read-time projection authority (spec §3.1); the commands return them as 0/null/false
 // placeholders — the projector (Task 8) derives the real values. Only the fields a
 // mutation actually owns (id, origin, content, ancestry edge, permalink, timing)
 // are authoritative here.
@@ -125,6 +125,7 @@ function buildDto(
     permalink: post.permalink,
     originGuid: null, // local items derive their guid from permalink/id (localGuid)
     inReplyToRef: post.inReplyToRef,
+    replyAddress: null,
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -137,7 +138,8 @@ function buildDto(
   }
 }
 
-export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null }): LogicalItemDto {
+// answersPage: the page of the webmention response this post answers.
+export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string }): LogicalItemDto {
   const { tx, author, content, replyToId, now } = input
   const id = randomUUID()
   // v1-parity storage (service.ts): the stored url is the ABSOLUTE permalink under a
@@ -168,7 +170,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   tx.prepare(
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
      VALUES (?, ?, 'local', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
-  ).run(id, author.id, randomUUID(), content, url, now, now, inReplyToRef, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+  ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
@@ -294,19 +296,4 @@ export function deleteLocalAccount(input: { tx: WriteTx; accountId: string; acto
 
   // ONE reset barrier for the whole account, not one journal effect per post.
   appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, now)
-}
-
-// Read-without-write synthesis (spec §2.6): project a local post as a logical item
-// WITHOUT touching the database. The ordinary read path uses this so an untouched
-// local post never forces a logical-row insert.
-export function synthesizeLocalItem(
-  post: { id: string; title: string | null; content: string; contentMarkdown?: string | null; url: string | null; publishedAt: string; editedAt?: string | null; inReplyTo?: string | null; inReplyToPostId?: string | null; threadRootId?: string | null },
-  author: Pick<User, 'id' | 'handle' | 'displayName'>,
-): LogicalItemDto {
-  const parentLogicalItemId = post.inReplyToPostId ?? null
-  return buildDto(
-    { id: post.id, title: post.title, content: post.content, contentMarkdown: post.contentMarkdown ?? null, permalink: post.url, inReplyToRef: post.inReplyTo ?? null, publishedAt: post.publishedAt, editedAt: post.editedAt ?? null },
-    author,
-    { state: parentLogicalItemId ? 'resolved' : 'none', parentLogicalItemId, threadRootId: post.threadRootId ?? null },
-  )
 }
