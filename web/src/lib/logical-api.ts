@@ -3,8 +3,9 @@
 // on any mismatch — it never falls back to or casts a v1 shape (spec §5.6 carve 2).
 
 import { base } from '#lib/server/session.ts'
-import type { TimelineEntry } from './types.ts'
-import { asLogicalTimeline, asLogicalThread, asLogicalHistory, logicalToEntry, placeholderToEntry, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
+import { isWeb } from './link.ts'
+import type { AnsweredResponse, ThreadResponses, TimelineEntry } from './types.ts'
+import { asLogicalTimeline, asLogicalThread, asLogicalHistory, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
 
 // Exactly one lens selector (spec §3.5). Built with encodeURIComponent, never
 // URLSearchParams (the cursor wire format `<ts>~<id>` mangles under form-encoding).
@@ -66,24 +67,35 @@ export async function getLogicalRiverOrEmpty(f: typeof fetch, opts: V2Lens & { b
 
 export interface V2Thread {
 	rootId: string | null
-	entries: TimelineEntry[]
+	entries: TimelineEntry[] // empty only for a deleted post that nothing hangs from
 	truncated: { depth: boolean; nodes: boolean; cycle: boolean }
+	deleted: boolean
+	responses: ThreadResponses
+	webmentionEndpoint: string | null
+	answering: AnsweredResponse | null
 }
 
 export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2Thread | null> {
 	const res = await f(`${base()}/post/${encodeURIComponent(id)}/thread`)
 	if (res.status === 404) return null
-	// 410: the post was deleted. What hangs from it is still a conversation.
-	if (!res.ok && res.status !== 410) throw new Error(`thread ${res.status}`)
+	// What hangs from a deleted post is still a conversation.
+	const deleted = res.status === 410
+	if (!res.ok && !deleted) throw new Error(`thread ${res.status}`)
 	const env = asLogicalThread(await res.json())
-	if (env.nodes.length === 0) return null
+	if (env.nodes.length === 0 && !deleted) return null
 	// Placeholders are neutral connective markers (an unavailable ancestor): each
 	// flows through as a marker entry keyed off its parent id, so the flat
 	// ReplyTree nests its reply subtree under it and renders "post unavailable"
 	// instead of a card (D11). Dropping them here orphaned every reply below a
 	// gap and made a placeholder-rooted thread falsely empty.
 	const entries = env.nodes.map((n) => (n.kind === 'item' ? logicalToEntry(n.item) : placeholderToEntry(n)))
-	return { rootId: env.rootId, entries, truncated: env.truncated }
+	const endpoint = env.webmentionEndpoint
+	return {
+		rootId: env.rootId, entries, truncated: env.truncated, deleted,
+		responses: threadResponses(env.responses),
+		webmentionEndpoint: typeof endpoint === 'string' && isWeb(endpoint) ? endpoint : null,
+		answering: answeredResponse(env.answering)
+	}
 }
 
 export async function getLogicalHistory(f: typeof fetch, id: string): Promise<LogicalHistoryEnvelope | null> {

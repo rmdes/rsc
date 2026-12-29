@@ -1,6 +1,9 @@
+/// <reference path="../../../core/src/domain/mf2tojf2.d.ts" />
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
 import type { TimelineEntry } from '#lib/types.ts'
+import { mf2 } from 'microformats-parser'
+import { discoverFeed } from '../../../core/src/domain/discovery.ts'
 
 // SvelteKit virtual modules the home page's import graph pulls in ($effect's
 // SSE stream never runs during SSR, but the module-level imports still need
@@ -74,4 +77,34 @@ test('waiting posts render with a plain delete form, and the flash says who can 
 	expect(body).toContain('aria-label="Your waiting post 1"')
 	expect(body).toContain('aria-label="Confirm delete your waiting post 1"')
 	expect(render(Page, { props: { data: baseData({ held: [], heldFlash: false }), form: null } } as never).body).not.toContain('aiting for review')
+})
+
+test('other sites read the timeline as one feed of its posts', () => {
+	const timeline = [
+		post({ title: 'Monday', editedAt: '2026-07-21T00:00:00.000Z', replyCount: 2 }),
+		post({ id: 'p2', source: 'remote', url: 'https://far.example/2', contentHtml: '<p>from far</p>', author: { id: 'f', handle: '', displayName: 'Far', kind: 'remote' }, publisherId: 'pub', sourceFeedUrl: 'https://far.example/feed' }),
+		post({ id: 'p3', contentHtml: '<p>an answer</p>', inReplyTo: 'https://far.example/1', replyAddress: 'https://far.example/1', replyContextAuthor: 'Far' }),
+		post({ id: 'p4', source: 'remote', url: 'javascript:alert(1)', contentHtml: '<p>odd</p>', author: { id: 'o', handle: '', displayName: 'Odd', kind: 'remote' } })
+	]
+	const read = (posts: TimelineEntry[]) => {
+		const { head, body } = render(Page, { props: { data: baseData({ timeline: posts, peers: [{ feedUrl: 'https://peer.example/feed' }] }), form: null } } as never)
+		return `<!doctype html><html><head>${head}</head><body>${body}</body></html>`
+	}
+	const html = read(timeline)
+	const items = mf2(html, { baseUrl: 'https://rsc.test/' }).items
+	expect(items.map((i) => i.type)).toEqual([['h-feed']])
+	const entries = items[0].children!
+	expect(entries.map((i) => i.type)).toEqual(timeline.map(() => ['h-entry']))
+	expect(entries[0].properties).toMatchObject({ name: ['Monday'], url: ['https://rsc.test/post/p1'], updated: ['2026-07-21T00:00:00.000Z'], author: [{ type: ['h-card'], properties: { name: ['Alice'], url: ['https://rsc.test/u/alice'] } }] })
+	expect(entries[1].properties).toMatchObject({ url: ['https://far.example/2'], author: [{ properties: { name: ['Far'], url: ['https://rsc.test/p/pub'] } }] })
+	expect(entries[1].properties.name).toBeUndefined()
+
+	expect(discoverFeed(html, 'https://rsc.test/').hentries).toMatchObject([
+		{ title: 'Monday', content: 'hello', url: 'https://rsc.test/post/p1', publishedAt: '2026-07-20T00:00:00.000Z', inReplyTo: null },
+		{ title: null, content: 'from far', url: 'https://far.example/2' },
+		{ title: null, content: 'an answer', url: 'https://rsc.test/post/p3', inReplyTo: 'https://far.example/1' },
+		{ title: null, content: 'odd', url: null }
+	])
+	expect(html).not.toContain('javascript:')
+	expect(discoverFeed(read([post()]), 'https://rsc.test/').hentries).toHaveLength(1)
 })

@@ -21,6 +21,7 @@ export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
 export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member'
 export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
 export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; answers: string[] } // ids of members' answers
+export interface AnsweredResponse { authorName: string; site: string; page: string }
 export interface ResponseLine { postId: string; kind: Exclude<Kind, 'reply'>; count: number; senders: { name: string; url: string }[] }
 type StoredRule = Rule & { id: number; createdAt: string }
 interface Sender { site: string; authorUrl: string }
@@ -361,6 +362,15 @@ export class WebmentionStore {
        WHERE w.id IN (SELECT value FROM json_each(?)) AND p.source = 'local' ORDER BY p.published_at, p.id`,
     ).all(ids) as { id: string; answer: string }[]
     return { replies: replies.map((r) => ({ ...r, answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })), lines: [...lines.values()] }
+  }
+
+  // The response a member's post answers, only while it is shown.
+  answeredBy(postId: string): AnsweredResponse | null {
+    const found = this.raw.prepare(
+      `SELECT w.author_name AS authorName, w.site, w.page FROM posts p JOIN webmentions w ON w.post_id = p.in_reply_to_post_id AND w.page = p.in_reply_to
+       WHERE p.id = ? AND p.source = 'local' AND w.state = 'shown' AND w.published_at <> ''`,
+    ).get(postId) as AnsweredResponse | undefined
+    return found && !this.asItems([found.page], []).size ? found : null
   }
 
   // The response's page, only while it is shown and about that post.

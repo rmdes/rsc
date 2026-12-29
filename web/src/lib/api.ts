@@ -55,7 +55,7 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `removeFollow ${res.status}`)), { status: res.status })
 }
 
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string }): Promise<{ held: boolean }> {
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string }): Promise<{ held: boolean }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },

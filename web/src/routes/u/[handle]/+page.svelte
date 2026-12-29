@@ -94,7 +94,7 @@
 
 	<ul class="timeline">
 		{#each groups as { top: post, others } (post.threadRootId ?? post.id)}
-			{@const answers = replyTarget(post, posts)}
+			{@const answers = replyTarget(post)}
 			<li class="post h-entry" class:remote={post.source === 'remote'} class:stacked={others.length > 0}>
 				<!-- the date permalink lives top-right like every byline, not in the action row -->
 				<div class="byline">

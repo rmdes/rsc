@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
-import { childrenOf, replyTarget } from './wedge'
-import type { TimelineEntry } from './types'
+import { childrenOf, replyTarget, underResponses } from './wedge'
+import type { ThreadReply, TimelineEntry } from './types'
 
 const entry = (id: string, parent: string | null): TimelineEntry => ({
 	id,
@@ -21,16 +21,18 @@ test('childrenOf returns direct children only', () => {
 	expect(childrenOf(thread, 'rr')).toEqual([])
 })
 
-test('replyTarget: a remote parent by its own address, a local one by its page here, else what the reply names', () => {
-	const to = (over: Partial<TimelineEntry>, ...known: TimelineEntry[]) => replyTarget({ ...entry('r', 'p'), ...over }, known)
-	const local = { ...entry('p', null), url: 'https://old.example/post/p' }
-	const remote = { ...local, source: 'remote' as const, url: 'https://far.example/1' }
-	expect(to({}, local)).toBe('/post/p')
-	expect(to({}, remote)).toBe('https://far.example/1')
-	expect(to({ inReplyToRef: 'https://far.example/ref' }, { ...remote, url: null })).toBe('https://far.example/ref')
-	expect(to({ inReplyToRef: 'https://rsc.example/post/p' })).toBe('https://rsc.example/post/p')
+test('replyTarget: the address core gives, else the page here of a local parent', () => {
+	const to = (over: Partial<TimelineEntry>) => replyTarget({ ...entry('r', 'p'), ...over })
+	expect(to({ replyAddress: 'https://far.example/1', inReplyToRef: 'tag:far.example,1' })).toBe('https://far.example/1')
 	expect(to({ inReplyToRef: 'p' })).toBe('/post/p') // a local parent, on an instance without a public address
-	expect(to({ inReplyToPostId: null, inReplyTo: 'https://far.example/2' })).toBe('https://far.example/2')
-	for (const bare of ['', 'ann', 'urn:x:1', 'javascript:alert(1)', null]) expect(to({ inReplyTo: bare, inReplyToRef: bare })).toBeNull()
-	expect(replyTarget(entry('r', null), [])).toBeNull()
+	for (const bare of ['', 'ann', 'urn:x:1', 'javascript:alert(1)', null]) expect(to({ replyAddress: bare, inReplyToRef: bare })).toBeNull()
+	expect(replyTarget(entry('r', null))).toBeNull()
+})
+
+test('underResponses: an answer hangs under its response while that is listed, everything else stays', () => {
+	const response = { id: 'w1', postId: 'root', answers: ['r2', 'not-here'] } as ThreadReply
+	const placed = underResponses(thread, [response])
+	expect(childrenOf(placed, 'root').map((e) => e.id)).toEqual(['r1'])
+	expect(childrenOf(placed, 'w1').map((e) => e.id)).toEqual(['r2'])
+	expect(childrenOf(underResponses(thread, []), 'root').map((e) => e.id)).toEqual(['r1', 'r2'])
 })

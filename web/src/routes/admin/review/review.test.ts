@@ -83,7 +83,7 @@ test('approve sends exactly what was shown; each person succeeds or fails alone'
   const res = await actions.approve(event([['person', seen('u1')], ['person', seen('u2')]], fetch) as never)
   expect(JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ handle: 'u1', displayName: 'u1', postIds: ['h1'], profileUpdatedAt: null })
   expect(res).toEqual({ results: [
-    { id: 'u1', name: '@u1', ok: true, message: 'approved, 1 post published, 2 replies dropped because the post they answer is gone' },
+    { id: 'u1', name: '@u1', ok: true, message: 'approved, 1 post published, 2 replies dropped because what they answer is gone' },
     { id: 'u2', name: '@u2', ok: false, message: 'This person changed their name or posted again. Look again before approving.' }
   ] })
 })

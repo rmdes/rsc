@@ -1,10 +1,12 @@
 <script lang="ts">
-	import type { TimelineEntry } from './types'
+	import type { ThreadResponses, TimelineEntry } from './types'
 	import { childrenOf, replyTarget } from './wedge'
 	import PersonName from './PersonName.svelte'
 	import PostBody from './PostBody.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
+	import ResponseLines from './ResponseLines.svelte'
+	import ResponseReply from './ResponseReply.svelte'
 	import ReplyToggle from './ReplyToggle.svelte'
 	import EditedMarker from './EditedMarker.svelte'
 	import ThreadPlaceholder from './ThreadPlaceholder.svelte'
@@ -12,12 +14,14 @@
 
 	let {
 		thread,
+		responses,
 		parentId,
 		openAll = false,
 		highlightId = null,
 		below = false
 	}: {
 		thread: TimelineEntry[]
+		responses?: ThreadResponses // conversation page: what other sites answered
 		parentId: string
 		openAll?: boolean // conversation page: the whole tree starts unfolded
 		highlightId?: string | null
@@ -28,6 +32,7 @@
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
 	const kids = $derived(childrenOf(thread, parentId))
+	const fromElsewhere = $derived(responses?.replies.filter((r) => r.postId === parentId) ?? [])
 </script>
 
 <ul class="replies">
@@ -36,12 +41,12 @@
 			<!-- D11: an unavailable ancestor — a neutral marker, then its subtree -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} {below} />
+				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} {below} />
 			</li>
 		{:else}
 		{@const viewed = reply.id === highlightId}
 		{@const mf = viewed || below}
-		{@const answers = viewed ? replyTarget(reply, thread) : null}
+		{@const answers = viewed ? replyTarget(reply) : null}
 		<li class={['post', viewed ? 'h-entry' : below && 'u-comment h-cite']} class:remote={reply.source === 'remote'} class:highlight={viewed}>
 			<div class="byline">
 				<span class={['byline-author', mf && 'p-author h-card']}>
@@ -73,10 +78,18 @@
 			{/if}
 			<a class="source" href="/post/{reply.id}">Reply</a>
 			{#if reply.source === 'remote' && reply.url}<a class="source" href={reply.url} rel="noreferrer">source</a>{/if}
+			<ResponseLines {responses} postId={reply.id} />
 			{#if isOpen(reply.id)}
-				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} below={mf} />
+				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} below={mf} />
 			{/if}
 		</li>
 		{/if}
+	{/each}
+	{#each fromElsewhere as response (response.id)}
+		<ResponseReply {response} mf={below}>
+			{#if childrenOf(thread, response.id).length > 0}
+				<ReplyTree {thread} {responses} parentId={response.id} {openAll} {highlightId} {below} />
+			{/if}
+		</ResponseReply>
 	{/each}
 </ul>

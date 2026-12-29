@@ -93,7 +93,7 @@ test("RSC's own import reads the page back", () => {
 test('a feed reader finds the posts, their dates and what they answer', () => {
 	const timeline = [
 		post({ content: 'Fresh **bread**', title: 'Monday' }),
-		post({ id: 'p2', content: 'I agree', threadRootId: 'r', inReplyToPostId: 'x', inReplyToRef: 'https://far.example/1' }),
+		post({ id: 'p2', content: 'I agree', threadRootId: 'r', inReplyToPostId: 'x', inReplyToRef: 'tag:far.example,1', replyAddress: 'https://far.example/1' }),
 		post({ id: 'p3', content: 'Odd', threadRootId: 'q', inReplyToPostId: 'y', inReplyToRef: 'some-guid' })
 	]
 	const found = discoverFeed(html(full, { timeline }), ADDRESS)

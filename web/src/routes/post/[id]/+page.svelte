@@ -2,6 +2,7 @@
 	import type { PageData, ActionData } from './$types'
 	import Avatar from '#lib/Avatar.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
+	import ResponseLines from '#lib/ResponseLines.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
@@ -9,6 +10,7 @@
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
+	import { isWeb, linkText } from '#lib/link.ts'
 	import { replyTarget } from '#lib/wedge.ts'
 	import { enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
@@ -59,13 +61,20 @@
 	const parent = $derived(
 		viewed?.inReplyToPostId ? posts.find((p) => p.id === viewed.inReplyToPostId) : undefined
 	)
+	// "Jane (jane.example)": anybody can claim a name, so the site stands beside it.
+	const named = (r: { authorName: string; site: string }) => `${r.authorName} (${linkText(`https://${r.site}`)})`
 </script>
 
-<svelte:head><title>{data.meta?.title ?? 'Conversation'}</title></svelte:head>
+<svelte:head>
+	<title>{data.meta?.title ?? 'Conversation'}</title>
+	{#if data.webmentionEndpoint}<link rel="webmention" href={data.webmentionEndpoint} />{/if}
+</svelte:head>
 
 <div class="lens">
 	<h1>Conversation</h1>
-	{#if parent}
+	{#if data.answering && isWeb(data.answering.page)}
+		<p class="subnav">Replying to <a href={data.answering.page} rel="nofollow noopener">{named(data.answering)}</a></p>
+	{:else if parent}
 		<p class="subnav">Replying to <a href="/post/{parent.id}">@{parent.author.handle}</a></p>
 	{:else if viewed && !viewed.inReplyToPostId && viewed.replyContextAuthor}
 		<p class="subnav"><ReplyContext author={viewed.replyContextAuthor} snippet={viewed.replyContextSnippet} url={viewed.inReplyTo?.startsWith('http') ? viewed.inReplyTo : null} /></p>
@@ -82,12 +91,12 @@
 			     neutral marker and its live replies. -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} />
+				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} />
 			</li>
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
-			{@const answers = isRoot ? replyTarget(root, posts) : null}
+			{@const answers = isRoot ? replyTarget(root) : null}
 			<li class={['post', isRoot && 'h-entry']} class:remote={root.source === 'remote'} class:highlight={isRoot}>
 				<div class="byline">
 					<span class={['byline-author', isRoot && 'p-author h-card']}>
@@ -133,7 +142,8 @@
 						<button class="danger-link" type="submit">Remove</button>
 					</form>
 				{/if}
-				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} />
+				<ResponseLines responses={data.responses} postId={root.id} />
+				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} />
 			</li>
 		{/if}
 	</ul>
@@ -142,16 +152,35 @@
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
 		     a placeholder that only holds its replies together (the server refuses). -->
 		{#if data.mustLogInToPost}
-			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
+			<p class="auth-note" id="reply">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
 		{:else}
-			<details class="panel" open>
+			<details class="panel" id="reply" open>
 				<summary>Reply</summary>
 				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
-				<form method="POST" action="?/reply" class="composer" use:enhance={submitReply}>
+				<form method="POST" action={data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : '?/reply'} class="composer" use:enhance={submitReply}>
+					{#if data.answerTo}
+						<p class="reply-context">Answering {named(data.answerTo)} <a href="/post/{data.postId}#reply">Cancel</a></p>
+						<input type="hidden" name="answers" value={data.answerTo.id} />
+					{/if}
 					<MarkdownComposer placeholder="write a reply" bind:value={content} />
 					<button>Reply</button>
 				</form>
 			</details>
 		{/if}
+	{/if}
+
+	{#if data.webmentionEndpoint}
+		<!-- For sites that cannot send webmentions. A plain form: core answers it, not SvelteKit. -->
+		<details class="panel">
+			<summary>Answered on your own site?</summary>
+			<form method="POST" action={data.webmentionEndpoint} class="composer">
+				<div class="field">
+					<label for="wm-source">The address of your answer. It must link to this post.</label>
+					<input id="wm-source" name="source" type="url" placeholder="https://your-site.com/answer" required />
+				</div>
+				<input type="hidden" name="target" value={new URL(`post/${data.postId}`, data.webmentionEndpoint).href} />
+				<button>Send</button>
+			</form>
+		</details>
 	{/if}
 </div>

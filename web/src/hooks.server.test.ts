@@ -15,7 +15,9 @@ function makeEvent(overrides: { pathname: string; method?: string; adminResponse
 		url: new URL(`http://localhost${overrides.pathname}`),
 		request: new Request(`http://localhost${overrides.pathname}`, { method: overrides.method ?? 'POST' }),
 		fetch: fetchMock,
-		cookies: { getAll: () => [] }
+		cookies: { getAll: () => [] },
+		locals: {} as App.Locals,
+		isDataRequest: false
 	}
 	return { event, fetchMock }
 }
@@ -70,5 +72,23 @@ describe('hooks.server handle — admin gate', () => {
 		const { event } = makeEvent({ pathname: '/admin', adminResponse: undefined })
 		const resolve = vi.fn()
 		await expect(handle({ event, resolve } as never)).rejects.toMatchObject({ status: 404 })
+	})
+})
+
+describe('hooks.server handle — deleted posts', () => {
+	const run = async (over: { gone?: true; isDataRequest?: boolean }, page = new Response('the page', { headers: [['x-a', '1'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']] })) => {
+		const { event } = makeEvent({ pathname: '/post/p1', method: 'GET' })
+		event.isDataRequest = over.isDataRequest ?? false
+		// load runs inside resolve
+		return handle({ event, resolve: async () => { event.locals.gone = over.gone; return page } } as never)
+	}
+	test('a page that says it is gone answers 410 with the same body and headers', async () => {
+		const res = await run({ gone: true })
+		expect([res.status, await res.text(), res.headers.get('x-a'), res.headers.getSetCookie()]).toEqual([410, 'the page', '1', ['a=1', 'b=2']])
+	})
+	test('in-app navigation, other pages and errors keep their status', async () => {
+		expect((await run({ gone: true, isDataRequest: true })).status).toBe(200)
+		expect((await run({})).status).toBe(200)
+		expect((await run({ gone: true }, new Response('broken', { status: 500 }))).status).toBe(500)
 	})
 })

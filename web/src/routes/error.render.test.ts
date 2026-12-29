@@ -8,6 +8,7 @@ const { default: ErrorPage } = await import('./+error.svelte')
 
 test.each([
 	[404, 'No such conversation.', 'Not found'],
+	[410, 'This post was deleted.', 'Not found'],
 	[503, 'try again shortly', 'Something went wrong']
 ])('a %i page: title, message, a way home', (status, message, heading) => {
 	Object.assign(page, { status, error: { message } })

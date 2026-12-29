@@ -22,5 +22,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const me = await getMe(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)))
 		if (!me?.isAdmin) throw error(404, 'Not found')
 	}
-	return resolve(event)
+	const response = await resolve(event)
+	// A deleted post whose conversation is still shown: load cannot set a status without
+	// giving up the page. In-app navigation keeps its 200, or it would show an error page.
+	if (event.locals.gone && !event.isDataRequest && response.status === 200) {
+		return new Response(response.body, { status: 410, headers: response.headers })
+	}
+	return response
 }

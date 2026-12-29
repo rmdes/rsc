@@ -43,7 +43,7 @@ export const actions = {
 	approve: (event) =>
 		each(event, async (f, p) => {
 			const r = await approvePerson(f, p)
-			const dropped = r.dropped ? `, ${plural(r.dropped, 'reply', 'replies')} dropped because the post they answer is gone` : ''
+			const dropped = r.dropped ? `, ${plural(r.dropped, 'reply', 'replies')} dropped because what they answer is gone` : ''
 			return `approved, ${plural(r.published, 'post', 'posts')} published${dropped}`
 		}),
 	remove: (event) =>

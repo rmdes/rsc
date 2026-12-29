@@ -227,11 +227,34 @@ describe('getLogicalThread', () => {
 		expect(ph?.inReplyToPostId).toBe('i1')
 		expect(ph?.publishedAt).toBe('t')
 	})
-	test('a deleted post (410) is its conversation while something hangs from it, else null as for an unknown one', async () => {
+	test('a deleted post (410) is its conversation while something hangs from it, else empty', async () => {
 		const gap = { kind: 'placeholder', logicalItemId: 'x', parentLogicalItemId: null, timelineSortAt: 't', placeholderKind: 'unavailable' }
 		const answer = (nodes: unknown[]) => vi.fn(async () => new Response(JSON.stringify({ model: 'logical-v2', requestedLogicalItemId: 'x', rootId: null, nodes, truncated: { depth: false, nodes: false, cycle: false }, journalCursor: 'c', deleted: true }), { status: 410 }))
 		const r = await getLogicalThread(answer([gap, { kind: 'item', item: dto() }]) as never, 'x')
-		expect(r?.entries.map((e) => e.id)).toEqual(['x', 'i1'])
-		expect(await getLogicalThread(answer([]) as never, 'x')).toBeNull()
+		expect(r).toMatchObject({ deleted: true, entries: [{ id: 'x' }, { id: 'i1' }] })
+		expect(await getLogicalThread(answer([]) as never, 'x')).toMatchObject({ deleted: true, entries: [] })
+	})
+
+	const thread = (over: Record<string, unknown>) =>
+		getLogicalThread(vi.fn(async () => new Response(JSON.stringify({ model: 'logical-v2', requestedLogicalItemId: 'i1', rootId: 'i1', nodes: [{ kind: 'item', item: dto() }], truncated: {}, journalCursor: 'c', ...over }))) as never, 'i1')
+	const reply = { id: 'w', postId: 'i1', page: 'https://jane.example/1', site: 'jane.example', authorName: 'Jane', authorUrl: null, content: 'x', publishedAt: '2026-12-29T00:00:00.000Z', answers: [] }
+	const line = { postId: 'i1', kind: 'like', count: 1, senders: [{ name: 'Bo', url: 'https://bo.example/' }] }
+	const answering = { authorName: 'Jane', site: 'jane.example', page: 'https://jane.example/1' }
+
+	test('responses, endpoint and the answered response come through', async () => {
+		const given = { responses: { replies: [reply], lines: [line] }, webmentionEndpoint: 'https://rsc.test/webmention', answering }
+		expect(await thread(given)).toMatchObject({ ...given, deleted: false })
+	})
+	test('missing or malformed, they are none; what is well formed beside them stays', async () => {
+		const none = { responses: { replies: [], lines: [] }, webmentionEndpoint: null, answering: null, entries: [{ id: 'i1' }] }
+		expect(await thread({})).toMatchObject(none)
+		for (const bad of [null, 7, 'x', [], [null]]) {
+			expect(await thread({ responses: bad, webmentionEndpoint: bad, answering: bad })).toMatchObject(none)
+			expect(await thread({ responses: { replies: bad, lines: bad } })).toMatchObject(none)
+			expect(await thread({ responses: { replies: [{ ...reply, content: bad === 'x' ? null : bad }], lines: [{ ...line, senders: bad }] } })).toMatchObject({ responses: { replies: [] } })
+		}
+		expect(await thread({ webmentionEndpoint: 'javascript:alert(1)' })).toMatchObject(none)
+		const mixed = { replies: [{ ...reply, publishedAt: 'never' }, reply, { ...reply, answers: null }], lines: [{ ...line, kind: 'constructor' }, line, { ...line, senders: [null] }, { ...line, count: '1' }] }
+		expect(await thread({ responses: mixed })).toMatchObject({ responses: { replies: [reply], lines: [line] } })
 	})
 })

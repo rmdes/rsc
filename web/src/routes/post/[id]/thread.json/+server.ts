@@ -11,5 +11,5 @@ export const GET: RequestHandler = async ({ params, fetch }) => {
 	// by leaving the wedge closed) rather than being cast to some other shape.
 	const t = await getLogicalThread(fetch, params.id)
 	if (!t) return Response.json({ thread: [] }, { status: 404 })
-	return Response.json({ thread: enrichEntries(t.entries) })
+	return Response.json({ thread: enrichEntries(t.entries) }, { status: t.deleted ? 410 : 200 })
 }

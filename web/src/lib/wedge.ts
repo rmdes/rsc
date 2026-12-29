@@ -1,4 +1,4 @@
-import type { TimelineEntry } from './types'
+import type { ThreadReply, TimelineEntry } from './types'
 import { isWeb } from './link'
 
 // Direct children of a post within a flat thread (resolved parent ids only).
@@ -6,15 +6,18 @@ export function childrenOf(thread: TimelineEntry[], parentId: string): TimelineE
 	return thread.filter((e) => e.inReplyToPostId === parentId)
 }
 
-// The address a reply answers, for u-in-reply-to: a remote parent's own, a local parent's
-// here, else what the reply itself names. Null rather than a bare guid.
-export function replyTarget(entry: TimelineEntry, known: TimelineEntry[]): string | null {
-	const parent = entry.inReplyToPostId ? known.find((e) => e.id === entry.inReplyToPostId && !e.placeholder) : undefined
-	if (parent?.source === 'local') return `/post/${parent.id}`
-	const address = [parent?.url, entry.inReplyTo, entry.inReplyToRef].find(isWeb)
-	if (address) return address
-	// Core names a local parent by its bare id when it knows no public address.
+// The address a reply answers, for u-in-reply-to. Core decides: the webmention it sends
+// names the same one. Without a public address core names a local parent by its bare id.
+export function replyTarget(entry: TimelineEntry): string | null {
+	if (isWeb(entry.replyAddress)) return entry.replyAddress
 	return entry.inReplyToPostId && entry.inReplyToRef === entry.inReplyToPostId ? `/post/${entry.inReplyToPostId}` : null
+}
+
+// Hangs members' answers under the responses they answer. In core they hang from the post,
+// so they are back there once the response is no longer shown.
+export function underResponses<T extends TimelineEntry>(thread: T[], replies: ThreadReply[]): T[] {
+	const response = new Map(replies.flatMap((r) => r.answers.map((id) => [id, r.id])))
+	return thread.map((e) => (response.has(e.id) ? { ...e, inReplyToPostId: response.get(e.id) } : e))
 }
 
 export async function fetchThread(id: string): Promise<TimelineEntry[]> {

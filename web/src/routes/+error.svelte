@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state'
 
-	const missing = $derived(page.status === 404)
+	const missing = $derived(page.status === 404 || page.status === 410)
 </script>
 
 <svelte:head><title>{missing ? 'Not found' : 'Something went wrong'} — {page.data.site?.name ?? 'RSC'}</title></svelte:head>

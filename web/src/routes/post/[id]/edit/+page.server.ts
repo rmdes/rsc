@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ fetch, params, parent }) => {
 	// Any failure (malformed envelope included) degrades to the 404 below.
 	const post = await (async () => {
 		const t = await getLogicalThread(fetch, params.id)
-		return t?.entries.find((p) => p.id === params.id)
+		return t?.deleted ? undefined : t?.entries.find((p) => p.id === params.id)
 	})().catch(() => undefined)
 	if (!post) throw error(404, 'no such post')
 	if (post.source !== 'local' || !me || me.user.id !== post.author.id) throw error(403, 'not your post')

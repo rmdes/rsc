@@ -130,12 +130,13 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
         return {
           responses: responses.forThread([...listed], items),
           webmentionEndpoint: mode !== 'off' ? `${publicUrl}/webmention` : null,
+          answering: responses.answeredBy(env.requestedLogicalItemId),
         }
       }
     } catch (err) {
       console.error(err)
     }
-    return { responses: { replies: [], lines: [] }, webmentionEndpoint: null }
+    return { responses: { replies: [], lines: [] }, webmentionEndpoint: null, answering: null }
   }
 
   // --- GET /post/:id/thread (spec §4.3) ------------------------------------

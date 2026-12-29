@@ -13,6 +13,8 @@ export interface TimelineEntry {
 	inReplyToPostId?: string | null
 	// The parent's own address or guid, also when the parent is known here.
 	inReplyToRef?: string | null
+	// The address it answers, http(s), as the webmention names it.
+	replyAddress?: string | null
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null
@@ -35,6 +37,38 @@ export interface TimelineEntry {
 	// The bounded enclosure list (audio/video/image attachments, MASTER.md "text
 	// first, enclosures second"); absent on placeholder entries.
 	enclosures?: EnclosureDto[]
+}
+
+// Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and
+// address in them is a stranger's.
+export interface ThreadReply {
+	id: string
+	postId: string
+	page: string
+	site: string
+	authorName: string
+	authorUrl: string | null
+	content: string
+	contentHtml?: string
+	publishedAt: string
+	answers: string[] // ids of the members' posts that answer it
+}
+export const LINE_KINDS = ['like', 'repost', 'bookmark', 'mention'] as const
+export interface ResponseLine {
+	postId: string
+	kind: (typeof LINE_KINDS)[number]
+	count: number
+	senders: { name: string; url: string }[] // the newest
+}
+export interface ThreadResponses {
+	replies: ThreadReply[]
+	lines: ResponseLine[]
+}
+// The response that the viewed post answers.
+export interface AnsweredResponse {
+	authorName: string
+	site: string
+	page: string
 }
 
 // v2 source-registry DTOs, mirroring core's `core/src/domain/types.ts`.

@@ -24,6 +24,7 @@ test('reply posts content with the viewed post as target and redirects', async (
 	const body = JSON.parse(String(fetch.mock.calls[1][1]?.body))
 	expect(body.content).toBe('a reply')
 	expect(body.inReplyTo).toBe('post-1')
+	expect(body).not.toHaveProperty('answers')
 })
 
 test('reply mints an anonymous session first when there is none yet', async () => {
@@ -57,4 +58,12 @@ test('reply fails without content', async () => {
 test('a held reply returns to the conversation with the waiting notice', async () => {
 	const fetch = vi.fn(async () => new Response(JSON.stringify({ held: true }), { status: 202 }))
 	await expect(actions.reply(sessionedEvent({ content: 'a reply' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1?held=1' })
+})
+
+test('an answer to a response names it; core\'s refusal is shown', async () => {
+	const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 201 }))
+	await expect(actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1' })
+	expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ content: 'a reply', inReplyTo: 'post-1', answers: 'w1' })
+	const refused = vi.fn(async (url: string) => (String(url).endsWith('/me') ? new Response('{}') : new Response('{"error":"unknown response"}', { status: 404 })))
+	expect(await actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, refused) as never)).toMatchObject({ status: 400, data: { error: 'unknown response' } })
 })

@@ -3,7 +3,9 @@
 declare global {
 	namespace App {
 		// interface Error {}
-		// interface Locals {}
+		interface Locals {
+			gone?: true // set by load: the page answers 410
+		}
 		interface PageData {
 			meta?: import('#lib/types.ts').PageMeta
 			site?: import('#lib/types.ts').Site

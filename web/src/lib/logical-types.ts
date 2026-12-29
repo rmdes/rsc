@@ -4,7 +4,7 @@
 // stream event carries `model: 'logical-v2'`; Web VALIDATES each one here and
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
-import type { TimelineEntry } from './types.ts'
+import { LINE_KINDS, type AnsweredResponse, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -36,6 +36,7 @@ export type LogicalItemDto = {
 	contentMarkdown: string | null
 	permalink: string | null
 	inReplyToRef?: string | null
+	replyAddress?: string | null
 	sourceLink: string | null
 	replyContext: ReplyContextDto | null
 	enclosures: EnclosureDto[]
@@ -71,6 +72,10 @@ export type LogicalThreadEnvelope = {
 	nodes: ThreadNode[]
 	truncated: { depth: boolean; nodes: boolean; cycle: boolean }
 	journalCursor: string
+	// An older core sends none of these: read with threadResponses and answeredResponse.
+	responses?: unknown
+	webmentionEndpoint?: unknown
+	answering?: unknown
 }
 
 export type LogicalHistoryEntry = {
@@ -183,6 +188,20 @@ export function asLogicalThread(x: unknown): LogicalThreadEnvelope {
 	return x as unknown as LogicalThreadEnvelope
 }
 
+// Beside the thread, so never a reason not to show it: what is missing or malformed is left out.
+const strings = (x: unknown, ...keys: string[]): boolean => isObj(x) && keys.every((k) => typeof x[k] === 'string')
+const listOf = <T>(x: unknown, ok: (v: T) => boolean): T[] => (Array.isArray(x) ? x.filter(ok) : [])
+
+export function threadResponses(x: unknown): ThreadResponses {
+	const { replies, lines } = isObj(x) ? x : {}
+	return {
+		replies: listOf<ThreadReply>(replies, (r) => strings(r, 'id', 'postId', 'page', 'site', 'authorName', 'content', 'publishedAt') && !Number.isNaN(Date.parse(r.publishedAt)) && Array.isArray(r.answers)),
+		lines: listOf<ResponseLine>(lines, (l) => strings(l, 'postId') && LINE_KINDS.includes(l.kind) && typeof l.count === 'number' && Array.isArray(l.senders) && l.senders.every((s) => strings(s, 'name', 'url')))
+	}
+}
+
+export const answeredResponse = (x: unknown): AnsweredResponse | null => (strings(x, 'authorName', 'site', 'page') ? (x as AnsweredResponse) : null)
+
 export function asLogicalHistory(x: unknown): LogicalHistoryEnvelope {
 	if (!isV2(x)) throw new LogicalContractError('history model')
 	if (!Array.isArray(x.entries) || typeof x.logicalItemId !== 'string') throw new LogicalContractError('history shape')
@@ -223,6 +242,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		inReplyTo: dto.replyContext?.url ?? null,
 		inReplyToPostId: resolved ? dto.parentLogicalItemId : null,
 		inReplyToRef: dto.inReplyToRef ?? null,
+		replyAddress: dto.replyAddress ?? null,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
 		replyContextSnippet: dto.replyContext?.snippet ?? null,
 		threadRootId: dto.threadRootId,

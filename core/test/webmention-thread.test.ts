@@ -13,7 +13,7 @@ const T = '2026-12-29T00:00:00.000Z'
 const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString()
 const P = (n: number | string) => `https://a.example/${n}`
 const NONE = { replies: [], lines: [] }
-type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[]; lines: ResponseLine[] }; webmentionEndpoint: string | null }
+type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[]; lines: ResponseLine[] }; webmentionEndpoint: string | null; answering: { authorName: string; site: string; page: string } | null }
 
 async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   const t = await makeTestApp(over)
@@ -168,6 +168,38 @@ test('a member answers a shown response: stored under its page, listed with it w
   expect((await feed()).split(parent)).toHaveLength(3)
   expect(await feed()).not.toContain(P(1))
   expect(await s.addressOf(body.post.id)).toBe(P(1))
+})
+
+test('the thread of an answer names the response it answers, while that is shown', async () => {
+  const s = await setup()
+  const r = s.response(P(1))
+  const answering = async (id: string) => (await s.get(id)).body.answering
+  const answer = (await s.reply(s.ann.cookie, { answers: r })).body.post.id
+  const below = s.post('below', answer)
+  const jane = { authorName: 'Al', site: 'a.example', page: P(1) }
+  expect(await answering(answer)).toEqual(jane)
+  // Only for the viewed post, and not for an ordinary reply.
+  expect(await answering(s.root)).toBeNull()
+  expect(await answering(below)).toBeNull()
+  expect(await answering((await s.reply(s.ann.cookie, {})).body.post.id)).toBeNull()
+
+  for (const state of ['hidden', 'waiting']) {
+    s.setState(r, state)
+    expect([state, await answering(answer)]).toEqual([state, null])
+  }
+  s.setState(r, 'shown')
+  expect(await answering(answer)).toEqual(jane)
+
+  // An admin hides its feed copy: that hides both.
+  await s.ingest('blog', item(P(1), { to: `${PUB}/post/${s.root}` }))
+  expect(await answering(answer)).toEqual(jane)
+  const hide = (at: string | null) => s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(at, s.itemAt(P(1)))
+  hide(T)
+  expect(await answering(answer)).toBeNull()
+  hide(null)
+
+  s.wm.removed({ postId: s.root, source: P(1) })
+  expect(await answering(answer)).toBeNull()
 })
 
 test('only a shown response to that very post can be answered', async () => {
@@ -331,7 +363,7 @@ test('the conversation is shown without responses when they cannot be read', asy
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   s.raw.exec(`DROP TABLE webmentions`)
   const { status, body } = await s.get(s.root)
-  expect([status, body.nodes.length, body.responses]).toEqual([200, 1, NONE])
+  expect([status, body.nodes.length, body.responses, body.answering]).toEqual([200, 1, NONE, null])
   expect(log).toHaveBeenCalledOnce()
   log.mockRestore()
 })

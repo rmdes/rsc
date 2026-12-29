@@ -12,7 +12,8 @@
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
-	import { fetchThread } from '#lib/wedge.ts'
+	import { fetchThread, replyTarget } from '#lib/wedge.ts'
+	import { isWeb } from '#lib/link.ts'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
 	import { confirmSubmit } from '#lib/confirm.ts'
@@ -216,27 +217,30 @@
 			<p class="notice">Your following river is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
 		{/if}
 
-		<ul class="timeline">
+		<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
+		<ul class="timeline h-feed">
 			{#each posts as post (post.id)}
-				<li class="post" class:remote={post.source === 'remote'}>
+				{@const answers = replyTarget(post)}
+				<li class="post h-entry" class:remote={post.source === 'remote'}>
 					<div class="byline">
 						<span class="kind">{post.source}</span>
 						{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
-						<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-						<EditedMarker {post} />
+						<a class={['permalink', post.source === 'local' && 'u-url']} href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published /></a>
+						<EditedMarker {post} mf />
 						<FeedIcon author={post.author} sourceFeedUrl={post.sourceFeedUrl} />
 					</div>
-					<div class="byline-name">
+					<div class="byline-name p-author h-card">
 						<Avatar author={post.author} />
-						<strong>{post.author.displayName}</strong>
+						<strong class="p-name">{post.author.displayName}</strong>
 						{#if post.publisherId}
-							<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
+							<a class="handle u-url" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
 						{:else if post.author.handle}
-							<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
+							<PersonName class="handle u-url" id="by-{post.id}" handle={post.author.handle} />
 						{/if}
 					</div>
-					{#if post.title}<h2 class="title">{post.title}</h2>{/if}
-					<PostBody {post} />
+					{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
+					{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+					<PostBody {post} mf />
 					<div class="actions">
 						{#if post.replyCount}
 							<ReplyToggle
@@ -256,7 +260,7 @@
 						{:else if post.inReplyTo && !post.inReplyToPostId && post.inReplyTo.startsWith('http')}
 							<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
 						{/if}
-						{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
+						{#if post.source === 'remote' && isWeb(post.url)}<a class="source u-url" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
 						{#if post.source === 'local' && data.me?.user.id === post.author.id}
 							<a class="edit" href="/post/{post.id}/edit">Edit</a>
 						{/if}
