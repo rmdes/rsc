@@ -1,6 +1,6 @@
 # Link previews and page titles — design
 
-**Status:** rev 2, approved · **Date:** 2026-12-29
+**Status:** implemented on `worktree-link-previews` · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/VFfx3DhMtSUCbAE4XUrrFM (style "Post with a signal")
 
 ## Problem

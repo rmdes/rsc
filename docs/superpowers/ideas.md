@@ -2040,6 +2040,9 @@ the one that actually needs the brainstorm.
 
 ## Readable permalinks — the UUID is load-bearing everywhere; the bigger SEO defect is one hardcoded `<title>`
 
+**2026-12-29:** titles, previews and `rel="canonical"` are done
+(`specs/2026-12-29-link-previews-design.md`). Only the readable address (slug) is open.
+
 **Status:** ⭐ draft — investigated 2026-07-27, not yet specced. The URL-slug
 ask is real and buildable, but the investigation surfaced a **larger,
 cheaper, independent defect** worth fixing regardless of what happens to the
@@ -2160,6 +2163,9 @@ reaching past option 1.
 ---
 
 ## OpenGraph, admin-configurable, with a site default — the plumbing is trivial; the layering has one real trap
+
+**DONE 2026-12-29** — `specs/2026-12-29-link-previews-design.md`, with a card drawn for
+each post. The text below is the original idea.
 
 **Status:** candidate (2026-07-27) — direct follow-on to [[Readable
 permalinks — the UUID is load-bearing everywhere; the bigger SEO defect is

@@ -41,7 +41,9 @@ Four npm workspaces in one repo:
 - **`web/`** — SvelteKit (Svelte 5 runes, `adapter-node`). The whole UI and
   the only thing browsers talk to; proxies auth + the SSE stream to core
   server-side via `CORE_API_URL`.
-- **`render/`** — the XSS gate (`@rsc/render`), source only: `src/render.ts`
+- **`render/`** — the XSS gate (`@rsc/render`) and the text rules a page's
+  preview tags (web) and its drawn card (core) share (`src/card-text.ts`,
+  `src/plaintext.ts`, which also runs in the browser). Source only: `src/`
   plus a `package.json`; no build, no tsconfig, no test runner of its own.
   core and web import it by deep path (`@rsc/render/src/render.ts`) without
   declaring it — it resolves through the npm-workspace link, exactly like
@@ -78,6 +80,13 @@ Load-bearing invariants — don't break these without understanding why:
   **absolute** string (never `new URL(params.path, base)` — that permits
   `//evil.host`), match on `target.pathname`, and keep the auth proxy confined
   to `/api/auth/`.
+- **Preview tags have one writer, cards one drawing file.**
+  `web/src/lib/MetaTags.svelte` writes every `og:`/`twitter:`/`description`/
+  `canonical` tag from the `meta` a page's `load` returns (Svelte keeps both
+  copies if a page writes its own). `core/src/cards/draw.ts` is the only runtime
+  import of Takumi, which must keep `emoji: false` and get images as bytes, or it
+  fetches from the network. A photo reaches it only through `cards/photo.ts`:
+  strangers choose the address.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
   following OPML, WebSub+rssCloud callbacks, `/hub`). Everything else reaches
