@@ -246,7 +246,7 @@ const fetchResponsePage = createPageFetcher({ isTombstoned: () => false })
 ```ts
 list(owner: Owner, input: { state: StoredResponse['state']; q?: string; cursor?: Cursor; limit: number }): Page<StoredResponse & { postText: string; ownerHandle: string }>
 countWaiting(ownerId: string): number
-act(owner: Owner, actorId: string, input: { id: string; action: 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'; changedAt: string; now: string }): 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author'
+act(owner: Owner, actorId: string, input: { id: string; action: 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'; changedAt: string; now: string }): 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member'
 listRules(owner: Owner): (Rule & { id: number; createdAt: string })[]
 addSiteRule(owner: Owner, actorId: string, input: { action: 'allow' | 'block'; site: string; now: string }): void
 removeRule(owner: Owner, actorId: string, id: number, now: string): boolean
@@ -374,7 +374,7 @@ export function replyTarget(entry: TimelineEntry): string | null {
 - [ ] Invoke `ui-ux-pro-max`, read MASTER.md, and look at `/admin/review` and `/admin/bans`: same tables, `confirm-gate` for blocks, notices.
 - [ ] `/responses`: redirect to `/login` without a session, a sentence for guests. Tabs Waiting, Shown, Hidden as links (`?state=`), older ones by link. The buttons and texts of the spec, exactly. After an action the same tab, with one line saying what happened: "Shown. Later responses from Jane on jane.example appear directly." Under the lists: senders, "Allow or block a site", and "New responses". `Block person` is absent when the sender has no address.
 - [ ] `/admin/webmentions`: the same list with a search box and the member's handle; site-wide rules; on or off; the default; the last 50 decisions; sending failures.
-- [ ] `response-actions.ts` holds the actions once, `makeResponseActions(base: '/me/webmentions' | '/admin/webmentions')`; both pages use it. 409 texts: "This response changed. Look again.", "Decided by an administrator."
+- [ ] `response-actions.ts` holds the actions once, `makeResponseActions(base: '/me/webmentions' | '/admin/webmentions')`; both pages use it. 409 texts, by the codes of Task 4: `changed` "This response changed. Look again.", `admin` "Decided by an administrator.", `blocked-by-you` "You block this sender. Lift the block first.", `blocked-by-admin` "An administrator blocks this sender.", `blocked-by-member` "This member blocks this sender."
 - [ ] Account menu: "Responses" for registered members, "Responses (3)" with something waiting.
 - [ ] Tests: each action's request; waiting and hidden text contains no `<a>` and no `{@html}`; the page's address is written out; hostile names and content are escaped; every control has a name that says whom it concerns ("Approve Jane, jane.example"); empty lists; both pages work without JavaScript.
 - [ ] **Commit** `feat(web): moderate responses`.

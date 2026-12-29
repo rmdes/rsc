@@ -142,6 +142,10 @@ Decided on arrival and stored as `waiting`, `shown` or `hidden`. The first that 
   off, changed text waits.
 - **Admin over member.** An admin's Show or Hide on one response cannot be reversed by the
   member with Show or Hide. A member's block still applies.
+- **Blocked means not shown.** While a block by the member or the admin covers the sender,
+  neither can show or approve the response; the block is lifted first. Only a decision on one
+  response is an admin's decision on it: what an admin's block hid, the member may show again
+  once that block is lifted.
 - **Off,** by member or admin, stops new ones; what is shown stays.
 - At most 10 waiting per site and member; more are dropped. At most 200 per member: when
   full, the oldest from the site with the most makes room. Waiting ones are deleted after 30
@@ -221,7 +225,9 @@ is a form.
 - The member sees "Decided by an administrator".
 
 An action carries the time the response last changed. If it changed since, it is refused with
-"This response changed. Look again.", as approving people does today.
+"This response changed. Look again.", as approving people does today. Showing something from
+a blocked sender is refused with who blocks: "You block this sender. Lift the block first.",
+"An administrator blocks this sender.", or for the admin "This member blocks this sender."
 
 **On the post page**, below the reply form: "Answered on your own site? Give the address",
 for sites that cannot send webmentions. A plain form to `/webmention`; core answers a
