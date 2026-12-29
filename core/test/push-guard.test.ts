@@ -16,6 +16,18 @@ test('isPrivateIp classifies the RFC ranges', () => {
   }
 })
 
+test('isPrivateIp also covers the special ranges, up to their edges', () => {
+  for (const ip of [
+    '100.64.0.0', '100.100.100.100', '100.127.255.255', // carrier NAT, Tailscale
+    '192.0.0.8', '198.18.0.1', '198.19.255.255', '224.0.0.1', '239.255.255.250', '240.0.0.1', '255.255.255.255',
+    'ff02::1', 'fec0::1', 'fdff::1', 'febf::1', 'fe80::1%eth0', '::', '::7f00:1',
+    '64:ff9b::10.0.0.5', '64:ff9b::a00:5', '64:ff9b::', '64:FF9B:0:0:0:0:A00:5', '64:ff9b:1::1', '2002:a00:5::1', '2001::1', // IPv6 forms that carry an IPv4 address
+    '::ffff:6440:1', // 100.64.0.1
+  ]) expect(isPrivateIp(ip), ip).toBe(true)
+  for (const ip of ['100.63.255.255', '100.128.0.0', '192.0.1.1', '198.17.255.255', '198.20.0.0', '223.255.255.255', '2001:4860:4860::8888', '64:ff9b::808:808', 'feed.example.com', ''])
+    expect(isPrivateIp(ip), ip).toBe(false)
+})
+
 test('checkCallbackUrl accepts a public host and reports it', async () => {
   const r = await checkCallbackUrl('https://cb.example.com/receive', publicLookup)
   expect(r).toEqual({ ok: true, host: 'cb.example.com' })

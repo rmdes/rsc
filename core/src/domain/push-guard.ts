@@ -1,35 +1,31 @@
 import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 
 export type LookupFn = (hostname: string) => Promise<Array<{ address: string }>>
 
+// Addresses no feed, callback or photo may be fetched from: this machine, private and
+// carrier networks (100.64/10 is also Tailscale), multicast, reserved, and the IPv6 forms
+// that wrap an IPv4 address. The documentation ranges are left out: nothing answers there,
+// and tests use them as public addresses.
+const blocked = new BlockList()
+for (const [net, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 4], ['240.0.0.0', 4],
+] as const) blocked.addSubnet(net, prefix, 'ipv4')
+for (const [net, prefix] of [
+  ['::', 96], ['64:ff9b:1::', 48], ['2001::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+] as const) blocked.addSubnet(net, prefix, 'ipv6')
+
+// False for anything that is not an IP address, host names included.
 export function isPrivateIp(ip: string): boolean {
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number)
-    if (a === 127 || a === 10 || a === 0) return true
-    if (a === 172 && b >= 16 && b <= 31) return true
-    if (a === 192 && b === 168) return true
-    if (a === 169 && b === 254) return true
-    return false
-  }
-  const v6 = ip.toLowerCase()
-  if (v6 === '::1' || v6 === '::') return true
-  if (v6.startsWith('fc') || v6.startsWith('fd')) return true // ULA fc00::/7
-  if (v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb')) return true // link-local fe80::/10
-  if (v6.startsWith('::ffff:')) {
-    const rest = v6.slice(7)
-    if (isIP(rest) === 4) return isPrivateIp(rest) // dotted-quad form
-    // URL canonicalizes mapped addresses to hex-group form (::ffff:7f00:1);
-    // decode the two 16-bit groups back into a dotted quad.
-    const groups = rest.split(':')
-    if (groups.length === 2 && groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) {
-      const hi = parseInt(groups[0], 16)
-      const lo = parseInt(groups[1], 16)
-      return isPrivateIp(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`)
-    }
-    return true // unrecognized mapped form: fail closed
-  }
-  return false
+  const address = ip.toLowerCase().replace(/%.*$/, '') // drop an interface name
+  const family = isIP(address)
+  if (family === 0) return false
+  if (family === 4) return blocked.check(address, 'ipv4')
+  // An IPv6-only host reaches public IPv4 sites through 64:ff9b::/96: judge what it wraps.
+  // BlockList applies the IPv4 rules to ::ffff: addresses in both spellings.
+  const v6 = new URL(`http://[${address}]`).hostname.slice(1, -1) // one spelling per address
+  return blocked.check(v6.startsWith('64:ff9b::') ? `::ffff:${v6.slice(9) || '0:0'}` : v6, 'ipv6')
 }
 
 const defaultLookup: LookupFn = (h) => lookup(h, { all: true })
