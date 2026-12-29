@@ -364,7 +364,8 @@ page of the post it answers.
   announced to it.
 - These rules are separate from feeds, bans and approval of members. Blocking a feed does not
   block webmentions from that site, or the reverse. One exception: a post you hid does not
-  come back as a webmention, if it came by feed from its own site.
+  come back as a webmention, if it came by feed from its own site. If you hid a post because
+  a feed had forged it, block that feed and then show the post again: the real one takes its place.
 - Turning the switch off pauses sending as well. What is due goes out when it is on again.
 - The page also shows the last 50 decisions of admins and the sites whose webmention address refused or did not answer.
 - **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
