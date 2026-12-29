@@ -157,9 +157,15 @@ whether they are worth following.
 - `/u/:handle`: the header is the page's representative `h-card` (`p-name`, `p-nickname`,
   `u-photo`, `p-note`, `p-job-title`, `p-pronouns`, `p-locality` for the place, `u-url`
   with `u-uid` for the profile, `u-url` and `rel="me"` for links).
-- Posts on `/u/:handle` and `/post/:id` are `h-entry` (`u-url`, `dt-published`,
-  `dt-updated`, `p-name` only when there is a title, `e-content`, `p-author h-card`,
-  `u-in-reply-to`). The profile's posts are in an `h-feed`.
+- Posts on `/u/:handle` are `h-entry` in an `h-feed` (`u-url`, `dt-published`, `dt-updated`,
+  `p-name` only when there is a title, `e-content`, `p-author h-card`, `u-in-reply-to`).
+- `/post/:id` has one top-level `h-entry`: the post that was asked for, also when it is a
+  reply shown under its conversation. A site that receives a webmention reads the first
+  `h-entry` of the page, and must not get the root's author and text. Posts below it are
+  `u-comment h-cite` inside it (`p-author h-card`, `u-url`, `dt-published`, `e-content`).
+  Posts above it and side branches carry no microformats.
+- `u-in-reply-to` is the parent's original address: a remote parent's own link, a local
+  parent's address here, or the address the reply names when the parent is not known.
 - Remote authors on a post page are marked with the name and address RSC shows, nothing
   more.
 
