@@ -1,6 +1,6 @@
 # One site, one post
 
-Status: rev 3 (posts already merged stay as they are), waiting for approval. Replaces the rule "same permalink, same post"
+Status: rev 4, approved 2026-12-30 and built. Replaces the rule "same permalink, same post"
 (2026-07-22 logical items, §2.5) for posts that arrive by feed.
 
 ## The rule
@@ -43,6 +43,9 @@ feed, `permalink:<feed>` for any other. `<site>` is the host of the feed's addre
 for somebody who moved. What is read there does not count as the first site's: a new entry
 stands alone, and an entry of a shared post is not changed by it. That is one condition where
 fetched entries are stored (`commitAcquisition`), before the old text is overwritten.
+
+**Replies.** A reply looks for its parent among the posts of its own feed or site first, by the
+key above: rss.chat posts can link elsewhere.
 
 **Replies from other sites.** A reply names a link. It hangs under our own post, or under the
 post whose feed is on that link's own site. If there is none, it waits as it does today, and
@@ -101,5 +104,9 @@ of somebody's page. No post, text, date or reply is touched.
 - A blog that is read through two of its own feeds shows a post twice. So does a connected
   site whose `comments.xml` is followed as well.
 - A reply to a post whose feed is on another host than the post is not put under it.
-- Posts merged before this stay merged.
+- Posts merged before this stay merged, and any of their feeds can still change or remove them. On
+  2026-12-29 those were Hacker News feeds, Techdirt, 9to5Google and cvefeed.io.
+- A feed that is read for the first time while it forwards to another site for a while shows its
+  posts twice afterwards. Two feeds of one blog: when the one that came first is deleted, later
+  replies from elsewhere no longer find the other's copy.
 - A feed that moved to another site no longer updates the posts it shared before.

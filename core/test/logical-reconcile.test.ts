@@ -117,17 +117,27 @@ test('a single_publisher source yields a bound_single_publisher claim; an aggreg
 
 // ---- convergence (spec §2.5) ------------------------------------------------
 
-test('two different sources delivering the same permalink converge to ONE logical item', async () => {
+test('two /users/ feeds of one site delivering the same permalink converge to ONE logical item', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's1', 'https://agg1.test/f')
-  seedSource(raw, 's2', 'https://agg2.test/f')
-  await acquire(db, raw, 's1', 'https://agg1.test/f', RSS(linkItem('https://blog.test/p1')))
-  await acquire(db, raw, 's2', 'https://agg2.test/f', RSS(linkItem('https://blog.test/p1')))
+  seedSource(raw, 's1', 'https://blog.test/users/rss.xml')
+  seedSource(raw, 's2', 'https://www.blog.test/users/ann/feed.xml')
+  await acquire(db, raw, 's1', 'https://blog.test/users/rss.xml', RSS(linkItem('https://blog.test/p1')))
+  await acquire(db, raw, 's2', 'https://www.blog.test/users/ann/feed.xml', RSS(linkItem('https://blog.test/p1')))
   drain(store)
   expect(count(raw, 'logical_items_v2', "WHERE origin = 'remote'")).toBe(1)
   expect(count(raw, 'logical_identity_keys_v2', "WHERE kind = 'permalink'")).toBe(1)
   // both deliveries map to the one item via their own 'delivery' identity keys
   expect(count(raw, 'logical_identity_keys_v2', "WHERE kind = 'delivery'")).toBe(2)
+})
+
+test('feeds of different sites, or not below /users/, with the same link are posts of their own', async () => {
+  const { raw, db, store } = await fresh()
+  const urls = ['https://hn.test/newest', 'https://hn.test/frontpage', 'https://other.test/users/rss.xml', 'https://blog.test/feed', 'https://blog.test/users/rss.xml']
+  for (const url of urls) { seedSource(raw, url, url); await acquire(db, raw, url, url, RSS(linkItem('https://blog.test/p1'))) }
+  drain(store)
+  expect(count(raw, 'logical_items_v2', "WHERE origin = 'remote'")).toBe(5)
+  // the address means the post of its own site, and there its /users/ feed goes first
+  expect(raw.prepare(`SELECT d.source_id FROM logical_identity_keys_v2 p JOIN logical_identity_keys_v2 k ON k.logical_item_id = p.logical_item_id AND k.kind = 'delivery' JOIN deliveries_v2 d ON d.id = k.key WHERE p.kind = 'permalink'`).pluck().all()).toEqual(['https://blog.test/users/rss.xml'])
 })
 
 test('re-delivery of the same opaque item creates no second logical item and no duplicate presentation entry', async () => {
@@ -230,7 +240,7 @@ test('when permalink and publisher-opaque resolve to different items the deliver
   raw.prepare(`INSERT INTO remote_publishers_v2 (id, canonical_feed_url, identity_level, created_at) VALUES (?, 'https://feed.test/f', 'feed_anchored', ?)`).run(pub, NOW)
   for (const id of ['itemX', 'itemY']) raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES (?, 'remote', ?, 'none', NULL, NULL, NULL, ?)`).run(id, NOW, NOW)
   raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, 'g1', 'itemX')`).run(`opaque:publisher:${pub}`)
-  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', 'https://feed.test/p1', 'itemY')`).run()
+  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink:s1', 'https://feed.test/p1', 'itemY')`).run()
   // a delivery keyed opaque g1, whose material also carries permalink p1
   seedJob(raw, { sourceId: 's1', deliveryKey: { kind: 'opaque', key: 'g1' }, committedAt: NOW, material: { permalink: 'https://feed.test/p1' } })
   drain(store)
@@ -238,7 +248,7 @@ test('when permalink and publisher-opaque resolve to different items the deliver
   expect(count(raw, 'logical_conflicts_v2')).toBe(1)
   // neither disputed key was re-pointed
   expect((raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind=? AND key='g1'`).get(`opaque:publisher:${pub}`) as { logical_item_id: string }).logical_item_id).toBe('itemX')
-  expect((raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind='permalink' AND key='https://feed.test/p1'`).get() as { logical_item_id: string }).logical_item_id).toBe('itemY')
+  expect((raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind='permalink:s1' AND key='https://feed.test/p1'`).get() as { logical_item_id: string }).logical_item_id).toBe('itemY')
   expect((raw.prepare(`SELECT status FROM reconciliation_jobs_v2`).get() as { status: string }).status).toBe('conflicted')
 })
 

@@ -286,8 +286,8 @@ test('a local post and a remote delivery of the same permalink converge to ONE l
   // (the exact-unique-local-identifier a remote echo can attach evidence through).
   deps.raw.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', 'https://blog.test/echo', ?)`).run(entry.id)
 
-  seedSource(deps.raw, 's1', 'https://feed.test/s1')
-  const engine = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://feed.test/s1': () => ok(RSS(linkItem('https://blog.test/echo'))) }), lookupFn: publicLookup, now: () => NOW })
+  seedSource(deps.raw, 's1', 'https://feed.test/users/rss.xml')
+  const engine = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://feed.test/users/rss.xml': () => ok(RSS(linkItem('https://blog.test/echo'))) }), lookupFn: publicLookup, now: () => NOW })
   await engine.acquireSource('s1', { kind: 'scheduled' }, undefined)
   drainReconciliation({ store: deps.store, now: () => NOW })
 
@@ -296,6 +296,12 @@ test('a local post and a remote delivery of the same permalink converge to ONE l
   expect(count(deps.raw, 'logical_items_v2')).toBe(1)
   expect((deps.raw.prepare(`SELECT origin FROM logical_items_v2 WHERE id = ?`).get(entry.id) as { origin: string }).origin).toBe('local')
   expect(count(deps.raw, 'logical_conflicts_v2')).toBeGreaterThanOrEqual(1)
+
+  // in a feed that is no RSC site's it is somebody's entry about our post
+  seedSource(deps.raw, 's2', 'https://links.test/feed')
+  await createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://links.test/feed': () => ok(RSS(linkItem('https://blog.test/echo'))) }), lookupFn: publicLookup, now: () => NOW }).acquireSource('s2', { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: deps.store, now: () => NOW })
+  expect(count(deps.raw, 'logical_items_v2', "WHERE origin = 'remote'")).toBe(1)
 })
 
 // ============================================================================
@@ -314,12 +320,12 @@ test('a local post and a remote delivery of the same permalink converge to ONE l
 
 test('v2 fix: one item reached by TWO source paths converges to ONE logical item that still resolves as a parent', async () => {
   const deps = await fresh()
-  seedSource(deps.raw, 's1', 'https://agg1.test/f')
-  seedSource(deps.raw, 's2', 'https://agg2.test/f')
+  seedSource(deps.raw, 's1', 'https://blog.test/users/rss.xml')
+  seedSource(deps.raw, 's2', 'https://blog.test/users/ann/feed.xml')
   // the SAME item delivered by two independent sources (the v1 dual-path scenario)
-  const eng1 = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://agg1.test/f': () => ok(RSS(linkItem('https://blog.test/p1'))) }), lookupFn: publicLookup, now: () => NOW })
+  const eng1 = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://blog.test/users/rss.xml': () => ok(RSS(linkItem('https://blog.test/p1'))) }), lookupFn: publicLookup, now: () => NOW })
   await eng1.acquireSource('s1', { kind: 'scheduled' }, undefined)
-  const eng2 = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://agg2.test/f': () => ok(RSS(linkItem('https://blog.test/p1'))) }), lookupFn: publicLookup, now: () => LATER })
+  const eng2 = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://blog.test/users/ann/feed.xml': () => ok(RSS(linkItem('https://blog.test/p1'))) }), lookupFn: publicLookup, now: () => LATER })
   await eng2.acquireSource('s2', { kind: 'scheduled' }, undefined)
   drainReconciliation({ store: deps.store, now: () => LATER })
 

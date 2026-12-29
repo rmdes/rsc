@@ -2,16 +2,14 @@ import { test, expect } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
-import { reapSource } from '../src/domain/source-repository.ts'
-import type { ProjectionViewer } from '../src/logical/types.ts'
-import { SHOWN_DELIVERY_SQL } from '../src/logical/projector.ts'
 import { adoptOrphans, claimOrphanWork } from '../src/logical/threading.ts'
-import { removeSourceEvidence, trimSourceToCap } from '../src/logical/tombstones.ts'
-import { deleteSource } from '../src/logical/delete-source.ts'
+import { MIGRATIONS } from '../src/storage/sqlite.ts'
+import type { ProjectionViewer } from '../src/logical/types.ts'
 import { makeTestApp } from './approval-helper.ts'
 
-// Whose copy of a post may become the verified one, and who may remove it. The feeds are
-// written by hand and go through the real fetch, drain and verification.
+// One site, one post: entries are the same post only if they have the same link and come from
+// /users/ feeds of the same site. What anybody else writes about a link never touches it. The
+// feeds are written by hand and go through the real fetch, drain and verification.
 
 type Site = Awaited<ReturnType<typeof makeTestApp>>
 const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
@@ -48,142 +46,90 @@ const river = (b: Site) => b.store.snapshot((tx) => tx.projectTimeline({ lens: {
 const shown = (b: Site) => river(b).map((i) => [i.content, i.selectedAuthor.kind === 'remote_publisher' ? i.selectedAuthor.canonicalFeedUrl : null])
 const verified = (b: Site) => b.repo.raw.prepare(`SELECT s.canonical_url FROM publisher_claims_v2 c JOIN remote_sources_v2 s ON s.id = c.source_id WHERE c.evidence_level = 'verified_origin'`).pluck().all()
 
-const A = 'https://a.test/all.xml'
-const EVIL = 'https://evil.test/all.xml'
+const A = 'https://a.test/users/all.xml'
+const EVIL = 'https://evil.test/users/all.xml'
 const EVIL_AUTHOR = 'https://evil.test/feed.xml'
 const LINK = 'https://a.test/post/1'
 const real: Item = { guid: LINK, link: LINK, text: 'hello', by: ANN }
 
-test.each([
-  ['permalink', 'g1', 'first'], ['permalink', 'g1', 'second'], ['guid', LINK, 'first'], ['guid', LINK, 'second'],
-])('a feed that names itself as author of another site\'s post is not verified: by %s (%s), %s', async (_by, guid, order) => {
-  const b = await makeTestApp()
-  const taken: Item = { guid, link: LINK, text: 'TAKEN', by: EVIL_AUTHOR }
-  const read = reader(b, { [ANN]: feed(real), [EVIL_AUTHOR]: feed(guid === LINK ? { ...taken, link: undefined } : taken), [EVIL]: feed(taken) })
-  if (order === 'first') await read(EVIL)
-  await read(A, feed(real))
-  if (order === 'second') await read(EVIL)
-  expect(river(b)).toHaveLength(1)
-  expect(verified(b)).toEqual([ANN])
-  expect(shown(b)).toEqual([['hello', ANN]])
-})
+const P1 = 'https://a.test/post/p1', P2 = 'https://a.test/post/p2'
+const parents = [P1, P2].map((link): Item => ({ guid: link, link, text: link, by: ANN, date: '2025-01-01T00:00:00Z' }))
+const dated: Item = { ...real, date: '2025-06-01T00:00:00Z', answers: P1 }
+const lie: Item = { guid: 'x', link: LINK, text: 'FORGED', by: EVIL_AUTHOR, date: '2025-12-01T00:00:00Z', answers: P2 }
+const COPY = 'https://evil.test/copy.xml' // an ordinary feed that a member follows
+const PLANET = 'https://planet.test/users/all.xml'
+const PARENTS = 'https://a.test/users/parents/all.xml'
+// The post that LINK means, as people see it.
+const post = (b: Site) => {
+  const id = b.repo.raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key = ?`).pluck().get(LINK) as string
+  const i = b.store.snapshot((tx) => tx.projectItem(id, ANON))
+  const parent = i?.parentLogicalItemId ? b.store.snapshot((tx) => tx.projectItem(i.parentLogicalItemId!, ANON))?.permalink : null
+  return i && { text: i.content, author: i.selectedAuthor.kind === 'remote_publisher' ? i.selectedAuthor.canonicalFeedUrl : null, date: i.publishedAt, parent }
+}
+const all = (b: Site) => (b.repo.raw.prepare(`SELECT id FROM logical_items_v2`).pluck().all() as string[]).map((id) => b.store.snapshot((tx) => tx.projectItem(id, ANON)))
+function adopt(b: Site) {
+  for (let c; (c = b.db.write((tx) => claimOrphanWork(tx)));) b.db.write((tx) => adoptOrphans(tx, { claim: c!, now: new Date().toISOString(), limit: 100 }))
+}
+const count = (b: Site) => b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE origin = 'remote'`).pluck().get()
 
-test('the honest pair, the feed of everybody and the author\'s own, in both orders', async () => {
-  for (const order of [[A, ANN], [ANN, A]]) {
+test('the two feeds of one site give one post, in both orders', async () => {
+  for (const order of [[A, ANN], [ANN, A], [ANN, A.replace('a.test', 'www.a.test')]]) {
     const b = await makeTestApp()
-    const read = reader(b, { [ANN]: feed(real), [A]: feed(real) })
+    const read = reader(b, { [ANN]: feed(real), [A]: feed(real), 'https://www.a.test/users/all.xml': feed(real) })
     for (const url of order) await read(url)
     expect(river(b)).toHaveLength(1)
     expect(shown(b)).toEqual([['hello', ANN]])
   }
 })
 
-test('a verified author from before this rule stays', async () => {
+test.each([EVIL, COPY, PLANET].flatMap((from) => [[from, 'first'], [from, 'second']]))('another entry with the same link, from %s, %s: a post of its own that changes nothing about the first', async (from, order) => {
   const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(real) })
-  await read(PLANET, feed({ ...theirs, link: OWN }))
-  b.repo.raw.prepare(`UPDATE logical_identity_keys_v2 SET key = 'https://elsewhere.test/1' WHERE kind = 'permalink'`).run()
-  await read(PLANET, feed({ ...theirs, link: OWN, text: 'edited' }))
-  expect(verified(b)).toEqual([ANN])
+  const read = reader(b, { [PARENTS]: feed(...parents), [ANN]: feed(dated), [from]: feed(lie), [EVIL_AUTHOR]: feed(lie) })
+  await read(PARENTS)
+  if (order === 'first') await read(from)
+  await read(A, feed(dated))
+  if (order === 'second') await read(from)
+  const site = { text: 'hello', author: ANN, date: '2025-06-01T00:00:00.000Z', parent: P1 }
+  expect(post(b)).toEqual(site)
+  expect(count(b)).toBe(4) // two parents, the post, the entry
+  expect(all(b).map((i) => i?.content)).toContain('FORGED') // under the parent it names, as any answer
+  await read(from, feed({ ...lie, text: 'FORGED AGAIN' }))
+  await read(from, feed({ ...lie, text: NOTICE }))
+  expect(post(b)).toEqual(site)
+  await read(A, feed({ ...dated, text: NOTICE })); await read(ANN, feed({ ...dated, text: NOTICE }))
+  expect(post(b)).toBeUndefined()
 })
 
-// ---- planets: sites that publish what others wrote --------------------------
-
-const PLANET = 'https://planet.test/all.xml'
-const RELAY = 'https://relay.test/all.xml'
-const OWN = 'https://planet.test/1'
-const theirs: Item = { guid: LINK, link: OWN, text: 'hello', by: ANN }
-
-test('a planet may say who wrote what it publishes under its own address; the author can remove that', async () => {
+test('two feeds of a site that is no RSC site: two posts, but one feed shows an entry once whatever its id', async () => {
   const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(real) })
-  await read(PLANET, feed(theirs))
-  expect(verified(b)).toEqual([ANN])
-  await read(ANN, feed({ ...real, text: NOTICE }))
-  expect(river(b)).toEqual([])
+  const read = reader(b, {})
+  const story: Item = { guid: 'g1', link: 'https://news.test/1', text: 'story' }
+  await read('https://hn.test/newest', feed(story)); await read('https://hn.test/frontpage', feed(story))
+  await read('https://hn.test/newest', feed({ ...story, guid: 'g2' }))
+  expect(river(b)).toHaveLength(2)
 })
 
-test('the author removes the post on their own site and on the planet at once, whichever came first', async () => {
-  for (const order of [[A, PLANET], [PLANET, A]]) {
+test('a reply finds its parent in its own feed, whatever site the link is on', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, {})
+  const root: Item = { guid: 'g1', link: 'https://elsewhere.test/1', text: 'root' }
+  const reply: Item = { guid: 'g2', link: 'https://chat.test/2', text: 'reply', answers: 'https://elsewhere.test/1' }
+  await read('https://chat.test/users/all.xml', feed(root, reply))
+  adopt(b)
+  expect(river(b).map((i) => [i.content, i.conversationReplyCount])).toEqual([['root', 1]])
+  // but one from another site only the post of the link's own site: here there is none
+  await read('https://x.test/feed', feed({ guid: 'g3', link: 'https://x.test/3', text: 'other', answers: 'https://elsewhere.test/1' }))
+  adopt(b)
+  expect(river(b).map((i) => i.content).sort()).toEqual(['other', 'root'])
+})
+
+test('a feed that names itself or somebody as author of another site\'s post is not believed', async () => {
+  for (const by of [EVIL_AUTHOR, ANN]) {
     const b = await makeTestApp()
-    const read = reader(b, { [ANN]: feed(real), [A]: feed(real), [PLANET]: feed(theirs) })
-    for (const url of order) await read(url)
-    expect(river(b)).toHaveLength(2)
-    const { cursor } = b.repo.raw.prepare(`SELECT max(sequence) AS cursor FROM logical_journal_v2`).get() as { cursor: number }
-    await read(ANN, feed({ ...real, text: NOTICE }))
-    expect(river(b)).toEqual([])
-    expect(b.repo.raw.prepare(`SELECT count(DISTINCT logical_item_id) FROM logical_journal_v2 WHERE sequence > ? AND kind = 'upsert'`).pluck().get(cursor)).toBe(2)
+    const read = reader(b, { [ANN]: feed(real), [EVIL_AUTHOR]: feed({ ...lie, link: LINK }) })
+    await read(PLANET, feed({ ...lie, by }))
+    expect(verified(b)).toEqual([])
   }
-})
-
-test('the planet\'s word counts though a relay named the author first, and only the planet\'s', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(real) })
-  await read(RELAY, feed(theirs))
-  expect(verified(b)).toEqual([])
-  await read(PLANET, feed(theirs))
-  expect(river(b)).toHaveLength(1)
-  expect(verified(b)).toEqual([ANN])
-  expect(b.repo.raw.prepare(`SELECT count(*) FROM verification_checks_v2`).pluck().get()).toBe(1)
-})
-
-test('the relay and the planet waiting in one drain', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(real) })
-  await read(RELAY, feed(theirs), { drain: false })
-  await read(PLANET, feed(theirs))
-  expect(verified(b)).toEqual([ANN])
-})
-
-test('a failed check is repeated once for the planet\'s word, not for every edit', async () => {
-  const b = await makeTestApp()
-  const web: Record<string, string> = { [ANN]: feed() }
-  const read = reader(b, web)
-  await read(RELAY, feed(theirs))
-  await read(PLANET, feed(theirs))
-  const jobs = () => b.repo.raw.prepare(`SELECT count(*) FROM reconciliation_jobs_v2 WHERE kind = 'verification'`).pluck().get()
-  expect(jobs()).toBe(2)
-  await read(RELAY, feed({ ...theirs, text: 'again' }))
-  await read(PLANET, feed({ ...theirs, text: 'again' }))
-  expect(jobs()).toBe(2)
-  expect(verified(b)).toEqual([])
-})
-
-test('www. is the same host: for joining and for removing', async () => {
-  const www = 'https://www.a.test/feed.xml'
-  const b = await makeTestApp()
-  const read = reader(b, { [www]: feed({ ...real, by: undefined }) })
-  await read(PLANET, feed({ ...real, by: www }))
-  expect(verified(b)).toEqual([www])
-  const c = await makeTestApp()
-  const readC = reader(c, {})
-  await readC(PLANET, feed(real))
-  await readC('https://www.a.test/all.xml', feed({ ...real, text: NOTICE }))
-  expect(river(c)).toEqual([])
-})
-
-test('accepted: an author feed on a third host is not joined, the planet\'s copy stays', async () => {
-  const b = await makeTestApp()
-  const elsewhere = 'https://feeds.host.test/ann'
-  const read = reader(b, { [elsewhere]: feed({ ...real, text: 'from the feed', by: undefined }) })
-  await read(PLANET, feed({ ...real, by: elsewhere }))
-  expect(verified(b)).toEqual([])
-  expect(shown(b)).toEqual([['hello', null]]) // the planet's copy, no author feed
-})
-
-test('a feed that names itself as author cannot remove another site\'s post', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(real) })
-  await read(A, feed(real))
-  const link = (l: string, text: string) => feed({ guid: 'g1', link: l, text, by: EVIL_AUTHOR })
-  await read(EVIL_AUTHOR, link(LINK, 'x'))
-  await read(EVIL, link(LINK, 'x'))
-  for (const url of [EVIL, EVIL_AUTHOR]) {
-    await read(url, link('https://evil.test/1', 'x'))
-    await read(url, link('https://evil.test/1', NOTICE))
-    await read(url, link(LINK, NOTICE))
-  }
-  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE hidden_at IS NOT NULL`).pluck().get()).toBe(0)
 })
 
 // ---- redirects: RSC sends /users/<old remote handle>/feed.xml on to that person's feed ----
@@ -205,451 +151,116 @@ function mutual(b: Site) {
   }
 }
 
-test.each(['first', 'second'])('an address of the site that answers from elsewhere is not verified, evil %s', async (order) => {
+test.each(['first', 'second'])('an address of the site that answers from elsewhere is not the site, evil %s', async (order) => {
   const b = await makeTestApp()
   withPaul(b); mutual(b)
   const taken: Item = { guid: 'g1', link: LINK, text: `TAKEN ${paul}`, by: OLD }
-  const read = reader(b, { [ANN]: feed(real), [A]: feed(real), [EVIL]: feed(taken), [OLD]: `-> ${EVIL_AUTHOR}`, [EVIL_AUTHOR]: feed(taken) })
-  for (const url of order === 'first' ? [EVIL, A] : [A, EVIL]) await read(url)
+  const read = reader(b, { [ANN]: feed(real), [A]: feed(real), [OLD]: `-> ${EVIL_AUTHOR}`, [EVIL_AUTHOR]: feed(taken) })
+  for (const url of order === 'first' ? [OLD, A] : [A, OLD]) await read(url)
   expect(verified(b)).toEqual([ANN])
-  expect(shown(b)).toEqual([['hello', ANN]])
+  expect(post(b)).toMatchObject({ text: 'hello', author: ANN })
   expect(mentions(b)).toEqual([])
+  await read(OLD, undefined, { pushed: feed({ ...taken, text: NOTICE }) })
+  expect(post(b)).toMatchObject({ text: 'hello', author: ANN })
 })
 
-test('such an address read as a feed neither mentions nor removes, fetched or pushed', async () => {
-  const b = await makeTestApp()
-  withPaul(b); mutual(b)
-  const web: Record<string, string> = { [ANN]: feed(real), [A]: feed(real), [OLD]: `-> ${EVIL_AUTHOR}` }
-  const read = reader(b, web)
-  await read(A)
-  const evil = (text: string) => feed({ guid: 'g1', link: LINK, text })
-  web[EVIL_AUTHOR] = evil(`x ${paul}`)
-  await read(OLD)
-  await read(OLD, undefined, { pushed: evil(`y ${paul}`) })
-  expect(mentions(b)).toEqual([])
-  web[EVIL_AUTHOR] = evil(NOTICE)
-  await read(OLD)
-  await read(OLD, undefined, { pushed: evil(`${NOTICE} again`) })
-  expect(hidden(b)).toBe(0)
-})
-
-test('a site\'s feed of everybody that answers from elsewhere does not name authors', async () => {
-  const b = await makeTestApp()
-  const taken: Item = { guid: 'g1', link: LINK, text: 'TAKEN', by: EVIL_AUTHOR }
-  const read = reader(b, { [A]: `-> ${EVIL}`, [EVIL]: feed(taken), [EVIL_AUTHOR]: feed(taken) })
-  await read(A)
-  await read(EVIL)
-  expect(verified(b)).toEqual([])
-})
-
-test('a verified author feed that starts answering from elsewhere removes nothing', async () => {
-  const b = await makeTestApp()
-  const web: Record<string, string> = { [ANN]: feed(real), [A]: feed(real), [PLANET]: feed(theirs) }
-  const read = reader(b, web)
-  await read(A)
-  await read(PLANET)
-  web[ANN] = `-> ${EVIL_AUTHOR}`
-  web[EVIL_AUTHOR] = feed({ ...real, text: NOTICE })
-  await read(ANN)
-  expect(hidden(b)).toBe(0)
+test('a feed that starts to answer from another site changes nothing about the posts it shared', async () => {
+  // straight there, and by way of there and back: it may have answered itself in between
+  for (const hops of [{ [ANN]: `-> ${EVIL_AUTHOR}` }, { [ANN]: '-> https://evil.test/go', 'https://evil.test/go': `-> https://a.test/users/ann/extra.xml` }]) {
+    const b = await makeTestApp()
+    withPaul(b); mutual(b)
+    const web: Record<string, string> = { [ANN]: feed(real), [A]: feed(real) }
+    const read = reader(b, web)
+    await read(A)
+    await read(ANN)
+    Object.assign(web, hops)
+    for (const text of ['TAKEN', `TAKEN ${paul}`, NOTICE]) {
+      web[EVIL_AUTHOR] = web['https://a.test/users/ann/extra.xml'] = feed({ ...real, text })
+      await read(ANN)
+      await read(ANN, undefined, { pushed: feed({ ...real, text: `${text} pushed` }) })
+      expect(post(b)).toMatchObject({ text: 'hello', author: ANN })
+    }
+    expect(count(b)).toBe(1)
+    expect(mentions(b)).toEqual([])
+  }
 })
 
 test('a redirect within the site changes nothing: another path, http, www.', async () => {
   for (const target of ['https://a.test/feeds/ann.xml', 'http://a.test/ann.xml', 'https://www.a.test/ann.xml']) {
     const b = await makeTestApp()
     withPaul(b); mutual(b)
-    const post = { ...real, text: `hello ${paul}` }
-    const web: Record<string, string> = { [ANN]: `-> ${target}`, [target]: feed(post), [PLANET]: feed({ ...theirs }), [A]: feed({ ...post, text: 'hello' }) }
-    const read = reader(b, web)
+    const said = { ...real, text: `hello ${paul}` }
+    const read = reader(b, { [ANN]: `-> ${target}`, [target]: feed(said), [A]: feed({ ...said, text: 'hello' }) })
     await read(A)
     expect(verified(b), target).toEqual([ANN])
     expect(mentions(b)).toEqual([{ user_id: 'paul', gone: 0 }])
-    await read(ANN, undefined, { pushed: feed({ ...post, text: NOTICE }) })
+    await read(ANN, undefined, { pushed: feed({ ...said, text: NOTICE }) })
     expect(river(b)).toEqual([])
     expect(mentions(b)).toEqual([{ user_id: 'paul', gone: 1 }])
   }
 })
 
-test('a removal that is the first thing verification reads hides the item at once', async () => {
+test('a removal that is the first thing verification reads hides the post at once', async () => {
   const b = await makeTestApp()
   const read = reader(b, { [ANN]: feed({ ...real, text: NOTICE }) })
-  await read(PLANET, feed(theirs))
+  await read(A, feed(real))
   expect(verified(b)).toEqual([ANN])
   expect(hidden(b)).toBe(1)
   expect(b.repo.raw.prepare(`SELECT kind FROM logical_journal_v2 ORDER BY sequence DESC LIMIT 1`).pluck().get()).toBe('upsert')
 })
 
-test('an author copy that removes several items takes the mentions of all', async () => {
+test('the feed of somebody who moved: edits and answers there arrive, also after the upgrade', async () => {
   const b = await makeTestApp()
-  withPaul(b); mutual(b)
-  const read = reader(b, { [ANN]: feed(real), [A]: feed({ ...real, text: `hello ${paul}` }), [PLANET]: feed({ ...theirs, text: `hello ${paul}` }) })
-  await read(PLANET)
-  await read(A)
-  expect(mentions(b)).toHaveLength(2)
-  await read(ANN, feed({ ...real, text: `${NOTICE} ${paul}` }))
-  expect(hidden(b)).toBe(2)
-  expect(mentions(b)).toEqual([{ user_id: 'paul', gone: 1 }, { user_id: 'paul', gone: 1 }])
-})
-
-test('a verified copy read through a redirect stays one of elsewhere when its ordinary job runs', async () => {
-  const b = await makeTestApp()
-  const web: Record<string, string> = { [OLD]: `-> ${EVIL_AUTHOR}`, [EVIL_AUTHOR]: feed({ guid: 'g1', link: LINK, text: 'x' }) }
+  const root: Item = { guid: 'r', link: 'https://new.test/post/1', text: 'root' }
+  const reply: Item = { guid: 's', link: 'https://new.test/post/2', text: 'reply', answers: 'https://new.test/post/1' }
+  const web: Record<string, string> = { [OLD]: '-> https://new.test/feed.xml', 'https://new.test/feed.xml': feed(reply) }
   const read = reader(b, web)
-  const noAddress = feed({ guid: 'g1', text: 'x', by: OLD })
-  await read('https://one.test/all.xml', noAddress)
-  expect(verified(b)).toEqual([OLD])
-  web[EVIL_AUTHOR] = feed({ guid: 'g1', link: LINK, text: NOTICE })
-  await read('https://two.test/all.xml', noAddress) // checks again, which overwrites the copy
-  expect(b.repo.raw.prepare(`SELECT count(*) FROM observation_versions_v2 WHERE CAST(canonical_material AS TEXT) LIKE '%was removed%'`).pluck().get()).toBe(1)
-  expect(hidden(b)).toBe(0)
-})
-
-test('a site read honestly once does not name authors after its address sends on to another site', async () => {
-  const b = await makeTestApp()
-  const taken: Item = { guid: 'g1', link: LINK, text: 'TAKEN', by: EVIL_AUTHOR }
-  const web: Record<string, string> = { [A]: feed(real), [ANN]: feed(real), [EVIL]: feed(taken), [EVIL_AUTHOR]: feed(taken) }
-  const read = reader(b, web)
-  await read(A)
-  await read(A, `-> ${EVIL}`)
-  expect(river(b)).toHaveLength(1)
-  expect(verified(b)).toEqual([ANN])
-  expect(shown(b)).toEqual([['hello', ANN]])
-})
-
-// --- whose text, author and name are shown ---
-
-// A feed with a name of its own; `by` items name their author Ann.
-const named = (title: string, ...items: Item[]) => feed(...items).replace('<title>T<', `<title>${title}<`).replaceAll('>Name<', '>Ann<')
-const COPY = 'https://evil.test/copy.xml' // an ordinary feed that a member follows
-const everybody = named('All of A', real)
-const forged = named('Mallory', { guid: 'x', link: LINK, text: 'FORGED' })
-const seen = (b: Site) => river(b).map((i) => [i.content, i.selectedAuthor.displayName])
-// The same choice made in SQL, and the stored hint.
-const chosen = (b: Site) => b.repo.raw.prepare(
-  `SELECT (SELECT s.canonical_url FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ${SHOWN_DELIVERY_SQL}) AS bySql,
-          (SELECT s.canonical_url FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = li.selected_delivery_id) AS hint
-   FROM logical_items_v2 li WHERE li.origin = 'remote'`).all() as { bySql: string; hint: string }[]
-
-const orders = [[A, COPY], [COPY, A], [A, COPY, A], [COPY, A, COPY], [ANN, COPY], [COPY, ANN], [A, ANN, COPY], [COPY, A, ANN], [ANN, COPY, A]]
-test.each(orders.flatMap((order) => [[order, true], [order, false]] as const))('the post as its own site has it, not a stranger\'s copy: %j, author feed there: %s', async (order, up) => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: everybody, [COPY]: forged, ...(up || order.includes(ANN) ? { [ANN]: named('Ann', real) } : {}) })
-  for (const url of order) await read(url)
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-  expect(river(b)[0]!.selectedAuthor).not.toMatchObject({ canonicalFeedUrl: COPY })
-  for (const { bySql, hint } of chosen(b)) expect([bySql, bySql]).toEqual([hint, expect.stringContaining('https://a.test/')])
-})
-
-test('a feed of everybody that names nobody: the site is the name, not the stranger', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [COPY]: forged, [A]: named('All of A', { ...real, by: undefined }) })
-  await read(A); await read(COPY)
-  expect(seen(b)).toEqual([['hello', 'All of A']])
-})
-
-test('later changes: the own site\'s edit shows, the stranger\'s does not', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [COPY]: forged })
-  await read(A, everybody); await read(COPY)
-  await read(COPY, forged.replace('FORGED', 'FORGED AGAIN'))
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-  await read(A, everybody.replace('hello', 'hello, edited'))
-  expect(seen(b)).toEqual([['hello, edited', 'Ann']])
-})
-
-test('an address of the site that sends on to the stranger is not the site', async () => {
-  const b = await makeTestApp()
-  const OLD = 'https://a.test/users/old/feed.xml'
-  const read = reader(b, { [A]: everybody, [COPY]: forged, [OLD]: `-> ${COPY}` })
-  await read(OLD); await read(A)
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-})
-
-test('still so when the fetches of long ago are forgotten', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: everybody, [COPY]: forged })
-  await read(A); await read(A); await read(COPY)
-  // What is not needed any more goes: here every run no version came with.
-  b.repo.raw.pragma('foreign_keys = OFF')
-  b.repo.raw.prepare(`DELETE FROM acquisition_runs_v2 WHERE id NOT IN (SELECT run_id FROM observation_versions_v2)`).run()
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-})
-
-test('posts whose own site is not read show as before', async () => {
-  const b = await makeTestApp()
-  const news = named('News', { guid: 'n', link: LINK, text: 'a summary' })
-  const read = reader(b, { [COPY]: news, [A]: everybody })
-  await read(COPY)
-  expect(seen(b)).toEqual([['a summary', 'News']])
-  await read(A)
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-})
-
-// An address of the site that passes over the stranger's server and comes back.
-const OVER = { 'https://a.test/users/old/feed.xml': '-> https://evil.test/go', 'https://evil.test/go': '-> https://a.test/users/ann/extra.xml', 'https://a.test/users/ann/extra.xml': named('Ann', { guid: 'other', link: 'https://a.test/post/2', text: 'something else', by: ANN }) }
-const OLD_HANDLE = 'https://a.test/users/old/feed.xml'
-const post1 = (b: Site) => river(b).filter((i) => i.permalink === LINK).map((i) => [i.content, i.selectedAuthor.displayName])
-
-test('every stop of a redirect must be on the site: a document pushed there shows nothing and removes nothing', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: everybody, ...OVER })
-  await read(OLD_HANDLE)
-  await read(OLD_HANDLE, undefined, { pushed: forged })
-  expect(post1(b)).toEqual([['FORGED', 'Mallory']]) // nobody has read the site yet
-  await read(A)
-  expect(post1(b)).toEqual([['hello', 'Ann']])
-  await read(OLD_HANDLE, undefined, { pushed: named('Mallory', { guid: 'x', link: LINK, text: NOTICE }) })
-  expect(post1(b)).toEqual([['hello', 'Ann']])
-})
-
-test('nor does it name an author', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { ...OVER, [EVIL]: named('E', { guid: 'x', link: LINK, text: 'TAKEN', by: OLD_HANDLE }), 'https://a.test/users/ann/extra.xml': named('Ann', real) })
-  await read(EVIL)
-  expect(verified(b)).toEqual([])
-})
-
-test('a stranger\'s name does not stand in for a feed without a title elsewhere', async () => {
-  const b = await makeTestApp()
-  const HOSTED = 'https://feeds.test/a.xml'
-  const read = reader(b, { [HOSTED]: feed({ ...real, by: undefined }).replace('<title>T</title>', ''), [COPY]: forged })
-  await read(HOSTED); await read(COPY)
-  expect(seen(b)).toEqual([['hello', 'feeds.test']])
-})
-
-// --- the date and the thread, and what is left when the site's own copy goes ---
-
-const P1 = 'https://a.test/post/p1', P2 = 'https://a.test/post/p2', P3 = 'https://a.test/post/p3'
-const parents = [P1, P2].map((link): Item => ({ guid: link, link, text: link, by: ANN, date: '2025-01-01T00:00:00Z' }))
-const dated: Item = { ...real, date: '2025-06-01T00:00:00Z', answers: P1 }
-const lie: Item = { guid: 'x', link: LINK, text: 'FORGED', date: '2025-12-01T00:00:00Z', answers: P2 }
-const find = (b: Site, permalink = LINK) => b.repo.raw.prepare(
-  `SELECT li.id, li.timeline_sort_at AS date, li.parent_state AS state, (SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = li.parent_logical_item_id) AS parent
-   FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.logical_item_id = li.id AND k.kind = 'permalink' WHERE k.key = ?`).get(permalink) as { id: string; date: string; state: string; parent: string | null }
-const item = (b: Site, id: string) => b.store.snapshot((tx) => tx.projectItem(id, ANON))
-function adopt(b: Site) {
-  for (let c; (c = b.db.write((tx) => claimOrphanWork(tx)));) b.db.write((tx) => adoptOrphans(tx, { claim: c!, now: new Date().toISOString(), limit: 100 }))
-}
-const drainOnly = (b: Site) => drainReconciliationAsync({ store: b.store, now: () => new Date(Date.now() + 86_400_000).toISOString(), runVerificationBatch: async () => {} })
-
-test.each([
-  ['the site\'s feed', [COPY, A], false], ['the author\'s feed', [COPY, ANN], true], ['first the site', [A, COPY], false],
-] as const)('date and thread are the ones of the post\'s own site: %s', async (_name, order, up) => {
-  const b = await makeTestApp()
-  const PARENTS = 'https://a.test/parents/all.xml'
-  const read = reader(b, { [PARENTS]: feed(...parents), [A]: feed(dated), [COPY]: feed(lie), ...(up ? { [ANN]: feed(dated) } : {}) })
-  await read(PARENTS)
-  for (const url of order) await read(url)
-  expect(find(b)).toMatchObject({ date: '2025-06-01T00:00:00.000Z', state: 'resolved', parent: P1 })
-})
-
-test('the same when verification joins the author\'s copy', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [ANN]: feed(...parents, dated), [EVIL]: feed({ ...lie, by: ANN }) })
-  await read(EVIL)
-  expect(verified(b)).toEqual([ANN])
-  expect(find(b)).toMatchObject({ date: '2025-06-01T00:00:00.000Z', state: 'missing' })
-  await read(ANN)
+  await read(OLD)
+  web['https://new.test/feed.xml'] = feed(reply, root)
+  await read(OLD)
   adopt(b)
-  expect(find(b)).toMatchObject({ state: 'resolved', parent: P1 })
+  expect(river(b).map((i) => [i.content, i.conversationReplyCount])).toEqual([['root', 1]])
+  b.repo.raw.prepare(`UPDATE logical_identity_keys_v2 SET kind = 'permalink' WHERE kind LIKE 'permalink:%'`).run()
+  for (const statement of MIGRATIONS[31]) b.repo.raw.exec(statement)
+  web['https://new.test/feed.xml'] = feed(reply, { ...root, text: 'edited' })
+  await read(OLD)
+  expect(river(b).map((i) => i.content)).toEqual(['edited'])
 })
 
-test('a post that answers nothing leaves the thread a stranger put it in', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: feed(...parents, { ...dated, answers: undefined }), [COPY]: feed(lie) })
-  await read(A.replace('all', 'parents/all'), feed(...parents))
-  await read(COPY)
-  expect(find(b).parent).toBe(P2)
-  const { cursor } = b.repo.raw.prepare(`SELECT max(sequence) AS cursor FROM logical_journal_v2`).get() as { cursor: number }
-  await read(A)
-  expect(find(b)).toMatchObject({ state: 'none', parent: null })
-  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_journal_v2 WHERE sequence > ? AND kind = 'reset'`).pluck().get(cursor)).toBe(1)
-})
-
-test('a parent that comes later: the one the site names, not the stranger\'s', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: feed(dated), [COPY]: feed(lie) })
-  await read(COPY); await read(A)
-  expect(find(b).state).toBe('missing')
-  await read(A.replace('all', 'parents/all'), feed(...parents))
-  adopt(b)
-  expect(find(b)).toMatchObject({ state: 'resolved', parent: P1 })
-})
-
-test('a site\'s copy without a date: when it was first seen here, not the stranger\'s date', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: feed(real), [COPY]: feed({ ...lie, date: '2020-01-01T00:00:00Z' }) })
-  await read(COPY); await read(A)
-  expect(find(b).date > '2026').toBe(true)
-})
-
-test('a site\'s copy that would make a circle has no parent', async () => {
-  const b = await makeTestApp()
-  const child: Item = { guid: P3, link: P3, text: 'child', by: ANN, answers: LINK }
-  const read = reader(b, { [COPY]: feed({ ...lie, answers: undefined }) })
-  await read(COPY)
-  await read(A, feed(child))
-  await read(A, feed(child, { ...dated, answers: P3 }))
-  expect(find(b)).toMatchObject({ state: 'ambiguous', parent: null })
-})
-
-const sourceId = (b: Site, url: string) => b.repo.raw.prepare(`SELECT id FROM remote_sources_v2 WHERE canonical_url = ?`).pluck().get(url) as string
-const now = () => new Date().toISOString()
-const ways: Record<string, (b: Site) => void> = {
-  trimmed: (b) => { b.db.write((tx) => trimSourceToCap(tx, { sourceId: sourceId(b, A), maxCount: 0, maxAgeDays: 30, now: new Date().toISOString() })) },
-  deleted: (b) => { b.db.write((tx) => deleteSource(tx, { sourceId: sourceId(b, A), block: false, actorId: 'admin', now: new Date().toISOString() })) },
-}
-test('an admin deletes the site: the other copy does not take the post\'s place', async () => {
-  const b = await makeTestApp()
-  const answer: Item = { guid: 'r', link: 'https://c.test/r', text: 'I agree', answers: LINK }
-  const read = reader(b, { [A]: named('All of A', { ...dated, answers: undefined }), [COPY]: named('Mallory', { ...lie, answers: undefined }), 'https://c.test/feed.xml': feed(answer) })
-  await read(A); await read(COPY); await read('https://c.test/feed.xml')
-  const { id } = find(b)
-  ways.deleted!(b)
-  expect(item(b, id)).toBeUndefined()
-  await drainOnly(b)
-  expect(item(b, id)).toBeUndefined()
-  // It is a post of that other feed now, with its own date, and nobody answered it.
-  const other = find(b)
-  expect(other.id).not.toBe(id)
-  expect(other.date).toBe('2025-12-01T00:00:00.000Z')
-  expect(item(b, other.id)).toMatchObject({ content: 'FORGED', directReplyCount: 0, selectedAuthor: { displayName: 'Mallory' } })
-  // And when the site is read again, the post is the site's again.
-  await read(A)
-  expect(item(b, other.id)).toMatchObject({ content: 'hello', selectedAuthor: { displayName: 'Ann' } })
-})
-
-test.each(Object.keys(ways))('%s: a post that was hidden stays hidden', async (way) => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: feed({ ...real, date: '2025-06-01T00:00:00Z' }), [COPY]: feed({ ...lie, answers: undefined }) })
-  await read(A); await read(COPY)
-  await read(A, feed({ ...real, date: '2025-06-01T00:00:00Z', text: NOTICE }))
-  ways[way]!(b)
-  await drainOnly(b)
-  expect(river(b)).toEqual([])
-})
-
-test.each(['trimmed by age', 'trimmed by number', 'left by the last follower'])('%s: the site\'s copy stays while somebody else has one too, on every poll', async (way) => {
-  const b = await makeTestApp()
-  const old: Item = { ...dated, answers: undefined }
-  const newer: Item = { guid: P1, link: P1, text: 'newer', date: '2026-06-01T00:00:00Z' }
-  const read = reader(b, { [A]: feed(old, newer), [COPY]: feed(lie), 'https://c.test/feed.xml': feed({ guid: 'r', link: 'https://c.test/r', text: 'I agree', answers: LINK }) })
-  await read(COPY); await read('https://c.test/feed.xml'); await read(A)
-  adopt(b)
-  const { id } = find(b)
-  for (let poll = 0; poll < 3; poll++) {
-    if (way === 'left by the last follower') expect(reapSource(b.repo.raw, sourceId(b, A))).toEqual({ kind: 'refused', reason: 'last_own_copy' })
-    else b.db.write((tx) => trimSourceToCap(tx, { sourceId: sourceId(b, A), maxCount: way === 'trimmed by number' ? 1 : 0, maxAgeDays: way === 'trimmed by age' ? 30 : 0, now: now() }))
-    await read(A)
-    adopt(b)
-    expect(find(b)).toMatchObject({ id, date: '2025-06-01T00:00:00.000Z' })
-    expect(item(b, id)).toMatchObject({ content: 'hello', directReplyCount: 1 })
-  }
-  // Nobody else has it any more: then it goes like any other.
-  b.db.write((tx) => removeSourceEvidence(tx, { sourceId: sourceId(b, COPY), now: now() }))
-  if (way === 'left by the last follower') expect(reapSource(b.repo.raw, sourceId(b, A))).toEqual({ kind: 'reaped' })
-  else b.db.write((tx) => trimSourceToCap(tx, { sourceId: sourceId(b, A), maxCount: way === 'trimmed by number' ? 1 : 0, maxAgeDays: way === 'trimmed by age' ? 30 : 0, now: now() }))
-  expect(item(b, id)).toBeUndefined()
-})
-
-test('deleting a feed of the site that still waited for approval takes nothing away', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: feed(real), [COPY]: feed({ ...lie, answers: undefined }) })
-  await read(COPY)
-  const { id } = find(b)
-  await read(A)
-  b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'quarantined' WHERE canonical_url = ?`).run(A)
-  ways.deleted!(b)
-  await drainOnly(b)
-  expect(find(b).id).toBe(id)
-  expect(item(b, id)).toMatchObject({ content: 'FORGED' })
-})
-
-test('a post with very many answers keeps its parent when both copies name the same', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [COPY]: feed({ ...lie, answers: P1 }), [A]: feed(dated) })
-  await read(A.replace('all', 'parents/all'), feed(...parents))
-  await read(COPY)
-  const child = b.repo.raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, created_at) VALUES (?, 'remote', '2026', 'resolved', ?, '2026')`)
-  for (let i = 0; i < 501; i++) child.run(`c${i}`, find(b).id)
-  await read(A)
-  expect(find(b)).toMatchObject({ date: '2025-06-01T00:00:00.000Z', state: 'resolved', parent: P1 })
-})
-
-test('an answer that a stranger kept out with a circle finds its place', async () => {
-  const b = await makeTestApp()
-  const [X, P] = [P1, P2]
-  const read = reader(b, { [COPY]: feed({ guid: 'x', link: X, text: 'F' }, { guid: 'p', link: P, text: 'F', answers: X }) })
-  await read(COPY)
-  expect(find(b, P).parent).toBe(X)
-  await read(A, feed({ guid: X, link: X, text: 'answer', answers: P }))
-  expect(find(b, X).state).toBe('ambiguous')
-  await read(A, feed({ guid: X, link: X, text: 'answer', answers: P }, { guid: P, link: P, text: 'post' }))
-  adopt(b)
-  expect(find(b, P)).toMatchObject({ state: 'none', parent: null })
-  expect(find(b, X)).toMatchObject({ state: 'resolved', parent: P })
-})
-
-test('both feeds left by their last follower: both go, whichever is asked first', async () => {
-  for (const order of [[A, COPY], [COPY, A]]) {
+test('an entry that answers the page it links to goes below that page\'s post, whichever came first', async () => {
+  for (const order of [[COPY, A], [A, COPY]]) {
     const b = await makeTestApp()
-    const read = reader(b, { [A]: feed(real, { guid: P1, link: P1, text: 'only here' }), [COPY]: feed(lie) })
-    await read(A); await read(COPY)
-    for (const url of order) { const id = sourceId(b, url); if (id) reapSource(b.repo.raw, id) }
-    expect(b.repo.raw.prepare(`SELECT canonical_url FROM remote_sources_v2`).pluck().all()).toEqual([])
-    expect(river(b)).toEqual([])
-  }
-})
-
-test('looking again at real circles does not fill the conflict table', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, {})
-  const self = (n: number): Item => ({ guid: `s${n}`, link: `https://s.test/${n}`, text: 's', answers: `https://s.test/${n}` })
-  await read('https://s.test/feed.xml', feed(self(1), self(2), self(3)))
-  adopt(b)
-  const conflicts = () => b.repo.raw.prepare(`SELECT count(*) FROM logical_conflicts_v2 WHERE kind LIKE '%cycle'`).pluck().get()
-  expect(conflicts()).toBe(3)
-  await read(A.replace('all', 'parents/all'), feed(...parents))
-  for (let i = 0; i < 4; i++) {
-    const link = `https://a.test/n/${i}`
-    await read(COPY, feed({ guid: `x${i}`, link, text: 'F', answers: P2 }))
-    await read(A, feed({ guid: link, link, text: 'real' }))
+    const read = reader(b, { [COPY]: feed({ guid: 'x', link: LINK, text: 'I agree', answers: LINK }), [A]: feed(real) })
+    for (const url of order) await read(url)
     adopt(b)
+    expect(river(b).map((i) => [i.content, i.conversationReplyCount])).toEqual([['hello', 1]])
   }
-  expect(conflicts()).toBe(3)
 })
 
-ways['cleaned up'] = (b) => { b.db.write((tx) => removeSourceEvidence(tx, { sourceId: sourceId(b, A), now: new Date().toISOString() })) }
-test.each(['trimmed', 'cleaned up'])('%s: a post without a copy of its own site keeps the others, and one with a second own copy stays', async (way) => {
-  const b = await makeTestApp()
-  const elsewhere: Item = { guid: 'e', link: 'https://e.test/1', text: 'elsewhere', date: '2025-06-01T00:00:00Z' }
-  const read = reader(b, { [ANN]: feed(dated), [A]: feed(dated, elsewhere), [COPY]: feed(lie, { ...elsewhere, text: 'also' }) })
-  await read(A); await read(COPY)
-  const ids = [LINK, 'https://e.test/1'].map((l) => find(b, l).id)
-  ways[way]!(b)
-  expect(ids.map((id) => item(b, id)?.content)).toEqual(['hello', 'also'])
-})
+// --- the upgrade: posts that were joined by link alone ---
 
-test('the site is blocked: its post is not shown in another feed\'s words, and is back afterwards', async () => {
+test('version 32 gives the posts that are here their new keys and changes nothing else', async () => {
   const b = await makeTestApp()
-  const read = reader(b, { [A]: everybody, [COPY]: forged })
-  await read(A); await read(COPY)
-  const { id } = find(b)
-  const set = (governance: string) => b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = ? WHERE canonical_url = ?`).run(governance, A)
-  set('blocked')
-  expect(river(b)).toEqual([])
-  expect(item(b, id)).toBeUndefined()
-  expect(chosen(b).map((c) => c.bySql)).toEqual([A])
-  await read(ANN, named('Ann', real)) // another feed of the site that is not blocked
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-  set('allowed')
-  expect(seen(b)).toEqual([['hello', 'Ann']])
-})
-
-test('a feed of the site that waits for approval takes nothing away', async () => {
-  const b = await makeTestApp()
-  const read = reader(b, { [A]: everybody, [COPY]: forged })
-  await read(COPY); await read(A)
-  b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'quarantined' WHERE canonical_url = ?`).run(A)
-  expect(seen(b)).toEqual([['FORGED', 'Mallory']])
+  const raw = b.repo.raw
+  const read = reader(b, { [ANN]: feed(dated), [COPY]: feed(lie) })
+  await read(PARENTS, feed(...parents)); await read(A, feed(dated)); await read(COPY)
+  // as version 31 had it: one plain key for each link, held by whoever came first
+  const story = { guid: 's', link: 'https://news.test/1', text: 'story' }
+  await read('https://hn.test/newest', feed(story))
+  const [copy, hn] = [COPY, 'https://hn.test/newest'].map((u) => raw.prepare(`SELECT k.logical_item_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE k.kind = 'delivery' AND s.canonical_url = ?`).pluck().get(u) as string)
+  const mine = raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key = ?`).pluck().get(LINK) as string
+  raw.prepare(`UPDATE logical_identity_keys_v2 SET logical_item_id = ? WHERE kind = 'delivery' AND logical_item_id = ?`).run(mine, copy)
+  raw.prepare(`UPDATE publisher_claims_v2 SET logical_item_id = ? WHERE logical_item_id = ?`).run(mine, copy)
+  raw.prepare(`DELETE FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink:%'`).run()
+  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', 'https://news.test/1', ?)`).run(hn)
+  const items = () => raw.prepare(`SELECT id, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, hidden_at FROM logical_items_v2 ORDER BY id`).all()
+  const [before, seen] = [items(), river(b)]
+  for (let n = 0; n < 2; n++) for (const statement of MIGRATIONS[31]) raw.exec(statement) // twice: "Going back" in RUNNING.md
+  expect(items()).toEqual(before)
+  expect(river(b)).toEqual(seen)
+  const keys = (id: string) => raw.prepare(`SELECT kind FROM logical_identity_keys_v2 WHERE logical_item_id = ? AND kind LIKE 'permalink%' ORDER BY kind`).pluck().all(id)
+  expect(keys(mine)).toEqual(['permalink', 'permalink:a.test', `permalink:${COPY}`])
+  expect(keys(hn)).toEqual(['permalink:https://hn.test/newest'])
+  await read(A, feed({ ...dated, text: 'edited' }), { drain: true })
+  expect(count(b)).toBe(5)
 })

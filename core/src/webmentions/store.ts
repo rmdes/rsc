@@ -7,9 +7,8 @@ import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, 
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
-import { sameHost } from '../domain/same-page.ts'
 import type { WriteTx } from '../logical/database.ts'
-import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, ownCopySql, remoteVisibleSql, SHOWN_DELIVERY_SQL } from '../logical/projector.ts'
+import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, REMOTE_VISIBLE } from '../logical/projector.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
@@ -40,7 +39,8 @@ const EXPAND_AFTER = 30_000
 const MAX_TOLD = 100
 const MAX_RULES = 1000
 
-// SQL about the response `w`: its page is the permalink of an item `li` of which `cond` holds.
+// SQL about the response `w`: its page is the address of an item `li` of which `cond` holds.
+// Only a post from the address's own site has that key (claimAddress in reconcile.ts).
 // Both write an address the same way (webUrl, normalizePermalink), but one may say http or
 // www. and the other not: four keys to look up, each in the index.
 const REST = `substr(w.page, instr(w.page, '://') + 3)`
@@ -56,19 +56,13 @@ const under = (id: string, from: string): string =>
              SELECT i.parent_logical_item_id FROM up JOIN logical_items_v2 i ON i.id = up.id
              WHERE i.parent_state = 'resolved' AND i.parent_logical_item_id IS NOT NULL LIMIT 65)
            SELECT 1 FROM up WHERE id = ${from})`
-// Whether delivery `d` of source `s` speaks for the page, which is the item's permalink: it is
-// the copy people see, and it comes from the page's own site or is the verified one.
-const SPEAKS = `d.id = ${SHOWN_DELIVERY_SQL} AND ${ownCopySql('d', 's', 'li')}`
-const HIDDEN = `li.hidden_at IS NOT NULL AND EXISTS (
-  SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id
-  WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND (${SPEAKS}))`
-const HIDDEN_BY_ADMIN = copyWhere(HIDDEN)
+const HIDDEN_BY_ADMIN = copyWhere(`li.hidden_at IS NOT NULL`)
 // Left out wherever responses are listed or counted: a feed's item that people see below the
 // post, or that the post answers, says the same; one that an admin hid, or that its own site
 // removed, stays away. Asked each time, because either copy may come first, and when the
 // feed's goes the response is back.
 const SEEN_BY_FEED = copyWhere(
-  `(${HIDDEN}) OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${remoteVisibleSql(SPEAKS)}
+  `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)
 
 // Due at that time, from the first attempt on. The job may be running, so its next_attempt_at,
@@ -99,7 +93,6 @@ export class WebmentionStore {
 
   constructor(raw: Database.Database) {
     this.raw = raw
-    raw.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   }
 
   private setting(key: string): string | undefined {

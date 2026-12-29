@@ -188,7 +188,8 @@ test.each(['evil.test/users/rss.xml', 'evil.test/feed.xml'])('a feed that change
   await receive(b, feed, item('hello', `https://a.test/post/${id}`))
   await receive(b, feed, item('hello', 'https://evil.test/1'))
   await receive(b, feed, item(NOTICE, 'https://evil.test/1'))
-  expect(b.raw.prepare(`SELECT origin, hidden_at FROM logical_items_v2`).all()).toEqual([{ origin: 'remote', hidden_at: null }])
+  expect(b.raw.prepare(`SELECT origin, hidden_at FROM logical_items_v2`).all()).toEqual([{ origin: 'remote', hidden_at: null }, { origin: 'remote', hidden_at: expect.any(String) }])
+  expect(b.river()).toHaveLength(1)
   await a.service.deletePost(id, { kind: 'author' })
   await poll(b, a)
   expect(b.river()).toEqual([])
@@ -211,9 +212,9 @@ test('a post whose address came only with a later copy can still be removed by i
   await receive(b, 'c.test/feed.xml', item('hello', 'https://c.test/1'))
   expect(b.raw.prepare(`SELECT count(*) FROM logical_identity_keys_v2 WHERE kind = 'permalink'`).pluck().get()).toBe(0)
   await receive(b, 'evil.test/feed.xml', item(NOTICE, 'https://c.test/1'))
-  expect(b.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE hidden_at IS NOT NULL`).pluck().get()).toBe(0)
+  expect(b.river()).toHaveLength(1)
   await receive(b, 'c.test/feed.xml', item(NOTICE, 'https://c.test/1'))
-  expect(b.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE hidden_at IS NOT NULL`).pluck().get()).toBe(1)
+  expect(b.river()).toEqual([])
 })
 
 test('a peer that never saw the post does not show its announcement', async () => {

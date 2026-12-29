@@ -12,6 +12,7 @@ import {
   VERIFICATION_MAX_PENDING_PER_SOURCE, VERIFICATION_RESPONSE_REUSE_MS,
 } from '../src/logical/verification.ts'
 import { presentationFingerprint } from '../src/logical/projector.ts'
+import { linkKey } from '../src/domain/same-page.ts'
 import type { LookupFn } from '../src/domain/push-guard.ts'
 
 type Raw = InstanceType<typeof Database>
@@ -57,20 +58,20 @@ function countingFetch(map: Record<string, () => Response | Promise<Response>>):
 
 const RSS = (items: string): string => `<?xml version="1.0"?><rss version="2.0"><channel><title>Origin</title>${items}</channel></rss>`
 const guidItem = (guid: string, sourceUrl?: string): string =>
-  `<item><guid isPermaLink="false">${guid}</guid><title>t</title><description>d</description>${sourceUrl ? `<source url="${sourceUrl}">Origin Feed</source>` : ''}</item>`
+  `<item><guid isPermaLink="false">${guid}</guid><link>https://origin.test/post/${encodeURIComponent(guid)}</link><title>t</title><description>d</description>${sourceUrl ? `<source url="${sourceUrl}">Origin Feed</source>` : ''}</item>`
 
 async function acquire(db: ReturnType<typeof createDatabaseContext>, raw: Raw, sourceId: string, url: string, body: string): Promise<void> {
   const eng = createAcquisition({ db, fetchFn: (async () => ok(body)) as unknown as typeof fetch, lookupFn: publicLookup, now: () => NOW })
   await eng.acquireSource(sourceId, { kind: 'scheduled' }, undefined)
 }
 
-const ORIGIN = 'https://origin.test/feed.xml'
+const ORIGIN = 'https://origin.test/users/ann/feed.xml'
 
 // ---- scheduling: check + job rows, dedup, idempotence -----------------------
 
 test('scheduleVerification writes one pending check + one verification job per batch key; re-seeing creates nothing', async () => {
   const { raw, db } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedItem(raw, 'li-1'); seedItem(raw, 'li-2')
 
   db.write((tx) => scheduleVerification(tx, { logicalItemId: 'li-1', sourceId: 's_agg', publisherFeedUrl: ORIGIN, now: NOW }))
@@ -92,7 +93,7 @@ test('scheduleVerification writes one pending check + one verification job per b
 
 test('scheduleVerification creates nothing for a URL that fails normalization or the sync SSRF guard', async () => {
   const { raw, db } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedItem(raw, 'li-1')
   for (const bad of ['not-a-url', 'ftp://x.test/f', 'http://user:pass@h.test/f', 'http://127.0.0.1/f', 'http://[::1]/f', 'http://10.0.0.1/f']) {
     db.write((tx) => scheduleVerification(tx, { logicalItemId: 'li-1', sourceId: 's_agg', publisherFeedUrl: bad, now: NOW }))
@@ -103,7 +104,7 @@ test('scheduleVerification creates nothing for a URL that fails normalization or
 
 test('cap: at most 25 distinct unseen publisher URLs per source; the 26th is dropped', async () => {
   const { raw, db } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   for (let i = 0; i < 26; i++) {
     seedItem(raw, `li-${i}`)
     db.write((tx) => scheduleVerification(tx, { logicalItemId: `li-${i}`, sourceId: 's_agg', publisherFeedUrl: `https://origin${i}.test/f`, now: NOW }))
@@ -114,7 +115,7 @@ test('cap: at most 25 distinct unseen publisher URLs per source; the 26th is dro
 
 test('cap: at most 50 pending checks per publisher URL; the 51st is not created', async () => {
   const { raw, db } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   for (let i = 0; i < 51; i++) {
     seedItem(raw, `li-${i}`)
     db.write((tx) => scheduleVerification(tx, { logicalItemId: `li-${i}`, sourceId: 's_agg', publisherFeedUrl: ORIGIN, now: NOW }))
@@ -124,7 +125,7 @@ test('cap: at most 50 pending checks per publisher URL; the 51st is not created'
 
 test('cap: at most 200 pending checks per source; the 201st is not created', async () => {
   const { raw, db } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   // 4 urls * 50 = 200 (each url at its per-publisher cap, 4 distinct urls < 25)
   let n = 0
   for (let u = 0; u < 4; u++) {
@@ -145,9 +146,9 @@ test('cap: at most 200 pending checks per source; the 201st is not created', asy
 
 test('an aggregate claim with a valid <source url> schedules verification; single_publisher and missing/invalid source url schedule nothing', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { mode: 'aggregate' })
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { mode: 'aggregate' })
   seedSource(raw, 's_bound', 'https://bound.test/f', { mode: 'single_publisher' })
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g-agg', ORIGIN)))
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g-agg', ORIGIN)))
   await acquire(db, raw, 's_bound', 'https://bound.test/f', RSS(guidItem('g-bound', ORIGIN)))
   drainReconciliation({ store, now: () => NOW })
   // exactly one check, for the aggregate item, keyed by the origin feed url
@@ -155,7 +156,7 @@ test('an aggregate claim with a valid <source url> schedules verification; singl
   expect(count(raw, 'verification_checks_v2', 'WHERE publisher_feed_url = ?', ORIGIN)).toBe(1)
 
   // aggregate item with NO <source> element schedules nothing
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g-nosrc')))
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g-nosrc')))
   drainReconciliation({ store, now: () => NOW })
   expect(count(raw, 'verification_checks_v2')).toBe(1)
 })
@@ -172,7 +173,7 @@ function seedVerificationJob(raw: Raw, batchKey: string, sourceId: string, items
 
 test('one bounded fetch serves ALL pending checks for a batch key', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedVerificationJob(raw, ORIGIN, 's_agg', ['li-1', 'li-2', 'li-3'])
   const cf = countingFetch({ [ORIGIN]: () => ok(RSS(guidItem('g1'))) })
   const runner = createVerificationRunner({ db, store, fetchFn: cf.fn, lookupFn: publicLookup, now: () => NOW })
@@ -184,7 +185,7 @@ test('one bounded fetch serves ALL pending checks for a batch key', async () => 
 
 test('a response fetched within 10 minutes serves newly queued checks without refetching; a later fetch refetches', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedVerificationJob(raw, ORIGIN, 's_agg', ['li-1'])
   const cf = countingFetch({ [ORIGIN]: () => ok(RSS(guidItem('g1'))) })
   const runner = createVerificationRunner({ db, store, fetchFn: cf.fn, lookupFn: publicLookup, now: () => NOW })
@@ -214,8 +215,8 @@ test('paused or blocked targets are never fetched', async () => {
 
 test('the one async drain dispatches on kind: it reconciles observations AND fetches verification jobs', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { mode: 'aggregate' })
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g-agg', ORIGIN)))
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { mode: 'aggregate' })
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g-agg', ORIGIN)))
   const cf = countingFetch({ [ORIGIN]: () => ok(RSS(guidItem('g-origin'))) })
   const runner = createVerificationRunner({ db, store, fetchFn: cf.fn, lookupFn: publicLookup, now: () => NOW })
   const done = await drainReconciliationAsync({
@@ -261,7 +262,8 @@ function evidenceFor(opts: { permalink?: string | null; guid?: string | null; co
 // aggregate item's identity keys the containment matcher reads.
 function seedCheck(raw: Raw, opts: { itemId: string; sourceId: string; batchKey: string; permalink?: string; guid?: string; aggPub?: string; attempts?: number }): string {
   seedItem(raw, opts.itemId)
-  if (opts.permalink) raw.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', ?, ?)`).run(opts.permalink, opts.itemId)
+  // it came by a /users/ feed of the origin's site
+  raw.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(linkKey(opts.batchKey, ''), opts.permalink ?? `https://origin.test/x/${opts.itemId}`, opts.itemId)
   if (opts.guid) raw.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(`opaque:publisher:${opts.aggPub ?? 'p_agg'}`, opts.guid, opts.itemId)
   raw.prepare(`INSERT INTO verification_checks_v2 (id, logical_item_id, source_id, publisher_feed_url, batch_key, state, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`).run(randomUUID(), opts.itemId, opts.sourceId, opts.batchKey, opts.batchKey, NOW)
   const jobId = randomUUID()
@@ -278,8 +280,8 @@ test('containment match by opaque id → check verified + a direct-origin verifi
   const { raw, db, store } = await fresh()
   // Full flow: an aggregate item carrying the origin feed URL; the origin feed
   // contains the same guid → containment holds.
-  seedSource(raw, 's_agg', 'https://agg.test/f', { mode: 'aggregate' })
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g1', ORIGIN)))
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { mode: 'aggregate' })
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g1', ORIGIN)))
   const cf = countingFetch({ [ORIGIN]: () => ok(RSS(guidItem('g1'))) })
   const runner = createVerificationRunner({ db, store, fetchFn: cf.fn, lookupFn: publicLookup, now: () => NOW })
   await drainReconciliationAsync({ store, now: () => NOW, runVerificationBatch: (i) => runner.runVerificationBatch(i.claim, i.now) })
@@ -301,12 +303,12 @@ test('containment match by opaque id → check verified + a direct-origin verifi
 
 test('a verified origin source always gets feed_anchored, even though the aggregate that asserted it does not', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { mode: 'aggregate' })
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g1', ORIGIN)))
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { mode: 'aggregate' })
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g1', ORIGIN)))
   const cf = countingFetch({ [ORIGIN]: () => ok(RSS(guidItem('g1'))) })
   const runner = createVerificationRunner({ db, store, fetchFn: cf.fn, lookupFn: publicLookup, now: () => NOW })
   await drainReconciliationAsync({ store, now: () => NOW, runVerificationBatch: (i) => runner.runVerificationBatch(i.claim, i.now) })
-  const aggPub = raw.prepare(`SELECT identity_level FROM remote_publishers_v2 WHERE canonical_feed_url = 'https://agg.test/f'`).get() as { identity_level: string }
+  const aggPub = raw.prepare(`SELECT identity_level FROM remote_publishers_v2 WHERE canonical_feed_url = 'https://origin.test/users/rss.xml'`).get() as { identity_level: string }
   const originPub = raw.prepare(`SELECT identity_level FROM remote_publishers_v2 WHERE canonical_feed_url = ?`).get(ORIGIN) as { identity_level: string }
   expect(aggPub.identity_level).toBe('source_scoped_fallback')
   expect(originPub.identity_level).toBe('feed_anchored')
@@ -314,7 +316,7 @@ test('a verified origin source always gets feed_anchored, even though the aggreg
 
 test('containment match by exact normalized permalink → verified', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const perma = 'https://origin.test/post/1'
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, permalink: perma })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ permalink: perma })]), now: NOW })
@@ -324,7 +326,7 @@ test('containment match by exact normalized permalink → verified', async () =>
 
 test('title/timestamp similarity never matches — only the two convergence keys do', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   // parsed origin item shares the title but has a DIFFERENT guid and no permalink
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g-other' })]), now: NOW })
@@ -335,7 +337,7 @@ test('title/timestamp similarity never matches — only the two convergence keys
 
 test('successful fetch with no match → terminal unverified, job reconciled, no retry, no evidence', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g-nope' })]), now: NOW })
   expect((raw.prepare(`SELECT state FROM verification_checks_v2 WHERE logical_item_id = 'li-1'`).get() as { state: string }).state).toBe('unverified')
@@ -346,7 +348,7 @@ test('successful fetch with no match → terminal unverified, job reconciled, no
 
 test('a previously-terminal unverified check gets re-matched and promoted when a later batch fetch for the same URL succeeds', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   // First fetch for this URL doesn't contain li-1's guid (a timing race, the
   // real dev-data shape: the post hadn't propagated to the author's own feed
   // yet) -> terminal unverified.
@@ -367,7 +369,7 @@ test('a previously-terminal unverified check gets re-matched and promoted when a
 
 test('a still-non-matching previously-unverified check stays unverified after an unrelated batch re-run', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId1 = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId: jobId1, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g-other' })]), now: NOW })
   expect((raw.prepare(`SELECT state FROM verification_checks_v2 WHERE logical_item_id = 'li-1'`).get() as { state: string }).state).toBe('unverified')
@@ -382,7 +384,7 @@ test('a still-non-matching previously-unverified check stays unverified after an
 
 test('operational failure retries with backoff, and exhaustion → unverified', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   // one failure short of exhaustion (MAX_OPERATIONAL_ATTEMPTS = 8): still retrying
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1', attempts: 0 })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: { kind: 'operational_failure', category: 'network', diagnostic: 'x' }, now: NOW })
@@ -398,7 +400,7 @@ test('operational failure retries with backoff, and exhaustion → unverified', 
 
 test('a verified origin of a QUARANTINED aggregate is itself quarantined — verified but never the ordinary display', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { governance: 'quarantined' })
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { governance: 'quarantined' })
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   expect((raw.prepare(`SELECT state FROM verification_checks_v2 WHERE logical_item_id = 'li-1'`).get() as { state: string }).state).toBe('verified')
@@ -410,8 +412,8 @@ test('a verified origin of a QUARANTINED aggregate is itself quarantined — ver
 
 test('a hidden item stays hidden through verification success', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { mode: 'aggregate' })
-  await acquire(db, raw, 's_agg', 'https://agg.test/f', RSS(guidItem('g1', ORIGIN)))
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { mode: 'aggregate' })
+  await acquire(db, raw, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidItem('g1', ORIGIN)))
   drainReconciliation({ store, now: () => NOW })
   const li = (raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote' LIMIT 1`).get() as { id: string }).id
   raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(NOW, li)
@@ -426,7 +428,7 @@ test('a hidden item stays hidden through verification success', async () => {
 
 test('verification changes no governance/federation/subscription of the asserting source', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const before = raw.prepare(`SELECT governance, operation FROM remote_sources_v2 WHERE id = 's_agg'`).get()
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
@@ -445,7 +447,7 @@ test('mint rule: an origin under an APPROVED ALLOWED instance is born allowed ev
   const { raw, store } = await fresh()
   seedSource(raw, 's_inst', 'https://origin.test/hub.xml', { governance: 'allowed' }) // instance, same prefix as ORIGIN
   approveFederation(raw, 's_inst')
-  seedSource(raw, 's_agg', 'https://agg.test/f', { governance: 'quarantined' }) // asserting aggregate — cross-instance echo
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { governance: 'quarantined' }) // asserting aggregate — cross-instance echo
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   expect((raw.prepare(`SELECT governance FROM remote_sources_v2 WHERE canonical_url = ?`).get(ORIGIN) as { governance: string }).governance).toBe('allowed')
@@ -455,7 +457,7 @@ test('mint rule: an origin under an APPROVED BLOCKED instance is born blocked', 
   const { raw, store } = await fresh()
   seedSource(raw, 's_inst', 'https://origin.test/hub.xml', { governance: 'blocked' })
   approveFederation(raw, 's_inst')
-  seedSource(raw, 's_agg', 'https://agg.test/f') // asserting aggregate, allowed
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml') // asserting aggregate, allowed
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   expect((raw.prepare(`SELECT governance FROM remote_sources_v2 WHERE canonical_url = ?`).get(ORIGIN) as { governance: string }).governance).toBe('blocked')
@@ -463,7 +465,7 @@ test('mint rule: an origin under an APPROVED BLOCKED instance is born blocked', 
 
 test('mint rule: with no approved instance covering the origin, it inherits the asserting aggregate governance (regression pin)', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f', { governance: 'quarantined' }) // no instance federated over origin.test at all
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml', { governance: 'quarantined' }) // no instance federated over origin.test at all
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   expect((raw.prepare(`SELECT governance FROM remote_sources_v2 WHERE canonical_url = ?`).get(ORIGIN) as { governance: string }).governance).toBe('quarantined')
@@ -473,7 +475,7 @@ test('mint rule: with no approved instance covering the origin, it inherits the 
 
 test('a verified direct-origin permanent redirect writes one publisher_feed_aliases_v2 row', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   const to = 'https://origin.test/new-feed.xml'
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })], { fromUrl: ORIGIN, toUrl: to }), now: NOW })
@@ -485,7 +487,7 @@ test('a verified direct-origin permanent redirect writes one publisher_feed_alia
 
 test('a redirect with NO containment match merges no publisher (aggregate redirect never merges)', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g-nope' })], { fromUrl: ORIGIN, toUrl: 'https://origin.test/x' }), now: NOW })
   expect(count(raw, 'publisher_feed_aliases_v2')).toBe(0)
@@ -493,7 +495,7 @@ test('a redirect with NO containment match merges no publisher (aggregate redire
 
 test('an alias collision records a conflict and merges nothing', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const to = 'https://origin.test/new-feed.xml'
   raw.prepare(`INSERT INTO remote_publishers_v2 (id, canonical_feed_url, identity_level, created_at) VALUES ('p_other', 'https://other.test/f', 'feed_anchored', ?)`).run(NOW)
   raw.prepare(`INSERT INTO publisher_feed_aliases_v2 (url, publisher_id, created_at) VALUES (?, 'p_other', ?)`).run(to, NOW)
@@ -508,7 +510,7 @@ test('an alias collision records a conflict and merges nothing', async () => {
 
 test('two logical items matching the SAME origin entry converge on ONE delivery — no UNIQUE collision', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   // Two aggregators carry the same guid-only item and name the same origin feed.
   // Opaque scope is per-publisher, so they are two DISTINCT logical items — and
   // matchContainment's pooled `opaque:%` lookup matches BOTH to the SAME parsed
@@ -526,7 +528,7 @@ test('two logical items matching the SAME origin entry converge on ONE delivery 
 
 test('a throwing verification batch records a failure and leaves the job claimable — never stranded at processing', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   raw.prepare(`UPDATE reconciliation_jobs_v2 SET status = 'pending' WHERE id = ?`).run(jobId)
 
@@ -570,7 +572,7 @@ async function drainToExhaustion(raw: Raw, store: Store, batchKey: string, throw
 
 test('a verification job exhausting through the drain catch path terminalizes its still-pending checks', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedVerificationJob(raw, ORIGIN, 's_agg', ['li-1', 'li-2'])
 
   const at = await drainToExhaustion(raw, store, ORIGIN)
@@ -585,7 +587,7 @@ test('a verification job exhausting through the drain catch path terminalizes it
 
 test('checks of an exhausted verification job release the per-source distinct-URL cap', async () => {
   const { raw, db, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   // exactly at the distinct-URL cap: 25 pending URLs for this source
   for (let i = 0; i < VERIFICATION_MAX_NEW_PER_RESPONSE; i++) {
     seedItem(raw, `li-${i}`)
@@ -609,7 +611,7 @@ test('checks of an exhausted verification job release the per-source distinct-UR
 
 test('a NON-exhausting verification failure leaves its checks pending for the retry', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   seedVerificationJob(raw, ORIGIN, 's_agg', ['li-1'])
 
   await drainToExhaustion(raw, store, ORIGIN, undefined, MAX_OPERATIONAL_ATTEMPTS - 1) // one short of the ceiling
@@ -632,7 +634,7 @@ const entries = (raw: Raw) =>
 
 test('a verified delivery baseline carries the explicit updated timestamp, on the normalized permalink', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const perma = 'https://origin.test/post/1#frag'
   const updated = '2026-07-23T00:00:00.000Z'
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, permalink: perma })
@@ -649,7 +651,7 @@ test('a verified delivery baseline carries the explicit updated timestamp, on th
 
 test('unchanged presentation material on a re-verified delivery writes NO new entry', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const j1 = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1', aggPub: 'p_a' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId: j1, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   // a later re-verification of the SAME origin entry: new observation material
@@ -664,7 +666,7 @@ test('unchanged presentation material on a re-verified delivery writes NO new en
 
 test('a re-verified delivery with changed material and an at-or-below explicit timestamp records presentation_rollback and writes no entry', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const j1 = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1', aggPub: 'p_a' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId: j1, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1', updated: '2026-07-23T00:00:00.000Z' })]), now: NOW })
   const j2 = seedCheck(raw, { itemId: 'li-2', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1', aggPub: 'p_b' })
@@ -678,7 +680,7 @@ test('a re-verified delivery with changed material and an at-or-below explicit t
 
 test('re-verifying EDITED origin material on an existing delivery overwrites the ONE version in place (I4) — no UNIQUE throw, one re-pended job, bounded claims', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
   const j1 = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1', aggPub: 'p_a' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId: j1, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   const versionIdAfterFirst = (raw.prepare(`SELECT id FROM observation_versions_v2`).get() as { id: string }).id
@@ -721,7 +723,7 @@ test('re-verifying EDITED origin material on an existing delivery overwrites the
 // calls always converge on ONE version, so it can't build this state itself).
 test('persistVerifiedDelivery on a delivery with a pre-existing sibling version resolves the CURRENT-DISPLAY one, not an arbitrary sibling', async () => {
   const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://agg.test/f')
+  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
 
   const runId = 'r0'
   raw.prepare(

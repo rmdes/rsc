@@ -182,45 +182,18 @@ test.each(['first', 'second'])('a copy from another site keeps no response away,
 
 })
 
-// Both copies join one item, and only one of them is seen.
-test.each([
-  ['forged', 'genuine', 'single_publisher'], ['genuine', 'forged', 'single_publisher'],
-  ['forged', 'genuine', 'aggregate'], ['genuine', 'forged', 'aggregate'], // also before one person's feed elsewhere
-])('%s, then %s (the genuine one from a %s feed): people see the genuine copy, and the response goes', async (first, second, mode) => {
+test.each([['forged', 'genuine'], ['genuine', 'forged']])('%s, then %s: two posts, and the response goes because of the genuine one alone', async (first, second) => {
   const s = await setup()
   s.response(P('x'))
-  const urls: Record<string, string> = { forged: 'https://evil.test/feed', genuine: mode === 'aggregate' ? 'https://www.a.example/users/rss.xml' : 'https://www.a.example/feed' }
+  const urls: Record<string, string> = { forged: 'https://evil.test/users/rss.xml', genuine: 'https://www.a.example/feed' }
   for (const name of [first, second]) await s.ingest(name, item(P('x'), { to: `${PUB}/post/${s.root}`, text: name }), urls[name])
-  const id = s.itemAt(P('x'))
-  expect(s.raw.prepare(`SELECT count(*) FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).pluck().get(id)).toBe(2)
+  expect(s.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE origin = 'remote'`).pluck().get()).toBe(2)
   const govern = (name: string, to: string) => s.raw.prepare(`UPDATE remote_sources_v2 SET governance = ? WHERE id = ?`).run(to, name)
-  const hide = (at: string | null) => s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(at, id)
-  const looked = async (): Promise<unknown> => {
-    const copy = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))?.content ?? null
-    const left = await seen(s, 'shown')
-    hide(T)
-    const hidden = await seen(s, 'shown')
-    hide(null)
-    expect(hidden).toEqual(left)
-    return [copy, left[0], left[3]]
-  }
-  expect(await looked()).toEqual(['genuine', 0, 0])
-  // The stored choice is renewed some time after a block; what is shown changes at once.
-  govern('forged', 'blocked')
-  expect(await looked()).toEqual(['genuine', 0, 0])
-  govern('forged', 'allowed')
-  govern('genuine', 'blocked')
-  // Nobody's words stand in for a blocked site's. The response is a matter of its own, unless
-  // an admin hid the post.
-  expect(s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))).toBeUndefined()
-  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
-  hide(T)
   expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
-  hide(null)
-  govern('genuine', 'allowed')
-  s.raw.prepare(`UPDATE logical_items_v2 SET selected_delivery_id = NULL`).run()
-  const [copy, left] = await looked() as [string, number]
-  expect(left).toBe(copy === 'forged' ? 1 : 0)
+  govern('forged', 'blocked')
+  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
+  govern('forged', 'allowed'); govern('genuine', 'blocked')
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
 })
 
 test('a genuine copy that an admin hid stays away also once its feed is blocked', async () => {
@@ -243,15 +216,6 @@ test('what waits beside a copy from another site takes a place, and an allow sho
   expect(s.wm.countWaiting(s.ann.id)).toBe(0)
 })
 
-test('a copy whose author feed was verified counts, whatever its address', async () => {
-  const s = await setup()
-  await s.ingest('writer', item(P('x'), { to: `${PUB}/post/${s.root}` }))
-  s.response(P('x'))
-  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
-  s.raw.prepare(`UPDATE publisher_claims_v2 SET evidence_level = 'verified_origin' WHERE source_id = 'writer'`).run()
-  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
-})
-
 test('a feed address of the site that sends on to another does not speak for it; a forgotten fetch changes nothing', async () => {
   for (const [lands, left] of [['https://evil.test/feed', 1], ['https://www.a.example/rss', 0], [undefined, 0]] as const) {
     const s = await setup()
@@ -262,13 +226,6 @@ test('a feed address of the site that sends on to another does not speak for it;
     s.raw.prepare(`UPDATE observation_versions_v2 SET last_seen_run_id = 'forgotten'`).run()
     expect([lands, await seen(s, 'shown')]).toEqual([lands, [left, left, 0, left]])
   }
-  // Later it sends on.
-  const s = await setup()
-  const it = item(P('x'), { to: `${PUB}/post/${s.root}` })
-  await s.ingest('blog', it, OWN)
-  s.response(P('x'))
-  await s.ingest('blog', it, OWN, 'https://evil.test/feed')
-  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
 })
 
 test('two RSC sites that follow each other show an answer once', async () => {

@@ -90,13 +90,13 @@ Load-bearing invariants — don't break these without understanding why:
 - **Names are linked once, when a post is saved** (`linkNames` in `core/src/logical/mentions.ts`,
   called by `createLocalPost` and `editLocalPost`). The stored text is the authority; nothing
   resolves `@name` on reading. A failure there never costs the post.
-- **A site's word counts only for its own posts.** Showing a post, removing it,
-  mentioning people and confirming an author all go through `sameHost`, for the address asked **and** the one that
-  answered. Never trust the permalink inside a copy: strangers write it.
-  Which copy is shown is decided once, in `ownCopySql` (projector.ts), for JavaScript and SQL.
-  Date and parent follow it (`placeAsItsSite`). The last own copy is never trimmed or cleaned up
-  while another source has the post (`LAST_OWN_COPY_SQL`, tombstones.ts).
-  (One exception, explained at `removeItems` in `reconcile.ts`: an item without a permalink key.)
+- **One site, one post.** Two feed entries are the same post only if they have the same link and
+  both come from `/users/…` feeds of the same site (`linkKey` in `core/src/domain/same-page.ts`).
+  Every other entry is a post of its own, also one about a post written here. Do not add rules
+  for whose copy wins between sites: no other site's copy gets into a post. What an address
+  answered from another site is not the first site's (`answersItself`, `away` in `acquisition.ts`).
+- **The plain `permalink` key means the post of the link's own site** (`claimAddress` in
+  `reconcile.ts`). Replies from other sites, mentions and webmentions look posts up by it.
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a
   link, so only its `POST` marks as seen. The number and the list share one query
   (`FOR_YOU_SQL`).

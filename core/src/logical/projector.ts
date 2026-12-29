@@ -69,19 +69,13 @@ export function rankAttribution(levels: EvidenceLevel[]): EvidenceLevel | null {
 
 export interface DeliveryCandidate {
   deliveryId: string
-  own?: boolean // see ownCopySql
   level: EvidenceLevel
   eligible: boolean
   arrival: FirstArrival
 }
 
-// Anybody can put a stranger's address into a feed, and all copies with that address are one
-// item. If the post's own site has a copy, only its copies are asked; levels, the retained
-// one and arrival decide among them, or among all where the own site is not read here.
-const ownFirst = <T extends { own?: boolean }>(all: T[]): T[] => (all.some((c) => c.own) ? all.filter((c) => c.own) : all)
-
 export function selectDisplayDelivery(candidates: DeliveryCandidate[], current: string | null): string | null {
-  const eligible = ownFirst(candidates.filter((c) => c.eligible))
+  const eligible = candidates.filter((c) => c.eligible)
   const level = strongestEligibleLevel(eligible.map((c) => c.level))
   if (level === null) return null
   const atLevel = eligible.filter((c) => c.level === level)
@@ -97,7 +91,6 @@ export function selectDisplayDelivery(candidates: DeliveryCandidate[], current: 
 
 export interface AuthorCandidate {
   claimId: string
-  own?: boolean // see ownCopySql
   publisherId: string
   level: EvidenceLevel
   eligible: boolean
@@ -105,7 +98,7 @@ export interface AuthorCandidate {
 }
 
 export function selectAuthor(candidates: AuthorCandidate[], current: string | null): { publisherId: string; level: EvidenceLevel; observationVersionId: string } | null {
-  const eligible = ownFirst(candidates.filter((c) => c.eligible))
+  const eligible = candidates.filter((c) => c.eligible)
   const level = strongestEligibleLevel(eligible.map((c) => c.level))
   if (level === null) return null
   const atLevel = eligible.filter((c) => c.level === level)
@@ -413,77 +406,27 @@ interface EligibleDelivery { deliveryId: string; level: EvidenceLevel; arrival: 
 function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
   const keys = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
   const out: EligibleDelivery[] = []
-  let blocked = false
   for (const { key: deliveryId } of keys) {
     const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
-    if (meta?.governance === 'blocked') blocked = true
     if (!meta || meta.governance !== 'allowed') continue
     const arrival = earliestEligibleVersion(tx, deliveryId)
     if (!arrival) continue
     out.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), arrival, sourceId: meta.source_id })
   }
-  return blocked && out.length > 0 && siteBlocked(tx, itemId) ? [] : out
-}
-const siteBlocked = (tx: ReadTx, itemId: string): boolean =>
-  tx.prepare(`SELECT ${SITE_BLOCKED_SQL} FROM logical_items_v2 li WHERE li.id = ?`).pluck().get(itemId) === 1
-
-// Whether delivery `d` of source `s` is the item's own: it comes from the site of the item's
-// permalink, or is the verified copy of its author. The same reading as answersItself
-// (reconcile.ts): an address that sent on to another site does not count, also if that one
-// sent back: it may have answered itself in between. Fetches are
-// forgotten after some days, except the one a post came with, so both that one and the last
-// are asked, and only a redirect on record speaks against it: a post may leave its feed.
-// Needs the SQL function same_host (createDatabaseContext).
-export function ownCopySql(d: string, s: string, li: string): string {
-  const stayed = (run: string): string =>
-    `NOT EXISTS (SELECT 1 FROM redirect_observations_v2 hop WHERE hop.run_id = ${run} AND NOT same_host(hop.to_evidence, pk.key))`
-  return `(EXISTS (SELECT 1 FROM logical_identity_keys_v2 pk JOIN observation_versions_v2 ov ON ov.delivery_id = ${d}.id
-      WHERE pk.kind = 'permalink' AND pk.logical_item_id = ${li}.id AND same_host(${s}.canonical_url, pk.key)
-        AND ${stayed('ov.run_id')} AND ${stayed('ov.last_seen_run_id')})
-    OR EXISTS (SELECT 1 FROM publisher_claims_v2 oc JOIN observation_versions_v2 cv ON cv.id = oc.observation_version_id
-      WHERE oc.logical_item_id = ${li}.id AND cv.delivery_id = ${d}.id AND oc.evidence_level = 'verified_origin'))`
-}
-
-// Whether the site of the item `li` is blocked: it has a copy here, and none that may be
-// shown. Then nobody else's stands in for it. Blocked only: a feed that waits for approval
-// must not take away what others published before.
-const ownCopyWhere = (cond: string): string =>
-  `EXISTS (SELECT 1 FROM logical_identity_keys_v2 kb JOIN deliveries_v2 db ON db.id = kb.key JOIN remote_sources_v2 sb ON sb.id = db.source_id
-     WHERE kb.kind = 'delivery' AND kb.logical_item_id = li.id AND ${cond} AND ${ownCopySql('db', 'sb', 'li')})`
-const SITE_BLOCKED_SQL = `(${ownCopyWhere(`sb.governance = 'blocked'`)} AND NOT ${ownCopyWhere(
-  `sb.governance = 'allowed' AND EXISTS (SELECT 1 FROM observation_versions_v2 vb JOIN reconciliation_jobs_v2 jb ON jb.observation_version_id = vb.id AND jb.kind = 'observation' WHERE vb.delivery_id = db.id AND jb.status IN ('reconciled', 'conflicted'))`)})`
-
-export function ownDeliveries(tx: ReadTx, itemId: string): Set<string> {
-  return new Set(tx.prepare(
-    `SELECT d.id FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.logical_item_id = li.id AND k.kind = 'delivery'
-     JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id
-     WHERE li.id = ? AND ${ownCopySql('d', 's', 'li')}`,
-  ).pluck().all(itemId) as string[])
+  return out
 }
 
 // The effective display delivery of a remote item, re-derived (never the raw hint).
 function selectedDeliveryFor(tx: ReadTx, item: Pick<ItemRow, 'id' | 'selected_delivery_id'>): EligibleDelivery | null {
   const cands = eligibleDeliveries(tx, item.id)
-  if (cands.length < 2) return cands[0] ?? null
-  const own = ownDeliveries(tx, item.id)
-  const chosen = selectDisplayDelivery(cands.map((d) => ({ deliveryId: d.deliveryId, own: own.has(d.deliveryId), level: d.level, eligible: true, arrival: d.arrival })), item.selected_delivery_id)
+  if (cands.length === 0) return null
+  const chosen = selectDisplayDelivery(cands.map((d) => ({ deliveryId: d.deliveryId, level: d.level, eligible: true, arrival: d.arrival })), item.selected_delivery_id)
   return cands.find((d) => d.deliveryId === chosen) ?? null
 }
 
-// The same choice in SQL, for the item `li`: keep it in step with selectDisplayDelivery. The
-// stored hint only breaks a tie, since after a block it is renewed later. Without any eligible
-// delivery it is the one that would be shown if all were.
-export const SHOWN_DELIVERY_SQL = `(
-  SELECT d0.id FROM logical_identity_keys_v2 k0 JOIN deliveries_v2 d0 ON d0.id = k0.key JOIN remote_sources_v2 s0 ON s0.id = d0.source_id
-    JOIN observation_versions_v2 v0 ON v0.delivery_id = d0.id JOIN acquisition_runs_v2 r0 ON r0.id = v0.run_id
-    JOIN reconciliation_jobs_v2 j0 ON j0.observation_version_id = v0.id AND j0.kind = 'observation'
-  WHERE k0.kind = 'delivery' AND k0.logical_item_id = li.id
-  ORDER BY (s0.governance = 'allowed' AND j0.status IN ('reconciled', 'conflicted') AND NOT ${SITE_BLOCKED_SQL}) DESC, ${ownCopySql('d0', 's0', 'li')} DESC, s0.attribution_mode = 'aggregate',
-    (d0.id IS li.selected_delivery_id) DESC, r0.acquisition_committed_at, v0.run_id, v0.wire_ordinal, v0.id, d0.id LIMIT 1)`
-
 function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
   const rows = tx.prepare(
-    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, v.delivery_id,
+    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level,
             r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, s.governance, j.status
      FROM publisher_claims_v2 c
      JOIN observation_versions_v2 v ON v.id = c.observation_version_id
@@ -491,11 +434,10 @@ function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
      JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
      JOIN remote_sources_v2 s ON s.id = c.source_id
      WHERE c.logical_item_id = ?`,
-  ).all(itemId) as { claim_id: string; delivery_id: string; publisher_id: string; evidence_level: EvidenceLevel; committed_at: string; run_id: string; wire_ordinal: number; vid: string; governance: string; status: string }[]
-  const own = rows.length > 1 ? ownDeliveries(tx, itemId) : undefined
+  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; committed_at: string; run_id: string; wire_ordinal: number; vid: string; governance: string; status: string }[]
   return rows
     .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted'))
-    .map((a) => ({ claimId: a.claim_id, own: own?.has(a.delivery_id), publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
+    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
 }
 
 // The effective public name of a publisher (spec §3.6): reconciled names from
@@ -695,7 +637,7 @@ export function parentReplyRef(tx: ReadTx, parentId: string): string | null {
   // already gone null too, so it wouldn't disambiguate the case that matters.
   const o = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind LIKE 'opaque:%' AND logical_item_id = ? ORDER BY rowid LIMIT 1`).get(parentId) as { key: string } | undefined
   if (o) return o.key
-  const k = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = ? LIMIT 1`).get(parentId) as { key: string } | undefined
+  const k = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND logical_item_id = ? LIMIT 1`).get(parentId) as { key: string } | undefined
   return k ? k.key : null
 }
 
@@ -709,7 +651,7 @@ function permalinkOf(tx: ReadTx, id: string): string | null {
   const cur = currentPresentation(tx, row)
   const mat = cur && materialOf(tx, cur.entry.observation_version_id)
   if (mat) return shownPermalink(mat)
-  return safeUrl(tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = ? ORDER BY rowid LIMIT 1`).pluck().get(id) as string | undefined)
+  return safeUrl(tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND logical_item_id = ? ORDER BY rowid LIMIT 1`).pluck().get(id) as string | undefined)
 }
 const shownPermalink = (mat: NonNullable<ReturnType<typeof materialOf>>): string | null => safeUrl(mat.normalized.permalink ?? mat.material.link)
 
@@ -748,7 +690,7 @@ function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery): Sel
     // publisher-level name is some OTHER item's author (or nothing). Only when
     // this item's claims assert no name does the publisher-level name — and
     // then the hostname — speak for it.
-    displayName: itemAssertedName(tx, item.id, claim) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher',
+    displayName: itemAssertedName(tx, item.id, claim.observationVersionId) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher',
     canonicalFeedUrl: navigable ? url : null,
     profileAvailable: navigable,
     attributionLevel: claim.level,
@@ -759,21 +701,16 @@ function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery): Sel
 // observation first, then the strongest-level assertion among the item's other
 // eligible claims (covers a nameless just-minted verified publisher whose item
 // still carries the aggregate's <source> assertion).
-function itemAssertedName(tx: ReadTx, itemId: string, claim: { observationVersionId: string; level: EvidenceLevel }): string | null {
-  let rows = tx.prepare(
-    `SELECT n.normalized_name, n.evidence_level, c.observation_version_id, v.delivery_id FROM publisher_names_v2 n
+function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string): string | null {
+  const rows = tx.prepare(
+    `SELECT n.normalized_name, n.evidence_level, c.observation_version_id FROM publisher_names_v2 n
      JOIN publisher_claims_v2 c ON c.observation_version_id = n.observation_version_id AND c.publisher_id = n.publisher_id
-     JOIN observation_versions_v2 v ON v.id = c.observation_version_id
      JOIN remote_sources_v2 s ON s.id = n.source_id
      WHERE c.logical_item_id = ? AND n.normalized_name IS NOT NULL AND s.governance = 'allowed'`,
-  ).all(itemId) as { normalized_name: string; evidence_level: EvidenceLevel; observation_version_id: string; delivery_id: string }[]
-  const selected = rows.find((r) => r.observation_version_id === claim.observationVersionId)
-  if (selected) return selected.normalized_name
-  // A stranger's copy does not name the author of a post whose own site has a copy here.
-  const own = ownDeliveries(tx, itemId)
-  if (own.size > 0) rows = rows.filter((r) => own.has(r.delivery_id))
-  else if (claim.level === 'bound_single_publisher') return null // nor that of a feed which names none
+  ).all(itemId) as { normalized_name: string; evidence_level: EvidenceLevel; observation_version_id: string }[]
   if (rows.length === 0) return null
+  const own = rows.find((r) => r.observation_version_id === selectedVersionId)
+  if (own) return own.normalized_name
   return rows.reduce((a, b) => (LEVEL_RANK[a.evidence_level] <= LEVEL_RANK[b.evidence_level] ? a : b)).normalized_name
 }
 
@@ -933,9 +870,7 @@ export function resolvePublisher(tx: ReadTx, publisherId: string): PublicPublish
 // existence alone (governance-blind to job status) can admit a delivery whose
 // job later regressed while its entry lingers, over-counting a row LIMIT
 // cannot then render (projectRemote drops it), shorting the page.
-// `delivery`: a further condition on that delivery `d` and its source `s`.
-export const remoteVisibleSql = (delivery = '1'): string => `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND (${delivery}) AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted'))) AND NOT ${SITE_BLOCKED_SQL}`
-const REMOTE_VISIBLE = remoteVisibleSql()
+export const REMOTE_VISIBLE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
 const REMOTE_SUBSCRIBED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN source_subscriptions_v2 sub ON sub.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND sub.owner_id = ? AND sub.state = 'active')`
 const REMOTE_FEDERATED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN federation_relationships_v2 f ON f.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND f.status = 'approved')`
 

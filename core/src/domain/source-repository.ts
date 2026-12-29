@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
-import { holdsLastOwnCopy, removeSourceEvidence } from '../logical/tombstones.ts'
+import { removeSourceEvidence } from '../logical/tombstones.ts'
 import type { DeleteSourceResult } from '../logical/delete-source.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { approvedInstanceFor } from '../logical/membership.ts'
@@ -245,7 +245,7 @@ export function checkCommand<T>(tx: Db, command: CommandEnvelope): LedgerCheck<T
 // structural tombstones, unreferenced publishers delete — then deletes the source
 // row. It writes NO block tombstone (cleanup is not a moderation action) and
 // appends ONE journal reset only when an ordinary item was actually affected.
-export type ReapResult = { kind: 'reaped' } | { kind: 'refused'; reason: 'has_subscribers' | 'not_allowed' | 'federated' | 'instance_member' | 'admin_retained' | 'audit_history' | 'verified_origin_evidence' | 'last_own_copy' }
+export type ReapResult = { kind: 'reaped' } | { kind: 'refused'; reason: 'has_subscribers' | 'not_allowed' | 'federated' | 'instance_member' | 'admin_retained' | 'audit_history' | 'verified_origin_evidence' }
 // A source whose feed has NEVER once been fetched successfully and has failed
 // repeatedly is a dead reference, not a live source. Both retention guards in
 // reapSource below exist to preserve evidence for a source that still EXISTS;
@@ -290,7 +290,6 @@ export function reapRefusal(tx: Db, sourceId: string, leavingOwnerId = ''): (Rea
   // back a verified_origin publisher claim — is never removed by the cleanup.
   const hasVerifiedOrigin = tx.prepare(`SELECT 1 FROM publisher_claims_v2 WHERE source_id = ? AND evidence_level = 'verified_origin' LIMIT 1`).get(sourceId)
   if (hasVerifiedOrigin && !dead) return 'verified_origin_evidence'
-  if (!dead && holdsLastOwnCopy(tx, sourceId)) return 'last_own_copy'
   return null
 }
 
@@ -300,15 +299,8 @@ export function reapSource(tx: Db, sourceId: string, now: string = new Date().to
   // Evidence-aware cleanup: remove the source's evidence under the shared step-4
   // rules and delete the source row. NO block tombstone; ONE reset iff an ordinary
   // item was affected (a zero-effect cleanup appends nothing).
-  const sharing = tx.prepare(
-    `SELECT DISTINCT d2.source_id FROM deliveries_v2 d JOIN logical_identity_keys_v2 k ON k.kind = 'delivery' AND k.key = d.id
-     JOIN logical_identity_keys_v2 k2 ON k2.kind = 'delivery' AND k2.logical_item_id = k.logical_item_id JOIN deliveries_v2 d2 ON d2.id = k2.key
-     WHERE d.source_id = ? AND d2.source_id <> d.source_id`,
-  ).pluck().all(sourceId) as string[]
-  const kept = sharing.filter((id) => reapRefusal(tx, id) === 'last_own_copy')
   const { ordinaryAffected } = removeSourceEvidence(tx, { sourceId, now })
   if (ordinaryAffected) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, now)
-  for (const id of kept) reapSource(tx, id, now) // perhaps this one was all that kept it
   return { kind: 'reaped' }
 }
 

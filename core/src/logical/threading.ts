@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { ReadTx, WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
-import { isStructuralTombstone, ownCopySql } from './projector.ts'
+import { isStructuralTombstone } from './projector.ts'
+import { linkKey } from '../domain/same-page.ts'
 import type {
   NormalizedReplyReference, ParentResolutionResult,
   NewOrphanWork, OrphanClaim, AdoptOrphansInput, AdoptOrphansResult,
@@ -24,6 +25,13 @@ const WALK_BOUND = 1000
 function lookupOwner(tx: WriteTx, kind: string, key: string): string | null {
   const row = tx.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = ? AND key = ?`).get(kind, key) as { logical_item_id: string } | undefined
   return row ? row.logical_item_id : null
+}
+
+// By link: a post of the same feed or site as the reply first, then the post of the link's own.
+// A link blog's entry can answer the page it links to; it is not its own parent.
+function ownerByLink(tx: ReadTx, ref: { key: string; near: string }, replyId: string): string | null {
+  const near = lookupOwner(tx, ref.near, ref.key)
+  return near !== null && near !== replyId ? near : lookupOwner(tx, 'permalink', ref.key)
 }
 
 export function isDeletedMarker(tx: WriteTx, id: string): boolean {
@@ -78,7 +86,7 @@ export function resolveInitialParent(
 
   let candidate: string | null
   if (reference.kind === 'permalink') {
-    candidate = lookupOwner(tx, 'permalink', reference.key)
+    candidate = ownerByLink(tx, reference, logicalItemId)
   } else if (!reference.scope) {
     // Unscoped opaque: no global-uniqueness fallback in live v2 (spec §4.1).
     return ambiguous('ambiguous_reference')
@@ -126,35 +134,35 @@ function normalizeReferencePermalink(raw: string | null): string | null {
   }
 }
 
-function buildReference(inReplyTo: string | null, publisherId: string): NormalizedReplyReference | null {
+function buildReference(inReplyTo: string | null, publisherId: string, near: string): NormalizedReplyReference | null {
   if (!inReplyTo) return null
   const perma = normalizeReferencePermalink(inReplyTo)
-  if (perma) return { kind: 'permalink', key: perma, scope: null, raw: inReplyTo }
+  if (perma) return { kind: 'permalink', key: perma, scope: null, near, raw: inReplyTo }
   return { kind: 'opaque', key: inReplyTo, scope: { kind: 'publisher', id: publisherId }, raw: inReplyTo }
 }
 
 // The reference a `missing` item is waiting on, recomputed from its first-arrival
-// evidence, the post's own site before others — the frozen schema stores no reference column, so this mirrors
+// evidence — the frozen schema stores no reference column, so this mirrors
 // reconcile.ts's createRemoteItem derivation (its first publisher claim's
 // observation-version normalized inReplyTo + that claim's publisher scope).
 function awaitedReference(tx: ReadTx, itemId: string): NormalizedReplyReference | null {
   const row = tx.prepare(
-    `SELECT pc.publisher_id, v.normalized_json
+    `SELECT pc.publisher_id, v.normalized_json, s.id AS source_id, s.canonical_url,
+       (SELECT kind FROM logical_identity_keys_v2 WHERE logical_item_id = pc.logical_item_id AND kind LIKE 'permalink:%' ORDER BY rowid LIMIT 1) AS link_kind
      FROM publisher_claims_v2 pc
      JOIN observation_versions_v2 v ON v.id = pc.observation_version_id
-     JOIN deliveries_v2 d ON d.id = v.delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
-     JOIN logical_items_v2 li ON li.id = pc.logical_item_id
+     JOIN remote_sources_v2 s ON s.id = pc.source_id
      WHERE pc.logical_item_id = ?
-     ORDER BY ${ownCopySql('d', 's', 'li')} DESC, v.arrival_at ASC, v.id ASC LIMIT 1`,
-  ).get(itemId) as { publisher_id: string; normalized_json: string } | undefined
+     ORDER BY v.arrival_at ASC, v.id ASC LIMIT 1`,
+  ).get(itemId) as { publisher_id: string; normalized_json: string; source_id: string; canonical_url: string; link_kind: string | null } | undefined
   if (!row) return null
   const inReplyTo = (JSON.parse(row.normalized_json) as { inReplyTo: string | null }).inReplyTo
-  return buildReference(inReplyTo, row.publisher_id)
+  return buildReference(inReplyTo, row.publisher_id, row.link_kind ?? linkKey(row.canonical_url, row.source_id))
 }
 
 // The live logical item currently owning a reference's identity key, or null.
-function referenceOwner(tx: ReadTx, ref: NormalizedReplyReference): string | null {
-  if (ref.kind === 'permalink') return lookupOwner(tx, 'permalink', ref.key)
+function referenceOwner(tx: ReadTx, ref: NormalizedReplyReference, replyId: string): string | null {
+  if (ref.kind === 'permalink') return ownerByLink(tx, ref, replyId)
   if (!ref.scope) return null // unscoped opaque never resolves in live v2 (§4.1)
   return lookupOwner(tx, `opaque:${ref.scope.kind}:${ref.scope.id}`, ref.key)
 }
@@ -185,7 +193,7 @@ function proveSubtree(tx: ReadTx, orphanId: string): { maxDepth: number } | null
 // terminally to `ambiguous` with a conflict when cycle/depth/subtree checks fail.
 // Only the direct parent edge changes (spec §4.2); an ambiguous item is never
 // re-selected, so it cannot later adopt automatically.
-export function adoptOne(tx: WriteTx, orphanId: string, parentId: string, now: string): 'adopted' | 'ambiguous' {
+function adoptOne(tx: WriteTx, orphanId: string, parentId: string, now: string): 'adopted' | 'ambiguous' {
   const ambiguate = (kind: string): 'ambiguous' => {
     tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'ambiguous' WHERE id = ?`).run(orphanId)
     tx.prepare(
@@ -238,7 +246,7 @@ export function adoptOrphans(tx: WriteTx, input: AdoptOrphansInput): AdoptOrphan
   let ripeRemaining = false
   for (const { id } of candidates) {
     const ref = awaitedReference(tx, id)
-    const owner = ref ? referenceOwner(tx, ref) : null
+    const owner = ref ? referenceOwner(tx, ref, id) : null
     // Not ripe: no live owner yet, or the only owner is a terminal deleted
     // marker or a structural tombstone (never a valid adoption target, spec
     // §2.6/§5.3). Leave it missing — it consumes no batch budget and does not

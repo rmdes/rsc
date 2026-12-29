@@ -7,6 +7,7 @@ import { atomText, parseFeedWithMeta, mergeDiscovery } from '../domain/ingest.ts
 import { readPage } from '../domain/read-page.ts'
 import { choosePushTarget } from './push.ts'
 import { isTombstoned } from './tombstones.ts'
+import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { normalizePermalink } from './roots.ts'
 import { normalizeUtc } from './projector.ts'
 import type {
@@ -722,6 +723,11 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
   // not chased (that is the churn path).
   const healMarkdown = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = ? WHERE id = ? AND json_extract(normalized_json, '$.contentMarkdown') IS NULL`)
 
+  // A /users/ feed that answered from another site, as RSC does for somebody who moved, has no
+  // say in the posts of the first one: they stay as they were. What is new there stands alone.
+  const away = usersSite(policy.canonicalUrl) !== null && input.redirects.some((hop) => !sameHost(policy.canonicalUrl, hop.toEvidence))
+  const ofSite = tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 d JOIN logical_identity_keys_v2 p ON p.logical_item_id = d.logical_item_id WHERE d.kind = 'delivery' AND d.key = ? AND p.kind = ?`)
+
   for (const obs of input.observations) {
     const norm = JSON.parse(obs.normalizedJson) as { keyKind: KeyKind; key: string; contentMarkdown?: string | null }
     counters.seen++
@@ -742,6 +748,8 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
       const cutoff = new Date(Date.parse(committedAt) - maxAge * 86400000).toISOString()
       if (contentDate < cutoff) { counters.retentionFiltered++; continue } // out-of-window: never create the delivery
     }
+
+    if (existing && away && ofSite.get(existing.id, linkKey(policy.canonicalUrl, sourceId))) { counters.skipped++; continue }
 
     const deliveryId = existing?.id ?? obs.deliveryId
     if (existing) bumpDelivery.run(committedAt, runId, deliveryId)
