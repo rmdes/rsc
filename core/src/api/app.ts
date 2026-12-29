@@ -8,6 +8,9 @@ import { createWriteLimits } from './post-limit.ts'
 import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
+import { mountCardRoutes } from './card-routes.ts'
+import { createCards, type Cards } from '../cards/cards.ts'
+import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
@@ -232,7 +235,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
 
 // ponytail: deps.bus kept dead in the type to avoid touching every createApp
 // call site; remove when a call site changes anyway.
-export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps }): Hono {
+export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -299,6 +302,12 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   // --- ordinary read + feed surface ---
   mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds })
+
+  // --- link preview cards (public) ---
+  mountCardRoutes(app, {
+    store: deps.logical.store, service,
+    cards: deps.cards ?? createCards({ loadPhoto: createPhotoLoader({ isTombstoned: (url) => deps.logical.store.isTombstoned(url) }) }),
+  })
 
   // --- key-authed personal API (phase 2) ---
   mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limits })

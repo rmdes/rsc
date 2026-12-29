@@ -6,10 +6,11 @@ import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createApp } from '../src/api/app.ts'
+import type { Cards } from '../src/cards/cards.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp() {
+export async function makeTestApp(over: { cards?: Cards } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
@@ -23,6 +24,7 @@ export async function makeTestApp() {
     feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, PUB), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
+    ...over,
   })
   const send = (method: string, path: string, cookie = '', body?: unknown) =>
     app.request(path, {
