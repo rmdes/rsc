@@ -294,7 +294,8 @@ number of new ones.
 - A mention always shows as `@name`. The card on the name says which site someone is on.
 - At most 10 different people in one post. `\@name` stays text. Guests can only mention
   people on this site.
-- Opening *for you* sets the number to zero. Pointing at it does not.
+- Opening *for you* sets the number to zero; without JavaScript, *Mark all as seen* does.
+  Pointing at it does not.
 
 **For operators**
 
@@ -307,7 +308,9 @@ number of new ones.
   people are; also when you connect it. Somebody banned there disappears from the list here
   within about an hour. If a site cannot be reached, its last list is used for 24 hours.
 - After *Allow*, *Unblock* or *Resume* it can take up to an hour until its people can be
-  mentioned again. After disconnecting and connecting a site again, old mentions from it can
+  mentioned again. The same goes for the side that connected first, and after upgrading
+  two connected sites to the first version with mentions: restart the app that was first to
+  have it read the other one at once. After disconnecting and connecting a site again, old mentions from it can
   count as new once.
 - Replies from anywhere they show in a conversation appear under *for you*; mentions only from
   this site and from sites connected both ways.
@@ -515,8 +518,8 @@ database it cannot handle, with a clear error instead of silent 500s:
 From now on, schema upgrades apply automatically at startup.
 
 **Going back to the image before mentions** (database version 29). Do the same as below with
-`user_version = 29`. Mentions and what was seen are kept; mentions made meanwhile are links
-in the posts, but do not appear under *for you* later.
+`user_version = 29`. Mentions and what was seen are kept; names written meanwhile stay plain
+text, and mentions arriving meanwhile do not appear under *for you* later.
 
 **Going back to the image before profiles** (database version 28). The older image does
 not start on a version 29 database. Profiles only added tables, so set the number back

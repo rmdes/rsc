@@ -93,6 +93,7 @@ Load-bearing invariants — don't break these without understanding why:
 - **A site's word counts only for its own posts.** Removing a post, mentioning people and
   confirming an author all go through `sameHost`, for the address asked **and** the one that
   answered. Never trust the permalink inside a copy: strangers write it.
+  (One exception, explained at `removeItems` in `reconcile.ts`: an item without a permalink key.)
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a
   link, so only its `POST` marks as seen. The number and the list share one query
   (`FOR_YOU_SQL`).
