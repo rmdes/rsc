@@ -25,3 +25,9 @@ test('hostile input neither throws nor stalls', () => {
 	plaintext('<!--' + '<'.repeat(200_000))
 	expect(performance.now() - start).toBeLessThan(1000) // was 8 s
 })
+
+test('an inline tag adds no space, a block tag does', () => {
+	expect(plaintext('<a href="x">world</a>, hi')).toBe('world, hi')
+	expect(plaintext('<p><span class="k">const</span><STRONG>ant</STRONG><br />next</p><p>two</p>')).toBe('constant next two')
+	expect(plaintext('<p>one</p><p>two</p>')).toBe('one two')
+})

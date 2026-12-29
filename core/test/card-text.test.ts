@@ -53,3 +53,35 @@ test('a name card checks both of its lines', () => {
   expect(nameCard({ name: 'Ann Lee', line: '@ann', siteName: 'RSC' })).toEqual({ body: 'Ann Lee', drawable: true })
   expect(nameCard({ name: '山田', line: '@y', siteName: 'RSC' }).drawable).toBe(false)
 })
+
+test('a very long author name is cut wherever it is used', () => {
+  const author = 'Ann '.repeat(250)
+  for (const title of [null, 'T']) {
+    for (const html of ['', '<p>hi</p>']) {
+      const t = cardText({ ...base, author, title, html })
+      expect([...t.ogTitle].length).toBeLessThanOrEqual(200)
+      expect([...t.description].length).toBeLessThanOrEqual(200)
+    }
+  }
+})
+
+test('the photo url is unescaped, &amp; last', () => {
+  const html = '<img src="https://x.test/a.jpg?q=&lt;&gt;&quot;&amp;lt;" />'
+  expect(cardText({ ...base, html }).photo).toBe('https://x.test/a.jpg?q=<>"&lt;')
+})
+
+test('cut keeps a last word that ends exactly at the limit', () => {
+  expect(cut('ab cd efg hij', 10)).toBe('ab cd efg…')
+})
+
+test('cut never ends on a joiner or variation selector', () => {
+  expect(cut('👨‍👩‍👧 x', 3)).toBe('👨…')
+  expect(cut('a❤️ x', 4)).toBe('a\u2764…')
+  expect(cut('ab❤️cd', 4)).toBe('ab❤…')
+})
+
+test('fancy letters and CJK punctuation are not drawable', () => {
+  expect(cardText({ ...base, html: '<p>𝓗𝓮𝓵𝓵𝓸</p>' }).drawable).toBe(false)
+  expect(cardText({ ...base, author: '「Ann」' }).drawable).toBe(false)
+  expect(nameCard({ name: 'Ann。', line: '@ann', siteName: 'RSC' }).drawable).toBe(false)
+})

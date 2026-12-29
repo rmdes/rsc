@@ -26,24 +26,29 @@ export function cut(text: string, max: number): string {
   const chars = [...text]
   if (chars.length <= max) return text
   const head = chars.slice(0, max - 1).join('')
-  const space = head.lastIndexOf(' ')
-  return (space > head.length / 2 ? head.slice(0, space) : head).replace(/[\s,;:.–—-]+$/, '') + '…'
+  // A space right after the head means its last word is whole.
+  const space = chars[max - 1] === ' ' ? -1 : head.lastIndexOf(' ')
+  // U+200D and U+FE0F left at the end are what remains of half an emoji.
+  return (space > head.length / 2 ? head.slice(0, space) : head).replace(/[\s,;:.–—\u200D\uFE0F-]+$/, '') + '…'
 }
 
 // The bundled fonts cover Latin and emoji. Common/Inherited hold digits, punctuation,
 // symbols, emoji and combining marks. ponytail: a rare symbol the fonts lack still
 // passes and draws as a box; check the fonts' own coverage if that is ever seen.
 const DRAWABLE = /^[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]*$/u
-const drawable = (...strings: string[]): boolean => strings.every((s) => DRAWABLE.test(s))
+// Common, but not in the fonts: "fancy" maths letters and CJK punctuation.
+const NOT_IN_FONTS = /[\u{1D400}-\u{1D7FF}\u{3000}-\u{303F}]/u
+const drawable = (...strings: string[]): boolean => strings.every((s) => DRAWABLE.test(s) && !NOT_IN_FONTS.test(s))
 
 function photoOf(html: string, enclosures: CardInput['enclosures'] = []): string | null {
   const isImage = (e: { url: string; mimeType: string | null }): boolean =>
     e.mimeType ? e.mimeType.startsWith('image/') : /\.(png|jpe?g|gif|webp)(\?|$)/i.test(e.url)
   const attached = enclosures.find((e) => e.url.startsWith('https://') && isImage(e))
   if (attached) return attached.url
-  // The sanitizer writes src="…" with & escaped, and nothing else inside an https URL.
+  // The sanitizer writes src="…" with & < > " escaped. &amp; is decoded last, or
+  // a literal "&lt;" in the URL would be decoded twice.
   const src = /<img[^>]* src="(https:\/\/[^"]+)"/.exec(html)?.[1]
-  return src ? src.replace(/&amp;/g, '&') : null
+  return src ? src.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null
 }
 
 export function cardText({ title: rawTitle, author, html, enclosures, siteName }: CardInput): CardText {
@@ -53,8 +58,8 @@ export function cardText({ title: rawTitle, author, html, enclosures, siteName }
   const body = cut(title ?? (text || nothing), 300)
   return {
     headline: title ? cut(title, 200) : cut(text || nothing, 70),
-    ogTitle: title ? cut(title, 200) : author,
-    description: title ? (text ? cut(`${author}: ${text}`, 200) : `By ${author}`) : cut(text || nothing, 200),
+    ogTitle: cut(title ?? author, 200),
+    description: title ? (text ? cut(`${author}: ${text}`, 200) : cut(`By ${author}`, 200)) : cut(text || nothing, 200),
     body,
     photo: photoOf(html, enclosures),
     drawable: drawable(body, author, siteName),
