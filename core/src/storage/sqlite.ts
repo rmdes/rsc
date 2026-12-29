@@ -780,8 +780,9 @@ export const MIGRATIONS: string[][] = [
   // Migration 29 (2026-12-29, spec profiles): h-cards of local accounts.
   // picture is last: SQLite reads through a blob to reach any column after it, and
   // timelines read picture_version for every author.
+  // IF NOT EXISTS: RUNNING.md, "Going back", sets the version back to 28 and leaves the tables.
   [
-    `CREATE TABLE profiles (
+    `CREATE TABLE IF NOT EXISTS profiles (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       bio TEXT NOT NULL DEFAULT '',
       role TEXT NOT NULL DEFAULT '',
@@ -791,7 +792,7 @@ export const MIGRATIONS: string[][] = [
       updated_at TEXT NOT NULL,
       picture BLOB
     )`,
-    `CREATE TABLE profile_links (
+    `CREATE TABLE IF NOT EXISTS profile_links (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       position INTEGER NOT NULL,
       url TEXT NOT NULL,
@@ -799,10 +800,10 @@ export const MIGRATIONS: string[][] = [
       checked_at TEXT,
       PRIMARY KEY (user_id, url)
     )`,
-    `CREATE INDEX profile_links_checked_idx ON profile_links(checked_at)`,
+    `CREATE INDEX IF NOT EXISTS profile_links_checked_idx ON profile_links(checked_at)`,
     // A handle whose owner had a verified link: that website still links to it, so the
     // next owner would inherit the mark. No FK: it outlives the account.
-    `CREATE TABLE retired_handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL, retired_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS retired_handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL, retired_at TEXT NOT NULL)`,
   ],
 ]
 

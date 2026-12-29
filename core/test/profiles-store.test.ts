@@ -36,7 +36,6 @@ test('an account without a profile reads as empty; a saved one reads back, links
   expect(service.profiles).toBe(p)
   expect(p.get('ann')).toEqual(EMPTY)
   expect(p.picture('ann')).toBeUndefined()
-  expect(p.avatarOf('ann')).toBeNull()
   expect([p.handleOf('ann'), p.handleOf('nobody')]).toEqual(['ann', undefined])
   const f = { bio: 'one\ntwo', role: 'Baker', pronouns: 'she/her', place: 'Ghent' }
   expect(p.save('ann', { ...f, links: [B, A] }, undefined, T)).toEqual({ check: [B, A] })
@@ -48,17 +47,17 @@ test('an account without a profile reads as empty; a saved one reads back, links
 test('the picture is kept, replaced or removed, and its version follows the bytes', async () => {
   const { p } = await setup('ann')
   p.save('ann', fields(), Buffer.from('one'), T)
-  const v = p.avatarOf('ann')
+  const v = p.get('ann').avatar
   expect(v).toMatch(/^[0-9a-f]{16}$/)
   p.save('ann', fields({ bio: 'x' }), undefined, day(1))
   expect(p.picture('ann')).toEqual({ jpeg: Buffer.from('one'), version: v })
   expect(p.get('ann').avatar).toBe(v)
   p.save('ann', fields(), Buffer.from('one'), day(2))
-  expect(p.avatarOf('ann')).toBe(v)
+  expect(p.get('ann').avatar).toBe(v)
   p.save('ann', fields(), Buffer.from('two'), day(3))
-  expect(p.avatarOf('ann')).not.toBe(v)
+  expect(p.get('ann').avatar).not.toBe(v)
   p.save('ann', fields(), null, day(4))
-  expect([p.picture('ann'), p.avatarOf('ann')]).toEqual([undefined, null])
+  expect([p.picture('ann'), p.get('ann').avatar]).toEqual([undefined, null])
 })
 
 test('clear empties the profile and leaves the account and other people alone', async () => {
@@ -253,4 +252,18 @@ test('2 MB of hostile text is refused quickly', () => {
 test('a host is a name with a dot in it, however many dots end it', () => {
   refused({ links: ['https://rsc.test../'] })
   for (const l of ['https://localhost./', 'https://localhost../', 'https://.test/']) refused({ links: [l] })
+})
+
+// RUNNING.md, "Going back": the step for a database the previous image must open.
+test('back to version 28 and forward again keeps the profiles', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
+  const first = await createSqliteRepository(file)
+  person(first.raw, 'ann')
+  first.profiles.save('ann', fields({ bio: 'kept' }), null, T)
+  first.raw.pragma('user_version = 28')
+  first.raw.close()
+  const again = await createSqliteRepository(file)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(29)
+  expect(again.profiles.get('ann').bio).toBe('kept')
+  again.raw.close()
 })

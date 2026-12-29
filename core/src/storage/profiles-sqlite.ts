@@ -78,10 +78,6 @@ export class SqliteProfiles {
     return { ...rest, links: links.map((l) => l.url), picture: this.pictureUri(userId) }
   }
 
-  avatarOf(userId: string): string | null {
-    return (this.raw.prepare(`SELECT picture_version FROM profiles WHERE user_id = ?`).pluck().get(userId) as string | null | undefined) ?? null
-  }
-
   handleOf(userId: string): string | undefined {
     return this.raw.prepare(`SELECT handle FROM users WHERE id = ?`).pluck().get(userId) as string | undefined
   }

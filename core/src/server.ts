@@ -133,8 +133,9 @@ async function sweepLoop() {
 }
 sweepTimer = setTimeout(sweepLoop, 3600_000)
 // On a timer of its own: it can take 15 minutes, and verified marks end only here, also in
-// an hour when the housekeeping above fails or hangs.
-const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep()), 3600_000)
+// an hour when the housekeeping above fails or hangs. A minute over the hour: the limit on
+// checks counts per hour, and must have started afresh.
+const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep()), 3660_000)
 
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)

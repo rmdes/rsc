@@ -44,8 +44,10 @@ const proxy: RequestHandler = async ({ request, params, url }) => {
 		return new Response('core unavailable', { status: 503 })
 	}
 	const out = new Headers()
-	const outCt = upstream.headers.get('content-type')
-	if (outCt) out.set('content-type', outCt)
+	for (const name of ['content-type', 'cache-control', 'x-content-type-options']) {
+		const value = upstream.headers.get(name)
+		if (value) out.set(name, value)
+	}
 	return new Response(upstream.body, { status: upstream.status, headers: out })
 }
 

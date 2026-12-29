@@ -272,6 +272,8 @@ can read.
 - Once a link was verified, the handle belongs to that account for good. Nobody else can
   take it after a rename or after the account is deleted, because the website still links
   to it. A handle given up before its first successful link check is not reserved.
+  If someone misuses this to hold many names, free them with
+  `DELETE FROM retired_handles WHERE user_id = '…'`.
 - Admin → Review shows the profile of someone who is waiting, as plain text. If the person
   changes their name or profile, or posts again, after you opened the page, Approve is
   refused and the page shows what is there now.
@@ -473,6 +475,18 @@ database it cannot handle, with a clear error instead of silent 500s:
   checkout; update your checkout (or delete the dev DB).
 
 From now on, schema upgrades apply automatically at startup.
+
+**Going back to the image before profiles** (database version 28). The older image does
+not start on a version 29 database. Profiles only added tables, so set the number back
+first, with the newer image still running, and then update the app to the older image:
+
+```bash
+cloudron exec --app <app> -- node -e "require('/app/code/node_modules/better-sqlite3')('/app/data/textcaster.db').pragma('user_version = 28')"
+```
+
+Do not restart the newer image in between: it would set the number to 29 again. Profiles
+are kept and come back with the newer image. While the older image runs, handles kept for
+their former owner can be taken.
 
 **Before deploying migration 11** (per-user feeds): verify no duplicate remote
 `feed_url` exists, or the `UNIQUE(feed_url)` index build will fail. On each
