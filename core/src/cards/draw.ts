@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs'
+import { measure, render } from 'takumi-js'
+import { container, image, text } from 'takumi-js/helpers'
+
+// The only runtime file that knows the drawing library. It never touches the network:
+// fonts, shapes and the photo are bytes, and `emoji: false` draws emoji from our font
+// (Takumi's default downloads pictures).
+const font = (name: string, weight: number, file: string) =>
+  ({ name, weight, style: 'normal' as const, data: readFileSync(new URL(`../../assets/fonts/${file}.ttf`, import.meta.url)) })
+export const FONTS = [font('Archivo', 800, 'Archivo-800'), font('Noto Emoji', 700, 'NotoEmoji-700')]
+
+const GROUND = '#f3f2f2', INK = '#201e1d', ACCENT = '#c2410c' // MASTER.md, light palette
+const svg = (w: number, h: number, body: string): string =>
+  `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`).toString('base64')}`
+const arc = (x: number, y: number, r: number): string =>
+  `<path d="M${x + r * 0.707} ${y - r * 0.707}A${r} ${r} 0 0 1 ${x + r * 0.707} ${y + r * 0.707}" fill="none" stroke="${ACCENT}" stroke-width="19"/>`
+const WAVES = svg(140, 170, `<circle cx="16" cy="85" r="15" fill="${ACCENT}"/>${[40, 78, 114].map((r) => arc(12, 85, r)).join('')}`)
+const THREAD = svg(70, 110, `<path d="M6 0V54Q6 92 44 92H64" fill="none" stroke="${INK}" stroke-width="10"/>`)
+const PHOTO = 'post:photo'
+
+export interface CardContent { name: string; body: string; site: string }
+
+export async function drawCard({ name, body, site }: CardContent, photo: Buffer | null): Promise<Buffer> {
+  const n = [...body].length
+  const size = (n < 45 ? 82 : n < 100 ? 62 : n < 160 ? 52 : 44) * (photo ? 0.82 : 1)
+  const bold = { fontWeight: 800, color: INK }
+  const node = container({
+    style: { width: 1200, height: 630, display: 'flex', backgroundColor: GROUND, fontFamily: 'Archivo, Noto Emoji' },
+    children: [
+      container({
+        style: { flexGrow: 1, flexShrink: 1, minWidth: 0, display: 'flex', flexDirection: 'column', padding: '56px 40px 34px 72px' },
+        children: [
+          container({
+            style: { display: 'flex', alignItems: 'center', gap: 24, height: 84 },
+            children: [
+              container({
+                style: { width: 84, height: 84, flexShrink: 0, backgroundColor: ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+                children: [text(([...name.replace(/^@/, '')][0] ?? '?').toUpperCase(), { fontSize: 54, fontWeight: 800, color: GROUND })],
+              }),
+              text(name, { ...bold, fontSize: 42, lineClamp: 1, flexShrink: 1, minWidth: 0 }),
+              ...(photo ? [] : [image({ src: WAVES, width: 110, height: 134, style: { marginLeft: 'auto', marginRight: 20, flexShrink: 0 } })]),
+            ],
+          }),
+          container({
+            style: { display: 'flex', flexGrow: 1, minHeight: 0 },
+            children: [
+              image({ src: THREAD, width: 70, height: 110, style: { marginLeft: 36, flexShrink: 0 } }),
+              text(body, { ...bold, fontSize: size, lineHeight: 1.14, letterSpacing: '-0.015em', lineClamp: 5, overflowWrap: 'anywhere', marginTop: 46, marginLeft: 12, flexShrink: 1, minWidth: 0 }),
+            ],
+          }),
+          container({ style: { height: 4, backgroundColor: INK } }),
+          text(site, { ...bold, fontSize: 40, marginTop: 12, lineClamp: 1 }),
+        ],
+      }),
+      ...(photo ? [image({ src: PHOTO, width: 430, height: 630, style: { objectFit: 'cover', flexShrink: 0 } })] : []),
+    ],
+  })
+  return Buffer.from(await render(node, {
+    width: 1200, height: 630, format: 'jpeg', quality: 88, fonts: FONTS, emoji: false,
+    images: photo ? [{ src: PHOTO, data: photo }] : [],
+  }))
+}
+
+// Takumi leaves out a picture it cannot decode and only logs it, which would leave a
+// blank strip. Draw it 4×4 on nothing: no visible pixel means it is not usable.
+// The size is read first, without decoding: a 200 KB file can unpack to 8,000×8,000,
+// and four of those at once took more than the 1 GB the whole app has.
+const MAX_PIXELS = 16_000_000
+export async function isReadable(photo: Buffer): Promise<boolean> {
+  const images = [{ src: PHOTO, data: photo }]
+  const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
+  if (!width || width * height > MAX_PIXELS) return false
+  const pixels = await render(
+    image({ src: PHOTO, width: 4, height: 4, style: { objectFit: 'cover' } }),
+    { width: 4, height: 4, format: 'raw', emoji: false, images },
+  )
+  return pixels.some((v, i) => i % 4 === 3 && v > 0)
+}

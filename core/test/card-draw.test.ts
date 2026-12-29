@@ -1,0 +1,64 @@
+import { test, expect, vi, beforeAll, afterAll } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { crc32, deflateSync } from 'node:zlib'
+import { drawCard, isReadable } from '../src/cards/draw.ts'
+
+const photo = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
+
+// Takumi downloads emoji and images unless told not to: any request is a failure.
+const network = vi.fn(async () => { throw new Error('no network') })
+beforeAll(() => { vi.stubGlobal('fetch', network) })
+afterAll(() => { vi.unstubAllGlobals() })
+
+// Width and height from a JPEG's start-of-frame marker.
+function jpegSize(b: Buffer): [number, number] {
+  let i = 2
+  while (i < b.length) {
+    const marker = b[i + 1]
+    if (marker >= 0xc0 && marker <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]
+    i += 2 + b.readUInt16BE(i + 2)
+  }
+  throw new Error('not a JPEG')
+}
+
+test.each([
+  ['plain', { name: 'Ann', body: 'Hello', site: 'RSC' }, null],
+  ['emoji and markup', { name: '<b>Ann</b> 🌊', body: 'RSS is back 🎉 ❤️ </span> & "more"', site: 'RSC' }, null],
+  ['very long', { name: 'n'.repeat(200), body: 'a'.repeat(300), site: 's'.repeat(40) }, photo],
+  ['empty name', { name: '', body: 'x', site: 'RSC' }, null],
+] as const)('draws a 1200×630 JPEG without the network: %s', async (_n, content, picture) => {
+  const jpeg = await drawCard(content, picture)
+  expect(jpegSize(jpeg)).toEqual([1200, 630])
+  expect(jpeg.length).toBeLessThan(300_000)
+  expect(network).not.toHaveBeenCalled()
+})
+
+test('a photo changes the card', async () => {
+  const content = { name: 'Ann', body: 'Hello', site: 'RSC' }
+  expect((await drawCard(content, photo)).equals(await drawCard(content, null))).toBe(false)
+})
+
+test('isReadable tells a picture from anything else', async () => {
+  expect(await isReadable(photo)).toBe(true)
+  expect(await isReadable(Buffer.from('<html>nope</html>'))).toBe(false)
+  expect(await isReadable(Buffer.concat([photo.subarray(0, 4), Buffer.alloc(9000)]))).toBe(false)
+})
+
+// A one-colour PNG: tiny as a file, large in memory.
+function flatPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8 // 8-bit grey
+  const pixels = deflateSync(Buffer.alloc((width + 1) * height))
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
+}
+
+test('isReadable refuses a small file that unpacks to a huge picture', async () => {
+  expect(await isReadable(flatPng(1000, 1000))).toBe(true)
+  expect(await isReadable(flatPng(5000, 5000))).toBe(false)
+})
