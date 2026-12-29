@@ -140,25 +140,8 @@ Then set the one required value — the auth secret — in `core/.env`:
 RSC_AUTH_SECRET=$(openssl rand -hex 32)   # paste the output as the value
 ```
 
-`core/.env`:
-
-| Variable | Required | Default | Notes |
-|---|---|---|---|
-| `RSC_AUTH_SECRET` | yes | — | better-auth session/cookie signing secret. Generate with `openssl rand -hex 32`. |
-| `RSC_TOKEN` | yes | — | Ops bearer token. Its only job is `POST /ops/sources/federation` — the same federation-establish operation the admin UI performs, audited under the `operator_token` actor kind. It is refused (401) on every `/admin/*` route, and it has **no destructive reach at all**: `DELETE /users/:handle` no longer exists, and blocking or purging a source is a session-admin-only operation under `/admin/*`. Size the token's distribution to "seed a federation entry", not to any form of removal. |
-| `RSC_WEB_ORIGIN` | no | `http://localhost:5173` | Must match the web app's public origin. Any request that carries a session cookie to `/api/auth/*` without a matching `Origin` header is rejected 403 by better-auth's CSRF check. |
-| `RSC_ANON_TTL_DAYS` | no | `7` | Anonymous (guest) accounts idle longer than this are reclaimed by an hourly sweep. |
-| `RSC_UNVERIFIED_TTL_DAYS` | no | `7` | Never-verified sign-ups older than this are reclaimed by the same hourly sweep. Separate from the knob above so sign-up abuse can be tightened without shortening guest sessions. |
-| `RSC_ADMIN_EMAIL` | no | — | Comma-separated admin email(s). An account whose **verified** email matches becomes an instance admin (`isAdmin` on `/me`; unlocks admin-only routes like `GET /admin/status`). Unset = no admin (admin routes 403 for everyone). |
-| `RSC_SMTP_URL` | no | — | SMTP connection URL, e.g. `smtp://localhost:1025` (Mailpit, no TLS/auth) or `smtps://user:pass@host:465` (production). Unset means mail is off — see "Email" below. |
-| `RSC_MAIL_FROM` | no | `rsc@<host of RSC_PUBLIC_URL or RSC_WEB_ORIGIN>` | From-address on outgoing mail. |
-| `RSC_DB` | no | `./data/rsc.db` | SQLite file path, or `:memory:`. |
-| `RSC_PORT` | no | `8787` | HTTP port core listens on. |
-| `RSC_POLL_SECONDS` | no | `60` | Scheduler tick interval — how often the poll loop wakes up to check what's due. |
-| `RSC_INGEST_CYCLE_MINUTES` | no | `30` | Target time for the whole catalog to be polled once. The scheduler self-paces: per-tick batch size is catalog size ÷ (this ÷ `RSC_POLL_SECONDS`), so it scales automatically as the catalog grows — no need to retune `RSC_POLL_SECONDS` itself. |
-| `RSC_INGEST_CONCURRENCY` | no | `8` | Max sources fetched simultaneously per tick. |
-| `RSC_INGEST_MAX_PER_HOST` | no | `2` | Max simultaneous fetches to the same remote host, regardless of the concurrency cap above. |
-| `RSC_MIGRATION_MANIFEST` | no | — | Path to the optional legacy-conversion manifest (JSON) naming which pre-existing `instance` feeds are pre-approved. Only relevant on an upgrade from a pre-v2 database — see "Legacy data conversion" below. |
+All settings are listed in [configuration.md](../../guide/configuration.md). For development only
+`RSC_AUTH_SECRET` and `RSC_TOKEN` are required.
 
 `web/.env`:
 
@@ -533,14 +516,10 @@ Notes:
 
 ### Feed discovery
 
-A followed URL returning an HTML page is automatically resolved to its
-`<link rel="alternate">` feed, and the stored feed URL is rewritten to it.
-IndieWeb pages with `h-entry` microformats but no feed link are ingested
-directly, with the page re-parsed on each poll. Discovery runs at poll time
-and is one-hop in the sense that the page is checked for a feed link once (no
-discovery-of-discovery); the resulting feed fetch itself may still follow HTTP
-redirects, each hop re-validated. Private-address links are rejected whether
-direct or via redirect — SSRF-guarded.
+Subscribe to the address of a feed. A web page works only if it has `h-entry` microformats: its
+entries are read from the page itself, again on each poll. A `<link rel="alternate">` on the page is
+not followed, so any other page fails with "Unrecognized feed format" in the feed's run history.
+Private addresses are refused, directly or by redirect.
 
 ### Receiving push (push-in)
 

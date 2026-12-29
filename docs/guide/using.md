@@ -1,0 +1,93 @@
+# Use an RSC site
+
+RSC is a timeline of short posts. It shows what people write on the site next to posts from any
+feed you follow.
+
+## Guest or member
+
+You can post without an account, if the site allows guests. A guest account is tied to your
+browser and is deleted after a week without use, unless the site chose another period.
+
+To register:
+
+1. Choose **Register** and enter an email address and a password.
+2. Open the link in the mail you receive.
+3. **Log in**, in the same browser. Your guest posts and follows come along.
+
+You can also log in without a password: *Email me a login link*.
+
+On most sites an admin approves new people once. Until then only you see your posts, and you
+cannot add feeds.
+
+## Read
+
+| Tab | Shows |
+|---|---|
+| **local** | Posts written on this site |
+| **federated** | Posts from connected RSC sites |
+| **following** | You, and the people and feeds you follow |
+| **explore** | Everything |
+
+The site may have renamed them. New posts appear without reloading.
+
+## Post
+
+Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
+to mention someone. You cannot upload files; show an image with its address:
+`![description](https://example.com/photo.jpg)`. An unfinished post stays in your browser as a
+draft.
+
+Under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
+post, so remove a post if something in it should not be seen.
+
+## Follow
+
+- **A person here:** open the menu under your name, then *Your lens* and *Following & followers*.
+  Enter their name under *Follow someone*.
+- **A feed:** open *Subscribe to a feed* next to the timeline and enter the address of its feed
+  (RSS, Atom or JSON Feed), such as `https://example.com/feed.xml`. The address of the website is
+  usually not enough. First posts arrive within a few minutes.
+- **Many feeds:** *Import OPML* on your following page takes the export of another feed reader.
+
+What you follow is public, and so is its OPML file.
+
+## Conversations
+
+**Reply** opens the whole conversation. **for you** lists replies to your posts and posts that
+mention you, with the number of new ones.
+
+You can mention members of this site, and of RSC sites that are connected both ways. A post can
+mention 10 people.
+
+## Your profile
+
+Under **Settings** you can add a picture, a bio and up to 10 links, or import them from your own
+website. All of it is public.
+
+A link gets a **verified** mark if that page links back to your profile. *Settings* shows the line to
+put there. Save your profile again afterwards.
+
+Your username is part of your addresses. If you change it, the old addresses stop working.
+
+## Take your posts elsewhere
+
+Everything is also a feed, for any feed reader:
+
+| Feed | Address |
+|---|---|
+| One person | `/users/<name>/feed.xml` or `/users/<name>/feed.json` |
+| Everyone on the site | `/users/rss.xml` |
+| What a person follows | `/users/<name>/following.opml` |
+
+For scripts there are API keys, at the bottom of **Settings**. See
+[API.md](../superpowers/documentation/API.md).
+
+## Responses from other websites
+
+If you have a website that sends webmentions, you can answer posts from there. Answers to your
+own posts are under **Responses** in the menu. The first one from each sender waits until you
+approve it.
+
+## Leave
+
+There is no button to delete your account. Ask an admin of the site.
