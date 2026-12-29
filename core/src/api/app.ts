@@ -348,7 +348,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     }
     let answered
     if (answers !== undefined && replyTarget) {
-      const page = deps.webmentions?.store.shownPage(answers, replyTarget.id)
+      const page = deps.webmentions?.publicUrl ? deps.webmentions.store.shownPage(answers, replyTarget.id) : undefined
       if (!page) return c.json({ error: 'unknown response' }, 404)
       answered = { id: answers, page }
     }

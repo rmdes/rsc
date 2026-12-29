@@ -116,7 +116,8 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   // Beside the thread, never in it. If they cannot be read, it is shown without them.
   function responsesTo(env: LogicalThreadEnvelope) {
     try {
-      if (webmentions) {
+      // Without a public URL the feature is off, also for what arrived before.
+      if (webmentions?.publicUrl) {
         const { store: responses, publicUrl } = webmentions
         const items = env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item.id] : []))
         // The viewed post and what is below it, like members' replies. Parents come first in nodes.
@@ -128,7 +129,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
         const mode = responses.acceptingPost(env.requestedLogicalItemId)?.mode ?? 'off'
         return {
           responses: responses.forThread([...listed], items),
-          webmentionEndpoint: publicUrl !== null && mode !== 'off' ? `${publicUrl}/webmention` : null,
+          webmentionEndpoint: mode !== 'off' ? `${publicUrl}/webmention` : null,
         }
       }
     } catch (err) {

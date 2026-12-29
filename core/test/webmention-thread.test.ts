@@ -221,6 +221,17 @@ test('the reply address: the parent\'s permalink, else the address cited, else n
   expect(await s.addressOf(s.root)).toBeNull()
 })
 
+test('the reply address survives its parent\'s feed being blocked', async () => {
+  const s = await setup()
+  await s.ingest('blog', item('https://blog.test/p', { guid: 'tag:blog.test,1' }) + item('', { guid: 'opaque-1' }))
+  const local = s.post('to a remote post', s.itemAt('https://blog.test/p'))
+  const bare = s.post('to one without an address', s.itemAt('opaque-1'))
+  const both = async () => [await s.addressOf(local), await s.addressOf(bare)]
+  expect(await both()).toEqual(['https://blog.test/p', null])
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'blog'`).run()
+  expect(await both()).toEqual(['https://blog.test/p', null])
+})
+
 test('a deleted post answers 410, with what hangs from it or empty; an unknown one 404', async () => {
   const s = await setup()
   const leaf = s.post('leaf', s.root)
@@ -306,6 +317,15 @@ test('the endpoint is named only where a webmention is accepted', async () => {
   expect((await off.get(off.root)).body.webmentionEndpoint).toBeNull()
 })
 
+test('without a public URL no response is listed and none can be answered, though rows exist', async () => {
+  const s = await setup({ webmentions: { publicUrl: null } })
+  const shown = s.response(P(1))
+  expect((await s.get(s.root)).body.responses).toEqual(NONE)
+  expect((await s.reply(s.ann.cookie, { answers: shown })).status).toBe(404)
+  expect((await s.get(s.root)).body.nodes).toHaveLength(1)
+  expect((await s.reply(s.ann.cookie, {})).status).toBe(201)
+})
+
 test('the conversation is shown without responses when they cannot be read', async () => {
   const s = await setup()
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -331,7 +351,7 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
     await reader.cancel()
     return out.split('\n').filter((l) => !l.startsWith(':')).join('\n').trim()
   }
-  const paths = ['/timeline', `/timeline?author=${s.ann.handle}`, '/timeline?origin=local', `/post/${s.root}`, '/users/rss.xml', `/users/${s.ann.handle}/feed.xml`, `/users/${s.ann.handle}/feed.json`, `/post/${s.root}/comments.xml`]
+  const paths = ['/timeline', `/timeline?author=${s.ann.handle}`, '/timeline?origin=local', `/timeline?followed_by=${s.ann.handle}`, '/timeline?federated=true', `/post/${s.root}`, '/users/rss.xml', `/users/${s.ann.handle}/feed.xml`, `/users/${s.ann.handle}/feed.json`, `/post/${s.root}/comments.xml`]
   const outputs = async () => [
     ...await Promise.all(paths.map(async (p) => {
       const res = await s.app.request(p)
@@ -346,9 +366,17 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
   const before = await outputs()
   expect(before.join()).toContain('"directReplyCount":1')
   expect(before[paths.length]).toContain('live')
-  s.response(P(1))
+  const answered = s.response(P(1))
   s.response(P(2), 'shown', { kind: 'like' })
   s.response(P(3), 'waiting')
   expect((await s.get(s.root)).body.responses).toMatchObject({ replies: [{ page: P(1) }], lines: [{ kind: 'like' }] })
   expect(await outputs()).toEqual(before)
+
+  // An answer is a post like any other; what it answers is named on the page alone.
+  expect((await s.reply(s.ann.cookie, { content: 'to the response', answers: answered })).status).toBe(201)
+  const after = await outputs()
+  const wire = [...paths.flatMap((p, i) => (/xml|feed\.json/.test(p) ? [after[i]] : [])), after[paths.length], after[paths.length + 1]]
+  expect(wire).toHaveLength(6)
+  for (const out of wire.slice(0, 5)) expect(out).toContain('to the response')
+  for (const out of wire) expect(out).not.toContain(P(1))
 })

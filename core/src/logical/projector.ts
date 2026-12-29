@@ -638,14 +638,17 @@ export function parentReplyRef(tx: ReadTx, parentId: string): string | null {
   return k ? k.key : null
 }
 
-// The permalink an item is shown with.
+// The permalink an item is shown with; without a presentation (its source was blocked) the
+// one it had, so that the address of a reply to it stays the same.
 function permalinkOf(tx: ReadTx, id: string): string | null {
   const local = tx.prepare(`SELECT url FROM posts WHERE id = ? AND source = 'local'`).get(id) as { url: string | null } | undefined
   if (local) return safeUrl(local.url)
   const row = tx.prepare(`SELECT id, selected_delivery_id FROM logical_items_v2 WHERE id = ? AND origin = 'remote'`).get(id) as Pick<ItemRow, 'id' | 'selected_delivery_id'> | undefined
-  const cur = row && currentPresentation(tx, row)
+  if (!row) return null
+  const cur = currentPresentation(tx, row)
   const mat = cur && materialOf(tx, cur.entry.observation_version_id)
-  return mat ? shownPermalink(mat) : null
+  if (mat) return shownPermalink(mat)
+  return safeUrl(tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = ? ORDER BY rowid LIMIT 1`).pluck().get(id) as string | undefined)
 }
 const shownPermalink = (mat: NonNullable<ReturnType<typeof materialOf>>): string | null => safeUrl(mat.normalized.permalink ?? mat.material.link)
 
