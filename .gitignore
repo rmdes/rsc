@@ -37,7 +37,11 @@ npm-debug.log*
 .opencode/opencode.json
 .opencode/plugins/graphify.js
 graphify-out/
+.remember/
 
+# Claude Code, this machine only
+.claude/settings.local.json
+.claude/worktrees/
 
 # Codex copy of .claude/skills, generated
 .agents/
