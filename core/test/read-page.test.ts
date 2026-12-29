@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { readPage } from '../src/domain/read-page.ts'
+import { readPage, readPageProfile } from '../src/domain/read-page.ts'
 import { parseCandidates } from '../src/logical/acquisition.ts'
 
 const page = (inner: string) => `<html><body>${inner}</body></html>`
@@ -39,4 +39,19 @@ test('a page over 2 MB is refused before any work', async () => {
 test('a page that is not a feed keeps its old error, and a slow one says why', async () => {
   await expect(parseCandidates(page('<p>nothing here</p>'), 'https://a.test/')).rejects.toThrow('Unrecognized feed format')
   await expect(parseCandidates(page('x'.repeat(2 * 1024 * 1024)), 'https://a.test/')).rejects.toThrow('too large')
+})
+
+test('reads a profile in the same way', async () => {
+  const { card, relMe } = await readPageProfile(page('<a class="h-card" rel="me" href="/">Jane</a>'), 'https://a.test/')
+  expect(card).toMatchObject({ name: 'Jane', links: ['https://a.test/'] })
+  expect(relMe).toEqual(['https://a.test/'])
+})
+
+test('profiles have the same limits, and wait in the same line as feeds', async () => {
+  await expect(readPageProfile(page('x'.repeat(2 * 1024 * 1024)), 'https://a.test/')).rejects.toThrow('too large')
+  const done: string[] = []
+  const slow = readPageProfile(nested, 'https://a.test/', { limitMs: 300 }).catch((e: Error) => { done.push(e.message) })
+  const feed = readPage(entry('after'), 'https://a.test/').then(() => { done.push('feed') })
+  await Promise.all([slow, feed])
+  expect(done).toEqual(['web page took too long to read', 'feed'])
 })

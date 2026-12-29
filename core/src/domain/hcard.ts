@@ -28,9 +28,10 @@ const first = (p: Props, ...names: string[]): string | null => {
   for (const n of names) for (const v of p[n] ?? []) { const t = text(v); if (t) return t }
   return null
 }
+const MAX_LINK = 2048
 const webAddress = (v: string | null): string | null => {
   const u = v && URL.canParse(v) ? new URL(v) : null
-  return u && /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.href : null
+  return u && /^https?:$/.test(u.protocol) && !u.username && !u.password && u.href.length <= MAX_LINK ? u.href : null
 }
 
 // One page under its usual spellings: http or https, www., a trailing slash.
@@ -38,7 +39,9 @@ export function samePage(a: string, b: string): boolean {
   const key = (v: string): string | null => {
     if (!URL.canParse(v)) return null
     const u = new URL(v)
-    return `${u.host.replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`
+    let end = u.pathname.length
+    while (u.pathname[end - 1] === '/') end-- // not /\/+$/, whose time grows with the square of the slashes
+    return `${u.host.replace(/^www\./, '')}${u.pathname.slice(0, end)}${u.search}`
   }
   const k = key(a)
   return k !== null && k === key(b)
@@ -66,19 +69,30 @@ function ownersCard(cards: Props[], page: string, relMe: string[]): Props | unde
     ?? (cards.length === 1 ? cards[0] : undefined)
 }
 
+// Without a marked name the parser takes all the text of the card for one, private details
+// included, and does not say so. They may be shown in other words than their value (a date
+// written out, a phone number with spaces), so a digit or an @ is enough to drop the name.
+function publicName(p: Props): string | null {
+  const name = first(p, 'name')
+  const hidden = ['email', 'tel', 'bday', 'adr', 'geo', 'key'].flatMap((n) => p[n] ?? [])
+  if (!name || hidden.length === 0) return name
+  return /[@\d]/.test(name) || hidden.some((v) => { const t = text(v); return t !== null && name.includes(t) }) ? null : name
+}
+
 export function readProfile(html: string, page: string): PageProfile {
   const doc = mf2(html, { baseUrl: page }) as unknown as { items: Item[]; rels: Record<string, string[] | undefined> }
-  const relMe = doc.rels.me ?? []
+  const relMe = (doc.rels.me ?? []).map(webAddress).filter((u) => u !== null)
   const p = ownersCard(cardsIn(doc.items), page, relMe)
   if (!p) return { card: null, relMe }
   // Only these. An h-card may also carry a street address, birthday, phone or email.
   const inside = [p, ...(p.adr ?? []).filter(isItem).map((a) => a.properties ?? {})]
-  const place = (name: string): string | null => inside.map((q) => first(q, name)).find(Boolean) ?? null
-  const links = [page, ...(p.url ?? []).map(text), ...relMe].map(webAddress).filter((u): u is string => u !== null)
+  // An item in place of a plain value would give all its text, the street too.
+  const place = (name: string): string | null => inside.map((q) => first({ [name]: q[name]?.filter((v) => !isItem(v)) }, name)).find(Boolean) ?? null
+  const links = [...[page, ...(p.url ?? []).map(text)].map(webAddress).filter((u) => u !== null), ...relMe]
   return {
     relMe,
     card: {
-      name: first(p, 'name'), photo: webAddress(first(p, 'photo')), bio: first(p, 'note'),
+      name: publicName(p), photo: webAddress(first(p, 'photo')), bio: first(p, 'note'),
       role: first(p, 'job-title', 'role'), pronouns: first(p, 'pronouns', 'pronoun')?.replace(/^\((.*)\)$/, '$1') ?? null,
       place: [place('locality'), place('country-name')].filter(Boolean).join(', ') || null,
       links: links.filter((u, i) => links.findIndex((v) => samePage(u, v)) === i),

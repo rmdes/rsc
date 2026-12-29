@@ -1,0 +1,78 @@
+import { test, expect, vi } from 'vitest'
+import { createPageFetcher } from '../src/domain/fetch-page.ts'
+
+const lookupFn = async (host: string) => {
+  if (host === 'nowhere.test') throw new Error('ENOTFOUND')
+  return [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
+}
+const to = (location: string) => new Response(null, { status: 302, headers: { location } })
+const html = (body: string, status = 200, type = 'text/html; charset=utf-8') => new Response(body, { status, headers: { 'content-type': type } })
+
+function fetcher(route: () => Response | Promise<Response>, over = {}) {
+  const fetchFn = vi.fn(async (u: string | URL | Request, _init?: RequestInit) => (String(u) === 'https://a.test/' ? route() : html('second')))
+  const fetchPage = createPageFetcher({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isTombstoned: (u) => u.includes('blocked.test'), ...over })
+  return { fetchFn, fetchPage, asked: () => fetchFn.mock.calls.map((c) => String(c[0])), signal: () => fetchFn.mock.calls[0][1]?.signal as AbortSignal }
+}
+
+test('returns the page and where it ended up, and asks for HTML', async () => {
+  const direct = fetcher(() => html('<p>é</p>'))
+  expect(await direct.fetchPage('https://a.test/')).toEqual({ kind: 'page', html: '<p>é</p>', url: 'https://a.test/' })
+  expect(new Headers(direct.fetchFn.mock.calls[0][1]?.headers).get('accept')).toMatch(/^text\/html/)
+  expect(await fetcher(() => to('http://b.test/x')).fetchPage('https://a.test/')).toEqual({ kind: 'page', html: 'second', url: 'http://b.test/x' })
+  expect(await fetcher(() => html('x', 200, 'application/xhtml+xml')).fetchPage('https://a.test/')).toMatchObject({ kind: 'page' })
+})
+
+test.each<[string, () => Response, string]>([
+  ['404', () => html('x', 404), 'gone'],
+  ['410', () => html('x', 410), 'gone'],
+  ['403', () => html('x', 403), 'unreachable'],
+  ['429', () => html('x', 429), 'unreachable'],
+  ['500', () => html('x', 500), 'unreachable'],
+  ['304', () => new Response(null, { status: 304 }), 'unreachable'],
+  ['a failed connection', () => { throw new Error('ECONNRESET') }, 'unreachable'],
+  ['a redirect loop', () => to('https://a.test/'), 'unreachable'],
+  ['a malformed redirect', () => to('https://['), 'unreachable'],
+  ['a redirect to a host that does not exist', () => to('https://nowhere.test/'), 'unreachable'],
+  ['a redirect to a private address', () => to('https://inside.test/'), 'refused'],
+  ['a redirect to a blocked source', () => to('https://blocked.test/'), 'refused'],
+  ['a picture', () => html('x', 200, 'image/png'), 'refused'],
+  ['a type that only begins like HTML', () => html('x', 200, 'text/html-ish'), 'refused'],
+  ['no type', () => new Response(new Uint8Array([60])), 'refused'],
+  ['more than 2 MB', () => html('x'.repeat(2 * 1024 * 1024 + 1)), 'refused'],
+  ['more than 5 MB', () => html('x'.repeat(5 * 1024 * 1024 + 1)), 'refused'],
+  ['a page', () => html('x'), 'page'],
+])('%s: the kind of answer, with the request closed', async (_n, route, kind) => {
+  const { fetchPage, asked, signal } = fetcher(route, { deadlineMs: 60_000 })
+  expect((await fetchPage('https://a.test/')).kind).toBe(kind)
+  expect(signal().aborted).toBe(true)
+  expect(asked()).toEqual(['https://a.test/'])
+})
+
+test.each([
+  ['a private address', 'https://inside.test/', 'refused'],
+  ['this machine', 'http://localhost:3000/', 'refused'],
+  ['credentials', 'https://u:p@a.test/', 'refused'],
+  ['another scheme', 'file:///etc/passwd', 'refused'],
+  ['text that is not an address', 'not a url', 'refused'],
+  ['a blocked source', 'https://blocked.test/', 'refused'],
+  ['a host that does not exist', 'https://nowhere.test/', 'unreachable'],
+])('never asks %s', async (_n, url, kind) => {
+  const { fetchPage, fetchFn } = fetcher(() => html('x'))
+  expect((await fetchPage(url)).kind).toBe(kind)
+  expect(fetchFn).not.toHaveBeenCalled()
+})
+
+test('a blocked source and a private address get the same answer', async () => {
+  const { fetchPage } = fetcher(() => html('x'))
+  expect(await fetchPage('https://blocked.test/')).toEqual(await fetchPage('https://inside.test/'))
+})
+
+test.each<[string, () => Response | Promise<Response>, object]>([
+  ['answer', () => new Promise<Response>(() => {}), {}],
+  ['body', () => new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array([60])) }), { headers: { 'content-type': 'text/html' } }), {}],
+  ['DNS lookup', () => html('x'), { lookupFn: () => new Promise(() => {}) }],
+])('gives up at the deadline on a slow %s', async (_n, route, over) => {
+  const { fetchPage, fetchFn, signal } = fetcher(route, { deadlineMs: 50, ...over })
+  expect((await fetchPage('https://a.test/')).kind).toBe('unreachable')
+  if (fetchFn.mock.calls.length) expect(signal().aborted).toBe(true)
+})
