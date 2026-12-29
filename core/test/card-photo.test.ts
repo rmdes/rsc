@@ -28,7 +28,7 @@ test.each([
   ['a tiny icon', 'https://a.test/tiny'],
   ['more than 5 MB', 'https://a.test/big'],
   ['the right first bytes and nothing else', 'https://a.test/fake'],
-  ['a missing host', 'not a url'],
+  ['text that is not an address', 'not a url'],
 ])('gives nothing for %s', async (_n, url) => {
   const { load, fetchFn } = loader({
     'https://a.test/in': () => to('https://inside.test/p.jpg'),
@@ -58,4 +58,33 @@ test('a blocked source is never asked', async () => {
   const { load, fetchFn } = loader({ 'https://a.test/p': () => new Response(jpeg) }, { isTombstoned: () => true })
   expect(await load('https://a.test/p')).toBeNull()
   expect(fetchFn).not.toHaveBeenCalled()
+})
+
+const signalOf = (fetchFn: ReturnType<typeof loader>['fetchFn']) => fetchFn.mock.calls[0][1]?.signal as AbortSignal
+
+test('closes the request at the deadline', async () => {
+  const { load, fetchFn } = loader({ 'https://a.test/p': () => new Promise<Response>(() => {}) }, { deadlineMs: 50 })
+  await load('https://a.test/p')
+  expect(signalOf(fetchFn).aborted).toBe(true)
+})
+
+test.each([
+  ['a followed redirect', () => to('https://a.test/500')],
+  ['a refused redirect', () => to('https://inside.test/p.jpg')],
+  ['a redirect to a malformed address', () => to('https://[')],
+  ['a declared size over 5 MB', () => new Response('x', { headers: { 'content-length': String(6 * 1024 * 1024) } })],
+  ['an error page', () => new Response(jpeg, { status: 500 })],
+])('closes the request after %s without waiting for the deadline', async (_n, route) => {
+  const { load, fetchFn } = loader({ 'https://a.test/p': route }, { deadlineMs: 60_000 })
+  expect(await load('https://a.test/p')).toBeNull()
+  expect(signalOf(fetchFn).aborted).toBe(true)
+})
+
+test('a redirect to a blocked source is refused without asking it', async () => {
+  const { load, fetchFn } = loader(
+    { 'https://a.test/p': () => to('https://blocked.test/p.jpg'), 'https://blocked.test/p.jpg': () => new Response(jpeg) },
+    { isTombstoned: (u: string) => u.includes('blocked.test') },
+  )
+  expect(await load('https://a.test/p')).toBeNull()
+  expect(fetchFn.mock.calls.map((c) => String(c[0]))).toEqual(['https://a.test/p'])
 })

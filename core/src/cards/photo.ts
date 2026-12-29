@@ -18,16 +18,22 @@ export function createPhotoLoader({ fetchFn = fetch, lookupFn, isTombstoned, dea
   deadlineMs?: number
 }): (url: string) => Promise<Buffer | null> {
   async function load(url: string): Promise<Buffer | null> {
+    // Aborted on every way out, so a refused or unread response does not keep its
+    // connection open until the deadline.
+    const done = new AbortController()
     const ctx: FetchCtx = {
-      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.timeout(deadlineMs), headers: HEADERS, httpsOnly: true,
+      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.any([done.signal, AbortSignal.timeout(deadlineMs)]), headers: HEADERS, httpsOnly: true,
       // Not a feed: no aliases, no conditional request, no ownership (as in verification.ts).
       sourceId: 'card-photo', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
     }
-    const result = await fetchBounded(url, ctx)
-    if (result.kind !== 'response') return null
-    if (!result.res.ok) { await result.res.body?.cancel(); return null }
-    const bytes = await readCappedBytes(result.res)
-    return bytes && bytes.length >= MIN_BYTES && (await isReadable(bytes)) ? bytes : null
+    try {
+      const result = await fetchBounded(url, ctx)
+      if (result.kind !== 'response' || !result.res.ok) return null
+      const bytes = await readCappedBytes(result.res)
+      return bytes && bytes.length >= MIN_BYTES && (await isReadable(bytes)) ? bytes : null
+    } finally {
+      done.abort()
+    }
   }
   // The signal stops the request; the race also covers a DNS lookup, which has no signal.
   return (url) => raceDeadline(load(url), deadlineMs).catch(() => null)
