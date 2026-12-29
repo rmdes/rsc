@@ -4,5 +4,5 @@
   "type": "module",
   "workspaces": ["core", "web", "mcp", "render"],
   "engines": { "node": ">=22.18" },
-  "overrides": { "fast-xml-parser": "^5.12.1" }
+  "overrides": { "fast-xml-parser": "^5.12.1", "microformats-parser": { "parse5": "^8.1.1" } }
 }

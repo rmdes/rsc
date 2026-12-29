@@ -210,7 +210,13 @@ test.each([
   expect(await looked()).toEqual(['genuine', 0, 0])
   govern('forged', 'allowed')
   govern('genuine', 'blocked')
-  expect(await looked()).toEqual(['forged', 1, 1])
+  // Nobody's words stand in for a blocked site's. The response is a matter of its own, unless
+  // an admin hid the post.
+  expect(s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))).toBeUndefined()
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
+  hide(T)
+  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
+  hide(null)
   govern('genuine', 'allowed')
   s.raw.prepare(`UPDATE logical_items_v2 SET selected_delivery_id = NULL`).run()
   const [copy, left] = await looked() as [string, number]

@@ -3,7 +3,7 @@ import type { ReadTx, WriteTx } from './database.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput, NormalizedReplyReference } from './types.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
-import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
+import { adoptOne, resolveInitialParent, scheduleOrphanWork, sweepStructuralTombstones } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
@@ -166,7 +166,7 @@ interface VersionRow {
   // ordering (compareFirstArrival elsewhere), but last_seen_at moves forward on
   // every overwrite-in-place — the correct "when was this content last seen"
   // instant for a churn-overwritten version's presentation entry.
-  last_seen_at: string; last_seen_run_id: string; wire_ordinal: number; run_id: string
+  arrival_at: string; last_seen_at: string; last_seen_run_id: string; wire_ordinal: number; run_id: string
   canonical_material: Buffer; raw_evidence_json: string; normalized_json: string
 }
 interface Material { title: string | null; content: string | null; link: string | null; published: string | null; updated: string | null; inReplyTo: string | null; enclosures: unknown[] }
@@ -248,7 +248,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   if (claim.kind !== 'observation') throw new ReconcileDataError('reconcileClaim: expected an observation claim')
   const v = tx.prepare(
     `SELECT v.id AS version_id, v.delivery_id, d.source_id, d.key_kind, d.key,
-            v.last_seen_at, v.last_seen_run_id, v.wire_ordinal, v.run_id,
+            v.arrival_at, v.last_seen_at, v.last_seen_run_id, v.wire_ordinal, v.run_id,
             v.canonical_material, v.raw_evidence_json, v.normalized_json
      FROM observation_versions_v2 v
      JOIN deliveries_v2 d ON d.id = v.delivery_id
@@ -277,6 +277,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // ---- convergence (spec §2.5) --------------------------------------------
   let targetId: string
   let outcome: 'reconciled' | 'conflicted' = 'reconciled'
+  let strangersOnly = false // the item was here, without a copy of its own site
   const home = identityOwner(tx, 'delivery', v.delivery_id)
   if (home) {
     targetId = home // a later version of an already-homed delivery
@@ -312,6 +313,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
     } else {
       // A valid permalink governs: never fall through to publisher-opaque (§2.5).
       const resolved = permalinkKey ? byPermalink : byOpaque
+      strangersOnly = resolved !== null && ownDeliveries(tx, resolved).size === 0
       targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, now)
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
       // claim every UNCONTESTED valid identity key atomically (§2.5)
@@ -391,6 +393,8 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // emitted (it is not ordinary-visible). A NEW delivery cannot reach here — a
   // tombstone's identity keys are stripped, so convergence creates a fresh item.
   const tombstoned = isStructuralTombstone(tx, targetId)
+
+  if (strangersOnly && ownDeliveries(tx, targetId).has(v.delivery_id)) placeAsItsSite(tx, { itemId: targetId, versionId: v.version_id, publisherId, rawEvidence: v.raw_evidence_json, inReplyTo: normalized.inReplyTo, arrival, now })
 
   // ---- accepted presentation chain (spec §4.4) ----------------------------
   const presentationChanged = applyPresentation(tx, v, material, normalized, arrival, now)
@@ -491,22 +495,53 @@ export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceU
 
 function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, now: string): string {
   const id = randomUUID()
-  // immutable timelineSortAt (spec §3.3): pub time only when <= durable arrival.
-  // Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
-  // (00bc235) dropped `published` from canonical_material (volatile arrival
-  // substitution churned the fingerprint); raw_evidence_json still carries the
-  // wire's real published date (acquisition.ts: `published: it.rawDate`).
-  const rawPublished = (JSON.parse(v.raw_evidence_json) as { published?: string | null }).published ?? null
-  const pub = normalizeUtc(rawPublished)
-  const timelineSortAt = pub && pub <= arrival ? pub : arrival
+  // timelineSortAt (spec §3.3) changes once at most: placeAsItsSite.
+  const timelineSortAt = publishedBy(v.raw_evidence_json, arrival) ?? v.arrival_at // a copy that starts over is not new
   tx.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES (?, 'remote', ?, 'none', NULL, NULL, NULL, ?)`)
     .run(id, timelineSortAt, now)
-  // initial ancestry from the reply reference (spec §4.1)
-  const reference = replyReference(normalized.inReplyTo, publisherId)
-  const parent = resolveInitialParent(tx, { observationVersionId: v.version_id, reference, logicalItemId: id, now })
-  if (parent.state === 'resolved') tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'resolved', parent_logical_item_id = ? WHERE id = ?`).run(parent.parentLogicalItemId, id)
-  else if (parent.state !== 'none') tx.prepare(`UPDATE logical_items_v2 SET parent_state = ? WHERE id = ?`).run(parent.state, id)
+  const placing = { itemId: id, versionId: v.version_id, publisherId, inReplyTo: normalized.inReplyTo, now }
+  setParent(tx, placing, parentBy(tx, placing))
   return id
+}
+
+// The time a copy says the post was published, if that is not after it arrived.
+// Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
+// (00bc235) dropped `published` from canonical_material (volatile arrival
+// substitution churned the fingerprint); raw_evidence_json still carries the
+// wire's real published date (acquisition.ts: `published: it.rawDate`).
+function publishedBy(rawEvidence: string, arrival: string): string | null {
+  const pub = normalizeUtc((JSON.parse(rawEvidence) as { published?: string | null }).published ?? null)
+  return pub && pub <= arrival ? pub : null
+}
+
+// Ancestry from a copy's reply reference (spec §4.1).
+type Placing = { itemId: string; versionId: string; publisherId: string; inReplyTo: string | null; now: string }
+const parentBy = (tx: WriteTx, a: Placing) =>
+  resolveInitialParent(tx, { observationVersionId: a.versionId, reference: replyReference(a.inReplyTo, a.publisherId), logicalItemId: a.itemId, now: a.now })
+function setParent(tx: WriteTx, a: Placing, parent: ReturnType<typeof parentBy>): void {
+  if (parent.state === 'resolved') adoptOne(tx, a.itemId, parent.parentLogicalItemId as string, a.now) // answers may hang below it already
+  else tx.prepare(`UPDATE logical_items_v2 SET parent_state = ? WHERE id = ?`).run(parent.state, a.itemId)
+}
+
+// The first copy of the post's own site has joined an item made from somebody else's: date
+// and thread are the site's from now on. Without a date it is the time the post was first
+// seen here, never what the other feed said.
+export function placeAsItsSite(tx: WriteTx, a: Placing & { rawEvidence: string; arrival: string }): void {
+  tx.prepare(`UPDATE logical_items_v2 SET timeline_sort_at = COALESCE(?, created_at) WHERE id = ?`).run(publishedBy(a.rawEvidence, a.arrival), a.itemId)
+  const before = tx.prepare(`SELECT parent_logical_item_id FROM logical_items_v2 WHERE id = ?`).pluck().get(a.itemId) as string | null
+  const parent = parentBy(tx, a)
+  if (before !== null && parent.parentLogicalItemId === before) return
+  tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'none', parent_logical_item_id = NULL WHERE id = ?`).run(a.itemId)
+  setParent(tx, a, parent)
+  if (before !== null) {
+    sweepStructuralTombstones(tx, [before], a.now)
+    // The false parent may have closed a circle for others: they are looked at again.
+    const circles = `FROM logical_conflicts_v2 WHERE kind IN ('cycle', 'adoption_cycle') AND logical_item_id IS NOT NULL AND logical_item_id <> ?`
+    const freed = tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'missing' WHERE parent_state = 'ambiguous' AND id IN (SELECT logical_item_id ${circles})`).run(a.itemId).changes
+    tx.prepare(`DELETE ${circles}`).run(a.itemId) // a real circle is written down again
+    if (freed > 0) scheduleOrphanWork(tx, { aliasKind: 'permalink', aliasKey: a.itemId, candidateHighWater: a.now, createdAt: a.now })
+  }
+  if (before !== null || parent.state === 'resolved') appendJournal(tx, { kind: 'reset', changeMask: 'ancestry' }, a.now) // as when an orphan is adopted
 }
 
 // Returns whether a new presentation entry was written (a visible content change).

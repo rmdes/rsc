@@ -21,7 +21,7 @@
     "kysely": "^0.29.10",
     "microformats-parser": "^2.0.6",
     "nodemailer": "11.4.1",
-    "parse5": "7.3.0",
+    "parse5": "8.1.1",
     "takumi-js": "2.23.2"
   },
   "devDependencies": {

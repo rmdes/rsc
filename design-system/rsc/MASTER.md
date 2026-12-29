@@ -525,6 +525,9 @@ new posts behind it (`.nav-count`) is the same square, `99+` from 100, and part 
 link's `aria-label`; without news there is none. Below 768px the rivers stand 12px
 apart, so that all five and `99+` stay on one line at 360px and up.
 
+While responses wait for the member, "responses" with the same square follows it, and goes
+when none wait. On a narrow screen it may take a second line; nothing scrolls out of sight.
+
 ### Edit history (`/post/[id]/history`)
 
 Already a ruled list rather than boxed cards — that instinct was right and

@@ -157,13 +157,14 @@
 				{#if data.profile?.links.length}
 					<ul class="links" aria-label="Saved links">
 						{#each data.profile.links as link (link.url)}
-							<li>{linkText(link.url)} {#if link.verified}<VerifiedMark />{/if}</li>
+							<li>{linkText(link.url)} {#if link.verified}<VerifiedMark />{:else}<span class="unverified">not verified</span>{/if}</li>
 						{/each}
 					</ul>
 				{/if}
 				{#if me}
 					<p class="field-hint">
-						A link is marked verified while its page links back to your profile. Put this on that page:
+						A link is marked verified while its page links back to your profile. Put this on that page, then save your
+						profile again. RSC looks right away; reload this page after a moment to see the mark.
 						<code>{`<a rel="me" href="${data.origin}/u/${me.user.handle}">@${me.user.handle}</a>`}</code>
 					</p>
 				{/if}
@@ -269,6 +270,9 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.unverified {
+		color: var(--color-secondary);
 	}
 	.links li {
 		padding: var(--space-xs) 0;

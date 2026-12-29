@@ -30,7 +30,8 @@ test('only a verified link carries the mark, and the tag to copy is spelled out'
 	expect(first).toContain('ann.example')
 	expect(first).toContain('verified')
 	expect(second).toContain('xn--bcher-kva.example/ann')
-	expect(second).not.toContain('verified')
+	expect(first).not.toContain('not verified')
+	expect(second).toContain('not verified')
 	expect(html()).toContain('&lt;a rel="me" href="https://rsc.test/u/ann">')
 })
 
