@@ -336,6 +336,15 @@ test('an unreachable page with a response is tried again while its owner is not 
   expect(s.jobs()).toMatchObject([{ attempts: 1 }])
 })
 
+test('a page nested too deep for the parser is dropped, not tried again', async () => {
+  const s = await setup()
+  s.pages.set(JANE, s.reply(JANE, '<i class="h-card"><b class="p-name">'.repeat(20_000)))
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  await s.deliver(JANE)
+  expect([s.jobs(), s.rows(), log.mock.calls]).toEqual([[], [], []])
+  log.mockRestore()
+})
+
 test('a page too large to read is dropped', async () => {
   const s = await setup()
   s.pages.set(JANE, { kind: 'page', url: JANE, html: 'x'.repeat(2 * 1024 * 1024 + 1) })

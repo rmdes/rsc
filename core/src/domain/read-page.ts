@@ -20,9 +20,9 @@ export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: n
 
 type Job = 'feed' | 'profile' | 'response' | 'endpoint'
 
-// Whether it would end the same way again: too large, too slow or too much memory.
+// Whether it would end the same way again: too large, too slow, too deep or too much memory.
 export const unreadable = (err: unknown): boolean =>
-  err instanceof Error && (/too large|took too long/.test(err.message) || (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY')
+  err instanceof Error && (/too large|took too long|call stack size/.test(err.message) || (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY')
 
 function inLine<T>(job: Job, html: string, url: string, { limitMs = LIMIT_MS }: { limitMs?: number } = {}, post?: string): Promise<T> {
   if (html.length > MAX_CHARS) return Promise.reject(new Error('web page too large to read'))
