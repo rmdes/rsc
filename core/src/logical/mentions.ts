@@ -70,9 +70,12 @@ export interface NamedPerson { handle: string; displayName: string; avatar: stri
 
 const MAX_FOUND = 8
 
+// Without accents: `elo` finds Élodie, `ip` finds İpek.
+const plain = (s: string): string => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+
 function startsAWord(text: string, q: string): boolean {
   for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1)) {
-    if (i === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[i - 1])) return true
+    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true
   }
   return false
 }
@@ -82,14 +85,16 @@ export function findPeople(tx: ReadTx, input: { q: string; postId?: string; auth
   const post = input.postId === undefined ? undefined : ownPost(tx, input.postId, input.authorId)
   if (input.postId !== undefined && !post) return undefined
   const scope: NameScope = { publicUrl: input.publicUrl, now: input.now, peers: !post?.localOnly, stored: post?.content }
-  const q = input.q.toLowerCase()
-  // ponytail: reads every member for each letter typed; an index if a site has more than 5,000.
+  const q = plain(input.q)
+  if (!q) return []
+  // ponytail: reads every member for each letter typed, and beyond 5,000 the last of the
+  // alphabet are missing from the list (typing their name still works); an index then.
   const here = tx.prepare(`SELECT u.handle, u.display_name AS displayName, p.picture_version AS avatar ${MEMBERS} ORDER BY u.handle LIMIT 5000`)
     .all() as { handle: string; displayName: string; avatar: string | null }[]
   const pick = <P extends { handle: string; displayName: string }>(people: P[]): P[] => {
     const byHandle = people.filter((p) => p.handle.startsWith(q))
     // Handles first, so that people who only share the name do not push them off the list.
-    return [...byHandle, ...people.filter((p) => !p.handle.startsWith(q) && startsAWord(p.displayName.toLowerCase(), q))].slice(0, MAX_FOUND)
+    return [...byHandle, ...people.filter((p) => !p.handle.startsWith(q) && startsAWord(plain(p.displayName), q))].slice(0, MAX_FOUND)
   }
   const found = [
     ...pick(here).map((p) => ({ ...p, origin: null })),

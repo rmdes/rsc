@@ -72,7 +72,8 @@ pass through `createLocalPost` on approval.
 from that text is shortened when the edit form loads (`GET /me/posts/:id/text`, for the
 author only). Everything else is shown as stored.
 
-`editLocalPost` links first and then compares: if the result equals the stored text there is
+A text sent back as the form showed it, or as it is stored, changes nothing, even if a plain
+name in it has got a meaning since. Otherwise `editLocalPost` links first and then compares: if the result equals the stored text there is
 no revision, no "edited" mark and no message to peers. Today both edit routes compare what was
 sent, before linking; that check goes. The answer carries the stored text.
 

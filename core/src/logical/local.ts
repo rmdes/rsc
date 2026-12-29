@@ -9,7 +9,7 @@ import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
 // already reaches projector.ts through threading.ts, so this adds no cycle.
 import { parentReplyRef } from './projector.ts'
-import { linkNames } from './mentions.ts'
+import { editableText, linkNames } from './mentions.ts'
 
 export { resolveInitialParent }
 
@@ -190,7 +190,11 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
-  const content = linkNames(tx, input.content, { publicUrl: input.publicUrl ?? null, now, peers: !cur.local_only, stored: cur.content })
+  const publicUrl = input.publicUrl ?? null
+  // Sent back as the form showed it: nothing changes, also when a plain name in it has got
+  // a meaning since.
+  const untouched = input.content === cur.content || (input.content.includes('@') && input.content === editableText(tx, { postId, authorId, publicUrl, now }))
+  const content = untouched ? cur.content : linkNames(tx, input.content, { publicUrl, now, peers: !cur.local_only, stored: cur.content })
   const dto = (editedAt: string | null): LogicalItemDto => buildDto(
     { id: postId, title: cur.title, content, contentMarkdown: cur.content_markdown, permalink: cur.url ?? permalinkFor(postId), inReplyToRef: cur.in_reply_to, publishedAt: cur.published_at, editedAt },
     { id: authorId, handle: '', displayName: '' },

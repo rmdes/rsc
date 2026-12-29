@@ -227,3 +227,44 @@ test('thousands of names cost no query each', async () => {
   expect(resolve('mira')).toBe(`${PUB}/u/mira`)
   expect(prepare.mock.calls.length).toBe(queries)
 })
+
+test('saving what the form showed changes nothing, also when a plain name has got a meaning since', async () => {
+  const t = await makeTestApp()
+  const ann = await member(t)
+  peer(t, 'peer.test', { paul: 'Paul' }); peer(t, 'other.test', { paul: 'Paul too' })
+  const texts = ['hi @zoe', `${there('paul')} and @paul`]
+  const posts = [] as { id: string; content: string }[]
+  for (const text of texts) posts.push(await post(t, ann.cookie, text))
+  person(t, 'zoe')
+  const before = counts(t)
+  for (const { id, content } of posts) {
+    expect(content).toBe(texts[posts.findIndex((p) => p.id === id)])
+    const shown = (await (await t.send('GET', `/me/posts/${id}/text`, ann.cookie)).json()).content
+    for (const same of [shown, content]) expect((await t.send('PATCH', `/posts/${id}`, ann.cookie, { content: same })).status).toBe(200)
+  }
+  expect(counts(t)).toEqual(before)
+  // A real change links it.
+  expect((await (await t.send('PATCH', `/posts/${posts[0]!.id}`, ann.cookie, { content: 'hello @zoe' })).json()).post.content).toBe(`hello ${here('zoe')}`)
+})
+
+test('a failure while linking costs neither the approval nor the posts', async () => {
+  const t = await makeTestApp()
+  const cookie = await t.register('new@x.test')
+  const { user } = await t.me(cookie)
+  peer(t, 'peer.test', {})
+  t.repo.raw.prepare(`UPDATE peer_sites SET people = 'broken'`).run()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  await t.send('POST', '/posts', cookie, { content: 'hello @mira' })
+  const [held] = t.repo.people.listHeld(user.id)
+  const result = await t.service.approvePerson({ userId: user.id, handle: user.handle, displayName: user.displayName, postIds: [held!.id], profileUpdatedAt: null } as never)
+  expect(result).toMatchObject({ kind: 'approved', published: 1 })
+  expect(t.repo.raw.prepare(`SELECT content FROM posts WHERE author_id = ?`).pluck().all(user.id)).toEqual(['hello @mira'])
+})
+
+test('the list finds names without their accents, and nothing for an accent alone', async () => {
+  const t = await makeTestApp()
+  const ann = await member(t)
+  person(t, 'p1', { name: 'Élodie' }); person(t, 'p2', { name: 'İpek' })
+  const find = async (q: string) => (await (await t.send('GET', `/me/people?q=${encodeURIComponent(q)}`, ann.cookie)).json()).people.map((p: { handle: string }) => p.handle)
+  expect([await find('elo'), await find('E\u0301lo'), await find('ip'), await find('\u0301')]).toEqual([['p1'], ['p1'], ['p2'], []])
+})
