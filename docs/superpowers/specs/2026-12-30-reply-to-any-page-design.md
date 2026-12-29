@@ -1,0 +1,188 @@
+# Reply to any web page
+
+**Status:** rev 1, design approved by the operator 2026-12-30 · **Date:** 2026-12-30
+**Piece 4 of:** `2026-12-29-indieweb-overall-design.md` · **Needs:** page markup and sending (pieces 1 and 3, built)
+**Screens:** https://claude.ai/artifact/TxPGprWZ7jE75YRZKeZDiR (private to the operator)
+
+## Purpose
+
+A member can answer only posts RSC already has. This lets them answer any page on the web.
+They give its address, RSC shows what the page is, they write, and the page's site hears of
+it by webmention. Readers see what is answered without leaving RSC.
+
+## Decisions (operator, 2026-12-30)
+
+1. RSC reads the page **once**, before publishing, and keeps what it read with the post.
+2. It starts on a page of its own, `/reply`, with a bookmark button for the browser.
+3. Besides microformats it reads OpenGraph and oEmbed, and the author's h-card where there is one.
+4. RSC keeps its own small copy of the pictures.
+5. Cards for links in ordinary posts are the next piece. The reader is built so that they can use it.
+
+## 1. Writing
+
+**`/reply`** has one field, the address, and the bookmark button. The form is a `GET`, so
+`/reply?to=<address>` is the same as filling it in. That is all the bookmark button does.
+
+`/reply?to=…` for a registered member ends in one of these:
+
+| What the address is | What happens |
+|---|---|
+| A post RSC has and shows, also under `http`/`https` or with and without `www.` | On to `/post/:id`, its ordinary reply form |
+| Another page of this RSC site | "That is a page of this site. You can reply to its posts." |
+| Not a web address | The field again, with the reason |
+| A page RSC could read | The card, then the editor |
+| A page it could not read | The address, the reason, then the editor |
+
+- "A post RSC has" is asked twice: for the address given, and for the one that answered
+  after redirects.
+- "Use another address" goes back to the field.
+- An error on publishing shows the form again with the text and the same card.
+- Without JavaScript everything works except the bookmark button, which is JavaScript itself.
+- **Guests** see "Register to reply to pages on other sites": their posts do not leave the site.
+- **Signed out:** "Log in first, then open this page again", with a link that opens the login
+  in a new tab. The address stays in this one. RSC's login has no "back to where you were",
+  and this piece does not add it.
+
+A link "Reply to a web page" stands below the composer, in the tools column and the mobile menu.
+
+Looking a page up is a request to an address someone else may have chosen, made by opening a
+link. It publishes nothing, takes only registered members, and counts against their limit.
+
+## 2. Reading a page
+
+A new job, `card`, in the page thread (`domain/page-worker.ts`), and `readPageCard` in
+`domain/read-page.ts`. The code is `domain/page-card.ts`. It returns plain text and
+addresses, never HTML.
+
+**The page's entry** is found with the walk that reads webmentions (`webmentions/read.ts`),
+so comments and other posts on the page are not taken for it. An entry whose own `u-url` is
+another page is not this page's: a home page lists posts. It is then left out.
+
+| Part | First that has it |
+|---|---|
+| Title | the entry's `p-name`; `og:title`; `twitter:title`; `<title>` |
+| Summary | the entry's `p-summary`; its content, when it has no title of its own; `og:description`; `twitter:description`; `meta description` |
+| Picture | the entry's `u-featured`, then `u-photo`; `og:image`; `twitter:image`; oEmbed `thumbnail_url` |
+| Author | the entry's `p-author`; the page's own h-card (as in a profile import); oEmbed; `meta author` |
+| Site | the host that answered. Never a name the page gives |
+
+- **A note without a title.** The parser gives such an entry its whole text as a name. A name
+  that is the start of the content is no title: the card shows the summary alone.
+- **The author.** Name, address and photo, as far as given. If the name or the photo is
+  missing and the author's address is on the same site, RSC reads that page too and takes its
+  h-card. On another site it does not: anyone can name anyone as the author.
+- **oEmbed** is asked only when the page has no entry and names no author. The address comes
+  from the page's `application/json+oembed` link, never from a list of ours. Only
+  `author_name`, `author_url`, `title` and `thumbnail_url` are read, the title only if there is
+  no other. Its `html` is never used.
+- So there is at most **one** request besides the page: the author's page, or oEmbed. Then at
+  most two pictures.
+- Private parts of an h-card (email, phone, street) are taken out first, as in the import.
+- Lengths: title 200 characters, summary 300, author name 100, addresses 2,048.
+
+All requests go through the guarded fetch (`domain/fetch-page.ts`, `cards/photo.ts`): private
+addresses refused on every redirect, time and size limits, pictures by `https` only. oEmbed
+needs a JSON variant of the page fetch, at most 100 KB.
+
+A picture that cannot be had is left out. It is no reason to fail.
+
+## 3. Keeping it
+
+Migration 33:
+
+- **`page_cards`**: `id` (random), `url` (the address that answered), `title`, `summary`,
+  `author_name`, `author_url`, `read_by` (user, CASCADE), `read_at`, `author_photo`,
+  `picture` (JPEG, 256×256, drawn anew by `squarePicture`, which drops location data).
+- **`post_page_cards`**: `post_id` (primary key, CASCADE), `card_id`.
+- **`held_page_replies`**: `held_post_id` (primary key, CASCADE), `url`, `card_id` (may be null).
+
+A card never changes. Reading the page again makes a new one.
+
+- The same member asking for the same address within an hour gets the card already read, so
+  a reload costs nothing.
+- The hourly sweep deletes cards older than a day that no post and no waiting post uses. That
+  is also how the card of a deleted post goes.
+- The post's `in_reply_to` holds the address, with no parent post. That column feeds
+  `replyAddress`, which `u-in-reply-to` and the webmention already share. Nothing new decides
+  the address.
+
+**Which address is kept:** the one that answered, if the page was read. Otherwise the one given,
+without its fragment. Never one the page claims to have.
+
+**Limits:** 30 lookups an hour for a member, 200 for the site, one at a time for a member.
+
+## 4. Publishing
+
+`POST /posts` takes `replyPage: { card: id }` or `replyPage: { url }`, not together with
+`inReplyTo`.
+
+- A card must have been read by the same member. Its address is used. **The browser sends
+  nothing of what the card says**, so nobody can publish "In reply to Jane: …" with words she
+  did not write.
+- A card that is gone (older than a day): 409, and the form reads the page again with the text kept.
+- `url` alone is for a page that could not be read. It is checked as in §1; a post RSC has
+  answers with its id, and the form goes there.
+- `createLocalPost` gains the address and the card. A member waiting for approval has the
+  post held with both. The review page shows the address and the card. On approval it is
+  published with them.
+- The webmention goes out through the sender as it is, blocks included.
+
+The address cannot be changed later. An edit changes the text only.
+
+## 5. Showing it
+
+The projected item gains `pageCard`: title, summary, author, site, address and whether there
+are pictures. Null without one. Timelines, lenses, "For you", the thread and `/api/v1` get it there.
+
+One component, `PageCard.svelte`, between the byline and the text. It replaces today's
+"in reply to ↗" for these posts. Without a card it is the label and the address.
+
+- A flat block in the surface colour, no border and no rounded corners. Label "In reply to";
+  the author's photo (28px) with name and host; title in weight 800; summary in secondary;
+  the picture as a 112px square at the right, 80px on a phone.
+- Everything is text (`{…}`), never `{@html}`. Links carry `rel="nofollow noopener"`.
+- Markup on the post that is the page's `h-entry`: `u-in-reply-to h-cite`, with `u-url`,
+  `p-name`, and `p-author h-card`. The address is `replyAddress`. Elsewhere on that page no
+  microformats, as today.
+- Pictures come from `/page-card/:id/author.jpg` and `/page-card/:id/picture.jpg`, served by
+  web from core, only while a post with that card is visible. Before publishing, and in
+  review, they are inside the page, as in the profile import.
+
+**Elsewhere.** The feed carries the address as `source:inReplyTo`, as for any reply. Another
+RSC site shows "in reply to ↗", or puts the post under the original if it has it. The card
+does not travel.
+
+## 6. Errors
+
+Reasons are the sentences the page fetch already has, and never tell a private address from
+one that does not exist. All allow going on with the address alone, except those of §1 that
+have no editor.
+
+| Case | The member reads |
+|---|---|
+| 404 or 410 | "There is no page at that address." |
+| Not HTML, too large, too slow, no answer | the reason |
+| Limit reached | "You have looked up many pages. Try again in an hour, or publish with the address alone." |
+
+## 7. Testing
+
+- **Reader:** an `h-entry` with and without a title; an author as h-card, as name, as address;
+  the h-card on the author's page, same site and another; a home page with a feed; OpenGraph
+  only; oEmbed; nothing but `<title>`; comments that carry their own authors; a hostile page
+  is given up.
+- **Lookup:** each row of the table in §1; a redirect that ends on a post RSC has; the limits;
+  the second lookup within an hour makes no request; a private address.
+- **Publishing:** a card of another member is refused; made-up card text is ignored; an
+  expired card; a waiting member, held and approved.
+- **Showing:** markup parsed with the microformats parser gives one entry with one
+  `in-reply-to` and its author; hostile text stays text; pictures are gone once the post is.
+- **Both ends:** a reply from one RSC site to a page served by a test server arrives there as
+  a webmention whose source names exactly that address.
+- In a browser, at 360px and 1280px, light and dark, with and without JavaScript.
+
+## Not included
+
+Cards for links in ordinary posts (next) · reading a page again later · changing the address
+after publishing · moving the reply under the post when it later arrives by feed · replying
+this way through the API or MCP (Micropub, piece 10, will need it) · JSON-LD · a return
+address for the login · mobile share menus.
