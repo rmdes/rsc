@@ -109,7 +109,8 @@ sanitized HTML. `https` only.
 - Takumi leaves out a picture it cannot read without reporting an error, so a 4×4 test
   drawing decides first whether the photo is usable.
 - One photo is opened at a time: a 96 KB progressive JPEG inside the pixel limit takes
-  hundreds of MB to decode, and four at once came close to the app's 1 GB.
+  hundreds of MB to decode, and four at once came close to the app's 1 GB. Takumi's own
+  cache of decoded photos is off for the same reason; finished cards are kept instead.
 - Over 16 megapixels is refused before decoding: a 200 KB file can unpack to 8,000×8,000,
   and four at once took more memory than the app has.
 - Any failure draws the card without the photo, kept for 10 minutes so it is tried again.

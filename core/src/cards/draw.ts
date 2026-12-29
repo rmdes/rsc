@@ -27,6 +27,7 @@ const initial = (name: string): string =>
 // moment, whatever its file size. Four at once took more memory than core has, so photos
 // are opened one at a time, by the check and by the card alike. This holds on to the work
 // itself, not to its caller: a decode whose caller gave up still finishes first.
+// `cache: 'none'`: Takumi otherwise keeps over 100 MB of decoded photos we never reuse.
 let lastPhoto: Promise<unknown> = Promise.resolve()
 function onePhoto<T>(work: () => Promise<T>): Promise<T> {
   const mine = lastPhoto.then(work)
@@ -74,7 +75,7 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
   })
   const draw = () => render(node, {
     width: 1200, height: 630, format: 'jpeg', quality: 88, fonts: FONTS, emoji: false,
-    images: photo ? [{ src: PHOTO, data: photo }] : [],
+    images: photo ? [{ src: PHOTO, data: photo, cache: 'none' as const }] : [],
   })
   return Buffer.from(await (photo ? onePhoto(draw) : draw()))
 }
@@ -92,7 +93,7 @@ const isRaster = (b: Buffer): boolean => {
 const MAX_PIXELS = 16_000_000
 export async function isReadable(photo: Buffer): Promise<boolean> {
   if (!isRaster(photo)) return false
-  const images = [{ src: PHOTO, data: photo }]
+  const images = [{ src: PHOTO, data: photo, cache: 'none' as const }]
   return onePhoto(async () => {
     const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
     if (!width || width * height > MAX_PIXELS) return false
