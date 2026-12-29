@@ -7,7 +7,7 @@
 	import { place, type Place, type ResponsesAnswer, type SenderRule } from './responses.ts'
 
 	// Whom a member, or the admin, allows or blocks. `held`: everything waits, whoever is allowed.
-	let { rules, at, held = false, answer }: { rules: SenderRule[]; at: Place; held?: boolean; answer: ResponsesAnswer | null } = $props()
+	let { rules, at, held = false, admin = false, answer }: { rules: SenderRule[]; at: Place; held?: boolean; admin?: boolean; answer: ResponsesAnswer | null } = $props()
 	const mine = $derived(answer?.at === 'rules' ? answer : null)
 
 	function subject({ action, covers, site, authorUrl }: SenderRule): string {
@@ -49,7 +49,7 @@
 	<div class="field">
 		<label for="rule-site">Allow or block a site</label>
 		<input id="rule-site" name="site" placeholder="example.com" maxlength="2048" required value={mine?.site ?? ''} aria-invalid={mine?.site !== undefined ? 'true' : undefined} aria-describedby={mine?.site !== undefined ? 'said rule-hint' : 'rule-hint'} />
-		<p class="field-hint" id="rule-hint">Allow shows what waits from that host and what it sends later. It covers that host only; Block also covers every host under it.{held ? ' While you hold everything, allowed sites wait too.' : ''} Removing a block does not bring back what it hid.</p>
+		<p class="field-hint" id="rule-hint">Allow shows what waits from that host and what it sends later{admin ? ', for members who accept them' : ''}. It covers that host only; Block also covers every host under it.{held ? ' While you hold everything, allowed sites wait too.' : ''} Removing a block does not bring back what it hid.</p>
 	</div>
 	<button name="verb" value="allow">Allow</button>
 	<!-- keyed: closes again after each rule, so the next block is confirmed too -->

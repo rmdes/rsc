@@ -109,10 +109,10 @@ test('both blocks take a second step; every control says whom it concerns', asyn
 
 test.each([
 	['accept', true, 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.', 'later'],
-	['hold', true, 'Approve shows only that response: you hold everything else.', 'one'],
+	['hold', true, 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.', 'one'],
 	['off', true, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
 	['accept', false, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
-	['hold', false, 'Approve shows only that response: you hold everything else.', 'one']
+	['hold', false, 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.', 'one']
 ])('what Approve does with %s, site on %s, once above the list', async (mode, siteOn, words, reach) => {
 	const html = await show('', { items: [item, { ...item, id: 'w2' }], settings: { mode, siteOn } })
 	expect(html.split(words)).toHaveLength(2)
@@ -138,12 +138,23 @@ test('an answer that is only a picture does not look empty; one without either s
 	expect(await show('', { items: [{ ...item, content: 'hi' }] })).not.toMatch(/Links to:|Pictures:/)
 })
 
-test('at most ten addresses, and how many more', async () => {
-	const content = Array.from({ length: 13 }, (_, i) => `<a href="https://a.example/${i}">x</a>`).join('')
-	const html = await show('', { items: [{ ...item, content }] })
-	expect(html).toContain('https://a.example/9<')
-	expect(html).not.toContain('https://a.example/10<')
-	expect(html).toContain('and 3 more')
+test.each([['Links to:', (i: number) => `<a href="https://a.example/${i}">x</a>`], ['Pictures:', (i: number) => `<img src="https://a.example/${i}">`]])('%s ten addresses at once, the others one click away', async (label, tag) => {
+	const list = async (n: number) => {
+		const html = await show('', { items: [{ ...item, content: Array.from({ length: n }, (_, i) => tag(i + 1)).join('') }] })
+		return html.slice(html.indexOf(label), html.indexOf('Page:'))
+	}
+	const [first, rest] = (await list(13)).split(/<details[^>]*><summary[^>]*>Show 3 more<\/summary>/)
+	expect(first).toContain('https://a.example/10<')
+	expect(first).not.toContain('https://a.example/11<')
+	for (const i of [11, 12, 13]) expect(rest).toContain(`https://a.example/${i}<`)
+	expect(await list(10)).not.toContain('<details')
+})
+
+test('an address cannot borrow another name with a user name and password', async () => {
+	const html = await show('', { items: [{ ...item, content: '<a href="https://google.example@evil.example/">a</a><a href="https://u:p@evil.example/">b</a><img src="https://google.example@evil.example/x.gif">' }] })
+	expect(html).not.toMatch(/google\.example|u:p/)
+	expect(html.split('https://evil.example/<')).toHaveLength(2)
+	expect(html).toContain('https://evil.example/x.gif<')
 })
 
 test('the text is the one that will be shown: what the sanitizer drops is not in it', async () => {
@@ -263,6 +274,7 @@ test('senders: each rule in words, removable by its number', async () => {
 	for (const words of ['a.example/al on a.example', 'pages without an author on b.example', 'everyone on c.example', 'd.example/di on every site', 'e.example and every host under it']) expect(html).toContain(`>${words}<`)
 	expect(await show()).toContain('No rules yet.')
 	expect(await show()).not.toContain('allowed sites wait too')
+	expect(await show()).not.toContain('members who accept')
 	expect(await show('', { settings: { mode: 'hold' } })).toContain('allowed sites wait too')
 	const { event, sent } = post({ id: '4', what: 'the block on d.example/di on every site' })
 	expect(await actions.removeRule(event)).toEqual({ at: 'rules', done: 'Removed the block on d.example/di on every site.' })

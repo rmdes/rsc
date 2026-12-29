@@ -4,7 +4,7 @@
 	import Said from './Said.svelte'
 	import { isWeb } from './link.ts'
 	import { reloadAfter } from './confirm.ts'
-	import { place, STATES, type Addresses, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
+	import { place, STATES, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
 
 	// The responses of one tab. Strangers write them and nobody may have looked yet, so
 	// everything is plain text, never HTML or markdown, and only a shown page is a link.
@@ -28,7 +28,7 @@
 		later: 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.',
 		now: 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.',
 		members: 'Approve shows a response, and that sender’s responses to every member who accepts them.',
-		one: admin ? 'While responses are off for the site, Approve shows only that response.' : 'Approve shows only that response: you hold everything else.'
+		one: admin ? 'While responses are off for the site, Approve shows only that response. The sender is remembered as allowed.' : 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.'
 	} satisfies Record<Reach, string>)
 	const everywhere = $derived(admin ? ', for all members,' : ',')
 	// About 500 characters, up to the end of a word if there is one.
@@ -43,12 +43,18 @@
 
 <Said {answer} at="list" />
 
-{#snippet addresses(label: string, { first, more }: Addresses)}
-	{#if first.length}
+{#snippet lines(all: string[])}<ul>{#each all as address (address)}<li>{address}</li>{/each}</ul>{/snippet}
+{#snippet addresses(label: string, all: string[], who: string)}
+	{#if all.length}
 		<div class="address">
 			{label}
-			<ul>{#each first as address (address)}<li>{address}</li>{/each}</ul>
-			{#if more}and {more} more{/if}
+			{@render lines(all.slice(0, 10))}
+			{#if all.length > 10}
+				<details class="whole">
+					<summary aria-label="Show {all.length - 10} more from {who}">Show {all.length - 10} more</summary>
+					{@render lines(all.slice(10))}
+				</details>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -76,8 +82,8 @@
 						</details>
 					{/if}
 				{/if}
-				{@render addresses('Links to:', r.links)}
-				{@render addresses('Pictures:', r.pictures)}
+				{@render addresses('Links to:', r.links, who)}
+				{@render addresses('Pictures:', r.pictures, who)}
 				<p class="address">Page: {#if at.state === 'shown' && isWeb(r.page)}<a href={r.page} rel="nofollow noopener">{r.page}</a>{:else}{r.page}{/if}</p>
 				{#if r.decidedByAdmin && !admin}<p class="label">Decided by an administrator</p>{/if}
 				<!-- Again here: the line at the top may be far out of sight. -->

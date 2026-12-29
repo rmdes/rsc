@@ -3,7 +3,6 @@ export const STATES = ['waiting', 'shown', 'hidden'] as const
 export type State = (typeof STATES)[number]
 export type Mode = 'accept' | 'hold' | 'off'
 
-export interface Addresses { first: string[]; more: number }
 // `text` and `postText` are plain text, `links` and `pictures` the addresses in the text. Every word and address but the post's is a stranger's.
 export interface ListedResponse {
 	id: string
@@ -14,8 +13,8 @@ export interface ListedResponse {
 	authorName: string
 	authorUrl: string
 	text: string
-	links: Addresses
-	pictures: Addresses
+	links: string[]
+	pictures: string[]
 	publishedAt: string
 	changedAt: string
 	decidedByAdmin: boolean

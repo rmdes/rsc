@@ -4,7 +4,7 @@ import { cut } from '@rsc/render/src/card-text.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { actOnResponse, addSenderRule, listResponses, removeSenderRule, saveResponseSettings, type ResponsesBase } from '#lib/api.ts'
 import { isWeb } from '#lib/link.ts'
-import { STATES, type Addresses, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from '#lib/responses.ts'
+import { STATES, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from '#lib/responses.ts'
 import { renderPostHtml } from './render.ts'
 import { authedFetch, cookieHeader } from './session.ts'
 
@@ -16,7 +16,12 @@ export function placeOf(url: URL): Place {
 	return { state: STATES.find((s) => s === param('state')) ?? 'waiting', q: param('q'), cursor: param('cursor') }
 }
 
-const ADDRESSES = 10
+// The host in its ASCII form, and no user name: "https://bank.example@evil.example/" is evil.example.
+function address(href: string): string {
+	const u = new URL(href)
+	u.username = u.password = ''
+	return u.href
+}
 
 // What a visitor will get to see once it is shown, taken apart into plain text: a moderator
 // decides about the links and pictures too. It reads what comes out of the gate.
@@ -28,12 +33,11 @@ function takeApart(content: string): Pick<ListedResponse, 'text' | 'links' | 'pi
 		allowedTags: false,
 		allowedAttributes: false,
 		onOpenTag: (tag, { href, src }) => {
-			if (tag === 'a' && isWeb(href)) links.add(new URL(href).href) // a look-alike host in its ASCII form
-			if (tag === 'img' && isWeb(src)) pictures.add(new URL(src).href)
+			if (tag === 'a' && isWeb(href)) links.add(address(href))
+			if (tag === 'img' && isWeb(src)) pictures.add(address(src))
 		}
 	})
-	const some = (all: Set<string>): Addresses => ({ first: [...all].slice(0, ADDRESSES), more: Math.max(0, all.size - ADDRESSES) })
-	return { text: plaintext(html), links: some(links), pictures: some(pictures) }
+	return { text: plaintext(html), links: [...links], pictures: [...pictures] }
 }
 
 // The post is a member's: markdown.

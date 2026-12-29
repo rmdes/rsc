@@ -33,7 +33,7 @@
 
 <details class="panel" open>
 	<summary>Senders, for the whole site</summary>
-	<div><SenderRules rules={s.rules} at={data.at} {answer} /></div>
+	<div><SenderRules rules={s.rules} admin at={data.at} {answer} /></div>
 </details>
 
 <details class="panel" open>
