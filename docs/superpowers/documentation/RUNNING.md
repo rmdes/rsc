@@ -240,6 +240,44 @@ Posts in alphabets the bundled fonts lack use that image too.
   app may show the old one until it looks again.
 - To change the default image, edit and run `core/scripts/site-card.ts`.
 
+## Profiles
+
+Registered members can fill in a profile under Settings: picture, bio, job title,
+pronouns, place and up to 10 links. Everything is optional and plain text. Guests only
+have a name. The profile shows on `/u/<handle>`, which is also an h-card that other sites
+can read.
+
+**For members**
+
+- *Import from my website* reads the h-card on that page and fills in the form. Nothing
+  is saved until you press Save. Address, birthday, phone and email are never taken.
+- The picture is an `https` address, not an upload. RSC downloads it once and keeps its
+  own small copy. Changing the picture on your website does not change it here.
+- To get a link marked **verified**, put a link back to your profile on that page:
+  `<a rel="me" href="https://rsc.example.org/u/ann">@ann</a>`. Settings shows the line to
+  copy.
+- After a rename every mark is cleared and the links are checked again. Change the link on
+  your website to the new address.
+
+**For operators**
+
+- There is nothing to configure. Links can only be verified when `RSC_PUBLIC_URL` is set.
+- Pictures over 5 MB or 16 megapixels are refused. JPEG, PNG, WebP and GIF are read.
+- A link is checked when it is saved and about once a week after that. If the page
+  answers without the link back, or is gone, the mark goes away. If the page cannot be
+  reached, the mark stays for 30 days after the last good check. While someone waits for
+  approval, their links are not checked.
+- One hour allows 30 saves and 10 imports per account, 60 imports in total and 60 link
+  checks in total (20 per member). Checks that do not fit wait for a later hour.
+- Once a link was verified, the handle belongs to that account for good. Nobody else can
+  take it after a rename or after the account is deleted, because the website still links
+  to it. A handle given up before its first successful link check is not reserved.
+- Admin → Review shows the profile of someone who is waiting, as plain text. If the person
+  changes their name or profile, or posts again, after you opened the page, Approve is
+  refused and the page shows what is there now.
+- Admin → Users → a person → *Remove profile* empties the profile. The account, its name
+  and its posts stay, and the person can fill it in again.
+
 ## Identity & sessions
 
 RSC uses [better-auth](https://www.better-auth.com/), mounted in core

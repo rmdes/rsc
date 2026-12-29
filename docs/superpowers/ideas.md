@@ -78,13 +78,13 @@ sub-projects — captured here as one milestone theme so the pieces (several alr
 have their own entries below / in Roadmap stubs) are sequenced, not scattered. Each
 gets its own spec → plan → SDD cycle when picked up. **Not started; roadmap only.**
 
-- **A — Emit mf2 ("the page is the feed")** *(foundational)* — mark up our rendered
+- **A — Emit mf2 ("the page is the feed")** *(foundational)* — ✅ built 2026-12-29 — mark up our rendered
   HTML: `.timeline`→h-feed, `.post`→h-entry (`e-content`, `u-url`/`u-uid`,
   `dt-published`), byline→nested **h-card** (`p-name`/`u-url`/`u-photo`), replies→
   `u-in-reply-to`; a **representative h-card per user** at `/u/:handle`; optionally an
   instance-level h-card. Detail: [[The page is the feed]] entry below. Self-dogfoods
   (`discoverFeed` could read our own pages) and **unlocks B/C/G**.
-- **B — rel=me + h-card verification** — users list "also me" URLs; render `rel="me"`
+- **B — rel=me + h-card verification** — ✅ built 2026-12-29 — users list "also me" URLs; render `rel="me"`
   on their h-card (from A); RSC fetches each and checks the *back-link* →
   "confirmed" badge, decoupled from auth. Detail: [[Confirmed elsewhere]] entry below.
   Extends A's h-cards.
@@ -708,7 +708,8 @@ new URL worth linking, which is exactly what `u-syndication` is for.)
 
 ## The page is the feed — emit the microformats2 you already parse  *(Tantek-lens round)*
 
-**Status:** candidate (Tantek-lens — most Tantek-authentic; mf2 is his invention,
+**Status:** ✅ built (2026-12-29) for `/u/:handle` and `/post/:id`; the home page has no
+microformats. Spec: `specs/2026-12-29-profiles-design.md`. Was: candidate (Tantek-lens — most Tantek-authentic; mf2 is his invention,
 "the page is the data" is his philosophy verbatim).
 
 **Mechanism.** RSC *consumes* mf2 (feed-discovery ingests h-feed pages)
@@ -787,7 +788,8 @@ permanent links and a recyclable namespace; Tantek's answer is keep the URL aliv
 
 ## Confirmed elsewhere — self-verifying representative h-card (bidirectional `rel="me"`, zero login)  *(Tantek-lens round)*
 
-**Status:** candidate (Tantek-lens — rel=me/h-card/XFN are his; clever, but
+**Status:** ✅ built (2026-12-29), with weekly checks. Spec:
+`specs/2026-12-29-profiles-design.md`. Was: candidate (Tantek-lens — rel=me/h-card/XFN are his; clever, but
 nearest the roadmapped IndieAuth's shadow).
 
 **Mechanism.** Give each local user a small "this is also me" URL list (Mastodon,
@@ -1246,7 +1248,8 @@ sub-tracks, each its own spec when picked up:
   trailing chip. This is the concrete, shippable core of the draft, and it is a
   *defect fix* as much as a feature — the stutter is visible on every federated
   card today.
-- **CS-2 — Profile definition → h-card hover.** Promote the byline's identity into
+- **CS-2 — Profile definition → h-card hover.** ✅ Built for local members (2026-12-29,
+  `specs/2026-12-29-profiles-design.md`); people on other sites are still open. Promote the byline's identity into
   a **defined profile object** (name · domain · avatar · canonical URL · claim
   evidence) that the card renders inline and, later, a **hover card** expands.
   Deliberately shaped so IndieWeb **A ("emit mf2")** slots in: the same object is

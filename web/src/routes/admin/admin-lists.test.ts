@@ -109,7 +109,7 @@ test('ticked rows each get their own command and result', async () => {
 })
 
 const person = { id: 'u', handle: 'newguy', displayName: 'N', kind: 'local', emailVerified: true, createdAt: '2026-12-28T00:00:00Z', feedUrl: null, isGuest: false, isWaiting: true, banDomain: 'spam.test' }
-const people = { '/admin/people?': { items: [person], nextCursor: null }, '/admin/people/u': { person, email: 'n@spam.test', postCount: 3, posts: [], held: [], feedsGone: 5, otherFeeds: [{ id: 'f', name: 'F', followers: 2 }] } }
+const people = { '/admin/people?': { items: [person], nextCursor: null }, '/admin/people/u': { person, email: 'n@spam.test', postCount: 3, posts: [], held: [], profile: { bio: '<b>Hi</b>', role: 'Baker', pronouns: '', place: '', links: ['https://n.test/me'], picture: null, updatedAt: '2026-12-28T00:00:00Z' }, feedsGone: 5, otherFeeds: [{ id: 'f', name: 'F', followers: 2 }] } }
 
 test('the users page leaves “other feeds” unticked, and guests have no ban', async () => {
 	const { fetch } = core(people)
@@ -131,13 +131,38 @@ test('deleting a user passes the ticked feeds; a ban that leaves someone active 
 	expect(body(calls[1])).toEqual({ domain: true, feeds: false })
 })
 
+test('a person’s profile is shown as text and can be removed; an empty one offers nothing', async () => {
+	const { fetch } = core(people)
+	const data = await load(users, '?open=u&q=x', fetch)
+	const html = render(Users, { props: { data: data as never, form: null } }).body
+	expect(html).toContain('&lt;b>Hi&lt;/b>')
+	expect(html).toContain('https://n.test/me')
+	expect(html).not.toContain('href="https://n.test')
+	expect(html).toContain('action="?/removeProfile&amp;q=x&amp;open=u"')
+	const refused = render(Users, { props: { data: data as never, form: { error: 'unknown person' } as never } }).body
+	expect(refused.split('?/removeProfile')[1].split('</form>')[0]).toContain('unknown person')
+	const detail = data.detail as { profile: object }
+	const none = { ...data, detail: { ...detail, profile: { ...detail.profile, bio: '', role: '', links: [] } } }
+	const without = render(Users, { props: { data: none as never, form: null } }).body
+	expect(without).toContain('No profile.')
+	expect(without).not.toContain('?/removeProfile')
+})
+
+test('removing a profile keeps the account and stays on the person; a refusal is reported', async () => {
+	const { fetch, calls } = core({ '/admin/people/u/profile': { ok: true } })
+	const fields: [string, string][] = [['id', 'u'], ['handle', '@newguy'], ['verb', 'profile']]
+	expect(await act(users, 'removeProfile', fields, fetch)).toEqual({ results: [{ name: '@newguy', note: 'profile removed' }] })
+	expect(calls.map((c) => c[0])).toEqual(['DELETE /admin/people/u/profile'])
+	expect(await act(users, 'removeProfile', fields, core({}).fetch)).toMatchObject({ status: 400, data: { error: 'nope' } })
+})
+
 const show = async (Page: typeof Feeds, page: { load: unknown }, r: Record<string, unknown>, search = '?open=a') =>
 	render(Page, { props: { data: (await load(page, search, core(r).fetch)) as never, form: null } }).body
 
 // Browsers answer Enter with the form's first button that is not disabled.
 test('Enter in a form that can delete chooses no action, and the server then does nothing', async () => {
 	for (const html of [await show(Feeds, feeds, routes()), await show(Users as never, users, people, '?open=u')]) {
-		const risky = html.split('<form').slice(1).map((f) => f.split('</form>')[0]).filter((f) => /value="(delete|ban)"/.test(f))
+		const risky = html.split('<form').slice(1).map((f) => f.split('</form>')[0]).filter((f) => /value="(delete|ban|profile)"/.test(f))
 		expect(risky.length).toBeGreaterThan(1)
 		for (const f of risky) {
 			const first = f.slice(f.indexOf('<button')).split('>')[0]
@@ -145,7 +170,7 @@ test('Enter in a form that can delete chooses no action, and the server then doe
 			expect(first).not.toContain('disabled')
 		}
 	}
-	for (const [page, name] of [[feeds, 'act'], [feeds, 'bulk'], [users, 'remove'], [users, 'bulk']] as const) {
+	for (const [page, name] of [[feeds, 'act'], [feeds, 'bulk'], [users, 'remove'], [users, 'bulk'], [users, 'removeProfile']] as const) {
 		for (const verb of ['', 'other']) {
 			const { fetch, calls } = core({ '/admin/': {} })
 			await act(page, name, [['id', 'a'], ['pick', 'a|A'], ['verb', verb]], fetch)

@@ -468,6 +468,7 @@ export const listPeople = (f: typeof fetch, o: { q?: string | null; cursor?: str
 }
 export const getPersonDetail = (f: typeof fetch, id: string) => call<PersonDetail>(f, 'GET', `/admin/people/${encodeURIComponent(id)}`)
 export const deletePerson = (f: typeof fetch, id: string, feeds = false) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}${feeds ? '?feeds=1' : ''}`)
+export const removeProfile = (f: typeof fetch, id: string) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}/profile`)
 export const banPerson = (f: typeof fetch, id: string, domain: boolean, feeds = false) => call<BanResult>(f, 'POST', `/admin/people/${encodeURIComponent(id)}/ban`, { domain, feeds })
 export const deleteWaitingGuests = (f: typeof fetch) => call<{ deleted: number }>(f, 'DELETE', '/admin/review/guests')
 export const getBans = async (f: typeof fetch) => (await call<{ bans: Ban[] }>(f, 'GET', '/admin/bans')).bans
