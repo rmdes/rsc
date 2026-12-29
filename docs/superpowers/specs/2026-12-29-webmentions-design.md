@@ -191,8 +191,9 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
 - When due, the targets are the reply address and the links in the rendered text, the first
   20, plus those told before, at most 100 for one post. For a deleted post, only those told
   before.
-- Skipped: this site; a site or person the author or the admin blocks. Notices of deletion go
-  to blocked sites too, so that they can remove our text.
+- Skipped: this site; a site or person the author or the admin blocks, also when a redirect
+  leads there. Notices of deletion go to blocked sites too, so that they can remove our text,
+  but only to pages that were told before.
 - Discovery follows the W3C order: `Link` header, then the first `<link>` or `<a>` with
   `rel="webmention"`, in the thread. The header counts for any file type, so this uses
   `fetchBounded` directly. The target and the endpoint both pass the address guard. The
@@ -200,6 +201,8 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
 - No endpoint: done. 2xx: done. 4xx except 429: failed. Anything else is tried again on the
   schedule above, then failed.
 - Per hour 100 targets per member, 60 per host and 600 in total; more wait for the next hour.
+  The host of the endpoint counts too: pages of many sites may name the same one. A shared
+  receiver such as webmention.io therefore gets 60 an hour from one RSC site.
 - Nothing is sent for posts that exist before the upgrade, until their author edits one.
 - While the admin switch is off, sending pauses; what is due goes out when it is on again. A
   member's "off" concerns receiving only.
@@ -246,7 +249,8 @@ merges first; this starts from there.
   allow or block; `covers` person or site; `site`; `author_url`, empty for "no author";
   `created_at`.
 - `webmention_jobs`: `kind` read, expand or send; `post_id`; `url` (source or target);
-  `state`; `attempts`; `next_attempt_at`; `error`; unique
+  `state`; `told` (a notice
+  was sent to it); `attempts`; `next_attempt_at`; `error`; unique
   `(kind, post_id, url)`. No reference: the post may be gone. "Expand" turns a changed post
   into send jobs. Finished send jobs are the list of those told before; they go with the post
   after its last notice.
