@@ -56,53 +56,53 @@ const bare = (title: string, body: string): string => `<item><title>${title}</ti
 const encItem = (url: string): string =>
   `<item><guid isPermaLink="false">ep-1</guid><title>t</title><description>d</description><enclosure url="${url}" type="audio/mpeg" length="12345"/></item>`
 
-test('a rotated enclosure tracking URL does not change the fingerprint', () => {
-  const a = parseCandidates(RSS(encItem('https://pscrb.fm/rss/p/mgln.ai/e/441/traffic.megaphone.fm/EP.mp3')))
-  const b = parseCandidates(RSS(encItem('https://pscrb.fm/rss/p/mgln.ai/e/999/traffic.megaphone.fm/EP.mp3')))
+test('a rotated enclosure tracking URL does not change the fingerprint', async () => {
+  const a = await parseCandidates(RSS(encItem('https://pscrb.fm/rss/p/mgln.ai/e/441/traffic.megaphone.fm/EP.mp3')))
+  const b = await parseCandidates(RSS(encItem('https://pscrb.fm/rss/p/mgln.ai/e/999/traffic.megaphone.fm/EP.mp3')))
   // same episode, only the tracker prefix rotated → identical fingerprint, no phantom version
   expect(a.candidates[0].fingerprint).toBe(b.candidates[0].fingerprint)
 })
 
-test('a changed publish date alone does not change the fingerprint', () => {
+test('a changed publish date alone does not change the fingerprint', async () => {
   // Dateless h-feed entries get arrival time substituted into `published`
   // (ingest toIsoOrNow), which churned the fingerprint every poll (blog.om.co,
   // ratio 4+). Excluding it from the fingerprint fixes that; a real edit still
   // shows via `updated` and via a content change.
   const dated = (date: string): string => `<item><guid isPermaLink="false">ep-1</guid><title>t</title><description>d</description><pubDate>${date}</pubDate></item>`
-  const a = parseCandidates(RSS(dated('Mon, 28 Jul 2026 10:00:00 GMT')))
-  const b = parseCandidates(RSS(dated('Mon, 28 Jul 2026 11:00:00 GMT')))
+  const a = await parseCandidates(RSS(dated('Mon, 28 Jul 2026 10:00:00 GMT')))
+  const b = await parseCandidates(RSS(dated('Mon, 28 Jul 2026 11:00:00 GMT')))
   expect(a.candidates[0].fingerprint).toBe(b.candidates[0].fingerprint)
 })
 
-test('a genuinely different enclosure (size) still changes the fingerprint', () => {
+test('a genuinely different enclosure (size) still changes the fingerprint', async () => {
   // guard: dropping the URL must not drop ALL enclosure signal — a real media
   // change (different byte length) is still a material change.
-  const a = parseCandidates(RSS(encItem('https://x/EP.mp3').replace('length="12345"', 'length="12345"')))
-  const b = parseCandidates(RSS(`<item><guid isPermaLink="false">ep-1</guid><title>t</title><description>d</description><enclosure url="https://x/EP.mp3" type="audio/mpeg" length="99999"/></item>`))
+  const a = await parseCandidates(RSS(encItem('https://x/EP.mp3').replace('length="12345"', 'length="12345"')))
+  const b = await parseCandidates(RSS(`<item><guid isPermaLink="false">ep-1</guid><title>t</title><description>d</description><enclosure url="https://x/EP.mp3" type="audio/mpeg" length="99999"/></item>`))
   expect(a.candidates[0].fingerprint).not.toBe(b.candidates[0].fingerprint)
 })
 
 // ---- delivery identity priority (spec §2.2) ---------------------------------
 
-test('an opaque GUID is the exact delivery key and is never URL-normalized', () => {
-  const parsed = parseCandidates(RSS(guidItem('urn:uuid:ABC-123', false)))
+test('an opaque GUID is the exact delivery key and is never URL-normalized', async () => {
+  const parsed = await parseCandidates(RSS(guidItem('urn:uuid:ABC-123', false)))
   expect(parsed.candidates[0].keyKind).toBe('opaque')
   expect(parsed.candidates[0].key).toBe('urn:uuid:ABC-123')
 })
 
-test('with no opaque id the normalized permalink becomes the key', () => {
-  const parsed = parseCandidates(RSS(linkOnly('https://Feed.Test/Post/1#frag')))
+test('with no opaque id the normalized permalink becomes the key', async () => {
+  const parsed = await parseCandidates(RSS(linkOnly('https://Feed.Test/Post/1#frag')))
   expect(parsed.candidates[0].keyKind).toBe('permalink')
   // normalized: host lowercased, fragment stripped
   expect(parsed.candidates[0].key).toBe('https://feed.test/Post/1')
 })
 
-test('with neither id nor permalink a deterministic fallback key is synthesized', () => {
-  const a = parseCandidates(RSS(bare('same', 'body')))
-  const b = parseCandidates(RSS(bare('same', 'body')))
+test('with neither id nor permalink a deterministic fallback key is synthesized', async () => {
+  const a = await parseCandidates(RSS(bare('same', 'body')))
+  const b = await parseCandidates(RSS(bare('same', 'body')))
   expect(a.candidates[0].keyKind).toBe('fallback')
   expect(a.candidates[0].key).toBe(b.candidates[0].key) // deterministic across parses
-  const c = parseCandidates(RSS(bare('same', 'DIFFERENT')))
+  const c = await parseCandidates(RSS(bare('same', 'DIFFERENT')))
   expect(c.candidates[0].key).not.toBe(a.candidates[0].key)
 })
 
@@ -189,7 +189,7 @@ test('a content change on a delivery with a stale sibling version overwrites the
   // delivery (cap-era, or any not-yet-collapsed chain). It sits at presentation
   // sequence 0; the real current-display version (from above) is bumped to
   // sequence 1 — the higher sequence is what a reader sees.
-  const sibling = parseCandidates(RSS(guidItem('g1', false, 'stale-sibling'))).candidates[0]
+  const sibling = (await parseCandidates(RSS(guidItem('g1', false, 'stale-sibling')))).candidates[0]
   raw.prepare(
     `INSERT INTO observation_versions_v2 (id, delivery_id, fingerprint_version, fingerprint, canonical_material, arrival_at, run_id, wire_ordinal, last_seen_at, last_seen_run_id, seen_count, raw_evidence_json, normalized_json)
      VALUES ('v-sibling', ?, 1, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?)`,
@@ -466,10 +466,10 @@ test('polling a changing item repeatedly keeps ONE observation version, ONE pres
   expect(env.timeline[0].selectedAuthor.displayName).toBe('T')
 })
 
-test('source:markdown never enters the fingerprint', () => {
+test('source:markdown never enters the fingerprint', async () => {
   const item = `<item><guid>https://x.example/1</guid><link>https://x.example/1</link><description>body</description>`
-  const without = parseCandidates(RSS(item + `</item>`))
-  const with_ = parseCandidates(RSS(item + `<source:markdown>**body**</source:markdown></item>`))
+  const without = await parseCandidates(RSS(item + `</item>`))
+  const with_ = await parseCandidates(RSS(item + `<source:markdown>**body**</source:markdown></item>`))
   // The 2026-07-25 runaway (763k observation_versions, 2.6GB) was volatile fields
   // in the fingerprint. Markdown rides normalized_json and must never change it.
   expect(with_.candidates[0].fingerprint).toBe(without.candidates[0].fingerprint)
@@ -477,12 +477,12 @@ test('source:markdown never enters the fingerprint', () => {
   expect(JSON.parse(without.candidates[0].normalizedJson).contentMarkdown ?? null).toBe(null)
 })
 
-test('an oversized source:markdown is dropped, not stored whole', () => {
+test('an oversized source:markdown is dropped, not stored whole', async () => {
   const item = `<item><guid>https://x.example/2</guid><link>https://x.example/2</link><description>d</description>`
   const oversized = 'x'.repeat(1024 * 1024 + 1) // over BOUNDS.maxItemEvidenceBytes (1 MiB)
-  const huge = parseCandidates(RSS(item + `<source:markdown>${oversized}</source:markdown></item>`))
+  const huge = await parseCandidates(RSS(item + `<source:markdown>${oversized}</source:markdown></item>`))
   expect(JSON.parse(huge.candidates[0].normalizedJson).contentMarkdown).toBe(null)
   // A normal-sized value is unaffected by the same code path.
-  const normal = parseCandidates(RSS(item + `<source:markdown>**body**</source:markdown></item>`))
+  const normal = await parseCandidates(RSS(item + `<source:markdown>**body**</source:markdown></item>`))
   expect(JSON.parse(normal.candidates[0].normalizedJson).contentMarkdown).toBe('**body**')
 })

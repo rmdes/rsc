@@ -410,36 +410,36 @@ test('a 304 not-modified records notModified with zero candidates and zero jobs'
 
 // ---- 1,000 candidate cap + ordinals assigned before the cap (spec §1.5) -----
 
-test('candidates carry a zero-based wire ordinal in RSS document order', () => {
+test('candidates carry a zero-based wire ordinal in RSS document order', async () => {
   const doc = RSS(Array.from({ length: 5 }, (_, i) => rssItem(`g${i}`)).join(''))
-  const parsed = parseCandidates(doc)
+  const parsed = await parseCandidates(doc)
   expect(parsed.adapter).toBe('rss')
   expect(parsed.candidates.map((c) => c.wireOrdinal)).toEqual([0, 1, 2, 3, 4])
   expect(parsed.candidates.map((c) => c.key)).toEqual(['g0', 'g1', 'g2', 'g3', 'g4'])
 })
 
-test('h-feed candidates use document order with zero-based ordinals (spec §1.5)', () => {
+test('h-feed candidates use document order with zero-based ordinals (spec §1.5)', async () => {
   const entry = (n: number): string =>
     `<article class="h-entry"><a class="u-url" href="https://blog.test/${n}">l</a><h1 class="p-name">Title ${n}</h1><div class="e-content">body ${n}</div><time class="dt-published">2026-01-0${n}</time></article>`
   const html = `<html><body><div class="h-feed">${entry(1)}${entry(2)}${entry(3)}</div></body></html>`
-  const parsed = parseCandidates(html, 'https://blog.test/')
+  const parsed = await parseCandidates(html, 'https://blog.test/')
   expect(parsed.adapter).toBe('hfeed')
   expect(parsed.candidates.map((c) => c.wireOrdinal)).toEqual([0, 1, 2])
   expect(parsed.candidates.map((c) => c.key)).toEqual(['https://blog.test/1', 'https://blog.test/2', 'https://blog.test/3'])
   expect(parsed.candidates.map((c) => c.keyKind)).toEqual(['permalink', 'permalink', 'permalink'])
 })
 
-test('JSON Feed candidates use array order', () => {
+test('JSON Feed candidates use array order', async () => {
   const items = Array.from({ length: 3 }, (_, i) => `{"id":"j${i}","content_text":"c"}`).join(',')
   const doc = `{"version":"https://jsonfeed.org/version/1.1","title":"T","items":[${items}]}`
-  const parsed = parseCandidates(doc)
+  const parsed = await parseCandidates(doc)
   expect(parsed.adapter).toBe('jsonfeed')
   expect(parsed.candidates.map((c) => c.key)).toEqual(['j0', 'j1', 'j2'])
 })
 
-test('only the first 1,000 candidates are examined; the 1001st is omitted even if earlier ones were skipped', () => {
+test('only the first 1,000 candidates are examined; the 1001st is omitted even if earlier ones were skipped', async () => {
   const items = Array.from({ length: 1001 }, (_, i) => rssItem(`g${i}`)).join('')
-  const parsed = parseCandidates(RSS(items))
+  const parsed = await parseCandidates(RSS(items))
   expect(parsed.candidateCount).toBe(1001)
   expect(parsed.examined).toBe(1000)
   expect(parsed.omitted).toBe(1)
@@ -449,33 +449,33 @@ test('only the first 1,000 candidates are examined; the 1001st is omitted even i
 
 // ---- per-item structural bounds (spec §1.5) ---------------------------------
 
-test('at most 32 enclosures are kept per item', () => {
+test('at most 32 enclosures are kept per item', async () => {
   const encs = Array.from({ length: 40 }, (_, i) => `<enclosure url="https://e.test/${i}.mp3" length="1" type="audio/mpeg"/>`).join('')
-  const parsed = parseCandidates(RSS(rssItem('g1', encs)))
+  const parsed = await parseCandidates(RSS(rssItem('g1', encs)))
   expect(parsed.candidates[0].enclosures).toHaveLength(BOUNDS.maxEnclosures)
 })
 
-test('an item whose operational identifier exceeds the code-point limit is skipped whole', () => {
+test('an item whose operational identifier exceeds the code-point limit is skipped whole', async () => {
   const hugeGuid = 'x'.repeat(BOUNDS.maxOpStringCodePoints + 1)
-  const parsed = parseCandidates(RSS(rssItem(hugeGuid) + rssItem('ok')))
+  const parsed = await parseCandidates(RSS(rssItem(hugeGuid) + rssItem('ok')))
   expect(parsed.candidates.map((c) => c.key)).toEqual(['ok']) // the oversized-id item dropped
   expect(parsed.findings.some((f) => f.kind === 'invalid_identifier' || f.kind === 'operational_identifier_limit')).toBe(true)
 })
 
-test('item evidence over 1 MiB skips the whole item with an item_evidence_limit finding', () => {
+test('item evidence over 1 MiB skips the whole item with an item_evidence_limit finding', async () => {
   const huge = 'z'.repeat(BOUNDS.maxItemEvidenceBytes + 10)
   // the huge string IS the item's single description (its canonical content).
   const bigItem = `<item><guid isPermaLink="false">big</guid><title>t</title><description>${huge}</description></item>`
-  const parsed = parseCandidates(RSS(bigItem + rssItem('small')))
+  const parsed = await parseCandidates(RSS(bigItem + rssItem('small')))
   expect(parsed.candidates.map((c) => c.key)).toEqual(['small'])
   expect(parsed.findings.some((f) => f.kind === 'item_evidence_limit')).toBe(true)
 })
 
-test('an oversized optional name claim becomes inert digest-backed evidence and the item is kept', () => {
+test('an oversized optional name claim becomes inert digest-backed evidence and the item is kept', async () => {
   // 'あ' is 3 UTF-8 bytes; 3000 of them = 9000 bytes > the 4,096-byte raw bound.
   const bigTitle = 'あ'.repeat(3000)
   const item = `<item><guid isPermaLink="false">ok</guid><title>${bigTitle}</title><description>d</description></item>`
-  const parsed = parseCandidates(RSS(item))
+  const parsed = await parseCandidates(RSS(item))
   expect(parsed.candidates.map((c) => c.key)).toEqual(['ok']) // valid content still kept
   const evidence = JSON.parse(parsed.candidates[0].rawEvidenceJson)
   expect(evidence.title).toMatchObject({ kind: 'title', truncated: true, byteLength: Buffer.byteLength(bigTitle, 'utf8') })
@@ -483,13 +483,13 @@ test('an oversized optional name claim becomes inert digest-backed evidence and 
   expect(evidence.title.sha256).toMatch(/^[0-9a-f]{64}$/) // SHA-256 digest
 })
 
-test('a multi-byte operational identifier over the 8,192 UTF-8 byte bound is skipped', () => {
+test('a multi-byte operational identifier over the 8,192 UTF-8 byte bound is skipped', async () => {
   // 4-byte emoji: 2,100 code points = 8,400 UTF-8 bytes. maxOpStringBytes (8,192)
   // = 4 x maxOpStringCodePoints (2,048), so in UTF-8 a byte-bound violation always
   // co-trips the code-point bound (true isolation is impossible); this asserts the
   // byte measurement is UTF-8 bytes, not JS string length.
   const emojiGuid = '🎉'.repeat(2100)
-  const parsed = parseCandidates(RSS(rssItem(emojiGuid) + rssItem('ok')))
+  const parsed = await parseCandidates(RSS(rssItem(emojiGuid) + rssItem('ok')))
   expect(parsed.candidates.map((c) => c.key)).toEqual(['ok'])
   const finding = parsed.findings.find((f) => f.kind === 'operational_identifier_limit')
   expect(finding).toBeTruthy()

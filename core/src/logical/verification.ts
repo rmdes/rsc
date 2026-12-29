@@ -189,7 +189,7 @@ async function fetchAndParse(url: string, fetchFn: typeof fetch, lookupFn: Looku
 
   let parsed
   try {
-    parsed = parseCandidates(body, result.effectiveUrl)
+    parsed = await parseCandidates(body, result.effectiveUrl)
   } catch (err) {
     return { kind: 'operational_failure', category: 'feed_parse', diagnostic: err instanceof Error ? err.message : 'parse failed' }
   }

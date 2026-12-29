@@ -1,0 +1,42 @@
+import { test, expect } from 'vitest'
+import { readPage } from '../src/domain/read-page.ts'
+import { parseCandidates } from '../src/logical/acquisition.ts'
+
+const page = (inner: string) => `<html><body>${inner}</body></html>`
+const entry = (text: string) => page(`<div class="h-entry"><a class="u-url" href="/1">x</a><p class="e-content">${text}</p></div>`)
+// The two shapes measured to block for longer than any deadline.
+const nested = page('<div>'.repeat(300_000))
+const links = page(Array.from({ length: 60_000 }, (_, i) => `<a rel="me" href="/${i}">x</a>`).join(''))
+
+test('reads an ordinary page', async () => {
+  const { hentries } = await readPage(entry('hello'), 'https://a.test/')
+  expect(hentries).toMatchObject([{ content: 'hello', url: 'https://a.test/1' }])
+})
+
+test.each([['deep nesting', nested], ['many links', links]])('a page that is slow to read is given up, while this process keeps answering: %s', async (_n, html) => {
+  let ticks = 0
+  const timer = setInterval(() => { ticks++ }, 10)
+  const started = performance.now()
+  await expect(readPage(html, 'https://a.test/', { limitMs: 400 })).rejects.toThrow('took too long')
+  clearInterval(timer)
+  expect(performance.now() - started).toBeLessThan(2000)
+  expect(ticks).toBeGreaterThan(15) // the event loop was never held
+})
+
+test('pages are read one at a time, and a bad one does not stop the next', async () => {
+  const bad = readPage(nested, 'https://a.test/', { limitMs: 300 }).catch((e: Error) => e.message)
+  const good = readPage(entry('after'), 'https://a.test/')
+  expect(await bad).toContain('took too long')
+  expect((await good).hentries[0].content).toBe('after')
+})
+
+test('a page over 2 MB is refused before any work', async () => {
+  const started = performance.now()
+  await expect(readPage(page('x'.repeat(2 * 1024 * 1024)), 'https://a.test/')).rejects.toThrow('too large')
+  expect(performance.now() - started).toBeLessThan(50)
+})
+
+test('a page that is not a feed keeps its old error, and a slow one says why', async () => {
+  await expect(parseCandidates(page('<p>nothing here</p>'), 'https://a.test/')).rejects.toThrow('Unrecognized feed format')
+  await expect(parseCandidates(page('x'.repeat(2 * 1024 * 1024)), 'https://a.test/')).rejects.toThrow('too large')
+})

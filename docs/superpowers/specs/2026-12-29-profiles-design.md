@@ -1,6 +1,6 @@
 # Profiles, h-cards and the hover card — design
 
-**Status:** rev 2 (code review folded in), awaiting operator review · **Date:** 2026-12-29
+**Status:** rev 2, approved · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/WebCEYeu8RWC2DGQhGd3To
 
 Step 1 of 3. Step 2 is `@mentions` and people on other sites; step 3 is "For you"

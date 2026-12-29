@@ -4,7 +4,7 @@ import type { DatabaseContext, WriteTx, ReadTx } from './database.ts'
 import { checkFetchHop } from '../domain/push-guard.ts'
 import type { LookupFn } from '../domain/push-guard.ts'
 import { atomText, parseFeedWithMeta, mergeDiscovery } from '../domain/ingest.ts'
-import { discoverFeed } from '../domain/discovery.ts'
+import { readPage } from '../domain/read-page.ts'
 import { choosePushTarget } from './push.ts'
 import { isTombstoned } from './tombstones.ts'
 import { normalizePermalink } from './roots.ts'
@@ -165,8 +165,8 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 
 // raw-date-disciplined stable id (empty date for the dateless case, the real date
 // otherwise), so it seeds a fallback key that is stable across polls exactly like a
 // dateless RSS item. Presentation still falls back to arrival per §3.3.
-function extractHfeed(html: string, pageUrl: string): RawItem[] {
-  const { hentries } = discoverFeed(html, pageUrl)
+async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
+  const { hentries } = await readPage(html, pageUrl)
   return hentries.map((e): RawItem => ({
     // F2: a publisher-assigned u-uid is the microformats analogue of RSS <guid> —
     // the stable identity that must survive a u-url change. Keying it opaque (over
@@ -196,13 +196,13 @@ function extractHfeed(html: string, pageUrl: string): RawItem[] {
 // fall back to h-feed (mirroring ingest.ts's feed-first, then-h-feed, then-"no
 // feed found" order); a body that is neither rethrows so acquireSource can
 // terminalize the run instead of crashing the caller.
-function extractRawItems(doc: string, pageUrl: string): { adapter: ParseResult['adapter']; items: RawItem[] } {
+async function extractRawItems(doc: string, pageUrl: string): Promise<{ adapter: ParseResult['adapter']; items: RawItem[] }> {
   const clean = doc.charCodeAt(0) === 0xfeff ? doc.slice(1) : doc
   let parsed
   try {
     parsed = parseFeed(clean)
   } catch (err) {
-    const items = extractHfeed(clean, pageUrl)
+    const items = await extractHfeed(clean, pageUrl)
     if (items.length > 0) return { adapter: 'hfeed', items }
     throw err
   }
@@ -298,8 +298,8 @@ function canonicalMaterialFor(it: RawItem, keyKind: KeyKind, key: string): Buffe
   return Buffer.from(JSON.stringify(material), 'utf8')
 }
 
-export function parseCandidates(doc: string, pageUrl = 'https://source.invalid/'): ParseResult {
-  const { adapter, items } = extractRawItems(doc, pageUrl)
+export async function parseCandidates(doc: string, pageUrl = 'https://source.invalid/'): Promise<ParseResult> {
+  const { adapter, items } = await extractRawItems(doc, pageUrl)
   const candidateCount = items.length
   const examined = Math.min(candidateCount, BOUNDS.maxCandidates)
   const omitted = candidateCount - examined
@@ -859,7 +859,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     // retained; nothing else is committed.
     let parsed: ParseResult
     try {
-      parsed = parseCandidates(body, effectiveUrl)
+      parsed = await parseCandidates(body, effectiveUrl)
     } catch (err) {
       if (cut) return overCap(input)
       const message = err instanceof Error ? err.message : 'unparseable body'

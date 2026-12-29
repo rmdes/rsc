@@ -18,7 +18,7 @@ test.each([
   ['empty title', '<title></title><content>body</content>', null, 'body'],
 ])('Atom text survives: %s', async (_name, entry, title, content) => {
   const doc = atom(entry)
-  const [c] = parseCandidates(doc).candidates
+  const [c] = (await parseCandidates(doc)).candidates
   const material = JSON.parse(c.canonicalMaterial.toString())
   expect([material.title, material.content]).toEqual([title, content])
   expect(JSON.parse(c.rawEvidenceJson).sourceName).toBe('The Feed')
