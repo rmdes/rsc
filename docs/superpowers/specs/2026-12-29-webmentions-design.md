@@ -216,7 +216,10 @@ is a form.
 
 - **Waiting**, **Shown**, **Hidden**. Each response: sender, site, kind, text, the post.
 - Waiting and hidden text is plain and has no links; the address of the page is written out.
-- Waiting: **Approve** ("and show later responses from this sender"), **Hide**, **Block
+  So are the addresses the text links to and its pictures, as they appear once it is shown.
+  Nothing is cut off without a way to read the rest.
+- Waiting: **Approve** (explained once above the list: it shows this and everything else from
+  this sender, now and later; for the admin, to all members who accept responses), **Hide**, **Block
   person**, **Block site**. Shown: Hide and the blocks. Hidden: Show.
 - **Senders:** allowed and blocked, each removable; allow or block a site by address.
 - **New responses:** accept, hold all, or off.
