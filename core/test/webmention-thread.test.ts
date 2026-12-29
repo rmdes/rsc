@@ -6,7 +6,7 @@ import { mountPublicFirehoseRoute } from '../src/api/logical-routes.ts'
 import type { LogicalThreadEnvelope } from '../src/logical/types.ts'
 import type { PublicResponse, ReadResponse, ResponseLine } from '../src/webmentions/store.ts'
 import { asLogicalThread } from '../../web/src/lib/logical-types.ts'
-import { webUrl } from '../src/webmentions/rules.ts'
+import { siteOf, webUrl } from '../src/webmentions/rules.ts'
 import { Hono } from 'hono'
 import { makeTestApp, PUB } from './approval-helper.ts'
 
@@ -32,7 +32,7 @@ async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   const root = post('root')
   // One response, shown unless told otherwise. Returns its id.
   const response = (page: string, state = 'shown', read: Partial<ReadResponse> = {}, postId = root): string => {
-    wm.apply({ postId, source: page, read: { kind: 'reply', page, site: new URL(page).hostname, authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: T, ...read }, now: T })
+    wm.apply({ postId, source: page, read: { kind: 'reply', page, site: siteOf(page), authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: T, ...read }, now: T })
     raw.prepare(`UPDATE webmentions SET state = ? WHERE post_id = ? AND page = ?`).run(state, postId, page)
     return raw.prepare(`SELECT id FROM webmentions WHERE post_id = ? AND page = ?`).pluck().get(postId, page) as string
   }
@@ -135,6 +135,23 @@ test('left out when the feed copy is in this conversation or hidden by an admin;
   s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id IN (?, ?)`).run(T, s.itemAt(P('here')), s.itemAt(P('elsewhere')))
   expect(await pages()).toEqual([])
   expect((await s.reply(s.ann.cookie, { answers: kept })).status).toBe(404)
+})
+
+test('a line does not name the site for a www. alone', async () => {
+  const s = await setup()
+  s.response('https://jane.example/1', 'shown', { kind: 'like', authorUrl: 'https://www.jane.example/' })
+  s.response('https://www.jane.example/2', 'shown', { kind: 'like', authorUrl: 'https://jane.example/' })
+  expect((await s.get(s.root)).body.responses.lines[0].senders.map((x) => x.site)).toEqual([undefined, undefined])
+})
+
+const SPELLINGS = ['https://a.example/x?q=1', 'http://a.example/x?q=1', 'https://www.a.example/x?q=1', 'http://www.a.example/x?q=1']
+test.each(SPELLINGS)('a feed copy at %s stands for the page under http, https, with www. or without', async (link) => {
+  const s = await setup()
+  await s.ingest('blog', item(link, { to: `${PUB}/post/${s.root}` }))
+  for (const page of SPELLINGS) s.response(page)
+  s.response('https://a.example/x')
+  s.response('https://b.a.example/x?q=1')
+  expect((await s.get(s.root)).body.responses.replies.map((r) => r.page)).toEqual(['https://a.example/x', 'https://b.a.example/x?q=1'])
 })
 
 test('a post removed by its own site does not come back as a response; another site cannot remove it so', async () => {

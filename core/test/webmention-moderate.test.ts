@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { authorKey } from '../src/webmentions/rules.ts'
+import { authorKey, siteOf } from '../src/webmentions/rules.ts'
 import type { ReadResponse } from '../src/webmentions/store.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
 
@@ -28,7 +28,7 @@ async function setup() {
   // One response; the page is its own source. Returns its id.
   const response = (page: string, over: Partial<ReadResponse> & { postId?: string; at?: string } = {}): string => {
     const { postId = ann.post, at = T, ...read } = over
-    wm.apply({ postId, source: page, read: { kind: 'reply', page, site: new URL(page).hostname, authorName: 'Al', authorUrl: AL, content: '<p>one</p>', publishedAt: T, ...read }, now: at })
+    wm.apply({ postId, source: page, read: { kind: 'reply', page, site: siteOf(page), authorName: 'Al', authorUrl: AL, content: '<p>one</p>', publishedAt: T, ...read }, now: at })
     return raw.prepare(`SELECT id FROM webmentions WHERE post_id = ? AND page = ?`).pluck().get(postId, page) as string
   }
   const row = (id: string) => raw.prepare(`SELECT state, decided_by_admin AS byAdmin, changed_at AS changedAt FROM webmentions WHERE id = ?`).get(id) as { state: string; byAdmin: number; changedAt: string }
@@ -356,6 +356,26 @@ test('a site rule: allow shows what waits, a block hides, and a new rule replace
   expect((await s.settings(s.ann.cookie)).rules).toMatchObject([{ action: 'allow' }])
   expect(s.states(one)).toEqual(['hidden'])
   await s.addRule(s.admin, 'allow', 'a.example')
+  expect(s.states(bobs)).toEqual(['shown'])
+})
+
+test.each([['jane.example', 'www.jane.example'], ['www.jane.example', 'jane.example']])('%s and %s are one site: approved on one, shown from the other; blocked on one, blocked on both', async (one, other) => {
+  const s = await setup()
+  await s.act(s.ann.cookie, s.response(P(1, one)), 'approve')
+  const next = s.response(P(2, other))
+  expect(s.states(next)).toEqual(['shown'])
+  await s.act(s.ann.cookie, next, 'block-site')
+  expect(s.states(next)).toEqual(['hidden'])
+  expect(s.raw.prepare(`SELECT state, count(*) AS n FROM webmentions GROUP BY state`).all()).toEqual([{ state: 'hidden', n: 2 }])
+  expect((await s.settings(s.ann.cookie)).rules).toMatchObject([{ action: 'block', site: 'jane.example' }])
+  s.response(P(3, one)); s.response(P(4, other))
+  expect(s.raw.prepare(`SELECT count(*) FROM webmentions`).pluck().get()).toBe(2)
+  expect([one, other].map((h) => s.wm.blocksTarget(s.ann.id, P(5, h)))).toEqual([true, true])
+
+  // Typed, for another member.
+  const bobs = s.response(P(1, other), { postId: s.bob.post })
+  await s.addRule(s.bob.cookie, 'allow', one)
+  expect((await s.settings(s.bob.cookie)).rules).toMatchObject([{ action: 'allow', site: 'jane.example' }])
   expect(s.states(bobs)).toEqual(['shown'])
 })
 

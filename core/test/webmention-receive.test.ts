@@ -107,6 +107,16 @@ test.each([
   expect((await s.send(JANE)).status).toBe(400)
 })
 
+test.each([[PUB, 'https://www.rsc.test'], ['https://www.rsc.test', PUB]])('at %s, a page on %s is on this site', async (publicUrl, other) => {
+  const s = await setup({ publicUrl })
+  const res = await s.send(`${other}/u/ann`, `${publicUrl}/post/${s.post}`)
+  expect([res.status, await res.json()]).toEqual([400, { error: 'source is on this site' }])
+  s.pages.set(STRANGER, s.reply(`${other}/u/ann`))
+  s.queue(STRANGER)
+  await s.worker({ publicUrl }).runDue()
+  expect(s.rows()).toEqual([])
+})
+
 test('a deleted post takes no webmentions', async () => {
   const s = await setup()
   s.store.deleteLocalPost({ postId: s.post, actor: { kind: 'author' }, now: T })
@@ -220,7 +230,7 @@ test('a reply is read and stored under the site of the final address', async () 
   expect(s.jobs()).toEqual([])
 })
 
-test.each([['a blocked site', 'https://bad.test/a'], ['this site', `${PUB}/u/ann`], ['an address too long', `https://jane.example/${'a'.repeat(2048)}`], ['an IPv4 address', 'http://192.0.2.7/a'], ['an IPv6 address', 'http://[2001:db8::7]/a']])(
+test.each([['a blocked site', 'https://bad.test/a'], ['its www. name', 'https://www.bad.test/a'], ['this site', `${PUB}/u/ann`], ['an address too long', `https://jane.example/${'a'.repeat(2048)}`], ['an IPv4 address', 'http://192.0.2.7/a'], ['an IPv6 address', 'http://[2001:db8::7]/a']])(
   'a redirect to %s is dropped', async (_n, final) => {
     const s = await setup()
     s.rule('bad.test', s.user.id)

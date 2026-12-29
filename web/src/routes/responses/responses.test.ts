@@ -255,6 +255,7 @@ test('a typed site is allowed or blocked; Enter alone does neither, and a refusa
 		expect(sent()).toEqual([['POST', '/me/webmentions/rules', { action: verb, site: 'z.example' }]])
 	}
 	expect(await actions.addRule(post({ site: 'https://Z.example/x', verb: 'allow' }).event)).toMatchObject({ done: 'Allowed z.example.' })
+	expect(await actions.addRule(post({ site: 'www.z.example', verb: 'allow' }).event)).toMatchObject({ done: 'Allowed z.example.' }) // as core stores it
 	const enter = post({ verb: '', site: 'z.example' })
 	expect(await actions.addRule(enter.event)).toMatchObject({ status: 400, data: { at: 'rules', site: 'z.example' } })
 	expect(enter.sent()).toEqual([])

@@ -80,10 +80,11 @@ const DONE: Record<string, (r: SeenResponse) => string> = {
 }
 const blocked = (site: string) => `Blocked ${site}. Responses from it are hidden.`
 
-// The host core takes from what was typed: "https://example.com/x" is about all of example.com.
+// The host core takes from what was typed: "https://www.example.com/x" is about all of
+// example.com (siteOf in core/src/webmentions/rules.ts).
 function hostOf(typed: string): string {
 	const address = typed.includes('://') ? typed : `https://${typed}`
-	return URL.canParse(address) ? new URL(address).hostname : typed
+	return URL.canParse(address) ? new URL(address).hostname.replace(/^www\.(?=.*\.)/, '') : typed
 }
 
 // One call to core, and what the page says after it.

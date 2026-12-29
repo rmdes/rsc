@@ -121,7 +121,7 @@ test('an edit that changes nothing tells nobody again, also as the form shows it
 
 test('a post tells what it links: not this site, code or pictures, each page once', async () => {
   const s = await setup()
-  const id = s.post(`[one](${A}) ${B} [again](${A}#x) ${PUB}/post/x https://rsc.test./u/ann ![p](https://img.example/i.png) \`https://c1.example/\`\n\n\`\`\`\nhttps://c2.example/\n\`\`\`\n`)
+  const id = s.post(`[one](${A}) ${B} [again](${A}#x) ${PUB}/post/x https://rsc.test./u/ann https://www.rsc.test/x ![p](https://img.example/i.png) \`https://c1.example/\`\n\n\`\`\`\nhttps://c2.example/\n\`\`\`\n`)
   expect(await s.after(30 * SEC - 1)).toEqual([])
   expect(await s.after(1)).toEqual([A, B])
   expect(s.jobs('expand')).toEqual([])

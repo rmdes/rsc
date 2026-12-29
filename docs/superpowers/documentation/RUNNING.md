@@ -374,6 +374,7 @@ page of the post it answers.
 - A site is counted by the last two labels of its name, so everybody under a shared ending such
   as `github.io` shares one allowance of 10 waiting responses. Decide about those that wait, and
   others can come in.
+- `www.example.com` and `example.com` are one site, in rules and in limits.
 - One owner, a member or the admin, can have 1,000 rules. A member can make 300 decisions an hour.
 - A blocked site is told "accepted" like any other, and so is everybody who writes to a member
   who takes no responses. But the owner of a blocked site can work it out from its own log: RSC

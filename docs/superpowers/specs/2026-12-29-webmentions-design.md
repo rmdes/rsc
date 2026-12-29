@@ -14,7 +14,8 @@ Someone answered from RSC never learns of it. RSC's pages cannot be read by othe
 - **Sender:** an author on a site. A page can claim any author, so the name alone proves
   nothing.
 - **Page:** the address after redirects. A post has one response per page.
-- **Site:** the page's host, lower case, without a trailing dot.
+- **Site:** the page's host, lower case, without a trailing dot and without `www.`, if a name
+  with a dot remains. So a rule or block for one covers the other.
 
 ## 1. Page markup
 
@@ -177,7 +178,7 @@ as for members' replies: shown replies, oldest first, at most 200; and for the o
   "Jane (from shop.example)". Links to senders carry `nofollow noopener`.
 - **Seen by feed too:** a response is left out when its page is the permalink of a visible item
   below the post it is about or above it, or of any item that an admin hid or its own site
-  removed. Left out of the post
+  removed. `http` or `https` and `www.` make no difference here. Left out of the post
   page, the lists, the number waiting, the places for waiting ones and what an approval reaches.
   This is asked at each reading: either copy may come first, and when the feed's goes, the
   response is back. Otherwise a hidden post would come back as a

@@ -56,6 +56,14 @@ test('a host is read in lower case and without its trailing dot', () => {
   expect(decide({ site: siteOf('https://A.example./x'), authorUrl: '' }, 'accept', [blockSite])).toBe('drop')
 })
 
+test('www. is the same site, unless nothing with a dot remains', () => {
+  expect(siteOf('https://WWW.jane.example./x')).toBe('jane.example')
+  expect(siteOf('https://www.www.jane.example/')).toBe('www.jane.example') // one, as pageKey does
+  expect(siteOf('https://wwwjane.example/')).toBe('wwwjane.example')
+  expect(siteOf('https://www.example/')).toBe('www.example')
+  expect(siteOf('https://www/')).toBe('www')
+})
+
 test('an author under its usual spellings is one key', () => {
   expect(authorKey(null)).toBe('')
   expect(authorKey('')).toBe('')

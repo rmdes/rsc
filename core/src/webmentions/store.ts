@@ -40,10 +40,14 @@ const MAX_TOLD = 100
 const MAX_RULES = 1000
 
 // SQL about the response `w`: its page is the permalink of an item `li` of which `cond` holds.
-// Both write an address the same way (webUrl, normalizePermalink).
+// Both write an address the same way (webUrl, normalizePermalink), but one may say http or
+// www. and the other not: four keys to look up, each in the index.
+const REST = `substr(w.page, instr(w.page, '://') + 3)`
+const NAKED = `CASE WHEN ${REST} LIKE 'www.%' THEN substr(${REST}, 5) ELSE ${REST} END`
+const SPELLINGS = ['https://', 'http://', 'https://www.', 'http://www.'].map((start) => `'${start}' || ${NAKED}`).join(', ')
 const copyWhere = (cond: string): string =>
   `EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN logical_items_v2 li ON li.id = k.logical_item_id
-           WHERE k.kind = 'permalink' AND k.key = w.page AND (${cond}))`
+           WHERE k.kind = 'permalink' AND k.key IN (${SPELLINGS}) AND (${cond}))`
 // `id` hangs somewhere below `from`: as far as a thread goes (threading.ts, MAX_DEPTH).
 const under = (id: string, from: string): string =>
   `EXISTS (WITH RECURSIVE up(id) AS (

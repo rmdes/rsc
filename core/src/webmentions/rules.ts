@@ -47,8 +47,9 @@ export function clientKey(v: string): string {
 // "a.example." is "a.example": the dot must not get anyone past a block.
 const bare = (hostname: string): string => hostname.replace(/\.+$/, '')
 
+// www. is no other site, as in sameHost (domain/same-page.ts). "www.example" keeps its name.
 export function siteOf(address: string): string {
-  return URL.canParse(address) ? bare(new URL(address).hostname) : ''
+  return URL.canParse(address) ? bare(new URL(address).hostname).replace(/^www\.(?=.*\.)/, '') : ''
 }
 
 export function authorKey(url: string | null): string {
