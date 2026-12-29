@@ -414,8 +414,13 @@ export const AGGREGATE_PUBLISHER_IDENTITY_FIX: string[] = [
 // must import this one function. `tx` is a plain better-sqlite3 database
 // (ReadTx/WriteTx are aliases of it), so v2 callers can run the check inside
 // their own write transaction.
-export function assertHandleUnreserved(tx: ReadTx, handle: string): void {
-  if (tx.prepare(`SELECT 1 FROM handle_reservations_v2 WHERE handle = ?`).get(handle)) {
+//
+// retired_handles is the second reason to refuse: a website still links to that
+// handle with rel=me, so its next owner would inherit the verified mark. The account
+// that earned it (`forUserId`) may take it back.
+export function assertHandleUnreserved(tx: ReadTx, handle: string, forUserId?: string): void {
+  if (tx.prepare(`SELECT 1 FROM handle_reservations_v2 WHERE handle = ?`).get(handle)
+    || tx.prepare(`SELECT 1 FROM retired_handles WHERE handle = ? AND user_id IS NOT ?`).get(handle, forUserId ?? null)) {
     throw new HandleTakenError('handle already taken')
   }
 }

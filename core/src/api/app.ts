@@ -13,6 +13,7 @@ import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
+import { UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import type { Cursor, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
@@ -210,9 +211,6 @@ export async function readSite(getSetting: (k: string) => Promise<string | undef
   }
 }
 
-// Control, invisible and direction-changing characters. U+200C (Persian)
-// and U+200D (joined emoji) stay allowed.
-const UNSEEN = /[\x00-\x1F\x7F-\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
 const SITE_FIELDS = [['siteName', 'site_name', 40], ['siteDescription', 'site_description', 200], ['siteImageUrl', 'site_image_url', 2048]] as const
 
 // { ok: pairs } to persist, or { error } to 400. Absent leaves a setting alone; '' clears it.

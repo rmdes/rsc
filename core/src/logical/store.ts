@@ -426,7 +426,14 @@ export function createLogicalStore(db: DatabaseContext) {
     // it runs inside this write, so check and rename are one transaction.
     updateUserProfile(userId: string, patch: { handle?: string; displayName?: string }): User {
       return db.write((tx) => {
-        if (patch.handle !== undefined) assertHandleUnreserved(tx, patch.handle)
+        if (patch.handle !== undefined) {
+          assertHandleUnreserved(tx, patch.handle, userId)
+          // Websites link to the old address: a new handle starts with no marks.
+          tx.prepare(
+            `UPDATE profile_links SET verified_at = NULL, checked_at = NULL
+             WHERE user_id = ? AND (SELECT handle FROM users WHERE id = user_id) <> ?`,
+          ).run(userId, patch.handle)
+        }
         const sets: string[] = []
         const args: unknown[] = []
         if (patch.handle !== undefined) { sets.push('handle = ?'); args.push(patch.handle) }

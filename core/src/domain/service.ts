@@ -104,6 +104,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return entry
     },
     people: repo.people,
+    profiles: repo.profiles,
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
     // public post is always approved.

@@ -1,4 +1,5 @@
 import type { SqlitePeople } from '../storage/people-sqlite.ts'
+import type { SqliteProfiles } from '../storage/profiles-sqlite.ts'
 import type { ListedUser, User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, Page } from './types.ts'
 import type { LogicalStore } from '../logical/store.ts'
 import type { SourceRepository, Cursor } from './source-repository.ts'
@@ -8,6 +9,7 @@ export type AccountDeleter = Pick<LogicalStore, 'deleteLocalAccount'>
 
 export interface Repository {
   readonly people: SqlitePeople
+  readonly profiles: SqliteProfiles
   readonly sources: Pick<SourceRepository, 'accountFeeds' | 'removeSources'>
   createLocalUser(u: NewLocalUser): Promise<User>
   createRemoteUser(u: NewRemoteUser): Promise<User>

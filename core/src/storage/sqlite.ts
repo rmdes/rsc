@@ -12,6 +12,7 @@ import { findCurrentDeliveryVersion } from '../logical/acquisition.ts'
 import { deleteObservationVersions } from '../logical/tombstones.ts'
 import { SqliteSourceRepository } from './source-sqlite.ts'
 import { SqlitePeople } from './people-sqlite.ts'
+import { SqliteProfiles } from './profiles-sqlite.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 
@@ -47,6 +48,7 @@ export class SqliteRepository implements Repository {
   // The source-control plane, over the same connection.
   readonly sources: SqliteSourceRepository
   readonly people: SqlitePeople
+  readonly profiles: SqliteProfiles
 
   // Plain assignment instead of a parameter property: Node's native type
   // stripping (which replaced tsx) can't erase parameter properties.
@@ -55,6 +57,7 @@ export class SqliteRepository implements Repository {
     this.sqlite = sqlite
     this.sources = new SqliteSourceRepository(sqlite)
     this.people = new SqlitePeople(sqlite)
+    this.profiles = new SqliteProfiles(sqlite)
   }
 
   get raw(): Database.Database {
@@ -773,6 +776,33 @@ export const MIGRATIONS: string[][] = [
       created_at TEXT NOT NULL,
       PRIMARY KEY (kind, value)
     )`,
+  ],
+  // Migration 29 (2026-12-29, spec profiles): h-cards of local accounts.
+  // picture is last: SQLite reads through a blob to reach any column after it, and
+  // timelines read picture_version for every author.
+  [
+    `CREATE TABLE profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      bio TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL DEFAULT '',
+      pronouns TEXT NOT NULL DEFAULT '',
+      place TEXT NOT NULL DEFAULT '',
+      picture_version TEXT,
+      updated_at TEXT NOT NULL,
+      picture BLOB
+    )`,
+    `CREATE TABLE profile_links (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      url TEXT NOT NULL,
+      verified_at TEXT,
+      checked_at TEXT,
+      PRIMARY KEY (user_id, url)
+    )`,
+    `CREATE INDEX profile_links_checked_idx ON profile_links(checked_at)`,
+    // A handle whose owner had a verified link: that website still links to it, so the
+    // next owner would inherit the mark. No FK: it outlives the account.
+    `CREATE TABLE retired_handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL, retired_at TEXT NOT NULL)`,
   ],
 ]
 
