@@ -81,7 +81,7 @@ test('import: sends the address, stores nothing, and fills the form; what the pa
 	expect(calls(fetch)).toEqual([{ call: 'POST /me/profile/import', body: { url: 'ann.example' } }])
 	expect(out).toEqual({
 		draft: { from: 'ann.example', found: 'card', preview: 'data:image/jpeg;base64,AAAA' },
-		values: { displayName: 'Ann of the Web', bio: 'From my page', role: 'Baker', pronouns: 'she/her', place: 'Bruges', links: 'https://ann.example/\nhttps://c.example/', pictureUrl: 'https://ann.example/p.jpg', removePicture: false }
+		values: { displayName: 'Ann of the Web', bio: 'From my page', role: 'Baker', pronouns: 'she/her', place: 'Bruges', links: 'https://ann.example/\nhttps://b.example/ann\nhttps://c.example/', pictureUrl: 'https://ann.example/p.jpg', removePicture: false, website: '', tried: 'ann.example', importedPicture: 'https://ann.example/p.jpg' }
 	})
 })
 
@@ -96,19 +96,64 @@ test('import: a page with only links keeps the name, the texts and the picture c
 test('import: a failure keeps the address and everything typed; no address asks core nothing', async () => {
 	const error = 'No h-card found on that page. You can fill in the form.'
 	const fetch = core({ 'POST /me/profile/import': { status: 400, body: { error } } })
-	expect(await actions.import(event({ ...typed, website: 'ann.example' }, fetch) as never)).toMatchObject({ status: 400, data: { error, field: 'website', website: 'ann.example', values: { bio: typed.bio, links: typed.links } } })
+	expect(await actions.import(event({ ...typed, website: 'ann.example' }, fetch) as never)).toMatchObject({ status: 400, data: { error, field: 'website', values: { website: 'ann.example', tried: 'ann.example', bio: typed.bio, links: typed.links } } })
 	const none = core({})
 	expect(await actions.import(event(typed, none) as never)).toMatchObject({ status: 400, data: { field: 'website', values: { bio: typed.bio } } })
 	expect(none).not.toHaveBeenCalled()
 })
 
-test('Enter imports while a website is typed, and saves otherwise', async () => {
-	const imports = core({ 'POST /me/profile/import': { body: { draft, found: 'card' } } })
-	await actions.enter(event({ ...typed, website: 'ann.example' }, imports) as never)
-	expect(calls(imports)[0].call).toBe('POST /me/profile/import')
-	const saves = core(ok)
-	await expect(actions.enter(event(typed, saves) as never)).rejects.toMatchObject({ status: 303 })
-	expect(calls(saves)[0].call).toBe('PUT /me/profile')
+// What the page would send back: the fields of an answer, as its form carries them.
+const again = (out: unknown): Record<string, string> => {
+	const answer = out as { values?: object; data?: { values: object } }
+	const { removePicture, ...values } = (answer.values ?? answer.data!.values) as Record<string, string> & { removePicture: unknown }
+	return removePicture ? { ...values, removePicture: 'on' } : values
+}
+
+test('Enter without JavaScript: a newly typed website imports; after an import, failed or not, Enter saves', async () => {
+	for (const [answer, ending] of [
+		[{ status: 400, body: { error: 'no' } }, 'failed'],
+		[{ body: { draft, found: 'card' } }, 'worked']
+	] as const) {
+		const imports = core({ 'POST /me/profile/import': answer })
+		const out = await actions.enter(event({ ...typed, website: 'ann.example' }, imports) as never)
+		expect(calls(imports).map((c) => c.call), ending).toEqual(['POST /me/profile/import'])
+
+		const saves = core(ok)
+		await expect(actions.enter(event(again(out), saves) as never), ending).rejects.toMatchObject({ status: 303 })
+		expect(calls(saves)[0].call, ending).toBe('PUT /me/profile')
+
+		const next = core({ 'POST /me/profile/import': answer })
+		await actions.enter(event({ ...again(out), website: 'other.example' }, next) as never)
+		expect(calls(next)[0].body, ending).toEqual({ url: 'other.example' })
+	}
+})
+
+test('a refused save remembers the import before it, so the next Enter still saves', async () => {
+	const refuses = core({ 'PUT /me/profile': { status: 400, body: { error: 'bio too long', field: 'bio' } } })
+	const memory = { website: 'ann.example', tried: 'ann.example', importedPicture: 'https://ann.example/p.jpg' }
+	expect(await actions.enter(event({ ...typed, ...memory }, refuses) as never)).toMatchObject({ status: 400, data: { values: memory } })
+})
+
+test('import: links are added after the ones in the form, the same page only once', async () => {
+	const links = ['http://www.ann.example', 'https://new.example/', 'https://b.example/ann/', 'https://ann.example/?a=1']
+	const fetch = core({ 'POST /me/profile/import': { body: { draft: { ...draft, links }, found: 'card' } } })
+	expect(await actions.import(event({ ...typed, links: 'https://b.example/ann\r\nnot a link\r\nhttps://ann.example/', website: 'ann.example' }, fetch) as never)).toMatchObject({
+		values: { links: 'https://b.example/ann\nnot a link\nhttps://ann.example/\nhttps://new.example/\nhttps://ann.example/?a=1' }
+	})
+})
+
+test('import: a page without a picture keeps an address the person typed, not one from an earlier import', async () => {
+	const bare = { ...draft, pictureUrl: null, picturePreview: null }
+	for (const [importedPicture, pictureUrl] of [['', 'https://ann.example/p.jpg'], ['https://ann.example/p.jpg', '']]) {
+		const fetch = core({ 'POST /me/profile/import': { body: { draft: bare, found: 'card' } } })
+		expect(await actions.import(event({ ...typed, website: 'other.example', pictureUrl: 'https://ann.example/p.jpg', importedPicture }, fetch) as never)).toMatchObject({ values: { pictureUrl, importedPicture: '' } })
+	}
+})
+
+test('save: a field the form did not send is left out, for core to refuse, and the name is not touched', async () => {
+	const fetch = core(ok)
+	await expect(actions.saveProfile(event({ bio: 'b' }, fetch) as never)).rejects.toMatchObject({ status: 303 })
+	expect(calls(fetch)).toEqual([{ call: 'PUT /me/profile', body: { bio: 'b' } }])
 })
 
 test('username: a refusal keeps what was typed', async () => {

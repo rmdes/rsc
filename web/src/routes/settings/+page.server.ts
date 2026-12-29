@@ -2,6 +2,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit'
 import { getMe, getOwnProfile, importProfile, saveOwnProfile, updateProfile } from '#lib/api.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import type { ProfileInput } from '#lib/types.ts'
 
 type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>
 const fetcher = (e: Event) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
@@ -16,6 +17,10 @@ export interface ProfileValues {
 	links: string
 	pictureUrl: string
 	removePicture: boolean
+	website: string
+	// The last import, failed or not: its address, and the picture address it filled in.
+	tried: string
+	importedPicture: string
 }
 // What every action here answers, so that nothing typed is lost without JavaScript.
 interface Answer {
@@ -23,7 +28,6 @@ interface Answer {
 	field?: string
 	handle?: string
 	displayName?: string
-	website?: string
 	values?: ProfileValues
 	draft?: { from: string; found: 'card' | 'links'; preview: string | null }
 }
@@ -45,8 +49,29 @@ function typedProfile(form: FormData): ProfileValues {
 		place: text('place'),
 		links: text('links'),
 		pictureUrl: text('pictureUrl'),
-		removePicture: form.has('removePicture')
+		removePicture: form.has('removePicture'),
+		website: text('website').trim(),
+		tried: text('tried'),
+		importedPicture: text('importedPicture')
 	}
+}
+
+// One page under its usual spellings, as core compares them (core/src/domain/same-page.ts).
+function pageKey(link: string): string | null {
+	if (!URL.canParse(link)) return null
+	const u = new URL(link)
+	let end = u.pathname.length
+	while (u.pathname[end - 1] === '/') end--
+	return `${u.host.replace(/^www\./, '')}${u.pathname.slice(0, end)}${u.search}`
+}
+
+const linesOf = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
+
+// The person's lines in their order, then the imported links that are not there yet.
+function addLinks(typed: string, imported: string[]): string {
+	const lines = linesOf(typed)
+	const have = new Set(lines.map(pageKey))
+	return [...lines, ...imported.filter((l) => !have.has(pageKey(l)))].join('\n')
 }
 
 // Core's own sentence and field; without a status the request never got an answer.
@@ -57,11 +82,13 @@ function refusal(err: unknown): { status: number; error: string; field?: string 
 
 async function runImport(event: Event, form: FormData) {
 	const values = typedProfile(form)
-	const website = String(form.get('website') ?? '').trim()
+	const { website } = values
 	if (!website) return fail<Answer>(400, { error: 'Type the address of your website first.', field: 'website', values })
 	try {
 		const { draft, found } = await importProfile(fetcher(event), website)
-		// What the page does not say stays as typed: an import only adds.
+		// What the page does not say stays as typed, and its links are added to the list. Only a
+		// picture address from an earlier import goes: that page is not the one shown now.
+		const typedPicture = values.pictureUrl.trim() === values.importedPicture ? '' : values.pictureUrl
 		const answer: Answer = {
 			draft: { from: website.replace(/^https?:\/\//i, '').replace(/\/$/, ''), found, preview: draft.picturePreview },
 			values: {
@@ -70,26 +97,36 @@ async function runImport(event: Event, form: FormData) {
 				role: draft.role || values.role,
 				pronouns: draft.pronouns || values.pronouns,
 				place: draft.place || values.place,
-				links: draft.links.join('\n') || values.links,
-				pictureUrl: draft.pictureUrl ?? values.pictureUrl,
-				removePicture: draft.pictureUrl ? false : values.removePicture
+				links: addLinks(values.links, draft.links),
+				pictureUrl: draft.pictureUrl ?? typedPicture,
+				removePicture: draft.pictureUrl ? false : values.removePicture,
+				website: '',
+				tried: website,
+				importedPicture: draft.pictureUrl ?? ''
 			}
 		}
 		return answer
 	} catch (err) {
 		const { status, error } = refusal(err)
-		return fail<Answer>(status, { error, field: 'website', website, values })
+		return fail<Answer>(status, { error, field: 'website', values: { ...values, tried: website } })
 	}
 }
 
 async function runSave(event: Event, form: FormData) {
 	const f = fetcher(event)
 	const values = typedProfile(form)
-	const { bio, role, pronouns, place } = values
-	const links = values.links.split('\n').map((l) => l.trim()).filter(Boolean)
+	// A field the form did not send is left out, so that core refuses it instead of emptying it.
+	const sent = <T>(name: string, value: T) => (form.has(name) ? value : undefined)
 	const pictureUrl = values.removePicture ? null : values.pictureUrl.trim() || undefined // undefined is not sent
 	try {
-		await saveOwnProfile(f, { bio, role, pronouns, place, links, pictureUrl })
+		await saveOwnProfile(f, {
+			bio: sent('bio', values.bio),
+			role: sent('role', values.role),
+			pronouns: sent('pronouns', values.pronouns),
+			place: sent('place', values.place),
+			links: sent('links', linesOf(values.links)),
+			pictureUrl
+		} as ProfileInput)
 	} catch (err) {
 		const { status, ...why } = refusal(err)
 		return fail<Answer>(status, { ...why, values })
@@ -97,7 +134,7 @@ async function runSave(event: Event, form: FormData) {
 	// The name has a route and an hourly limit of its own, so only a change is sent.
 	const displayName = values.displayName.trim()
 	try {
-		if ((await getMe(f))?.user.displayName !== displayName) await updateProfile(f, { displayName })
+		if (form.has('displayName') && (await getMe(f))?.user.displayName !== displayName) await updateProfile(f, { displayName })
 	} catch (err) {
 		const { status, error } = refusal(err)
 		return fail<Answer>(status, { error: `Profile saved. Name not changed: ${error}`, field: 'displayName', values: { ...values, pictureUrl: '', removePicture: false } })
@@ -108,10 +145,12 @@ async function runSave(event: Event, form: FormData) {
 export const actions = {
 	import: async (event) => runImport(event, await event.request.formData()),
 	saveProfile: async (event) => runSave(event, await event.request.formData()),
-	// Enter in a text field: both buttons share one form, so that an import keeps what was typed.
+	// Enter without JavaScript, from whichever field: import a newly typed website, else save.
+	// An address already tried stays in its box after a failure and must not stop a save.
 	enter: async (event) => {
 		const form = await event.request.formData()
-		return String(form.get('website') ?? '').trim() ? runImport(event, form) : runSave(event, form)
+		const { website, tried } = typedProfile(form)
+		return website && website !== tried ? runImport(event, form) : runSave(event, form)
 	},
 	save: async (event) => {
 		const form = await event.request.formData()

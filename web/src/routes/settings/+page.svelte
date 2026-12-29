@@ -10,10 +10,18 @@
 	const values = $derived(
 		form?.values ??
 			(data.profile && me
-				? { ...data.profile, displayName: me.user.displayName, links: data.profile.links.map((l) => l.url).join('\n'), pictureUrl: '', removePicture: false }
+				? { ...data.profile, displayName: me.user.displayName, links: data.profile.links.map((l) => l.url).join('\n'), pictureUrl: '', removePicture: false, website: '', tried: '', importedPicture: '' }
 				: null)
 	)
 	const draft = $derived(form?.draft)
+
+	// Enter clicks the form's first button, which cannot tell the server where the cursor was.
+	function onEnter(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+		event.preventDefault()
+		const action = document.activeElement?.id === 'settings-website' ? 'import' : 'saveProfile'
+		const theForm = event.currentTarget.form
+		theForm?.requestSubmit(theForm.querySelector<HTMLButtonElement>(`button[formaction="?/${action}"]`))
+	}
 
 	// Host and path, the host in its ASCII form, so a look-alike shows.
 	function shown(link: string): string {
@@ -72,15 +80,16 @@
 	{:else}
 		{#if values}
 			<form method="POST" action="?/saveProfile" class="auth-form profile-form">
-				<!-- Browsers answer Enter with a form's first button. This one imports while a
-				     website is typed and saves otherwise. -->
-				<button class="visually-hidden" formaction="?/enter" tabindex="-1" aria-hidden="true">Continue</button>
+				<!-- Browsers answer Enter with a form's first button. -->
+				<button class="visually-hidden" formaction="?/enter" tabindex="-1" aria-hidden="true" onclick={onEnter}>Continue</button>
+				<input type="hidden" name="tried" value={values.tried} />
+				<input type="hidden" name="importedPicture" value={values.importedPicture} />
 
 				<div class="import">
 					<div class="field">
 						<label for="settings-website">Import from my website</label>
 						<div class="row">
-							<input id="settings-website" name="website" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="example.com" value={form?.website ?? ''} aria-invalid={invalid('website')} aria-describedby={described('website', true)} />
+							<input id="settings-website" name="website" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="example.com" value={values.website} aria-invalid={invalid('website')} aria-describedby={described('website', true)} />
 							<button formaction="?/import" formnovalidate>Import</button>
 						</div>
 						<p class="field-hint" id="settings-website-hint">
@@ -112,12 +121,18 @@
 							<label for="settings-pictureUrl">Picture address</label>
 							<input id="settings-pictureUrl" name="pictureUrl" inputmode="url" autocapitalize="none" spellcheck="false" value={values.pictureUrl} aria-invalid={invalid('pictureUrl')} aria-describedby={described('pictureUrl', true)} />
 							<p class="field-hint" id="settings-pictureUrl-hint">
-								An https address. RSC keeps a small copy when you save. Leave empty to keep the picture you have.
+								{#if draft?.preview}
+									The picture shown is the one at this address. If you change the address, Save takes that one.
+								{:else if values.pictureUrl.trim() && !values.removePicture}
+									Not shown yet: when you save, the picture at this address replaces the one shown here.
+								{:else}
+									An https address. When you save, it replaces the picture shown here. Leave empty to keep that one.
+								{/if}
 							</p>
 							{@render problem('pictureUrl')}
 						</div>
 					</div>
-					{#if data.picture}
+					{#if data.picture || values.removePicture}
 						<label class="check" for="settings-removePicture">
 							<input type="checkbox" id="settings-removePicture" name="removePicture" checked={values.removePicture} />
 							Remove picture
@@ -155,7 +170,7 @@
 						<code>{`<a rel="me" href="${data.origin}/u/${me.user.handle}">@${me.user.handle}</a>`}</code>
 					</p>
 				{/if}
-				<button class="save">Save profile</button>
+				<button class="save" formaction="?/saveProfile">Save profile</button>
 			</form>
 		{:else}
 			<p class="error">Your profile could not be loaded. Reload this page in a moment.</p>

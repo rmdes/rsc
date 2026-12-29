@@ -7,7 +7,7 @@ const profile = { bio: 'Line one\nLine two', role: 'Baker', pronouns: 'she/her',
 const data = { me: { user, isAnonymous: false }, profile, picture: 'data:image/jpeg;base64,SAVED', origin: 'https://rsc.test', saved: false }
 const html = (over: object = {}, form: unknown = null) => render(Page, { props: { data: { ...data, ...over }, form } } as never).body
 const tag = (body: string, id: string) => body.match(new RegExp(`<(?:input|textarea)[^>]*id="settings-${id}"[^>]*>`))?.[0] ?? ''
-const values = { displayName: 'T name', bio: 'T bio', role: 'T role', pronouns: 'T pro', place: 'T place', links: 'https://t.example/', pictureUrl: 'https://t.example/p.jpg', removePicture: true }
+const values = { displayName: 'T name', bio: 'T bio', role: 'T role', pronouns: 'T pro', place: 'T place', links: 'https://t.example/', pictureUrl: 'https://t.example/p.jpg', removePicture: true, website: '', tried: '', importedPicture: '' }
 
 test('the saved profile fills the form, and every field has its label', () => {
 	const body = html()
@@ -42,6 +42,26 @@ test('without a picture: the letter, and nothing to remove', () => {
 
 test('Enter goes to the first button, which decides between import and save', () => {
 	expect(html().match(/<button[^>]*>/)![0]).toContain('formaction="?/enter"')
+})
+
+test('the form carries the last import, for Enter and for the next import', () => {
+	const body = html({}, { error: 'no', field: 'website', values: { ...values, website: 'ann.example', tried: 'ann.example', importedPicture: 'https://t.example/p.jpg' } })
+	expect(tag(body, 'website')).toContain('value="ann.example"')
+	expect(body).toMatch(/<input type="hidden" name="tried" value="ann.example"/)
+	expect(body).toMatch(/<input type="hidden" name="importedPicture" value="https:\/\/t.example\/p.jpg"/)
+})
+
+test('a ticked "Remove picture" stays when the picture could not be loaded', () => {
+	expect(tag(html({ profile: null, picture: null }, { error: 'x', values }), 'removePicture')).toContain('checked')
+})
+
+test('an address without a preview says that it replaces the picture shown', () => {
+	const note = 'Not shown yet'
+	const typed = { ...values, removePicture: false }
+	expect(html({}, { error: 'x', values: typed })).toContain(note)
+	expect(html({}, { values: typed, draft: { from: 'a', found: 'card', preview: null } })).toContain(note)
+	expect(html({}, { values: typed, draft: { from: 'a', found: 'card', preview: 'data:image/jpeg;base64,D' } })).not.toContain(note)
+	expect(html()).not.toContain(note)
 })
 
 test('a draft fills the form, shows its picture, and says nothing is saved', () => {
