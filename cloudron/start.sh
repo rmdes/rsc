@@ -65,7 +65,10 @@ nginx -c /run/rsc-nginx.conf &
 # core (migrations run automatically at boot) — write diagnostics under /tmp.
 echo "==> Starting core on :8787"
 cd /tmp
-gosu cloudron:cloudron env NODE_OPTIONS="" node /app/code/core/src/server.ts &
+# Node looks up names on half of its threads: two at a time by default. Strangers choose names
+# too (webmentions, four at once), and two slow ones would make every feed's name wait.
+# Not more than needed: each thread can hash a password, which takes 32 MB.
+gosu cloudron:cloudron env NODE_OPTIONS="" UV_THREADPOOL_SIZE=12 node /app/code/core/src/server.ts &
 CORE_PID=$!
 
 # web immediately — it degrades gracefully if core is briefly unready.

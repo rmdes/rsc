@@ -1,6 +1,8 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# Room to look up names while slow ones are waited for: see cloudron/start.sh.
+ENV UV_THREADPOOL_SIZE=12
 # Whole repo (workspaces hoist to root node_modules); .dockerignore prunes it.
 COPY . .
 # npm@12: npm 11 ci forces a gyp compile on better-sqlite3 v13 (ignores gypfile:false)
