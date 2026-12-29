@@ -226,6 +226,20 @@ make check         # typecheck core + svelte-check web
 The rest of this document is **shared reference** — it applies however you
 launched the instance.
 
+## Link previews
+
+A shared link shows a card core draws for the post: author, text, site name and the
+post's own photo if it has one. Admin → Settings → "Site and link previews" sets the site
+name, its description and the image for pages without a card (`https`, best at 1200 × 630).
+Posts in alphabets the bundled fonts lack use that image too.
+
+- Core downloads the photo from the author's server when a card is first asked for; if it
+  cannot, the card is drawn without it and tried again after 10 minutes.
+- Cards live in memory only; a restart draws them again.
+- Apps keep the previews they fetched. An edited post gets a new picture address, but an
+  app may show the old one until it looks again.
+- To change the default image, edit and run `core/scripts/site-card.ts`.
+
 ## Identity & sessions
 
 RSC uses [better-auth](https://www.better-auth.com/), mounted in core

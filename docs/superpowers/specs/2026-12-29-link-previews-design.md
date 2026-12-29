@@ -108,6 +108,8 @@ sanitized HTML. `https` only.
   skipped. Known ceiling: file size only approximates picture size.
 - Takumi leaves out a picture it cannot read without reporting an error, so a 4×4 test
   drawing decides first whether the photo is usable.
+- One photo is opened at a time: a 96 KB progressive JPEG inside the pixel limit takes
+  hundreds of MB to decode, and four at once came close to the app's 1 GB.
 - Over 16 megapixels is refused before decoding: a 200 KB file can unpack to 8,000×8,000,
   and four at once took more memory than the app has.
 - Any failure draws the card without the photo, kept for 10 minutes so it is tried again.
@@ -132,7 +134,8 @@ library to make a picture, and the usual one, resvg-js, last released in March 2
 Takumi's risk is its age: two major versions in 2026. So:
 
 - only `core/src/cards/draw.ts` imports it; replacing it means rewriting that file;
-- the version is pinned exactly, to a release at least two weeks old;
+- the version is pinned exactly, to a release at least two weeks old (2.23.2; the table
+  above measured 2.24.2);
 - it never touches the network: images are passed as bytes, and emoji come from our font.
   By default it downloads emoji pictures.
 
