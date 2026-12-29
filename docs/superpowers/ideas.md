@@ -70,6 +70,9 @@ alongside it (section below). Remaining follow-ups + adjacent deferrals:
 
 ## IndieWeb layer — milestone-suite (decomposition, 2026-07-19)
 
+**Superseded 2026-12-29** by `specs/2026-12-29-indieweb-overall-design.md` (order and
+scope) and `specs/2026-12-29-webmentions-design.md`. Kept as history.
+
 RSC today **consumes** microformats (feed discovery ingests h-feed/h-entry/
 h-card; reply-context h-cite shipped) but **emits zero mf2** (`grep h-entry|h-feed|
 h-card|rel=me web/src` = empty) and speaks none of the IndieWeb protocols. "The
@@ -640,9 +643,9 @@ protocol, and RSC already *is* the server).
 
 **Mechanism.** Add `GET /microsub` speaking the Microsub *read* surface:
 `?action=channels` returns the lenses as channels (`global`→firehose,
-`following:<h>` / `author:<h>`→the two lens filters); `?action=timeline&channel=…&before=…`
+`following:<h>` / `author:<h>`→the two lens filters); `?action=timeline&channel=…&after=…`
 hands that channel's `getTimeline(limit, cursor, filter)` through one `postToJf2()`
-mapper → `{ items:[…jf2], paging:{ before: nextCursor } }`. RSC already
+mapper → `{ items:[…jf2], paging:{ after: nextCursor } }`. RSC already
 fetches, parses (incl. mf2), dedups, threads, and stores a normalized river — the
 "Aperture half" — so this exposes the *reading half* and thin clients (Monocle,
 Together, Indigenous) render your RSC timeline with none of its UI.
@@ -657,7 +660,7 @@ channels + JF2 + paging, a *read protocol* existing reader clients speak.
 **Grounding.** `service.ts:59` `getTimeline(limit, before?, filter?)` + `:103`
 `getRecentLocalPosts` — cursor-paginated channel backends already exist ·
 `app.ts:359` `/timeline` already resolves `followed_by`/`author` + emits keyset
-`nextCursor` (= Microsub `paging.before`) · dual html+markdown → JF2
+`nextCursor` (= Microsub `paging.after`; `before` asks for newer items) · dual html+markdown → JF2
 `content:{ html, text }`; `inReplyTo`→`in-reply-to`; `author`→JF2 card ·
 `@paulrobertlloyd/mf2tojf2` already a dep (no new dep). Protocol: Microsub
 `channels`/`timeline` + JF2 (Aaron Parecki / W3C Microsub CG).
