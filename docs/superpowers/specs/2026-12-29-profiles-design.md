@@ -79,7 +79,9 @@ hour. Import fills that form as well; each form has its own Save.
 - Which h-card: the representative one (its `uid` and `url` are the page; else its `url` is
   one of the page's `rel=me`; else the only one whose `url` is the page), else the only
   h-card on the page. Cards are looked for at every level: in `items`, `children` and
-  properties such as an entry's `author`. None: "No h-card found on that page. You can fill in the form."
+  properties such as an entry's `author`. None: the page's `rel=me` links still
+  fill in the links ("No h-card on that page, but these links"); without those either, "No
+  h-card found on that page. You can fill in the form."
 - Taken: `name`, `photo`, `note`, `pronoun(s)`, `job-title` or `role`, `locality` and
   `country-name` (on the card or inside its `adr`), `url`, and the page's `rel=me` links. White space is collapsed and each
   value cut to its limit. `photo` may be a string or `{ value, alt }`.
@@ -177,9 +179,11 @@ whether they are worth following.
 
 ## Tests
 
-- Import, from saved copies of real pages: rmendes.net, aaronparecki.com (address, birthday
-  and phone left out), tantek.com (several cards), john.philpin.com and manton.org (none),
-  and hostile ones: private address, scripts in every field.
+- Import, from invented pages built like real ones (the repository is public, and real
+  pages hold addresses and birthdays): a full card, private fields left out, several cards,
+  a card inside an entry, `rel=me` only, nothing, and hostile text in every field. The real
+  rmendes.net, aaronparecki.com, tantek.com, john.philpin.com and manton.org are read by
+  hand before release.
 - Page reading: the two shapes above at 2 MB end at the limit while core still answers other
   requests; the next page is read normally.
 - Verified: link back, none, other handle, each kind of redirect, own instance, unreachable
