@@ -201,8 +201,8 @@ test.each([
   const s = await setup()
   const id = s.post(A)
   await s.after(30 * SEC)
-  s.clock.at = Date.now()
   await happen(s, id)
+  s.clock.at = Date.now() // the request stamps the job by the real clock, and may take a while
   expect(s.raw.prepare(`SELECT 1 FROM posts WHERE id = ?`).get(id)).toBeUndefined()
   expect(await s.after(31 * SEC)).toEqual([A])
 })
