@@ -280,6 +280,44 @@ can read.
 - Admin → Users → a person → *Remove profile* empties the profile. The account, its name
   and its posts stay, and the person can fill it in again.
 
+## Mentions and "For you"
+
+Typing `@` in a post opens a list of people. A name that is known when the post is saved
+becomes a link to that person's profile; any other `@word` stays text. The person mentioned
+finds the post under **for you** in the menu, with direct replies to their own posts and the
+number of new ones.
+
+**For members**
+
+- You can mention members of your own site and of sites that are **connected both ways**:
+  each has added the other under Admin → Instances. Feeds cannot be mentioned.
+- A mention always shows as `@name`. The card on the name says which site someone is on.
+- At most 10 different people in one post. `\@name` stays text. Guests can only mention
+  people on this site.
+- Opening *for you* sets the number to zero. Pointing at it does not.
+
+**For operators**
+
+- There is nothing to configure, but `RSC_PUBLIC_URL` must be set.
+- **The list of members is public** at `/api/v1/people`: handle, name, picture, short bio,
+  first link and place of every registered, approved member, also of those who never posted.
+  Connected sites need it. Guests, people waiting for approval and e-mail addresses are never
+  on it. Somebody deleted or banned can still appear there for up to 6 minutes.
+- Each connected site is asked about once an hour whether it lists this one, and who its
+  people are; also when you connect it. Somebody banned there disappears from the list here
+  within about an hour. If a site cannot be reached, its last list is used for 24 hours.
+- After *Allow*, *Unblock* or *Resume* it can take up to an hour until its people can be
+  mentioned again. After disconnecting and connecting a site again, old mentions from it can
+  count as new once.
+- Replies from anywhere they show in a conversation appear under *for you*; mentions only from
+  this site and from sites connected both ways.
+
+**Whose word counts.** Only the site a post comes from can remove it here or mention people
+with it. Another site's feed can confirm the author of a post only if the post's own site
+names that feed. If an address on a site forwards to another site, it does not count as that
+site. An author whose feed is on a different host than their posts, such as a feed service,
+is therefore shown without being verified when their posts arrive through somebody else.
+
 ## Identity & sessions
 
 RSC uses [better-auth](https://www.better-auth.com/), mounted in core
@@ -475,6 +513,10 @@ database it cannot handle, with a clear error instead of silent 500s:
   checkout; update your checkout (or delete the dev DB).
 
 From now on, schema upgrades apply automatically at startup.
+
+**Going back to the image before mentions** (database version 29). Do the same as below with
+`user_version = 29`. Mentions and what was seen are kept; mentions made meanwhile are links
+in the posts, but do not appear under *for you* later.
 
 **Going back to the image before profiles** (database version 28). The older image does
 not start on a version 29 database. Profiles only added tables, so set the number back

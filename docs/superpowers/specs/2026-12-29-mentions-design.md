@@ -1,6 +1,6 @@
 # Mentions and "For you" — design
 
-**Status:** rev 2, approved · **Date:** 2026-12-29
+**Status:** rev 2, built · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/3xMEvHNEKt2tLZS7bfvqSY
 
 Steps 2 and 3 of "people on RSC", built and deployed together: a mention nobody is told

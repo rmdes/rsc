@@ -1425,7 +1425,9 @@ just not free.
 
 ## `@mentions` — the linkifier is ~25 lines of remark; the namespace is the hard part
 
-**Status:** candidate (2026-07-25). Listed on the maintainer's roadmap since the
+**Status:** ✅ built 2026-12-29, with "For you" (spec
+`2026-12-29-mentions-design.md`), for people here and on sites connected both ways. What
+follows is the thinking from before. Listed on the maintainer's roadmap since the
 [[Follow the source]] entry ("proper follow/unfollow + @mentions") but never
 written up. **Zero mention code exists:** `grep -niE "mention"` over `core/src` +
 `web/src`, excluding `webmention`, returns nothing.
@@ -2591,3 +2593,20 @@ rule says to do it only when a concrete need appears, for example a group
 gaining its own lifecycle or tests wanting one group without the rest.
 
 **Status:** deferred, not specced.
+
+---
+
+## Whose text is shown when several feeds carry one post
+
+**Status:** open, found 2026-12-29 while building mentions; needs a decision by the operator.
+**Mechanism.** A post is found again by its address. If a member follows an ordinary feed that
+carries a post of a connected site, that feed's copy outranks the connected site's feed of
+everybody (`bound_single_publisher` before `aggregate_assertion`), so its text and author are
+shown under the original address. Removing, mentioning and confirming an author are already
+limited to the post's own site; the text shown is not.
+**Why it is not simply forbidden.** Podcasts, Hacker News feeds and feed services legitimately
+carry posts whose address is on another host: about 60 % of the remote posts on one live site.
+**Idea.** Prefer a copy from the post's own host over any other, and only then the ranks of
+today. Nothing is lost for posts whose own site is not read here.
+**Tradeoff.** For a post read from both, the site's own feed of everybody wins over a fuller
+copy elsewhere.
