@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { plaintext } from '@rsc/render/src/plaintext.ts'
+import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 
 test('strips tags, keeps text', () => {
 	expect(plaintext('<div><a href="https://x.com"><img src="y.jpg" alt="z" /></a></div>Hello <b>world</b>')).toBe(
@@ -30,4 +30,9 @@ test('an inline tag adds no space, a block tag does', () => {
 	expect(plaintext('<a href="x">world</a>, hi')).toBe('world, hi')
 	expect(plaintext('<p><span class="k">const</span><STRONG>ant</STRONG><br />next</p><p>two</p>')).toBe('constant next two')
 	expect(plaintext('<p>one</p><p>two</p>')).toBe('one two')
+})
+
+test('decodeEntities decodes once and leaves tags and spacing alone', () => {
+	expect(decodeEntities('Fatiguées d&#x27;être &amp; Lil&#8217; <T>  x')).toBe("Fatiguées d'être & Lil’ <T>  x")
+	expect(decodeEntities('AT&T, R&D; &unknown; &amp;lt;')).toBe('AT&T, R&D; &unknown; &lt;')
 })

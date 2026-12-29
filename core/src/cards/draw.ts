@@ -35,6 +35,21 @@ function onePhoto<T>(work: () => Promise<T>): Promise<T> {
   return mine
 }
 
+const isPng = (head: string): boolean => head.startsWith('\x89PNG\r\n\x1a\n')
+const isGif = (head: string): boolean => head.startsWith('GIF8')
+const headOf = (b: Buffer): string => b.toString('latin1', 0, 12)
+
+// Comics, charts and screenshots come as PNG or GIF and lose their point when cropped:
+// shown whole, on white. Photos (JPEG, WebP) fill their side of the card.
+// ponytail: told by file type; a WebP screenshot is still cropped.
+const picture = (photo: Buffer) => {
+  const whole = isPng(headOf(photo)) || isGif(headOf(photo))
+  return image({
+    src: PHOTO, width: whole ? 560 : 430, height: 630,
+    style: { flexShrink: 0, ...(whole ? { objectFit: 'contain', padding: 36, backgroundColor: '#ffffff' } : { objectFit: 'cover' }) },
+  })
+}
+
 export interface CardContent { name: string; body: string; site: string }
 
 // Photo bytes must have passed isReadable.
@@ -70,7 +85,7 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
           text(site, { ...bold, fontSize: 40, marginTop: 12, lineClamp: 1, wordBreak: 'break-all' }),
         ],
       }),
-      ...(photo ? [image({ src: PHOTO, width: 430, height: 630, style: { objectFit: 'cover', flexShrink: 0 } })] : []),
+      ...(photo ? [picture(photo)] : []),
     ],
   })
   const draw = () => render(node, {
@@ -83,8 +98,8 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
 // Only these formats, told by their first bytes before Takumi sees them. An SVG reports
 // its outer size while it can hold a far larger picture inside.
 const isRaster = (b: Buffer): boolean => {
-  const head = b.toString('latin1', 0, 12)
-  return head.startsWith('\xff\xd8\xff') || head.startsWith('\x89PNG\r\n\x1a\n') || head.startsWith('GIF8') || (head.startsWith('RIFF') && head.endsWith('WEBP'))
+  const head = headOf(b)
+  return head.startsWith('\xff\xd8\xff') || isPng(head) || isGif(head) || (head.startsWith('RIFF') && head.endsWith('WEBP'))
 }
 
 // Takumi leaves out a picture it cannot decode and only logs it, which would leave a

@@ -1,6 +1,6 @@
 # Link previews and page titles — design
 
-**Status:** implemented on `worktree-link-previews` · **Date:** 2026-12-29
+**Status:** implemented · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/VFfx3DhMtSUCbAE4XUrrFM (style "Post with a signal")
 
 ## Problem
@@ -71,7 +71,8 @@ Those pages use the site image, and their card route answers 404.
 
 JPEG, 1200×630. Orange square with the author's initial, author name (one line), a
 thread line leading to the text (up to 5 lines, ending in "…"), the signal waves, a rule
-and the site name. With a photo: it fills the right 430 px and the waves are left out. A
+and the site name. With a photo: it fills the right 430 px and the waves are left out.
+A PNG or GIF (comics, charts, screenshots) is shown whole instead, on white, in 560 px. A
 name card shows the display name and @handle.
 
 **Routes in core**, each with a `web` route of the same path that passes it on without

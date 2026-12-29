@@ -1,6 +1,8 @@
 import { test, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
+import { render } from 'takumi-js'
+import { image } from 'takumi-js/helpers'
 import { drawCard, isReadable } from '../src/cards/draw.ts'
 
 const photo = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
@@ -36,6 +38,21 @@ test.each([
 test('the picture itself is drawn on the card', async () => {
   const content = { name: 'Ann', body: 'Hello', site: 'RSC' }
   expect((await drawCard(content, flatPng(500, 700, 40))).equals(await drawCard(content, flatPng(500, 700, 200)))).toBe(false)
+})
+
+// The colour of one pixel of a finished card.
+async function pixel(jpeg: Buffer, x: number, y: number): Promise<number[]> {
+  const raw = await render(image({ src: 'card', width: 1200, height: 630 }), { width: 1200, height: 630, format: 'raw', emoji: false, images: [{ src: 'card', data: jpeg }] })
+  return [...raw.subarray((y * 1200 + x) * 4, (y * 1200 + x) * 4 + 3)]
+}
+
+test('a PNG is shown whole on white, a photo fills its side', async () => {
+  const content = { name: 'Ann', body: 'Hello', site: 'RSC' }
+  const comic = await drawCard(content, flatPng(800, 400, 0)) // wide and black
+  for (const [x, y] of [[1190, 10], [1190, 620], [660, 315], [1190, 315]]) expect(Math.min(...await pixel(comic, x, y)), `${x},${y}`).toBeGreaterThan(245)
+  for (const [x, y] of [[690, 315], [1150, 315]]) expect(Math.max(...await pixel(comic, x, y)), `${x},${y}`).toBeLessThan(12)
+  const filled = await drawCard(content, photo)
+  for (const [x, y] of [[1190, 10], [1190, 620]]) expect(Math.min(...await pixel(filled, x, y)), `${x},${y}`).toBeLessThan(235)
 })
 
 test('isReadable tells a picture from anything else', async () => {

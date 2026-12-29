@@ -8,6 +8,7 @@ import type {
 import { snapshotJournalCursor } from './journal.ts'
 import { encodeCursor } from '../domain/cursor.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
+import { decodeEntities } from '@rsc/render/src/plaintext.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -747,7 +748,9 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     parentLogicalItemId: state === 'resolved' ? item.parent_logical_item_id : null,
     threadRootId: state === 'resolved' && item.parent_logical_item_id ? remoteThreadRoot(tx, item.parent_logical_item_id) : null,
     selectedAuthor: remoteAuthor(tx, item, display),
-    title: mat.material.title,
+    // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage:
+    // the stored text is what an edit is told by.
+    title: mat.material.title && decodeEntities(mat.material.title),
     content: mat.material.content,
     // convert.ts:553-559 already stores this for every v1-converted item, and
     // acquisition captures it for post-cutover ones. Textcasting's point: the

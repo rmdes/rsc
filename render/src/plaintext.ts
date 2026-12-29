@@ -23,12 +23,16 @@ const codePoint = (n: number): string => (n <= 0x10ffff ? String.fromCodePoint(n
 // These sit inside a word or against punctuation; every other tag separates words.
 const INLINE = /^<\/?(?:a|b|i|em|strong|code|span|del)[\s/>]/i
 
-export function plaintext(html: string): string {
-	return html
-		.replace(/<[^<>]*>/g, (tag) => (INLINE.test(tag) ? '' : ' ')) // stops at the next '<': no rescans of an unclosed one
+// Character codes to characters, nothing else: for text that is not HTML, such as titles.
+export function decodeEntities(text: string): string {
+	return text
 		.replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => codePoint(parseInt(hex, 16)))
 		.replace(/&#(\d+);/g, (_, dec) => codePoint(Number(dec)))
 		.replace(/&([a-z]+);/g, (m, name: string) => NAMED[name] ?? m)
+}
+
+export function plaintext(html: string): string {
+	return decodeEntities(html.replace(/<[^<>]*>/g, (tag) => (INLINE.test(tag) ? '' : ' '))) // stops at the next '<': no rescans of an unclosed one
 		.replace(/\s+/g, ' ')
 		.trim()
 }

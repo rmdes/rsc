@@ -102,6 +102,16 @@ const remoteIdForSource = (raw: Raw, sourceId: string): string =>
 
 // ---- DTO bounds + classification booleans (spec §3.4) -----------------------
 
+test('a title escaped twice by its feed is read as text; what is stored stays as it came', async () => {
+  const { raw, db, store } = await fresh()
+  seedSource(raw, 's1', 'https://feed.test/f')
+  seedJob(raw, { sourceId: 's1', deliveryKey: { kind: 'opaque', key: 'g1' }, material: { title: 'Lil&#8217; d&#x27;avoir &amp; <T>' } })
+  drain(store)
+  expect(db.read((tx) => projectItem(tx, oneRemoteId(raw), ANON))!.title).toBe("Lil’ d'avoir & <T>")
+  const stored = raw.prepare(`SELECT CAST(canonical_material AS TEXT) AS m FROM observation_versions_v2`).get() as { m: string }
+  expect(JSON.parse(stored.m).title).toBe('Lil&#8217; d&#x27;avoir &amp; <T>')
+})
+
 test('a remote item projects boolean classification; personal follows subscription, federated follows approved federation', async () => {
   const { raw, db, store } = await fresh()
   seedSource(raw, 's1', 'https://feed.test/f')
