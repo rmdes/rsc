@@ -1,24 +1,22 @@
 import type { PageServerLoad, Actions } from './$types'
-import { fail, redirect } from '@sveltejs/kit'
+import { error, fail, redirect } from '@sveltejs/kit'
 import { createPost, deletePost } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import type { AuditCategory } from '#lib/logical-types.ts'
+import { postMeta } from '#lib/server/meta.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 
-export const load: PageServerLoad = async ({ fetch, params, url }) => {
+export const load: PageServerLoad = async ({ fetch, params, url, parent }) => {
 	const heldFlash = url.searchParams.get('held') === '1'
-	try {
-		// A v2 core returns the bounded LogicalThreadEnvelope, which a malformed
-		// reply fails CLOSED into the catch (coreDown) rather than casting to a
-		// v1 thread. Placeholder (unavailable-ancestor) nodes ride through as
-		// neutral marker entries; item nodes render as cards (D11). enrichEntries
-		// adds contentHtml — a marker's content is '' so it never gets an {@html}.
-		const t = await getLogicalThread(fetch, params.id)
-		return { postId: params.id, thread: enrichEntries(t?.entries ?? []), rootId: t?.rootId ?? params.id, heldFlash }
-	} catch {
-		return { postId: params.id, thread: [], rootId: params.id, coreDown: true, heldFlash }
-	}
+	// A malformed reply throws like an outage does: neither is "no such conversation".
+	// Placeholder (unavailable-ancestor) nodes ride through as neutral marker entries;
+	// item nodes render as cards (D11). 503, so a search engine tries again.
+	const t = await getLogicalThread(fetch, params.id).catch(() => error(503, "Can't load this page right now — try again shortly."))
+	if (!t) error(404, 'No such conversation.')
+	const thread = enrichEntries(t.entries)
+	const { site } = await parent()
+	return { postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(thread.find((e) => e.id === params.id), site.name) }
 }
 
 export const actions = {
@@ -54,6 +52,8 @@ export const actions = {
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'remove failed' })
 		}
+		// This page may be gone now (a post without replies is a 404).
+		if (id === event.params.id) redirect(303, '/')
 		return { removed: true }
 	}
 } satisfies Actions

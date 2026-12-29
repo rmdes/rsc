@@ -12,7 +12,7 @@
 	// name is presentation evidence, never identity; Svelte HTML-escapes it.
 </script>
 
-<svelte:head><title>{data.publisher.displayName} — RSC</title></svelte:head>
+<svelte:head><title>{data.meta?.title ?? data.publisher.displayName}</title></svelte:head>
 
 <div class="lens">
 	<div>

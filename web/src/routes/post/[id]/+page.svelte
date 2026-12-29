@@ -58,7 +58,7 @@
 	)
 </script>
 
-<svelte:head><title>Conversation — RSC</title></svelte:head>
+<svelte:head><title>{data.meta?.title ?? 'Conversation'}</title></svelte:head>
 
 <div class="lens">
 	<h1>Conversation</h1>
@@ -70,7 +70,6 @@
 		<p class="subnav">Replying to <a href={viewed.inReplyTo} rel="noreferrer">↗ {viewed.inReplyTo}</a></p>
 	{/if}
 
-	{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 

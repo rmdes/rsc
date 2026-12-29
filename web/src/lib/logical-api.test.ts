@@ -196,7 +196,7 @@ describe('getLogicalTimeline builds the v2 lens query and maps entries', () => {
 describe('getLogicalRiverOrEmpty — secondary rivers discard a contract violation, never a v1 cast', () => {
 	test('a malformed envelope becomes an empty river with no snapshot cursor (not an exception, not v1)', async () => {
 		const f = vi.fn(async () => new Response(JSON.stringify({ timeline: [], nextCursor: null }), { status: 200 }))
-		expect(await getLogicalRiverOrEmpty(f as never, { author: 'a' })).toEqual({ entries: [], nextCursor: null, journalCursor: null })
+		expect(await getLogicalRiverOrEmpty(f as never, { author: 'a' })).toEqual({ lens: null, entries: [], nextCursor: null, journalCursor: null })
 	})
 	test('a valid envelope returns mapped entries and the snapshot cursor', async () => {
 		const f = vi.fn(async () => new Response(JSON.stringify(env('logical-v2', { nextCursor: 'c' })), { status: 200 }))

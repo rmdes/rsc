@@ -1,6 +1,7 @@
 import type { PageServerLoad } from './$types'
 import { error, redirect, isRedirect, isHttpError } from '@sveltejs/kit'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
+import { nameMeta } from '#lib/server/meta.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { base } from '#lib/server/session.ts'
 import { getHandleStats } from '#lib/api.ts'
@@ -20,7 +21,7 @@ async function reservedPublisher(f: typeof fetch, handle: string): Promise<strin
 	return body.reserved === true && typeof body.publisherId === 'string' ? body.publisherId : null
 }
 
-export const load: PageServerLoad = async ({ fetch, params, url }) => {
+export const load: PageServerLoad = async ({ fetch, params, url, parent }) => {
 	const before = url.searchParams.get('before') ?? undefined
 	const isFirstPage = !before
 	// Kept across the try so a river failure after stats succeeds still renders
@@ -37,8 +38,12 @@ export const load: PageServerLoad = async ({ fetch, params, url }) => {
 		// through to the coreDown fallback below, same as a river failure.
 		stats = await getHandleStats(fetch, params.handle)
 		if (stats === null) throw error(404, 'No such user')
-		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(fetch, { before, author: params.handle })
-		return { handle: params.handle, timeline: enrichEntries(timeline), nextCursor, isFirstPage, stats }
+		const { lens, entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(fetch, { before, author: params.handle })
+		const { site } = await parent()
+		const at = `@${params.handle}`
+		const name = lens?.kind === 'local_author' ? lens.account.displayName : at
+		return { handle: params.handle, timeline: enrichEntries(timeline), nextCursor, isFirstPage, stats,
+			meta: nameMeta({ title: at, name, line: at, path: `/u/${encodeURIComponent(params.handle)}` }, site.name) }
 	} catch (e) {
 		// A redirect or a 404 is control flow, not a core failure — never swallow
 		// them into the coreDown fallback below.

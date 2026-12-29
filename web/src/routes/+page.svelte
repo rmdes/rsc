@@ -129,7 +129,7 @@
 	}
 </script>
 
-<svelte:head><title>RSC</title></svelte:head>
+<svelte:head><title>{data.site.name}</title></svelte:head>
 
 <div class="shell">
 	<aside class="tools" id="compose-desktop">

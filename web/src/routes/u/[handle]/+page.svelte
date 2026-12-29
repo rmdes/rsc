@@ -58,7 +58,7 @@
 </script>
 
 <svelte:head>
-	<title>@{data.handle} — RSC</title>
+	<title>{data.meta?.title ?? `@${data.handle} — ${data.site.name}`}</title>
 	<!-- Readers pick the FIRST alternate link: on an author page that is the
 	     author's feed (remote profiles proxy-redirect to their canonical one);
 	     the layout's firehose link follows as the site-wide fallback. -->

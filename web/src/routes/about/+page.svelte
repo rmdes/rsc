@@ -7,10 +7,6 @@
 
 <svelte:head>
 	<title>About — RSC</title>
-	<meta
-		name="description"
-		content="RSC — Really Simple Conversations — is a feeds-native social timeline: people who post through the instance and people who post from their own site are equal citizens in one live timeline, and whole conversations travel as plain RSS."
-	/>
 </svelte:head>
 
 <div class="lens about">

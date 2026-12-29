@@ -51,15 +51,15 @@ export async function getLogicalTimeline(f: typeof fetch, opts: V2Lens & { befor
 // getLogicalTimeline directly (the throwing variant) so a contract violation THROWS
 // and fails the whole page closed to coreDown, rather than rendering a misleading
 // empty v2 timeline (spec §5.6 carve 2; tested in page.load.test.ts).
-export async function getLogicalRiverOrEmpty(f: typeof fetch, opts: V2Lens & { before?: string }): Promise<{ entries: TimelineEntry[]; nextCursor: string | null; journalCursor: string | null }> {
+export async function getLogicalRiverOrEmpty(f: typeof fetch, opts: V2Lens & { before?: string }): Promise<{ lens: TimelineLens | null; entries: TimelineEntry[]; nextCursor: string | null; journalCursor: string | null }> {
 	try {
 		const page = await getLogicalTimeline(f, opts)
-		return { entries: page.entries, nextCursor: page.nextCursor, journalCursor: page.journalCursor }
+		return { lens: page.lens, entries: page.entries, nextCursor: page.nextCursor, journalCursor: page.journalCursor }
 	} catch (e) {
 		// A contract violation (spec §5.6 carve 2) discards the river to empty and
 		// yields NO snapshot cursor (the live stream stays closed until a reload
 		// gets a valid envelope) — never a v1 cast.
-		if (e instanceof LogicalContractError) return { entries: [], nextCursor: null, journalCursor: null }
+		if (e instanceof LogicalContractError) return { lens: null, entries: [], nextCursor: null, journalCursor: null }
 		throw e
 	}
 }

@@ -4,7 +4,7 @@ import { actions } from './+page.server.ts'
 function formRequest(fields: Record<string, string>): Request {
 	return new Request('http://x/?/deletePost', { method: 'POST', body: new URLSearchParams(fields) })
 }
-function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof vi.fn>, id = 'p1') {
+function sessionedEvent(fields: Record<string, string>, fetch: ReturnType<typeof vi.fn>, id = 'viewed') {
 	return {
 		request: formRequest(fields),
 		fetch,

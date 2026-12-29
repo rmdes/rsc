@@ -6,6 +6,7 @@
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
+	import MetaTags from '#lib/MetaTags.svelte'
 	import { page } from '$app/state'
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -41,6 +42,8 @@
 	     add their own link BEFORE this one via their own svelte:head. -->
 	<link rel="alternate" type="application/rss+xml" title="All posts" href="/users/rss.xml" />
 </svelte:head>
+
+<MetaTags meta={page.data.meta} site={data.site} url={page.url} />
 
 <nav class="nav" aria-label="Main">
 	<a class="nav-brand" href="/">RSC</a>

@@ -76,3 +76,16 @@ export interface Site {
 	description: string
 	imageUrl: string | null
 }
+
+// What a page says about itself outside RSC. Anything left out falls back to the
+// site's own values; `canonical` left out means this page's own address.
+export interface PageMeta {
+	title: string
+	ogTitle?: string
+	description?: string
+	type?: 'article' | 'profile'
+	image?: string // path on this site
+	alt?: string
+	canonical?: string
+	noindex?: true
+}

@@ -21,6 +21,7 @@ const baseData = (over: Record<string, unknown> = {}) => ({
 	timeline: [post()],
 	nextCursor: null,
 	isFirstPage: true,
+	site: { name: 'RSC', description: '', imageUrl: null },
 	...over
 })
 

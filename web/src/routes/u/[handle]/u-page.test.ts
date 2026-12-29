@@ -48,7 +48,7 @@ const river = () =>
 	)
 
 const call = (load: unknown, fetch: unknown) =>
-	(load as (e: never) => Promise<unknown>)({ fetch, params: { handle: 'alice' }, url: new URL('http://x/u/alice') } as never)
+	(load as (e: never) => Promise<unknown>)({ fetch, params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) } as never)
 
 test('a reserved handle 308-redirects to its publisher page', async () => {
 	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? reserved('pub1') : isStats(u) ? stats() : river()))
@@ -63,8 +63,10 @@ test('a live local handle renders as today — no redirect', async () => {
 		handle: string
 		timeline: Array<{ id: string; contentHtml?: string }>
 		coreDown?: boolean
+		meta?: unknown
 	}
 	expect(out.coreDown).toBeUndefined()
+	expect(out.meta).toMatchObject({ title: '@alice — RSC', ogTitle: 'Alice' })
 	expect(out.handle).toBe('alice')
 	expect(out.timeline[0].id).toBe('i1')
 	expect(out.timeline[0].contentHtml).toContain('hello from alice') // enriched through the sanitize twin

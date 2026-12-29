@@ -4,7 +4,10 @@ declare global {
 	namespace App {
 		// interface Error {}
 		// interface Locals {}
-		// interface PageData {}
+		interface PageData {
+			meta?: import('#lib/types.ts').PageMeta
+			site?: import('#lib/types.ts').Site
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}
