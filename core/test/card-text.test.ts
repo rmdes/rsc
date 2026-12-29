@@ -84,4 +84,5 @@ test('fancy letters and CJK punctuation are not drawable', () => {
   expect(cardText({ ...base, html: '<p>𝓗𝓮𝓵𝓵𝓸</p>' }).drawable).toBe(false)
   expect(cardText({ ...base, author: '「Ann」' }).drawable).toBe(false)
   expect(nameCard({ name: 'Ann。', line: '@ann', siteName: 'RSC' }).drawable).toBe(false)
+  expect(cardText({ ...base, author: 'Ann！' }).drawable).toBe(false)
 })

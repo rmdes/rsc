@@ -36,8 +36,8 @@ export function cut(text: string, max: number): string {
 // symbols, emoji and combining marks. ponytail: a rare symbol the fonts lack still
 // passes and draws as a box; check the fonts' own coverage if that is ever seen.
 const DRAWABLE = /^[\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]*$/u
-// Common, but not in the fonts: "fancy" maths letters and CJK punctuation.
-const NOT_IN_FONTS = /[\u{1D400}-\u{1D7FF}\u{3000}-\u{303F}]/u
+// Common, but not in the fonts: "fancy" maths letters, CJK punctuation and fullwidth forms.
+const NOT_IN_FONTS = /[\u{1D400}-\u{1D7FF}\u{3000}-\u{303F}\u{FF00}-\u{FFEF}]/u
 const drawable = (...strings: string[]): boolean => strings.every((s) => DRAWABLE.test(s) && !NOT_IN_FONTS.test(s))
 
 function photoOf(html: string, enclosures: CardInput['enclosures'] = []): string | null {
