@@ -138,7 +138,12 @@ describe('seen', () => {
 
 	describe('in a browser', () => {
 		const sent = vi.fn(async (..._: unknown[]) => new Response('{}'))
-		beforeEach(() => void vi.stubGlobal('fetch', sent))
+		const tab = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+		beforeEach(() => {
+			tab.visibilityState = 'visible'
+			vi.stubGlobal('fetch', sent)
+			vi.stubGlobal('document', tab)
+		})
 		afterEach(() => {
 			vi.unstubAllGlobals()
 			sent.mockReset()
@@ -155,6 +160,17 @@ describe('seen', () => {
 			const [url, init] = sent.mock.calls[0] as [string, { method: string; body: FormData }]
 			expect([url, init.method, init.body.get('asOf')]).toEqual(['/for-you?/seen', 'POST', T(9)])
 			expect(invalidate).toHaveBeenCalledExactlyOnceWith('app:me')
+		})
+
+		test('in a background tab only when somebody looks at it', async () => {
+			sent.mockResolvedValue(new Response('{}'))
+			tab.visibilityState = 'hidden'
+			const marking = shown(answer())
+			await new Promise((r) => setTimeout(r, 20))
+			expect(sent).not.toHaveBeenCalled()
+			tab.dispatchEvent(new Event('visibilitychange'))
+			await marking
+			expect(sent).toHaveBeenCalledOnce()
 		})
 
 		test('not an older page, nor one with nothing new', async () => {
