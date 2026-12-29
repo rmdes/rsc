@@ -104,18 +104,50 @@ test('one page is one response, whatever address it was sent by; the first one s
   expect(s.rows()).toHaveLength(2) // the same page may answer another post
 })
 
-test('a page that moved takes its response along, with its state and decision', async () => {
+test.each([
+  ['http to https', 'http://a.example/re', 'a.example', PAGE, 'a.example'],
+  ['to www.', PAGE, 'a.example', 'https://www.a.example/re', 'www.a.example'],
+  ['from www.', 'https://www.a.example/re', 'www.a.example', PAGE, 'a.example'],
+])('a page that moved %s takes its response along, with its state and decision', async (_n, from, fromSite, to, toSite) => {
   const s = await setup()
-  const old = 'http://a.example/re'
-  s.apply({ page: old })
+  s.apply({ page: from, site: fromSite })
   s.raw.prepare(`UPDATE webmentions SET state = 'shown', decided_by_admin = 1`).run()
   const id = () => s.raw.prepare(`SELECT id FROM webmentions`).pluck().all()
   const before = id()
-  s.apply({}, later(MIN), old)
-  expect(s.rows()).toMatchObject([{ source: old, page: PAGE, state: 'shown', byAdmin: 1, changedAt: T }])
+  s.apply({ page: to, site: toSite }, later(MIN), from)
+  expect(s.rows()).toMatchObject([{ source: from, page: to, site: toSite, state: 'shown', byAdmin: 1, changedAt: T }])
   expect(id()).toEqual(before)
-  s.apply({ page: 'https://b.example/re', site: 'b.example', content: '<p>two</p>' }, later(2 * MIN), PAGE)
-  expect(s.rows()).toMatchObject([{ page: 'https://b.example/re', site: 'b.example', content: '<p>two</p>', state: 'waiting' }])
+})
+
+test('a move to another site does not take an allowed sender\'s state along', async () => {
+  const s = await setup()
+  s.rule(s.ann.id, 'allow', 'site', 'a.example')
+  s.apply()
+  s.apply({ page: 'https://b.example/re', site: 'b.example' }, later(MIN), PAGE)
+  expect(s.rows()).toMatchObject([{ source: PAGE, page: 'https://b.example/re', site: 'b.example', state: 'waiting' }])
+})
+
+test('a page that now shows another author is decided on its own', async () => {
+  const s = await setup()
+  const old = 'http://a.example/re'
+  s.apply({ page: old })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
+  s.apply({ authorUrl: 'https://a.example/bo' }, later(MIN), old)
+  expect(s.rows()).toMatchObject([{ page: old, state: 'hidden', content: '' }, { page: PAGE, state: 'waiting' }])
+})
+
+test.each(['before', 'after'])('a stranger with a hidden response who redirects to Jane\'s reply, %s hers is recorded, changes nothing for her', async (when) => {
+  const s = await setup()
+  const theirs = 'https://stranger.example/r'
+  const jane = () => s.rows().find((r) => r.page === PAGE)
+  s.apply({ page: theirs, site: 'stranger.example', authorUrl: 'https://stranger.example/s', content: '<p>spam</p>' })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = 1`).run()
+  if (when === 'after') s.apply()
+  s.apply({}, later(MIN), theirs)
+  if (when === 'before') s.apply({}, later(2 * MIN))
+  expect(jane()).toMatchObject({ state: 'waiting', byAdmin: 0, content: '<p>one</p>' })
+  expect(s.rows()).toHaveLength(2)
+  expect(s.rows()[0]).toMatchObject({ page: theirs, state: 'hidden', byAdmin: 1, content: '' })
 })
 
 test('a hidden response stays hidden after its page moved', async () => {

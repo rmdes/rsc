@@ -139,18 +139,8 @@ export class WebmentionStore {
       // responses are not shown then, and the sender's next webmention reads the page again.
       if (!post) return
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
-      // The address of a response now leads to another page that links here: the response
-      // moves there, so that it does not show twice and a hidden one stays hidden.
-      if (source !== read.page) {
-        const moved = this.raw.prepare(`SELECT id FROM webmentions WHERE post_id = ? AND page = ?`).pluck().get(postId, source) as string | undefined
-        if (moved !== undefined) {
-          if (this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND page = ?`).get(postId, read.page)) {
-            this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(moved)
-          } else {
-            this.raw.prepare(`UPDATE webmentions SET page = ?, site = ? WHERE id = ?`).run(read.page, read.site, moved)
-          }
-        }
-      }
+      // The address of a response now leads to another page that links here.
+      if (source !== read.page) this.move(postId, source, read)
       const had = this.raw.prepare(
         `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, state, decided_by_admin AS byAdmin
          FROM webmentions WHERE post_id = ? AND page = ?`,
@@ -175,6 +165,28 @@ export class WebmentionStore {
     }).immediate()
   }
 
+  // Within its site and author the response moves along, so that it does not show twice
+  // and a hidden one stays hidden. Otherwise it counts as removed: a stranger could else
+  // redirect a hidden response to someone's reply and have that arrive hidden.
+  private move(postId: string, from: string, to: ReadResponse): void {
+    const old = this.raw.prepare(`SELECT id, site, author_url AS authorUrl FROM webmentions WHERE post_id = ? AND page = ?`)
+      .get(postId, from) as { id: string; site: string; authorUrl: string } | undefined
+    if (!old) return
+    const bare = (site: string): string => site.replace(/^www\./, '')
+    if (bare(old.site) !== bare(to.site) || authorKey(old.authorUrl) !== authorKey(to.authorUrl)) this.drop(postId, from)
+    else if (this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND page = ?`).get(postId, to.page)) {
+      this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(old.id)
+    } else this.raw.prepare(`UPDATE webmentions SET page = ?, site = ? WHERE id = ?`).run(to.page, to.site, old.id)
+  }
+
+  // A hidden response stays without its text, so sending again cannot bring it back.
+  private drop(postId: string, page: string): void {
+    this.raw.prepare(`DELETE FROM webmentions WHERE post_id = ? AND page = ? AND state <> 'hidden'`).run(postId, page)
+    // A new changed_at: an action on the text that was there is stale now.
+    this.raw.prepare(`UPDATE webmentions SET content = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND content <> ''`)
+      .run(postId, page)
+  }
+
   // false: this site has its share. A full list loses the oldest of whoever has the most.
   private roomToWait(ownerId: string, site: string): boolean {
     const waiting = this.raw.prepare(
@@ -196,14 +208,10 @@ export class WebmentionStore {
 
   // The page is gone or no longer links here. Only the page itself can take its response
   // away; if `source` only led to another one, that page is returned, to be read.
-  // A hidden response stays without its text, so sending again cannot bring it back.
   removed(input: { postId: string; source: string }): string | null {
     const { postId, source } = input
     return this.raw.transaction(() => {
-      this.raw.prepare(`DELETE FROM webmentions WHERE post_id = ? AND page = ? AND state <> 'hidden'`).run(postId, source)
-      // A new changed_at: an action on the text that was there is stale now.
-      this.raw.prepare(`UPDATE webmentions SET content = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND content <> ''`)
-        .run(postId, source)
+      this.drop(postId, source)
       // An emptied hidden row has nothing left to lose; returning it would let two rows
       // that lead to each other go round for ever.
       // ponytail: only the newest page, if one source led to several; return them all if
