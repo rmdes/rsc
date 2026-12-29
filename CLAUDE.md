@@ -225,7 +225,10 @@ first / enclosures second, theme toggle as enhancement only).
 
 ## Documentation layout
 
-All generated markdown lives under `docs/superpowers/`, by kind:
+`docs/guide/` is the documentation for people who install and run RSC. Keep it current with
+the code, run its commands before changing them, and write no history in it.
+
+All other generated markdown is the work log, under `docs/superpowers/`, by kind:
 
 - `specs/` — design documents
 - `plans/` — implementation plans

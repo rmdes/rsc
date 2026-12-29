@@ -62,6 +62,7 @@ services:
       RSC_DB: /data/textcaster.db
       RSC_PUBLIC_URL: https://${RSC_DOMAIN:?Set RSC_DOMAIN in .env}
       RSC_WEB_ORIGIN: https://${RSC_DOMAIN}
+      RSC_ADMIN_EMAIL: ${RSC_ADMIN_EMAIL:-}
       RSC_WEBSUB: ${RSC_WEBSUB:-self}
       RSC_RSSCLOUD: ${RSC_RSSCLOUD:-on}
       RSC_PUSH_IN: ${RSC_PUSH_IN:-on}

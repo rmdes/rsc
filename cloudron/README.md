@@ -4,13 +4,10 @@ Packages RSC (core + web + nginx) as a single Cloudron app. SQLite on
 the `localstorage` addon; email via the `sendmail` addon. See the design at
 `docs/superpowers/specs/2026-07-18-textcaster-cloudron-design.md`.
 
-## Build & install
+To install and run it, see [Install on Cloudron](../docs/guide/install-cloudron.md) and
+[Run and maintain RSC](../docs/guide/operate.md). This file is about the package itself.
 
-    # from the repo root
-    IMG=<registry>/rsc:$(date -u +%Y%m%d-%H%M%S)-$(git rev-parse --short=9 HEAD)
-    docker build -f cloudron/Dockerfile -t $IMG . && docker push $IMG
-    cloudron install --image $IMG --location <domain>                 # first time
-    cloudron --server <my.example.com> update --app <domain> --image $IMG
+## Build notes
 
 The CLI (9.x) has no `cloudron build` any more. `cloudron builder build` replaces it
 and needs its own `cloudron builder login`; plain Docker does the same with the
@@ -31,12 +28,5 @@ context, so it stays put alongside `nginx.conf`/`proxy_params`/`start.sh`).
 - SQLite at `/app/data/textcaster.db` (WAL mode)
 - `RSC_AUTH_SECRET` + `RSC_TOKEN` generated once into `/app/data/config/` (stable across restarts)
 - `sendmail` addon → `RSC_SMTP_URL` (verify / magic-link / reset emails deliver for real)
+- Admins: the addresses in `/app/data/config/admin_email`, if that file exists, become `RSC_ADMIN_EMAIL`
 - Federation on: WebSub (`self` hub at `/hub`) + rssCloud + push-in
-
-## Data & backups
-
-All state lives in `/app/data` (the SQLite DB + its `-wal`/`-shm`, and the
-generated secrets), which Cloudron backs up. The DB runs in WAL mode; the
-`-wal`/`-shm` files are backed up alongside `textcaster.db`, so a restore
-replays cleanly. For a manual belt-and-suspenders checkpoint before an ad-hoc
-backup: `cloudron exec -- sh -c 'sqlite3 /app/data/textcaster.db "PRAGMA wal_checkpoint(TRUNCATE);"'`.

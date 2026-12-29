@@ -104,36 +104,17 @@ plugin is never registered there. Guard 2 — the web auth proxy
 `/api/auth/reference` + `/api/auth/open-api/*` in **every** environment. A
 single misconfiguration (flag flipped on in prod) still cannot leak it.
 
-### Prod self-host on a VPS
+### Production
 
-```bash
-# 1. Point DNS (A/AAAA) for your domain at the server first.
-make prod-env      # prompts for domain + a Mailpit password; writes .env
-                   # (strong secrets via `openssl rand`, Mailpit bcrypt hash via Caddy)
-make prod-up       # build images + start the stack behind Caddy
-```
+See [Install with Docker](../../guide/install-docker.md) and
+[Run and maintain RSC](../../guide/operate.md). For developers:
 
-- Caddy terminates HTTPS and issues certificates **automatically** for
-  `RSC_DOMAIN` — no manual certs.
 - core publishes **no** host ports. It's reachable only through Caddy's
   public-path split (per-user feeds, the firehose, comment feeds, federation
   callbacks, `/webmention`) and internally via web. `/api/auth/*` deliberately routes through
   web: emailed link clicks are native GETs with no `Origin` header, and
   web's proxy supplies the one better-auth requires.
-- Mailpit's UI is at `/mail` behind HTTP basic-auth (the credentials
-  `make prod-env` generated).
-- Federation (WebSub + rssCloud) is **on** by default in this stack.
-
-```bash
-make prod-logs
-make prod-down
-```
-
-Mailpit only *catches* mail — it never delivers to real inboxes. For a real
-multi-user instance, set `RSC_SMTP_URL` (and `RSC_MAIL_FROM`) in
-`.env` to a real SMTP server, e.g. `smtps://user:pass@smtp.example.com:465`,
-then run `make prod-up` again. Every prod setting and its default is
-documented in `.env.example`.
+- `.env.example` documents the settings of this stack.
 
 ## Option B — Local dev (host Node)
 

@@ -134,26 +134,11 @@ prefer running against host Node instead of Docker? See
 [`docs/superpowers/documentation/RUNNING.md`](docs/superpowers/documentation/RUNNING.md)
 (Option B).
 
-## Self-host on a VPS
+## Run your own site
 
-```bash
-# 1. Point DNS (A/AAAA) at the server for your domain first.
-make prod-env       # prompts for domain + Mailpit password,
-                    # generates secrets and writes .env
-make prod-up        # build images + start behind Caddy
-```
-
-Caddy fronts everything and issues HTTPS automatically for
-`RSC_DOMAIN` — no manual certificates. The Mailpit UI is reachable at
-`/mail` behind HTTP basic-auth (the credentials `make prod-env` just
-generated), since it displays every verify/magic-link email that goes out.
-Federation (WebSub + rssCloud) is **on by default** in this stack.
-
-**Mailpit only catches mail — it never delivers it.** That's fine for
-trying the instance solo, but for real multi-user email (verification,
-magic-link sign-in, password reset) you need real delivery: set
-`RSC_SMTP_URL` (and `RSC_MAIL_FROM`) in `.env` to a real SMTP
-server, e.g. `smtps://user:pass@smtp.example.com:465`, and redeploy.
+- [Install with Docker](docs/guide/install-docker.md), on any server with a domain
+- [Install on Cloudron](docs/guide/install-cloudron.md)
+- [Run and maintain it](docs/guide/operate.md): backups, upgrades, going back, problems
 
 ## Architecture
 
@@ -265,16 +250,14 @@ for the request shape and its known limitations.
 
 ## Docs
 
-- [`docs/superpowers/specs/`](docs/superpowers/specs/) — design documents for
-  every major piece (spine, feeds, following, threading, rich content, the
-  markdown composer, the firehose, auth, email, and Docker).
-- [`docs/superpowers/documentation/API.md`](docs/superpowers/documentation/API.md) —
-  the HTTP API: the keyless public firehose, and key-authed read/write access
-  to your own timeline, posts, follows and profile. Keys are self-serve at
-  `/settings/api-keys`.
-- [`docs/superpowers/documentation/RUNNING.md`](docs/superpowers/documentation/RUNNING.md) —
-  running RSC without Docker (npm workspaces directly), the full env
-  var reference, and identity/session/email details.
+- [`docs/guide/`](docs/guide/): installing and running a site
+- [API.md](docs/superpowers/documentation/API.md): the HTTP API. The public firehose needs no key;
+  keys for your own account are at `/settings/api-keys`
+- [RUNNING.md](docs/superpowers/documentation/RUNNING.md): development setup, all settings, and how
+  the features work
+
+The rest of [`docs/superpowers/`](docs/superpowers/) is the project's work log: designs, plans and
+reviews as they were written. It is not kept up to date.
 
 ## Credits
 
