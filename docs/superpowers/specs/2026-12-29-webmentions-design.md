@@ -83,7 +83,8 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   parser that is already installed; text, comments and scripts do not count. Query and
   fragment are ignored, as on arrival: if the target had to match as sent, a stranger could
   name a target Jane's page does not contain and so have her response removed.
-- The entry is the first top-level `h-entry`. The property that holds the target sets the
+- The entry is the first `h-entry` at the top level or directly inside a top-level `h-feed`:
+  many WordPress themes wrap a single post in one. The property that holds the target sets the
   kind, in this order: `in-reply-to` reply, `repost-of`, `like-of`, `bookmark-of`. Otherwise,
   and for a page without an entry, a mention.
 - Kept: kind, author name (100) and address, content (20,000 characters of HTML), date. A
