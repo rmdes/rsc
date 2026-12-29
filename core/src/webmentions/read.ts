@@ -13,8 +13,13 @@ const LINK_ATTRS = new Set(['href', 'src', 'cite', 'poster', 'data'])
 // Other h-* classes (Tailwind's h-full) and the old item, adr and geo, common names
 // for any wrapper, are taken out before the parser can see them.
 const ROOT = /^(?:h-(?:entry|feed|card|cite|event|adr|geo|item|product|recipe|resume|review|review-aggregate)|hentry|hfeed|hnews|hproduct|hresume|hreview|hreview-aggregate|vcard|vevent)$/
+// Not shown to the parser: the old item, adr and geo, and "include", which makes it copy
+// elements from elsewhere (as do the two attributes).
+const HIDDEN = /^(?:item|adr|geo|include)$/
+const INCLUDES = new Set(['itemref', 'headers'])
+// Makes an item a property of the one around it (and in an old hfeed, so do the three names).
+const PROPERTY = /^(?:(?:p|u|e|dt)-.*|author|photo|url)$/
 // What a page shows of others: a link in there is not its author's.
-const STYLING = /^(?:item|adr|geo)$/
 const RECEIVED = /^[up]-(?:comment|like|repost)$/
 const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
 
@@ -39,14 +44,20 @@ function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void
     let [node, where, inEntry, received] = queue.pop()!
     if (isElement(node as Tree.ChildNode)) {
       const e = node as Tree.Element
-      const all = (attr(e, 'class') ?? '').split(/\s+/)
-      const classes = all.filter((c) => (c.startsWith('h-') ? ROOT.test(c) : !STYLING.test(c)))
-      if (classes.length < all.length) for (const a of e.attrs) if (a.name === 'class') a.value = classes.join(' ')
+      e.attrs = e.attrs.filter((x) => !INCLUDES.has(x.name))
+      let classes = (attr(e, 'class') ?? '').split(/\s+/).filter((c) => c && (c.startsWith('h-') ? ROOT.test(c) : !HIDDEN.test(c)))
       if (inEntry) received ||= classes.some((c) => RECEIVED.test(c))
+      // Both a feed and an entry is a feed.
+      if (isKind(classes, 'h-feed', 'hfeed')) classes = classes.filter((c) => c !== 'h-entry' && c !== 'hentry')
       if (where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) {
         if (entry) others.push(e)
-        else entry = inEntry = true
+        else {
+          entry = inEntry = true
+          classes = classes.filter((c) => !PROPERTY.test(c)) // so that it is always a child of the feed
+        }
       }
+      // Always written back: the parser splits classes on a single space only.
+      for (const x of e.attrs) if (x.name === 'class') x.value = classes.join(' ')
       if (classes.some((c) => ROOT.test(c))) where = where === TOP && isKind(classes, 'h-feed', 'hfeed') ? IN_FEED : DEEPER
       visit(e, inEntry && !received)
     }
@@ -96,12 +107,11 @@ function contentOf(said: NonNullable<Item['properties']>): string {
 
 // The entry the walk left, and the feed it is in.
 function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
-  const isEntry = (v: unknown): boolean => (v as Item).type?.includes('h-entry') ?? false
+  const isEntry = (i: Item): boolean => i.type?.includes('h-entry') ?? false
   for (const item of items) {
     if (isEntry(item)) return { entry: item }
     if (!item.type?.includes('h-feed')) continue
-    // Its child, or a property of it (class="p-entry h-entry").
-    const entry = [...(item.children ?? []), ...Object.values(item.properties ?? {}).flatMap((v) => v ?? [])].find(isEntry) as Item | undefined
+    const entry = item.children?.find(isEntry)
     if (entry) return { entry, feed: item }
   }
   return {}
@@ -130,10 +140,10 @@ export function readResponse(html: string, page: string, post: string): Omit<Rea
   const first = read.entry?.properties
   // A property is an address, or an item (h-cite) with its own.
   const holds = (name: string): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && isPost(s)))
-  const kind = KINDS.find(([name]) => holds(name))?.[1]
-  // An entry that does not link the post says nothing about it: nobody is its author.
-  const said = kind || held ? first ?? {} : {}
-  const author = authorOf(said.author?.[0] ?? (kind || held ? read.feed?.properties?.author?.[0] : undefined))
+  // An entry that does not link the post itself says nothing about it: nobody is its author.
+  const kind = held ? KINDS.find(([name]) => holds(name))?.[1] : undefined
+  const said = held ? first ?? {} : {}
+  const author = authorOf(said.author?.[0] ?? (held ? read.feed?.properties?.author?.[0] : undefined))
   const now = Date.now()
   const published = Date.parse(text(said.published?.[0]) ?? '')
   return {

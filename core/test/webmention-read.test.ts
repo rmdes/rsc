@@ -161,6 +161,96 @@ test('without content the summary is the text, else the title, as plain text', (
   expect(said('<h1 class="p-name">Title</h1><div class="e-content">body</div>')).toBe('body')
 })
 
+// The parser splits classes on a single space only.
+test.each([
+  `<div class="\n  h-entry\n  flex"><span class="p-author">Jane</span><a class="u-in-reply-to" href="${POST}">r</a></div>`,
+  `<div class="x\th-entry"><span class="p-author">Jane</span><a class="u-in-reply-to" href="${POST}">r</a></div>`,
+  `<div class="h-entry"><span class="p-author">Jane</span><a class="\nu-in-reply-to\n" href="${POST}">r</a></div>`,
+  `<div class="h-card\n x"><div class="h-entry"><span class="p-author">Joe</span></div></div><div class="h-entry"><span class="p-author">Jane</span><a class="u-in-reply-to" href="${POST}">r</a></div>`,
+])('any white space separates classes: %#', (body) => {
+  expect(read(html(body))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+test('a property in a comment without an item of its own is not the entry\'s', () => {
+  expect(read(janes(`<div class="u-comment"><a class="u-in-reply-to" href="${POST}">r</a></div>`))).toMatchObject(NOBODY)
+})
+
+test.each(['p-entry h-entry', 'h-entry url', 'hentry author', 'u-x e-y h-entry'])('in an old hfeed, an entry classed "%s" is found', (cls) => {
+  const by = cls.startsWith('hentry') ? 'author' : 'p-author'
+  expect(read(`<html><body class="hfeed"><article class="${cls}"><span class="${by}">Jane</span>${LINK}</article></body></html>`)).toMatchObject({ authorName: 'Jane' })
+})
+
+const joe = '<div class="h-card"><div id="joe" class="h-entry"><span class="p-author">Joe</span></div></div>'
+test.each([
+  '<div class="hfeed" itemref="joe"></div>',
+  '<div class="hfeed"><a class="include" href="#joe">x</a></div>',
+  '<table><tr><td class="hfeed" headers="joe">x</td></tr></table>',
+])('an include brings in no other entry: %s', (from) => {
+  expect(read(html(from + replyBy('Jane') + joe))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+test.each(['hfeed hentry', 'h-feed h-entry'])('an element that is both "%s" is the feed', (cls) => {
+  const by = cls.startsWith('h-') ? 'p-author' : 'author'
+  const inner = cls.startsWith('h-') ? 'h-entry' : 'hentry'
+  expect(read(`<html><body class="${cls}"><article class="${inner}"><span class="${by}">Jane</span>${LINK}</article></body></html>`)).toMatchObject({ authorName: 'Jane' })
+})
+
+// Generated pages, and what they should give worked out from how they were built. Each
+// entry has an author of its own, so the name tells which one the parser used.
+test('walk and parser read the same entry on generated pages', () => {
+  let seed = 1
+  const rnd = (n: number): number => { seed = (seed * 48271) % 2147483647; return seed % n }
+  const pick = <T,>(list: T[]): T => list[rnd(list.length)]
+  interface Node { kind: string; name: string; children: Node[] }
+  const KINDS_OF = ['plain', 'feed', 'entry', 'entry', 'card', 'cite', 'comment', 'both', 'link', 'include']
+  const CLASS: Record<string, string[]> = {
+    plain: ['flex', 'h-full', 'item', 'adr geo', 'h-x-y'], feed: ['h-feed', 'hfeed'], entry: ['h-entry', 'hentry'],
+    card: ['h-card', 'vcard'], cite: ['h-cite', 'h-event'], comment: ['u-comment', 'p-like'], both: ['hfeed hentry', 'h-feed h-entry'],
+  }
+  let n = 0
+  const make = (depth: number): Node => {
+    const kind = depth > 3 ? 'link' : pick(KINDS_OF)
+    return { kind, name: `E${++n}`, children: kind === 'link' || kind === 'include' ? [] : Array.from({ length: rnd(4) }, () => make(depth + 1)) }
+  }
+  const classes = (list: string[]): string => `class="${pick(['', '\n  ', ' '])}${list.join(' ').split(' ').join(pick([' ', '\n', '\t ', '  ']))}"`
+  const write = (node: Node): string => {
+    if (node.kind === 'link') return `<a href="${POST}">l</a>`
+    if (node.kind === 'include') return pick([`<a class="include" href="#E${1 + rnd(n)}">i</a>`, `<div itemref="E${1 + rnd(n)}"></div>`])
+    const own = [pick(CLASS[node.kind])]
+    if (node.kind === 'entry') own.push(pick(['', '', 'p-entry', 'url', 'e-x', 'item']))
+    const author = node.kind === 'entry' ? `<span class="${own[0] === 'h-entry' ? 'p-author' : 'author'}">${node.name}</span>` : ''
+    return `<div id="${node.name}" ${classes(own.filter(Boolean))}>${author}${node.children.map(write).join('')}</div>`
+  }
+  // The first entry in no item, or directly in a feed that is in none; then, is the link
+  // in it, outside what it shows of others?
+  const first = (nodes: Node[], inFeed = false): Node | undefined => {
+    for (const node of nodes) {
+      if (node.kind === 'entry') return node
+      const feed = node.kind === 'feed' || node.kind === 'both'
+      if (node.kind === 'card' || node.kind === 'cite' || (feed && inFeed)) continue
+      const found = first(node.children, inFeed || feed)
+      if (found) return found
+    }
+  }
+  const owns = (node: Node): boolean => node.children.some((c) => c.kind === 'link' || (c.kind !== 'comment' && owns(c)))
+  let credited = 0, linked = 0
+  for (let i = 0; i < 600; i++) {
+    n = 0
+    const nodes = Array.from({ length: 1 + rnd(4) }, () => make(0))
+    const body = html(nodes.map(write).join(''))
+    const got = read(body)
+    if (!got) continue
+    linked++
+    const entry = first(nodes)
+    const expected = entry && owns(entry) ? entry.name : 'jane.example'
+    if (expected !== 'jane.example') credited++
+    expect(got.authorName, body).toBe(expected)
+  }
+  // Both outcomes must be common, or this proves little.
+  expect(credited).toBeGreaterThan(50)
+  expect(linked - credited).toBeGreaterThan(50)
+})
+
 test('author as text, as an address, as a card, missing', () => {
   const by = (author: string) => read(entry(LINK + author))
   expect(by('<span class="p-author">Jane Doe</span>')).toMatchObject({ authorName: 'Jane Doe', authorUrl: '' })
