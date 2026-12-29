@@ -110,3 +110,37 @@ test('samePage takes no longer on a long run of slashes', () => {
   expect(samePage(`https://a.example/${'/'.repeat(2_000_000)}`, 'https://a.example/')).toBe(true)
   expect(performance.now() - started).toBeLessThan(1000)
 })
+
+const JANE = '<a class="h-card" rel="me" href="/jane">Jane</a>'
+test.each([
+  ['a link', '<a href="//[">x</a>'],
+  ['a link with a scheme only', '<a href="http://">x</a><a href="http:">x</a>'],
+  ['a link written with entities', '<a href="&#47;/&#91;">x</a>'],
+  ['a picture', '<img src="//[">'],
+  ['an object', '<object data="//["></object>'],
+  ['a rel=me link', '<a rel="me" href="//[">x</a>'],
+  ['a video still', '<div class="h-entry"><video class="u-video" poster="//["></video></div>'],
+  ['an address given as text', '<div class="h-entry"><span class="u-url">//[</span><data class="u-uid" value="http:"></data></div>'],
+  ['a base', '<base href="//[">'],
+])('an unusable address in %s does not cost the rest of the page', (_n, broken) => {
+  expect(read(broken + JANE)).toMatchObject({ card: { name: 'Jane', links: [PAGE, 'https://jane.example/jane'] }, relMe: ['https://jane.example/jane'] })
+})
+
+test('an unusable address in the card itself is left out', () => {
+  expect(card('<b class="p-name">Jane</b><img class="u-photo" src="//["><a class="u-url" href="//[">x</a>')).toMatchObject({ name: 'Jane', photo: null, links: [PAGE] })
+})
+
+test('a relative base counts from the page', () => {
+  expect(read('<base href="/blog/"><a rel="me" href="me">x</a>').relMe).toEqual(['https://jane.example/blog/me'])
+})
+
+test('the usual URL is back afterwards, also when the parser fails', () => {
+  const before = globalThis.URL
+  read(JANE)
+  expect(() => read('<a rel="constructor" href="/x">x</a>')).toThrow()
+  expect(globalThis.URL).toBe(before)
+})
+
+test('an empty page', () => {
+  expect(readProfile('', PAGE)).toEqual({ card: null, relMe: [] })
+})

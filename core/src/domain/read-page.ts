@@ -30,8 +30,10 @@ async function inThread<T>(job: 'feed' | 'profile', html: string, url: string, l
     return await new Promise<T>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error('web page took too long to read')), limitMs)
       worker.once('message', resolve)
-      worker.once('error', reject)
-      worker.once('exit', () => reject(new Error('web page could not be read')))
+      // A profile is read for a person, who gets a sentence and not the parser's message.
+      const failed = (cause: Error): void => reject(job === 'profile' ? new Error('That page could not be read', { cause }) : cause)
+      worker.once('error', failed)
+      worker.once('exit', () => failed(new Error('web page could not be read')))
     })
   } finally {
     clearTimeout(timer)

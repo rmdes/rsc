@@ -79,8 +79,27 @@ function publicName(p: Props): string | null {
   return /[@\d]/.test(name) || hidden.some((v) => { const t = text(v); return t !== null && name.includes(t) }) ? null : name
 }
 
+// One unusable address anywhere (href, src, data, poster, a u- text, <base>) makes the
+// parser throw, and real pages have them. It calls the global URL, in one go, so for that
+// moment URL gives about:blank instead, which webAddress drops. A <base> may be relative.
+function parse(html: string, page: string): { items: Item[]; rels: Record<string, string[] | undefined> } {
+  const Real = globalThis.URL
+  globalThis.URL = class extends Real {
+    constructor(link: string | URL, base: string | URL = page) {
+      const from = String(base).length <= MAX_LINK && Real.canParse(base, page) ? new Real(base, page) : page
+      super(Real.canParse(link, from) ? link : 'about:blank', from)
+    }
+  }
+  try {
+    return mf2(html, { baseUrl: page }) as unknown as ReturnType<typeof parse>
+  } finally {
+    globalThis.URL = Real
+  }
+}
+
 export function readProfile(html: string, page: string): PageProfile {
-  const doc = mf2(html, { baseUrl: page }) as unknown as { items: Item[]; rels: Record<string, string[] | undefined> }
+  if (!html) return { card: null, relMe: [] }
+  const doc = parse(html, page)
   const relMe = (doc.rels.me ?? []).map(webAddress).filter((u) => u !== null)
   const p = ownersCard(cardsIn(doc.items), page, relMe)
   if (!p) return { card: null, relMe }
