@@ -1,6 +1,6 @@
 import { fetchHistoryDays } from '../../logical/fetch-history.ts'
 import type { Hono } from 'hono'
-import { jsonWrite, pageArgs, readTabOverrides, readSwitches, establishFederation, isAuditCategory as isSourceGovernanceCategory, IDEMPOTENCY_CONFLICT as SOURCES_IDEMPOTENCY_CONFLICT } from '../app.ts'
+import { jsonWrite, pageArgs, readTabOverrides, readSwitches, readSite, establishFederation, isAuditCategory as isSourceGovernanceCategory, IDEMPOTENCY_CONFLICT as SOURCES_IDEMPOTENCY_CONFLICT } from '../app.ts'
 import { SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../../domain/source-repository.ts'
 import type { SourceRepository, SourceTransitionAction } from '../../domain/source-repository.ts'
 import type { AttributionMode } from '../../domain/types.ts'
@@ -153,6 +153,7 @@ export function mountAdminApiRoutes(app: Hono, deps: AdminApiDeps): void {
       fetchHistoryDays: fetchHistoryDays(await service.getSetting('fetch_history_days')),
       ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
+      ...(await readSite((k) => service.getSetting(k))),
     }))
 
   // --- admin.sources write routes (phase 4 Task 4) ------------------------

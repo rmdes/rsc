@@ -63,7 +63,8 @@ export const actions: Actions = {
 				...(history === null ? {} : { fetchHistoryDays: Number(history) }),
 				...(form.has('switches') ? { guestPosting: form.has('guestPosting'), registrationOpen: form.has('registrationOpen'), approvalRequired: form.has('approvalRequired') } : {}),
 				...(Object.keys(tabLabels).length ? { tabLabels } : {}),
-				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {})
+				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {}),
+				...Object.fromEntries(['siteName', 'siteDescription', 'siteImageUrl'].filter((k) => form.has(k)).map((k) => [k, String(form.get(k))])),
 			})
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'save failed' })

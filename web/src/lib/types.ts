@@ -69,3 +69,10 @@ export interface OwnerFollowingView {
 export type FollowRow =
 	| { kind: 'local'; id: string; handle: string; displayName: string }
 	| { kind: 'source'; sourceId: string; url: string; label: string; pending: boolean; commandId: string }
+
+// How the instance presents itself: titles, link previews, cards.
+export interface Site {
+	name: string
+	description: string
+	imageUrl: string | null
+}

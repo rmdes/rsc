@@ -6,6 +6,11 @@ function configResponse(mailEnabled: boolean) {
 }
 
 const DEFAULT_LABELS = { local: 'local', federated: 'federated', personal: 'following', public: 'explore' }
+const DEFAULT_SITE = {
+	name: 'RSC',
+	description: 'A social timeline built on open feeds, where people who post here and people who post from their own site are equal citizens.',
+	imageUrl: null
+}
 const DEFAULT_SUBTITLES = {
 	local: 'Posts written here, on this instance',
 	federated: 'Posts from the instances this one federates with',
@@ -16,7 +21,7 @@ const DEFAULT_SUBTITLES = {
 test('load returns me: null and the mail flag, without calling /me, when there is no session cookie', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => configResponse(true))
 	const result = await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
-	expect(result).toEqual({ me: null, mailEnabled: true, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
+	expect(result).toEqual({ me: null, mailEnabled: true, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 	expect(fetch).toHaveBeenCalledTimes(1)
 	expect(String(fetch.mock.calls[0][0])).toContain('/instance/config')
 })
@@ -36,7 +41,8 @@ test('load forwards the session cookie and returns getMe() alongside the mail fl
 		mustLogInToPost: false,
 		tab: 'public',
 		tabLabels: DEFAULT_LABELS,
-		tabSubtitles: DEFAULT_SUBTITLES
+		tabSubtitles: DEFAULT_SUBTITLES,
+		site: DEFAULT_SITE
 	})
 	const [, init] = fetch.mock.calls.find((c) => !String(c[0]).includes('/instance/config')) as [string, RequestInit]
 	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s1')
@@ -48,7 +54,7 @@ test('load degrades to me: null, mailEnabled: false when the core is unreachable
 	})
 	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
 	const result = await load({ fetch, cookies, url: new URL('http://x/') } as never)
-	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES })
+	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 })
 
 test('subscribeCommandId mints a UUID only on / for a non-anonymous session, and is absent everywhere else', async () => {

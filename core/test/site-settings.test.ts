@@ -1,0 +1,28 @@
+import { test, expect } from 'vitest'
+import { makeTestApp } from './approval-helper.ts'
+
+const NUM = { maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50 }
+
+test('site settings: unset by default, saved, cleared with an empty string', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  const config = async () => ((await (await t.send('GET', '/instance/config')).json()) as { site: unknown }).site
+  expect(await config()).toEqual({ name: null, description: null, imageUrl: null })
+  const site = { siteName: ' Paul’s river ', siteDescription: 'Feeds, slowly.', siteImageUrl: 'https://img.test/card.png' }
+  expect((await t.send('PATCH', '/admin/settings', admin, { ...NUM, ...site })).status).toBe(200)
+  expect(await config()).toEqual({ name: 'Paul’s river', description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png' })
+  expect(((await (await t.send('GET', '/admin/settings', admin)).json()) as { site: { name: string } }).site.name).toBe('Paul’s river')
+  await t.send('PATCH', '/admin/settings', admin, { ...NUM, siteName: '' })
+  expect(await config()).toEqual({ name: null, description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png' })
+})
+
+test.each([
+  ['siteName', 'x'.repeat(41)], ['siteName', 'a\nb'], ['siteName', 5],
+  ['siteDescription', 'x'.repeat(201)],
+  ['siteImageUrl', 'http://img.test/a.png'], ['siteImageUrl', 'javascript:alert(1)'], ['siteImageUrl', 'https://' + 'a'.repeat(2048)],
+])('site settings: %s refuses a bad value', async (field, value) => {
+  const t = await makeTestApp()
+  const res = await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, [field]: value })
+  expect(res.status).toBe(400)
+  expect(((await res.json()) as { error: string }).error).toContain(field)
+})

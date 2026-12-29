@@ -195,6 +195,36 @@ export async function readSwitches(getSetting: (k: string) => Promise<string | u
   }
 }
 
+// How this instance presents itself in titles, link previews and cards. Null means
+// "use the default"; the default strings live in web (and DEFAULT_SITE_NAME).
+export async function readSite(getSetting: (k: string) => Promise<string | undefined>) {
+  return {
+    site: {
+      name: (await getSetting('site_name')) || null,
+      description: (await getSetting('site_description')) || null,
+      imageUrl: (await getSetting('site_image_url')) || null,
+    },
+  }
+}
+
+const SITE_FIELDS = [['siteName', 'site_name', 40], ['siteDescription', 'site_description', 200], ['siteImageUrl', 'site_image_url', 2048]] as const
+
+// { ok: pairs } to persist, or { error } to 400. Absent leaves a setting alone; '' clears it.
+function validateSite(body: Record<string, unknown>): { ok: [string, string][] } | { error: string } {
+  const pairs: [string, string][] = []
+  for (const [field, key, max] of SITE_FIELDS) {
+    const raw = body[field]
+    if (raw === undefined) continue
+    if (typeof raw !== 'string') return { error: `${field} invalid` }
+    const v = raw.trim()
+    if (/[\x00-\x1F\x7F]/.test(v)) return { error: `${field} has invalid characters` }
+    if ([...v].length > max) return { error: `${field} too long` }
+    if (field === 'siteImageUrl' && v !== '' && !(v.startsWith('https://') && URL.canParse(v))) return { error: `${field} must be an https address` }
+    pairs.push([key, v])
+  }
+  return { ok: pairs }
+}
+
 // ponytail: deps.bus kept dead in the type to avoid touching every createApp
 // call site; remove when a call site changes anyway.
 export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps }): Hono {
@@ -252,7 +282,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       labels[k] = nn(await service.getSetting(`tab_label_${k}`))
       subtitles[k] = nn(await service.getSetting(`tab_subtitle_${k}`))
     }
-    return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), tabs: { labels, subtitles } })
+    return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), ...(await readSite((k) => service.getSetting(k))), tabs: { labels, subtitles } })
   })
 
   // Web discovers the source model before it picks an API path. V1 is retired,
@@ -624,6 +654,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       fetchHistoryDays: fetchHistoryDays(await service.getSetting('fetch_history_days')),
       ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
+      ...(await readSite((k) => service.getSetting(k))),
     }))
 
   app.patch('/admin/settings', jsonWrite, async (c) => {
@@ -657,6 +688,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if ('error' in labelResult) return c.json({ error: labelResult.error }, 400)
     const subtitleResult = validateTabCopy(body.tabSubtitles, 'tab_subtitle_', 120)
     if ('error' in subtitleResult) return c.json({ error: subtitleResult.error }, 400)
+    const siteResult = validateSite(body)
+    if ('error' in siteResult) return c.json({ error: siteResult.error }, 400)
     await service.setSetting('max_subs_per_user', String(maxSubsPerUser))
     await service.setSetting('max_remote_items_per_source', String(maxRemoteItemsPerSource))
     await service.setSetting('max_remote_item_age_days', String(maxRemoteItemAgeDays))
@@ -665,7 +698,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')
-    for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok]) await service.setSetting(k, v)
+    for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok, ...siteResult.ok]) await service.setSetting(k, v)
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit }, 200)
   })
 

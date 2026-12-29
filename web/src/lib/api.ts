@@ -94,6 +94,8 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, 'updateProfile failed')), { status: res.status })
 }
 
+const NO_SITE = { name: null, description: null, imageUrl: null }
+
 // Public instance config (mail capability + tab label/subtitle overrides).
 // Fail-soft: any fetch/parse error falls back to defaults, never crashes the layout.
 export async function getInstanceConfig(f: typeof fetch): Promise<{
@@ -102,14 +104,15 @@ export async function getInstanceConfig(f: typeof fetch): Promise<{
 	registrationOpen: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
+	site: { name: string | null; description: string | null; imageUrl: string | null }
 }> {
 	try {
 		const res = await f(`${base()}/instance/config`)
 		if (!res.ok) throw new Error(`instance/config ${res.status}`)
-		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> } }
-		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {} }
+		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> }; site?: { name: string | null; description: string | null; imageUrl: string | null } }
+		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {}, site: body.site ?? NO_SITE }
 	} catch {
-		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {} }
+		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {}, site: NO_SITE }
 	}
 }
 
@@ -228,6 +231,7 @@ export interface AdminSettings {
 	approvalRequired: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
+	site: { name: string | null; description: string | null; imageUrl: string | null }
 }
 
 export async function getAdminSettings(f: typeof fetch): Promise<AdminSettings> {
@@ -249,6 +253,9 @@ export async function patchAdminSettings(
 		approvalRequired?: boolean
 		tabLabels?: Record<string, string>
 		tabSubtitles?: Record<string, string>
+		siteName?: string
+		siteDescription?: string
+		siteImageUrl?: string
 	}
 ): Promise<void> {
 	const res = await f(`${base()}/admin/settings`, {

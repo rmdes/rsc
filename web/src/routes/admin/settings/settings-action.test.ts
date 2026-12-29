@@ -13,6 +13,8 @@ function saveEvent(fields: Record<string, string>, fetch: ReturnType<typeof vi.f
 }
 
 const numeric = { maxSubsPerUser: '500', maxRemoteItemsPerSource: '0', maxRemoteItemAgeDays: '0', feedItemLimit: '50' }
+const okFetch = () => vi.fn(async (..._a: unknown[]) => new Response('{}', { status: 200 }))
+const patchBody = (f: ReturnType<typeof okFetch>) => JSON.parse(String((f.mock.calls[0][1] as RequestInit).body))
 
 test('save forwards only the tab fields present on the form as tabLabels/tabSubtitles partials', async () => {
 	const fetch = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }))
@@ -66,4 +68,13 @@ test('fetch history is sent when the form has it, and must be 1 to 30 days', asy
 		expect(res, bad).toMatchObject({ status: 400 })
 		expect(calls).toEqual([])
 	}
+})
+
+test('save forwards the site fields when the form has them, and only then', async () => {
+	const fetch = okFetch()
+	await actions.save(saveEvent({ ...numeric, siteName: 'River', siteDescription: '', siteImageUrl: '' }, fetch) as never)
+	expect(patchBody(fetch)).toMatchObject({ siteName: 'River', siteDescription: '', siteImageUrl: '' })
+	const without = okFetch()
+	await actions.save(saveEvent({ ...numeric }, without) as never)
+	expect(patchBody(without)).not.toHaveProperty('siteName')
 })

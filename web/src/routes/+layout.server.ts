@@ -2,6 +2,10 @@ import type { LayoutServerLoad } from './$types'
 import { getMe, getInstanceConfig } from '#lib/api.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
+import type { Site } from '#lib/types.ts'
+import { DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
+
+const DEFAULT_SITE_DESCRIPTION = 'A social timeline built on open feeds, where people who post here and people who post from their own site are equal citizens.'
 
 export const load: LayoutServerLoad = async ({ fetch, cookies, url }) => {
 	const cfg = await getInstanceConfig(fetch)
@@ -12,7 +16,8 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url }) => {
 		url.pathname === '/' && me && !me.isAnonymous ? crypto.randomUUID() : undefined
 	// Courtesy only — core enforces both switches (admin settings).
 	const mustLogInToPost = (me: { isAnonymous: boolean } | null) => !cfg.guestPosting && (!me || me.isAnonymous)
-	const commonExtras = { mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles }
+	const site: Site = { name: cfg.site.name ?? DEFAULT_SITE_NAME, description: cfg.site.description ?? DEFAULT_SITE_DESCRIPTION, imageUrl: cfg.site.imageUrl }
+	const commonExtras = { mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const me = await getMe(authedFetch(fetch, url.origin, cookieHeader(cookies)))

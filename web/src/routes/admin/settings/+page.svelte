@@ -58,6 +58,21 @@
 		<label class="switch"><input name="registrationOpen" type="checkbox" checked={data.settings.registrationOpen} /> New accounts can register</label>
 		<p class="field-hint">Covers email sign-up and first-time login links.</p>
 	</div>
+	<h3>Site and link previews</h3>
+	<p class="field-hint">Shown in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
+	<div class="field">
+		<label for="site-name">Site name</label>
+		<input id="site-name" name="siteName" maxlength="40" value={data.settings.site.name ?? ''} placeholder="RSC" />
+	</div>
+	<div class="field">
+		<label for="site-description">Site description</label>
+		<input id="site-description" name="siteDescription" maxlength="200" value={data.settings.site.description ?? ''} />
+	</div>
+	<div class="field">
+		<label for="site-image">Preview image address</label>
+		<input id="site-image" name="siteImageUrl" type="url" maxlength="2048" value={data.settings.site.imageUrl ?? ''} placeholder="https://…" aria-describedby="site-image-hint" />
+		<p class="field-hint" id="site-image-hint">For pages that have no card of their own. Best at 1200 × 630 pixels.</p>
+	</div>
 	<h3>Timeline tabs</h3>
 	<p class="field-hint">Override the label and subtitle shown on each home-timeline tab. Leave a field blank to use the default (shown as placeholder).</p>
 	{#each TABS as key (key)}
