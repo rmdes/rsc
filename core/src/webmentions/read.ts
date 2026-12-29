@@ -15,19 +15,26 @@ const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost
 
 const attr = (e: Tree.Element, name: string): string | undefined => e.attrs.find((a) => a.name === name)?.value
 
-// Every element in document order; inEntry: inside the first top-level h-entry. A list of
-// its own, not recursion. Template content is not among the child nodes.
+// Items of this kind, as the parser sees it: the old names count only without an h- class.
+const isKind = (classes: string[], name: string, old: string): boolean =>
+  classes.includes(name) || (classes.includes(old) && !classes.some((c) => c.startsWith('h-') && ROOT.test(c)))
+
+const TOP = 0, IN_FEED = 1, DEEPER = 2 // where an element is: in no item, directly in a top-level h-feed
+
+// Every element in document order; inEntry: inside the page's entry, the first h-entry at
+// the top or directly in the h-feed. A list of its own, not recursion. Template content is
+// not among the child nodes.
 function walk(doc: Tree.Document, visit: (e: Tree.Element, inEntry: boolean) => void): { base: string | null; entry: boolean } {
   let base: string | null = null
   let entry = false
-  const queue: [Tree.ParentNode, boolean, boolean][] = [[doc, false, false]] // node, inside an item, inside the entry
+  const queue: [Tree.ParentNode, number, boolean][] = [[doc, TOP, false]] // node, where, inside the entry
   while (queue.length) {
-    let [node, inItem, inEntry] = queue.pop()!
+    let [node, where, inEntry] = queue.pop()!
     if (isElement(node as Tree.ChildNode)) {
       const e = node as Tree.Element
       const classes = (attr(e, 'class') ?? '').split(/\s+/)
-      if (!entry && !inItem && classes.some((c) => c === 'h-entry' || c === 'hentry')) entry = inEntry = true
-      inItem ||= classes.some((c) => ROOT.test(c))
+      if (!entry && where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) entry = inEntry = true
+      if (classes.some((c) => ROOT.test(c))) where = where === TOP && isKind(classes, 'h-feed', 'hfeed') ? IN_FEED : DEEPER
       visit(e, inEntry)
     }
     node.childNodes = node.childNodes.filter((c) => {
@@ -37,7 +44,7 @@ function walk(doc: Tree.Document, visit: (e: Tree.Element, inEntry: boolean) => 
     })
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]
-      if (isElement(child)) queue.push([child, inItem, inEntry])
+      if (isElement(child)) queue.push([child, where, inEntry])
     }
   }
   return { base, entry }
@@ -87,7 +94,8 @@ export function readResponse(html: string, page: string, post: string): Omit<Rea
   }
   if (!linked) return null
 
-  const first = entry ? itemsIn(doc, base).find((i) => i.type?.includes('h-entry'))?.properties : undefined
+  const items = entry ? itemsIn(doc, base).flatMap((i) => (i.type?.includes('h-feed') ? [i, ...(i.children ?? [])] : [i])) : []
+  const first = items.find((i) => i.type?.includes('h-entry'))?.properties
   // A property is an address, or an item (h-cite) with its own.
   const holds = (name: string): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && isPost(s)))
   const kind = KINDS.find(([name]) => holds(name))?.[1]

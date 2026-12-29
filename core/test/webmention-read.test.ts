@@ -52,6 +52,40 @@ test.each([
   expect(read(html(first + rest))).toMatchObject({ kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' })
 })
 
+test('one post inside an h-feed is read as itself', () => {
+  expect(read(html(`<div class="h-feed"><div class="h-entry"><a class="u-in-reply-to" href="${POST}">r</a><span class="p-author">Jane</span></div></div>`)))
+    .toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+// The classic WordPress classes. The installed parser maps no `published` for them.
+const wpPost = (inner: string) => `<article class="post hentry"><h1 class="entry-title">Re</h1>
+  <span class="author vcard"><a class="url fn n" href="https://jane.example/me">Jane</a></span>
+  <time class="entry-date published" datetime="2026-01-02T03:04:05+00:00">then</time>
+  <div class="entry-content">${inner}</div></article>`
+
+test.each([
+  ['a div', (a: string) => html(`<div id="page" class="hfeed site"><main>${a}</main></div>`)],
+  ['the body', (a: string) => `<html><body class="hfeed">${a}</body></html>`],
+])('a WordPress post inside hfeed on %s is read as itself', (_n, wrap) => {
+  const t = before()
+  const r = read(wrap(wpPost(`<p>${LINK}</p>`)))!
+  expect(r).toMatchObject({ kind: 'mention', authorName: 'Jane', authorUrl: 'https://jane.example/me', content: `<p>${LINK}</p>` })
+  expect(Date.parse(r.publishedAt)).toBeGreaterThanOrEqual(t)
+})
+
+test('in a listing only the first entry speaks', () => {
+  const first = '<div class="h-entry"><span class="p-author">Jane</span><div class="e-content">other</div></div>'
+  const second = `<div class="h-entry"><span class="p-author">Joe</span><a class="u-in-reply-to" href="${POST}">r</a></div>`
+  expect(read(html(`<div class="h-feed">${first}${second}</div>`))).toMatchObject({ kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' })
+})
+
+test.each(['h-card', 'h-cite', 'vcard'])('an entry inside another item (%s) is not the page\'s entry', (item) => {
+  const inner = `<div class="h-entry"><span class="p-author">Joe</span><a class="u-in-reply-to" href="${POST}">r</a></div>`
+  const nobody = { kind: 'mention', authorName: 'jane.example', content: '' }
+  expect(read(html(`<div class="${item}">${inner}</div>`))).toMatchObject(nobody)
+  expect(read(html(`<div class="h-feed"><div class="${item}">${inner}</div></div>`))).toMatchObject(nobody)
+})
+
 test('author as text, as an address, as a card, missing', () => {
   const by = (author: string) => read(entry(LINK + author))
   expect(by('<span class="p-author">Jane Doe</span>')).toMatchObject({ authorName: 'Jane Doe', authorUrl: '' })
