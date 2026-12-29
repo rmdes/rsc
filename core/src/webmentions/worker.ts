@@ -31,10 +31,13 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
 
   async function take(job: Job, answer: Extract<PageAnswer, { kind: 'page' }>): Promise<boolean> {
     const page = webUrl(answer.url)
-    if (!page) return true
-    const site = siteOf(page.href)
+    const site = page ? siteOf(page.href) : ''
     const post = store.acceptingPost(job.postId)
-    if (site === ownSite || (post && store.blocksSite(post.ownerId, site))) return true
+    if (!page || site === ownSite || (post && store.blocksSite(post.ownerId, site))) {
+      // Nothing to read there. If the address moved there, what it said before is gone; if
+      // it did not move (its site was blocked meanwhile), the block has dealt with it.
+      return page?.href === job.url || removed(job)
+    }
     let read
     try {
       read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`)

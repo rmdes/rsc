@@ -3,12 +3,20 @@ import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, countingHost, decide, siteOf, type Kind, type Mode, type Rule } from './rules.ts'
+import type { Cursor } from '../domain/source-repository.ts'
+import { clampLimit, splitPage } from '../domain/source-repository.ts'
+import type { Page } from '../domain/types.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; source: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
 // claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
 export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string }
 export type Owner = string | null // a member's id, or null for the admin
+export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
+export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
+type StoredRule = Rule & { id: number; createdAt: string }
+interface Sender { site: string; authorUrl: string }
+type NewRule = Omit<Rule, 'byAdmin'>
 
 const HOUR = 3_600_000
 const RETRY_AFTER = [HOUR / 4, HOUR, 4 * HOUR, 12 * HOUR, 24 * HOUR]
@@ -33,10 +41,23 @@ export class WebmentionStore {
     return this.setting('webmentions') !== 'off'
   }
 
-  modeFor(userId: string): Mode {
-    if (!this.siteOn()) return 'off'
+  defaultMode(): Mode {
+    return (this.setting('webmentions_default') as Mode | undefined) ?? 'accept'
+  }
+
+  // What the member chose, whether or not the site is on.
+  choiceFor(userId: string): Mode {
     const own = this.raw.prepare(`SELECT mode FROM webmention_modes WHERE user_id = ?`).pluck().get(userId) as Mode | undefined
-    return own ?? (this.setting('webmentions_default') as Mode | undefined) ?? 'accept'
+    return own ?? this.defaultMode()
+  }
+
+  modeFor(userId: string): Mode {
+    return this.siteOn() ? this.choiceFor(userId) : 'off'
+  }
+
+  setMode(userId: string, mode: Mode): void {
+    this.raw.prepare(`INSERT INTO webmention_modes (user_id, mode) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET mode = excluded.mode`)
+      .run(userId, mode)
   }
 
   // A post that federates, by a person others may see.
@@ -139,13 +160,12 @@ export class WebmentionStore {
       // responses are not shown then, and the sender's next webmention reads the page again.
       if (!post) return
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
-      // The address of a response now leads to another page that links here.
       // The address of a response now leads to another page: nothing moves with it.
       if (source !== read.page) this.drop(postId, source)
       const had = this.raw.prepare(
-        `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, state, decided_by_admin AS byAdmin
+        `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, published_at AS publishedAt, state, decided_by_admin AS byAdmin
          FROM webmentions WHERE post_id = ? AND page = ?`,
-      ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'state'> & { byAdmin: number }) | undefined
+      ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'publishedAt' | 'state'> & { byAdmin: number }) | undefined
       if (!had) {
         if (post.mode === 'off' || decision === 'drop') return
         if (decision === 'waiting' && !this.roomToWait(post.ownerId, read.site)) return
@@ -158,7 +178,7 @@ export class WebmentionStore {
       // Not the date: a page without one gets the time it was read.
       const changed = had.kind !== read.kind || had.content !== read.content || had.authorName !== read.authorName || had.authorUrl !== read.authorUrl
       const state = had.state === 'hidden' || decision === 'drop' ? 'hidden' : changed ? decision : had.state
-      if (!changed && state === had.state) return
+      if (!changed && state === had.state && had.publishedAt !== '') return // '': emptied, and back
       this.raw.prepare(
         `UPDATE webmentions SET kind = ?, author_name = ?, author_url = ?, content = ?, published_at = ?, changed_at = ?, state = ?, decided_by_admin = ?
          WHERE id = ?`,
@@ -166,11 +186,12 @@ export class WebmentionStore {
     }).immediate()
   }
 
-  // A hidden response stays without its text, so sending again cannot bring it back.
+  // A hidden response stays without its text, so sending again cannot bring it back. It is
+  // then "emptied", marked by an empty date: the lists and actions leave it out.
   private drop(postId: string, page: string): void {
     this.raw.prepare(`DELETE FROM webmentions WHERE post_id = ? AND page = ? AND state <> 'hidden'`).run(postId, page)
     // A new changed_at: an action on the text that was there is stale now.
-    this.raw.prepare(`UPDATE webmentions SET content = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND content <> ''`)
+    this.raw.prepare(`UPDATE webmentions SET content = '', published_at = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND published_at <> ''`)
       .run(postId, page)
   }
 
@@ -205,10 +226,157 @@ export class WebmentionStore {
       // an old one left behind ever matters.
       const led = this.raw.prepare(
         `SELECT page FROM webmentions WHERE post_id = ? AND source = ? AND page <> source
-           AND NOT (state = 'hidden' AND content = '') ORDER BY changed_at DESC`)
+           AND published_at <> '' ORDER BY changed_at DESC`)
         .pluck().get(postId, source) as string | undefined
       return led ?? null
     }).immediate()
+  }
+
+  // --- moderating: a member on their own posts, the admin on all ---
+
+  list(owner: Owner, input: { state: StoredResponse['state']; q?: string; cursor?: Cursor; limit: number }): Page<ListedResponse> {
+    const { state, q, cursor: after } = input
+    const lim = clampLimit(input.limit)
+    const like = q ? `%${q.replace(/[\\%_]/g, '\\$&')}%` : null
+    const rows = this.raw.prepare(
+      `SELECT w.id, w.post_id AS postId, w.source, w.page, w.site, w.kind, w.author_name AS authorName, w.author_url AS authorUrl,
+         w.content, w.published_at AS publishedAt, w.changed_at AS created_at, w.state, w.decided_by_admin AS byAdmin,
+         substr(coalesce(nullif(p.title, ''), p.content), 1, 200) AS postText, u.handle AS ownerHandle
+       FROM webmentions w JOIN posts p ON p.id = w.post_id JOIN users u ON u.id = p.author_id
+       WHERE w.state = @state AND w.published_at <> ''
+         AND (@owner IS NULL OR p.author_id = @owner)
+         AND (@like IS NULL OR u.handle LIKE @like ESCAPE '\\' OR w.site LIKE @like ESCAPE '\\')
+         ${after ? 'AND (w.changed_at, w.id) < (@at, @id)' : ''}
+       ORDER BY w.changed_at DESC, w.id DESC LIMIT @take`,
+    ).all({ state, owner, like, take: lim + 1, ...(after ? { at: after.createdAt, id: after.id } : {}) }) as
+      (Omit<ListedResponse, 'changedAt' | 'decidedByAdmin'> & { created_at: string; byAdmin: number })[]
+    const { page, nextCursor } = splitPage(rows, lim)
+    return { items: page.map(({ created_at, byAdmin, ...r }) => ({ ...r, changedAt: created_at, decidedByAdmin: byAdmin === 1 })), nextCursor }
+  }
+
+  countWaiting(ownerId: string): number {
+    return this.raw.prepare(`SELECT count(*) FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE w.state = 'waiting' AND p.author_id = ?`)
+      .pluck().get(ownerId) as number
+  }
+
+  // The row is read with the owner condition, inside the transaction that writes.
+  act(owner: Owner, actorId: string, input: { id: string; action: Action; changedAt: string; now: string }): 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' {
+    const { id, action, now } = input
+    return this.raw.transaction(() => {
+      const row = this.raw.prepare(
+        `SELECT w.page, w.site, w.author_url AS authorUrl, w.changed_at AS changedAt, w.decided_by_admin AS byAdmin
+         FROM webmentions w JOIN posts p ON p.id = w.post_id
+         WHERE w.id = @id AND w.published_at <> '' AND (@owner IS NULL OR p.author_id = @owner)`,
+      ).get({ id, owner }) as (Sender & { page: string; changedAt: string; byAdmin: number }) | undefined
+      if (!row) return 'unknown'
+      if (row.changedAt !== input.changedAt) return 'changed'
+      const sender = { site: row.site, authorUrl: authorKey(row.authorUrl) }
+      if (action === 'block-person' || action === 'block-site') {
+        if (action === 'block-person' && !sender.authorUrl) return 'no-author'
+        this.addRule(owner, action === 'block-person'
+          ? { action: 'block', covers: 'person', site: '', authorUrl: sender.authorUrl }
+          : { action: 'block', covers: 'site', site: row.site, authorUrl: '' }, now)
+      } else {
+        if (owner !== null && row.byAdmin) return 'admin'
+        this.raw.prepare(`UPDATE webmentions SET state = ?, decided_by_admin = ?, changed_at = ? WHERE id = ?`)
+          .run(action === 'hide' ? 'hidden' : 'shown', owner === null ? 1 : 0, now, id)
+        // After the row itself: it is shown even if its owner holds everything.
+        if (action === 'approve') this.addRule(owner, { action: 'allow', covers: 'person', ...sender }, now)
+      }
+      this.audit(owner, actorId, action, `Response from ${row.page}`, now)
+      return 'ok'
+    }).immediate()
+  }
+
+  listRules(owner: Owner): StoredRule[] {
+    const rows = this.raw.prepare(
+      `SELECT id, action, covers, site, author_url AS authorUrl, created_at AS createdAt FROM webmention_rules WHERE owner_id IS ? ORDER BY id`,
+    ).all(owner) as Omit<StoredRule, 'byAdmin'>[]
+    return rows.map((r) => ({ ...r, byAdmin: owner === null }))
+  }
+
+  addSiteRule(owner: Owner, actorId: string, input: { action: 'allow' | 'block'; site: string; now: string }): void {
+    const { action, site, now } = input
+    this.raw.transaction(() => {
+      this.addRule(owner, { action, covers: 'site', site, authorUrl: '' }, now)
+      this.audit(owner, actorId, `${action}-site`, `Added ${action === 'allow' ? 'an allow' : 'a block'} rule for the site ${site}`, now)
+    }).immediate()
+  }
+
+  removeRule(owner: Owner, actorId: string, id: number, now: string): boolean {
+    return this.raw.transaction(() => {
+      const rule = this.listRules(owner).find((r) => r.id === id)
+      if (!rule) return false
+      this.raw.prepare(`DELETE FROM webmention_rules WHERE id = ?`).run(id)
+      this.audit(owner, actorId, 'remove-rule', `Removed the ${rule.action} rule for the ${rule.covers} ${rule.authorUrl || rule.site}`, now)
+      return true
+    }).immediate()
+  }
+
+  // The new rule replaces the old one for the same subject, and applies to what is there.
+  private addRule(owner: Owner, rule: NewRule, now: string): void {
+    const full = { ...rule, byAdmin: owner === null }
+    const covered = (s: Sender): boolean => decide(s, 'accept', [full]) === (rule.action === 'block' ? 'drop' : 'shown')
+    this.raw.prepare(`INSERT OR REPLACE INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(owner, rule.action, rule.covers, rule.site, rule.authorUrl, now)
+    if (rule.action === 'block') {
+      // Else lifting the block would let them straight back in.
+      for (const old of this.listRules(owner)) {
+        if (old.action === 'allow' && covered(old)) this.raw.prepare(`DELETE FROM webmention_rules WHERE id = ?`).run(old.id)
+      }
+    }
+    // ponytail: matches every response in reach here, not in SQL; fine for one click.
+    const rows = this.raw.prepare(
+      `SELECT w.id, w.site, w.author_url AS authorUrl, w.state, p.author_id AS ownerId
+       FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE @owner IS NULL OR p.author_id = @owner`,
+    ).all({ owner }) as (Sender & { id: string; state: StoredResponse['state']; ownerId: string })[]
+    for (const w of rows) {
+      if (!covered({ site: w.site, authorUrl: authorKey(w.authorUrl) })) continue
+      if (rule.action === 'allow') {
+        // Allowing shows what waits, except for members who hold everything.
+        if (w.state === 'waiting' && this.choiceFor(w.ownerId) !== 'hold') {
+          this.raw.prepare(`UPDATE webmentions SET state = 'shown', changed_at = ? WHERE id = ?`).run(now, w.id)
+        }
+      } else if (owner === null) {
+        // The admin's block is the admin's decision, on what was hidden already too.
+        this.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = 1, changed_at = ? WHERE id = ?`).run(now, w.id)
+      } else if (w.state !== 'hidden') {
+        this.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = 0, changed_at = ? WHERE id = ?`).run(now, w.id)
+      }
+    }
+  }
+
+  // A member's own actions are not recorded.
+  private audit(owner: Owner, actorId: string, action: string, about: string, now: string): void {
+    if (owner !== null) return
+    this.raw.prepare(`INSERT INTO webmention_audit (actor_id, action, about, created_at) VALUES (?, ?, ?, ?)`).run(actorId, action, about, now)
+  }
+
+  setSiteSettings(actorId: string, input: { on?: boolean; defaultMode?: Mode; now: string }): void {
+    const { on, defaultMode, now } = input
+    const set = (key: string, value: string) => this.raw.prepare(
+      `INSERT INTO instance_settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    ).run(key, value)
+    this.raw.transaction(() => {
+      const said: string[] = []
+      if (on !== undefined) { set('webmentions', on ? 'on' : 'off'); said.push(`Webmentions ${on ? 'on' : 'off'} for the site.`) }
+      if (defaultMode) { set('webmentions_default', defaultMode); said.push(`Members who have not chosen: ${defaultMode}.`) }
+      this.audit(null, actorId, 'settings', said.join(' '), now)
+    }).immediate()
+  }
+
+  recentAudit(limit: number): { actorHandle: string | null; action: string; about: string; createdAt: string }[] {
+    return this.raw.prepare(
+      `SELECT u.handle AS actorHandle, a.action, a.about, a.created_at AS createdAt
+       FROM webmention_audit a LEFT JOIN users u ON u.id = a.actor_id ORDER BY a.id DESC LIMIT ?`,
+    ).all(limit) as { actorHandle: string | null; action: string; about: string; createdAt: string }[]
+  }
+
+  failures(limit: number): { postId: string; target: string; error: string }[] {
+    return this.raw.prepare(
+      `SELECT post_id AS postId, url AS target, ifnull(error, '') AS error FROM webmention_jobs
+       WHERE kind = 'send' AND state = 'failed' ORDER BY next_attempt_at DESC, id DESC LIMIT ?`,
+    ).all(limit) as { postId: string; target: string; error: string }[]
   }
 
   // Hourly: what waited too long, and the jobs of posts that are gone, once their last

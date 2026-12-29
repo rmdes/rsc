@@ -457,3 +457,25 @@ test('a database that fails does not crash the worker', async () => {
   expect(log).toHaveBeenCalled()
   log.mockRestore()
 })
+
+// The address no longer leads to the page it did, wherever it leads now.
+test.each([['a blocked site', 'https://bad.test/a'], ['this site', `${PUB}/u/ann`], ['an address too long', `https://jane.example/${'a'.repeat(2048)}`]])(
+  'a response\'s own address that now leads to %s loses it', async (_n, final) => {
+    const s = await setup()
+    s.pages.set(JANE, s.reply(JANE))
+    await s.deliver(JANE)
+    s.rule('bad.test', s.user.id)
+    s.pages.set(JANE, s.reply(final))
+    await s.deliver(JANE)
+    expect([s.rows(), s.jobs()]).toEqual([[], []])
+  })
+
+test('a page read after its own site was blocked has not moved: a hidden response keeps its text', async () => {
+  const s = await setup()
+  s.pages.set(JANE, s.reply(JANE))
+  await s.deliver(JANE)
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
+  s.rule('jane.example', s.user.id)
+  await s.deliver(JANE)
+  expect(s.rows()).toMatchObject([{ page: JANE, content: 'yes' }])
+})

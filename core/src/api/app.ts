@@ -9,7 +9,7 @@ import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mou
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
-import { mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
+import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
@@ -399,6 +399,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/me', authed, (c) => c.json({
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
+    waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
   }))
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
@@ -793,7 +794,10 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ peers })
   })
 
-  if (deps.webmentions) mountWebmentionRoutes(app, deps.webmentions)
+  if (deps.webmentions) {
+    mountWebmentionRoutes(app, deps.webmentions)
+    mountModerationRoutes(app, deps.webmentions, authed) // after the /admin/* gate
+  }
 
   app.post('/hub', formLimit, async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

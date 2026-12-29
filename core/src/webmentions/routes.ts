@@ -1,15 +1,101 @@
 // POST /webmention: anyone may write here. No session is read; the page is fetched later.
-import type { Context, Hono } from 'hono'
-import { formLimit } from '../api/app.ts'
+// /me/webmentions* and /admin/webmentions*: the same handlers, for one member or for all.
+import type { Context, Hono, MiddlewareHandler } from 'hono'
+import { formLimit, jsonWrite, pageArgs } from '../api/app.ts'
+import { registeredOnly } from '../api/auth.ts'
+import { normalizeDomain } from '../domain/bans.ts'
 import { fixedWindow } from '../fixed-window.ts'
-import { clientKey, countingHost, siteOf, webUrl } from './rules.ts'
-import type { WebmentionStore } from './store.ts'
+import { clientKey, countingHost, siteOf, webUrl, type Mode } from './rules.ts'
+import type { Action, Owner, WebmentionStore } from './store.ts'
 
 export interface WebmentionRouteDeps { store: WebmentionStore; publicUrl: string | null; wake: () => void }
 
 const HOUR_MS = 3_600_000
 const PER_CLIENT = 120
 const PER_CLIENT_AND_SITE = 60
+
+const RECENT = 50
+const ACTIONS: readonly unknown[] = ['approve', 'hide', 'show', 'block-person', 'block-site'] satisfies Action[]
+const STATES: readonly string[] = ['waiting', 'shown', 'hidden']
+const MODES: readonly unknown[] = ['accept', 'hold', 'off']
+
+// "Example.COM." and "https://example.com/x" both name example.com.
+function typedSite(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 2048) return null
+  const s = v.trim()
+  return normalizeDomain(siteOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`))
+}
+
+const readBody = (c: Context): Promise<Record<string, unknown> | null> => c.req.json().catch(() => null)
+
+// Mounted after app.use('/admin/*', authed, requireAdmin()), which gates the admin's routes.
+export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler): void {
+  app.use('/me/webmentions/*', authed, registeredOnly())
+
+  // The owner comes from the session, never from the request.
+  function mount(base: string, ownerOf: (c: Context) => Owner): void {
+    const actor = (c: Context): string => c.get('coreUser').id
+
+    app.get(base, (c) => {
+      const args = pageArgs(c)
+      if (args instanceof Response) return args
+      const state = c.req.query('state') ?? 'waiting'
+      if (!STATES.includes(state)) return c.json({ error: 'state invalid' }, 400)
+      const q = c.req.query('q')
+      if (q !== undefined && q.length > 256) return c.json({ error: 'q invalid' }, 400)
+      return c.json(store.list(ownerOf(c), { ...args, state: state as 'waiting' | 'shown' | 'hidden', q }))
+    })
+
+    // Before /:id, which would take "rules" for an id.
+    app.post(`${base}/rules`, jsonWrite, async (c) => {
+      const body = await readBody(c)
+      const action = body?.action
+      if (action !== 'allow' && action !== 'block') return c.json({ error: 'body invalid' }, 400)
+      const site = typedSite(body?.site)
+      if (!site) return c.json({ error: 'enter a site, such as example.com' }, 400)
+      store.addSiteRule(ownerOf(c), actor(c), { action, site, now: new Date().toISOString() })
+      return c.json({ ok: true })
+    })
+
+    app.delete(`${base}/rules/:id`, (c) =>
+      store.removeRule(ownerOf(c), actor(c), Number(c.req.param('id')), new Date().toISOString())
+        ? c.json({ ok: true })
+        : c.json({ error: 'unknown rule' }, 404))
+
+    app.post(`${base}/:id`, jsonWrite, async (c) => {
+      const body = await readBody(c)
+      if (!body || !ACTIONS.includes(body.action) || typeof body.changedAt !== 'string') return c.json({ error: 'body invalid' }, 400)
+      const result = store.act(ownerOf(c), actor(c), { id: c.req.param('id') ?? '', action: body.action as Action, changedAt: body.changedAt, now: new Date().toISOString() })
+      return result === 'ok' ? c.json({ ok: true }) : c.json({ error: result }, result === 'unknown' ? 404 : 409)
+    })
+  }
+
+  // /settings goes before mount(), for the same reason as /rules.
+  app.get('/me/webmentions/settings', (c) => {
+    const { id } = c.get('coreUser')
+    return c.json({ mode: store.choiceFor(id), siteOn: publicUrl !== null && store.siteOn(), rules: store.listRules(id), waiting: store.countWaiting(id) })
+  })
+  app.put('/me/webmentions/settings', jsonWrite, async (c) => {
+    const mode = (await readBody(c))?.mode
+    if (!MODES.includes(mode)) return c.json({ error: 'mode invalid' }, 400)
+    store.setMode(c.get('coreUser').id, mode as Mode)
+    return c.json({ ok: true })
+  })
+  app.get('/admin/webmentions/settings', (c) => c.json({
+    on: store.siteOn(), defaultMode: store.defaultMode(), rules: store.listRules(null),
+    audit: store.recentAudit(RECENT), failures: store.failures(RECENT),
+  }))
+  app.put('/admin/webmentions/settings', jsonWrite, async (c) => {
+    const { on, defaultMode } = (await readBody(c)) ?? {}
+    if ((on === undefined && defaultMode === undefined) || (on !== undefined && typeof on !== 'boolean')
+      || (defaultMode !== undefined && !MODES.includes(defaultMode))) return c.json({ error: 'body invalid' }, 400)
+    store.setSiteSettings(c.get('coreUser').id, { on: on as boolean | undefined, defaultMode: defaultMode as Mode | undefined, now: new Date().toISOString() })
+    return c.json({ ok: true })
+  })
+
+  mount('/me/webmentions', (c) => c.get('coreUser').id)
+  mount('/admin/webmentions', () => null)
+}
 
 const badAddress = (name: string): string => `${name} must be an http(s) address without a password, at most 2,048 characters`
 

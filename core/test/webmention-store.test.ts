@@ -278,7 +278,7 @@ test('two emptied rows whose addresses lead to each other end the chain', async 
   const P = `${PAGE}/p`, Q = `${PAGE}/q`
   s.apply({ page: Q }, T, P)
   s.apply({ page: P }, T, `${PAGE}/x`)
-  // apply() would move the first row instead, so the pair is made by hand.
+  // apply() would remove the first row instead, so the pair is made by hand.
   s.raw.prepare(`UPDATE webmentions SET source = ? WHERE page = ?`).run(Q, P)
   s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
   expect(s.wm.removed({ postId: s.post, source: P })).toBe(Q)
