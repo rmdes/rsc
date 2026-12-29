@@ -3,6 +3,7 @@ import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
 import type { ProjectionViewer } from '../src/logical/types.ts'
+import { SHOWN_DELIVERY_SQL } from '../src/logical/projector.ts'
 import { makeTestApp } from './approval-helper.ts'
 
 // Whose copy of a post may become the verified one, and who may remove it. The feeds are
@@ -309,4 +310,75 @@ test('a site read honestly once does not name authors after its address sends on
   expect(river(b)).toHaveLength(1)
   expect(verified(b)).toEqual([ANN])
   expect(shown(b)).toEqual([['hello', ANN]])
+})
+
+// --- whose text, author and name are shown ---
+
+// A feed with a name of its own; `by` items name their author Ann.
+const named = (title: string, ...items: Item[]) => feed(...items).replace('<title>T<', `<title>${title}<`).replaceAll('>Name<', '>Ann<')
+const COPY = 'https://evil.test/copy.xml' // an ordinary feed that a member follows
+const everybody = named('All of A', real)
+const forged = named('Mallory', { guid: 'x', link: LINK, text: 'FORGED' })
+const seen = (b: Site) => river(b).map((i) => [i.content, i.selectedAuthor.displayName])
+// The same choice made in SQL, and the stored hint.
+const chosen = (b: Site) => b.repo.raw.prepare(
+  `SELECT (SELECT s.canonical_url FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ${SHOWN_DELIVERY_SQL}) AS bySql,
+          (SELECT s.canonical_url FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = li.selected_delivery_id) AS hint
+   FROM logical_items_v2 li WHERE li.origin = 'remote'`).all() as { bySql: string; hint: string }[]
+
+const orders = [[A, COPY], [COPY, A], [A, COPY, A], [COPY, A, COPY], [ANN, COPY], [COPY, ANN], [A, ANN, COPY], [COPY, A, ANN], [ANN, COPY, A]]
+test.each(orders.flatMap((order) => [[order, true], [order, false]] as const))('the post as its own site has it, not a stranger\'s copy: %j, author feed there: %s', async (order, up) => {
+  const b = await makeTestApp()
+  const read = reader(b, { [A]: everybody, [COPY]: forged, ...(up || order.includes(ANN) ? { [ANN]: named('Ann', real) } : {}) })
+  for (const url of order) await read(url)
+  expect(seen(b)).toEqual([['hello', 'Ann']])
+  expect(river(b)[0]!.selectedAuthor).not.toMatchObject({ canonicalFeedUrl: COPY })
+  for (const { bySql, hint } of chosen(b)) expect([bySql, bySql]).toEqual([hint, expect.stringContaining('https://a.test/')])
+})
+
+test('a feed of everybody that names nobody: the site is the name, not the stranger', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, { [COPY]: forged, [A]: named('All of A', { ...real, by: undefined }) })
+  await read(A); await read(COPY)
+  expect(seen(b)).toEqual([['hello', 'All of A']])
+})
+
+test('later changes: the own site\'s edit shows, the stranger\'s does not', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, { [COPY]: forged })
+  await read(A, everybody); await read(COPY)
+  await read(COPY, forged.replace('FORGED', 'FORGED AGAIN'))
+  expect(seen(b)).toEqual([['hello', 'Ann']])
+  await read(A, everybody.replace('hello', 'hello, edited'))
+  expect(seen(b)).toEqual([['hello, edited', 'Ann']])
+})
+
+test('an address of the site that sends on to the stranger is not the site', async () => {
+  const b = await makeTestApp()
+  const OLD = 'https://a.test/users/old/feed.xml'
+  const read = reader(b, { [A]: everybody, [COPY]: forged, [OLD]: `-> ${COPY}` })
+  await read(OLD); await read(A)
+  expect(seen(b)).toEqual([['hello', 'Ann']])
+})
+
+test('still so when the fetches of long ago are forgotten', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, { [A]: everybody, [COPY]: forged })
+  await read(A); await read(A); await read(COPY)
+  // What is not needed any more goes: here every run no version came with.
+  b.repo.raw.pragma('foreign_keys = OFF')
+  b.repo.raw.prepare(`DELETE FROM acquisition_runs_v2 WHERE id NOT IN (SELECT run_id FROM observation_versions_v2)`).run()
+  expect(seen(b)).toEqual([['hello', 'Ann']])
+})
+
+test('posts whose own site is not read, or is blocked, show as before', async () => {
+  const b = await makeTestApp()
+  const news = named('News', { guid: 'n', link: LINK, text: 'a summary' })
+  const read = reader(b, { [COPY]: news, [A]: everybody })
+  await read(COPY)
+  expect(seen(b)).toEqual([['a summary', 'News']])
+  await read(A)
+  expect(seen(b)).toEqual([['hello', 'Ann']])
+  b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE canonical_url IN (?, ?)`).run(A, ANN)
+  expect(seen(b)).toEqual([['a summary', 'News']])
 })

@@ -1,3 +1,4 @@
+import { sameHost } from '../domain/same-page.ts'
 import type BetterSqlite3 from 'better-sqlite3'
 
 // Vertical 1 and Vertical 2 share one SQLite transaction boundary. read()/write()
@@ -18,6 +19,7 @@ export interface DatabaseContext {
 }
 
 export function createDatabaseContext(raw: BetterSqlite3.Database): DatabaseContext {
+  raw.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   return {
     raw,
     read: (fn) => raw.transaction(() => fn(raw)).deferred(),

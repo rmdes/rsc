@@ -185,8 +185,8 @@ test.each(['first', 'second'])('a copy from another site keeps no response away,
 // Both copies join one item, and only one of them is seen.
 test.each([
   ['forged', 'genuine', 'single_publisher'], ['genuine', 'forged', 'single_publisher'],
-  ['genuine', 'forged', 'aggregate'], // a feed of everybody gives way to one person's
-])('%s, then %s (the genuine one from a %s feed): the response goes only for the genuine copy people see', async (first, second, mode) => {
+  ['forged', 'genuine', 'aggregate'], ['genuine', 'forged', 'aggregate'], // also before one person's feed elsewhere
+])('%s, then %s (the genuine one from a %s feed): people see the genuine copy, and the response goes', async (first, second, mode) => {
   const s = await setup()
   s.response(P('x'))
   const urls: Record<string, string> = { forged: 'https://evil.test/feed', genuine: mode === 'aggregate' ? 'https://www.a.example/users/rss.xml' : 'https://www.a.example/feed' }
@@ -204,8 +204,7 @@ test.each([
     expect(hidden).toEqual(left)
     return [copy, left[0], left[3]]
   }
-  const shows = first === 'genuine' && mode === 'single_publisher' ? ['genuine', 0, 0] : ['forged', 1, 1]
-  expect(await looked()).toEqual(shows)
+  expect(await looked()).toEqual(['genuine', 0, 0])
   // The stored choice is renewed some time after a block; what is shown changes at once.
   govern('forged', 'blocked')
   expect(await looked()).toEqual(['genuine', 0, 0])

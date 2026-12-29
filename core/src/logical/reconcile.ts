@@ -13,7 +13,7 @@ import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
 import {
-  compareFirstArrival, selectDisplayDelivery, selectAuthor,
+  compareFirstArrival, selectDisplayDelivery, selectAuthor, ownDeliveries,
   normalizePublisherName, presentationFingerprint, nextPresentationEntry, normalizeUtc,
   isStructuralTombstone,
   type EvidenceLevel, type FirstArrival, type DeliveryCandidate, type AuthorCandidate,
@@ -551,18 +551,19 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
   const cur = tx.prepare(`SELECT selected_delivery_id, selected_publisher_id FROM logical_items_v2 WHERE id = ?`).get(itemId) as { selected_delivery_id: string | null; selected_publisher_id: string | null }
   const deliveryIds = (tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]).map((r) => r.key)
 
+  const own = ownDeliveries(tx, itemId)
   const deliveryCands: DeliveryCandidate[] = []
   for (const deliveryId of deliveryIds) {
     const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
     if (!meta || meta.governance !== 'allowed') continue // quarantined/blocked not ordinary-eligible (§3.2)
     const earliest = earliestEligibleVersion(tx, deliveryId, currentVersionId)
     if (!earliest) continue
-    deliveryCands.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
+    deliveryCands.push({ deliveryId, own: own.has(deliveryId), level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
   }
   const selectedDelivery = selectDisplayDelivery(deliveryCands, cur.selected_delivery_id)
 
   const authorRows = tx.prepare(
-    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, c.observation_version_id AS vid,
+    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, c.observation_version_id AS vid, v.delivery_id,
             r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, s.governance, j.status
      FROM publisher_claims_v2 c
      JOIN observation_versions_v2 v ON v.id = c.observation_version_id
@@ -570,10 +571,10 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
      JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
      JOIN remote_sources_v2 s ON s.id = c.source_id
      WHERE c.logical_item_id = ?`,
-  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; vid: string; committed_at: string; run_id: string; wire_ordinal: number; governance: string; status: string }[]
+  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; vid: string; delivery_id: string; committed_at: string; run_id: string; wire_ordinal: number; governance: string; status: string }[]
   const authorCands: AuthorCandidate[] = authorRows
     .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted' || a.vid === currentVersionId))
-    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
+    .map((a) => ({ claimId: a.claim_id, own: own.has(a.delivery_id), publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
   const selectedAuthor = selectAuthor(authorCands, cur.selected_publisher_id)
 
   const selectedPublisher = selectedAuthor ? selectedAuthor.publisherId : null
