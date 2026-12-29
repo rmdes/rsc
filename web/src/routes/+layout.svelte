@@ -11,6 +11,9 @@
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
+	// Core counts up to 100.
+	const forYouNew = $derived(data.me?.forYouNew ? (data.me.forYouNew > 99 ? '99+' : String(data.me.forYouNew)) : null);
+
 	// This layout persists across SvelteKit's client-side navigation, so a
 	// native <details>'s open/closed state otherwise survives a route change —
 	// close it whenever the actual page changes (a river link was clicked).
@@ -53,6 +56,10 @@
 		{#each TABS as t (t)}
 			<a href="/?tab={t}" aria-current={page.url.pathname === '/' && data.tab === t ? 'page' : undefined}>{data.tabLabels[t]}</a>
 		{/each}
+		{#if data.me && !data.me.isAnonymous}
+			<a href="/for-you" aria-current={page.url.pathname === '/for-you' ? 'page' : undefined} aria-label={forYouNew ? `for you, ${forYouNew} new` : undefined}
+				>for you{#if forYouNew}<span class="nav-count">{forYouNew}</span>{/if}</a>
+		{/if}
 	</div>
 	{#if page.url.pathname === '/'}
 		<!-- Mobile-only shortcut: below 768px there's no persistently-visible

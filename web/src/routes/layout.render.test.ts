@@ -9,15 +9,40 @@ vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
 const { default: Layout } = await import('./+layout.svelte');
 
-const head = (id: string) => {
+const layout = (id: string, me: unknown = null) => {
 	route.id = id;
-	const data = { me: null, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' } };
-	return render(Layout, { props: { data, children: createRawSnippet(() => ({ render: () => '<p>page</p>' })) } as never }).head;
+	const data = { me, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' } };
+	return render(Layout, { props: { data, children: createRawSnippet(() => ({ render: () => '<p>page</p>' })) } as never });
 };
+const head = (id: string) => layout(id).head;
 
 describe('the site-wide feed link', () => {
 	it('is on every page but an author\'s, where readers would take it for the author\'s feed', () => {
 		for (const id of ['/', '/post/[id]', '/u/[handle]/following']) expect(head(id)).toContain('href="/users/rss.xml"');
 		expect(head('/u/[handle]')).not.toContain('/users/rss.xml');
+	});
+});
+
+describe('"for you" in the menu', () => {
+	const member = { user: { id: 'u1', handle: 'rmdes', displayName: 'Ricardo' }, isAnonymous: false };
+	const entry = (me: unknown) => /<a[^>]*href="\/for-you"[\s\S]*?<\/a>/.exec(layout('/', me).body)?.[0];
+
+	it('is there for members, also while they wait, and for nobody else', () => {
+		expect(entry({ ...member, forYouNew: 0 })).toBeTruthy();
+		expect(entry({ ...member, isWaiting: true, forYouNew: 0 })).toBeTruthy();
+		expect(entry(null)).toBeUndefined();
+		expect(entry({ ...member, isAnonymous: true, forYouNew: null })).toBeUndefined();
+	});
+
+	it('says how many are new, in words too', () => {
+		expect(entry({ ...member, forYouNew: 3 })).toMatch(/aria-label="for you, 3 new"[\s\S]*>3</);
+		expect(entry({ ...member, forYouNew: 99 })).toContain('>99<');
+		expect(entry({ ...member, forYouNew: 100 })).toMatch(/aria-label="for you, 99\+ new"[\s\S]*>99\+</);
+	});
+
+	it('has no number when nothing is new or counting failed', () => {
+		for (const forYouNew of [0, null]) {
+			expect(entry({ ...member, forYouNew })).not.toMatch(/nav-count|aria-label/);
+		}
 	});
 });

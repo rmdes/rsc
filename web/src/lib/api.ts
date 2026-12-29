@@ -106,11 +106,12 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 // means an unverified password account can never reach a resolvable session —
 // see auth.ts). Typed here so the identity bar's verify-nudge branch (which
 // can never fire yet) is ready without another core change.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean } | null> {
+// forYouNew: up to 100; null for guests, and when core could not count.
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -120,6 +121,16 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 		body: JSON.stringify(patch)
 	})
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, 'updateProfile failed')), { status: res.status })
+}
+
+// Everything on "For you" up to this arrival has been seen.
+export async function markForYouSeen(f: typeof fetch, asOf: string): Promise<void> {
+	const res = await f(`${base()}/me/for-you/seen`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ asOf })
+	})
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `for-you seen ${res.status}`)), { status: res.status })
 }
 
 const NO_SITE = { name: null, description: null, imageUrl: null }

@@ -1,6 +1,8 @@
 import { test, expect, vi } from 'vitest'
 import { load } from './+layout.server.ts'
 
+const depends = vi.fn()
+
 function configResponse(mailEnabled: boolean) {
 	return new Response(JSON.stringify({ ok: true, mailEnabled, tabs: { labels: {}, subtitles: {} } }), { status: 200 })
 }
@@ -20,7 +22,7 @@ const DEFAULT_SUBTITLES = {
 
 test('load returns me: null and the mail flag, without calling /me, when there is no session cookie', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => configResponse(true))
-	const result = await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	const result = await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect(result).toEqual({ me: null, mailEnabled: true, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 	expect(fetch).toHaveBeenCalledTimes(1)
 	expect(String(fetch.mock.calls[0][0])).toContain('/instance/config')
@@ -33,7 +35,7 @@ test('load forwards the session cookie and returns getMe() alongside the mail fl
 		return new Response(JSON.stringify({ user: { id: 'u1', handle: 'a' }, isAnonymous: true }), { status: 200 })
 	})
 	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
-	const result = await load({ fetch, cookies, url: new URL('http://x/') } as never)
+	const result = await load({ depends, fetch, cookies, url: new URL('http://x/') } as never)
 	expect(result).toEqual({
 		me: { user: { id: 'u1', handle: 'a' }, isAnonymous: true },
 		mailEnabled: false,
@@ -53,7 +55,7 @@ test('load degrades to me: null, mailEnabled: false when the core is unreachable
 		throw new Error('fetch failed')
 	})
 	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
-	const result = await load({ fetch, cookies, url: new URL('http://x/') } as never)
+	const result = await load({ depends, fetch, cookies, url: new URL('http://x/') } as never)
 	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 })
 
@@ -66,13 +68,13 @@ test('subscribeCommandId mints a UUID only on / for a non-anonymous session, and
 		if (String(input).includes('/instance/config')) return configResponse(true)
 		return new Response(JSON.stringify({ user: { id: 'u1', handle: 'a' }, isAnonymous: false }), { status: 200 })
 	})
-	const onHome = await load({ fetch: registeredFetch, cookies, url: new URL('http://x/') } as never)
+	const onHome = await load({ depends, fetch: registeredFetch, cookies, url: new URL('http://x/') } as never)
 	expect((onHome as { subscribeCommandId?: string }).subscribeCommandId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
 	// same session, a different route: not minted
-	const elsewhere = await load({ fetch: registeredFetch, cookies, url: new URL('http://x/admin') } as never)
+	const elsewhere = await load({ depends, fetch: registeredFetch, cookies, url: new URL('http://x/admin') } as never)
 	expect((elsewhere as { subscribeCommandId?: string }).subscribeCommandId).toBeUndefined()
 	// no session at all, home page: not minted
-	const guest = await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	const guest = await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect((guest as { subscribeCommandId?: string }).subscribeCommandId).toBeUndefined()
 })
 
@@ -86,6 +88,7 @@ test('healthz is a trivial liveness answer that never touches core', async () =>
 test('guest posting off: visitors and guests must log in to post, registered accounts need not', async () => {
 	const run = (me: { isAnonymous: boolean } | null) =>
 		load({
+			depends,
 			fetch: async (input: unknown) =>
 				new Response(JSON.stringify(String(input).includes('/instance/config') ? { mailEnabled: true, guestPosting: false, registrationOpen: false } : { user: { id: 'u1', handle: 'a' }, ...me })),
 			cookies: { getAll: () => (me ? [{ name: 'rsc.session_token', value: 's1' }] : []) },
@@ -99,5 +102,10 @@ test('guest posting off: visitors and guests must log in to post, registered acc
 test("the site's own name, description and image are passed on", async () => {
 	const site = { name: 'River', description: 'Feeds, slowly.', imageUrl: 'https://img.test/a.png' }
 	const fetch = async () => new Response(JSON.stringify({ mailEnabled: true, site }))
-	expect(await load({ fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)).toMatchObject({ site })
+	expect(await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)).toMatchObject({ site })
+})
+
+test('the menu can be asked for again on its own', async () => {
+	await load({ depends, fetch: vi.fn(async () => configResponse(true)), cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	expect(depends).toHaveBeenCalledWith('app:me')
 })

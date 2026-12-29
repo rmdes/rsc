@@ -194,6 +194,24 @@ a {
 	color: var(--color-accent);
 }
 
+/* How many are new at "for you", and "new" at each of them: solid accent squares. */
+.nav-count,
+.new-mark {
+	display: inline-block;
+	min-width: 1.125rem;
+	padding: 3px 4px;
+	background: var(--color-accent);
+	color: var(--color-on-accent);
+	font-size: 0.8125rem;
+	font-weight: var(--font-heading-weight);
+	line-height: 1;
+	text-align: center;
+}
+
+.nav-count {
+	margin-left: var(--space-xs);
+}
+
 .nav .spacer {
 	margin-left: auto;
 }
@@ -300,7 +318,7 @@ a {
 		display: flex;
 		order: 10;
 		flex: 1 0 100%;
-		gap: var(--space-md);
+		gap: var(--space-3);
 		overflow-x: auto;
 		padding-top: var(--space-sm);
 		margin-top: var(--space-sm);

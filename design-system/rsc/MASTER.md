@@ -501,6 +501,19 @@ a box-shadow — so it reads at a glance in a deep tree.
 The Reply composer stays a `<details>` at the foot, now as a labelled rail
 section rather than a boxed panel.
 
+### For you (`/for-you`)
+
+A page head, then the standard ruled river. Above each byline one 14px line in
+secondary says why the post is here: "Mentioned you" or "Replied to you". Under the
+byline of a reply stands the start of the member's own post, linked, in secondary on a
+2px rule. What is new carries the word `new` in a solid accent square (`.new-mark`,
+13px, weight 800).
+
+"for you" is the last of the nav's rivers, for registered members only. The number of
+new posts behind it (`.nav-count`) is the same square, `99+` from 100, and part of the
+link's `aria-label`; without news there is none. Below 768px the rivers stand 12px
+apart, so that all five and `99+` stay on one line at 360px and up.
+
 ### Edit history (`/post/[id]/history`)
 
 Already a ruled list rather than boxed cards — that instinct was right and
