@@ -1,6 +1,6 @@
 # Page markup and webmentions — design
 
-**Status:** rev 2 (code and simplicity reviews folded in), approved by the operator 2026-12-29 · **Date:** 2026-12-29
+**Status:** rev 3, approved by the operator 2026-12-29 · **Date:** 2026-12-29
 **Part of:** `2026-12-29-indieweb-overall-design.md`, pieces 1–3
 
 ## Problem
@@ -13,11 +13,12 @@ Someone answered from RSC never learns of it. RSC's pages cannot be read by othe
 - **Response:** what arrives by webmention: a reply, like, repost, bookmark or mention.
 - **Sender:** an author on a site. A page can claim any author, so the name alone proves
   nothing.
-- **Site:** the host of the page after redirects.
+- **Page:** the address after redirects. A post has one response per page.
+- **Site:** the page's host, lower case, without a trailing dot.
 
 ## 1. Page markup
 
-**`/post/:id`**: built by the profiles work (its Task 7), agreed 2026-12-29. This piece adds
+**`/post/:id`**: built by the profiles work and on `main` (`e68b0f7`). This piece adds
 `replyAddress` and what concerns responses.
 
 - The viewed post is the only top-level `h-entry`: `u-url`, `dt-published`, `dt-updated`,
@@ -25,22 +26,25 @@ Someone answered from RSC never learns of it. RSC's pages cannot be read by othe
 - Posts below it are inside it as `u-comment h-cite`. Posts above it and side branches carry
   no microformats. Otherwise a site would read the first post of the conversation in place
   of the reply that notified it.
-- `u-in-reply-to` links the **reply address**, visibly, in "Replying to". Core computes it
-  once (`replyAddress` on the item) for the page and the sender, because the receiver looks
-  for exactly the address it was sent:
+- `u-in-reply-to` links the **reply address**. Core computes it once (`replyAddress` on the
+  item) for the page and the sender, because the receiver looks for exactly the address it
+  was sent. It replaces the rule in web's `replyTarget()`, also on `/u/:handle`, where web
+  cannot know it today. The link stays hidden as built; an answer to a response also names
+  that page visibly in "Replying to".
   1. the stored `in_reply_to`, if the parent is a local post and this is not its address: the
      post answers a response (section 2);
   2. the parent's permalink, if it is `http(s)`;
   3. the stored `in_reply_to`, if it is `http(s)`.
 
 **Home timeline:** an `h-feed`, each post an `h-entry` as above. A remote post's `u-url` is
-its original address.
+its original address, on its "source" link. The author is marked as on the post page.
 
 **Deleted posts:** `/post/:id` answers 410 for every deleted post, with or without replies
 (`logical_deleted_local_v2` knows). With replies the page still shows the conversation around
 the neutral marker. Core's thread answer says the post is deleted; web sets the status. Web
 turns any core answer other than 200 and 404 into a 503 today, so both sides change, and
-`thread.json` with them.
+`thread.json` and the MCP server's thread tool with them. In-app navigation keeps its 200:
+SvelteKit would show an error page instead of the conversation.
 
 ## 2. Receiving
 
@@ -81,14 +85,16 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   kind, in this order: `in-reply-to` reply, `repost-of`, `like-of`, `bookmark-of`. Otherwise,
   and for a page without an entry, a mention.
 - Kept: kind, author name (100) and address, content (20,000 characters of HTML), date. A
-  date in the future becomes the arrival time. Without a name the site is shown. RSC does not
+  date in the future becomes the arrival time. Invisible
+  and direction-changing characters are taken out of the name, as from profiles. Without a
+  name the site is shown. RSC does not
   fetch a second page to find the author.
-- **Page:** the entry's own address if it is on the same site, else the address after
-  redirects. A post has one response per page, however many addresses lead to it.
 - Every address taken from a page is `http(s)`, without credentials, at most 2,048
   characters, or it is dropped.
 - 404, 410, or a page without the link: a shown or waiting response is deleted. A hidden one
-  loses its text but stays on record, so sending again cannot bring it back.
+  loses its text but stays on record, so sending again cannot bring it back. Only the page
+  itself can do this. If another address that led to it fails, the page is read and decides:
+  otherwise a stranger's redirect to someone's reply could later remove it.
 - A refused address, another file type or a page too large: dropped at once. Unreachable or
   too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped. A response
   already stored stays.
@@ -151,11 +157,11 @@ first, at most 200; and for the other kinds the count and the newest 20 senders.
 Core accepts it only for a shown response to that post. The answer hangs from the post and
 its `in_reply_to` is the response's page; the page places it by that address, and under the
 post once the response is gone. A waiting member's answer keeps the response id
-(`held_posts`, no foreign key, like `in_reply_to_id`); on approval it is dropped if the
+(`held_answers`, no foreign key to the response, like `in_reply_to_id`); on approval it is dropped if the
 response is no longer shown.
 
-Accepted: peers that follow the member by feed see this answer as a reply to a page they may
-not have.
+In feeds the answer is a reply to the RSC post, because the projector derives that reference
+from the parent. Peers that follow by feed therefore keep the conversation together.
 
 ## 3. Sending
 
@@ -213,7 +219,7 @@ merges first; this starts from there.
 
 - `webmentions`: `id`, `post_id` → `posts` ON DELETE CASCADE, `source`, `page`, `site`,
   `kind`, `author_name`, `author_url`, `content`, `published_at`, `changed_at`, `state`,
-  `decided_by_admin`; unique `(post_id, page)`, index `(post_id, source)`.
+  `decided_by_admin`; unique `(post_id, page)`.
 - `webmention_rules`: `owner_id` → `users` ON DELETE CASCADE, null for the admin; `action`
   allow or block; `covers` person or site; `site`; `author_url`, empty for "no author";
   `created_at`.
@@ -223,11 +229,15 @@ merges first; this starts from there.
   into send jobs. Finished send jobs are the list of those told before; they go with the post
   after its last notice.
 - `webmention_audit`: admin decisions: who, when, what, about which page or rule.
-- `users.webmentions`: `accept`, `hold`, `off`, or null for the site's setting.
-- `held_posts.reply_to_webmention_id`.
+- `webmention_modes`: `user_id` (CASCADE), `mode` accept, hold or off. No row: the site's
+  setting.
+- `held_answers`: `held_post_id` → `held_posts` ON DELETE CASCADE, `webmention_id`.
+- Only new tables, no new columns, so the migration can run again after an operator went back
+  to an older image.
 - The site switch and the setting for members are rows in `instance_settings`.
 
-Addresses of authors are compared without fragment and trailing slash, host in lower case.
+Addresses of authors are compared as profile links are (`domain/same-page.ts`: `http` or
+`https`, `www.` and a trailing slash make no difference), host without a trailing dot.
 
 ## 6. Parts
 
@@ -239,6 +249,7 @@ Addresses of authors are compared without fragment and trailing slash, host in l
 | `read.ts` | page to response, page to endpoint; runs in the thread |
 | `store.ts` | the tables |
 | `worker.ts` | one loop over the jobs: read, expand, send |
+| `send.ts` | finds an endpoint and notifies it |
 | `routes.ts` | `/webmention`, `/me/webmentions*`, `/admin/webmentions*` |
 
 Member and admin routes share handlers that take an owner: the member's own id, always from
@@ -264,6 +275,7 @@ for the 30 days. This shares code, not records.
   target with a fragment, a hostile page.
 - **Arrival:** each 400, each limit, one client cannot use up another's, private address,
   redirect to another host, to a blocked host and to this site, two addresses for one page,
+  a stranger's redirect to a reply that later answers 410 (the reply stays),
   404, 410, link removed, page down for a day.
 - **Moderation:** a member cannot read or act on another member's response; a guest cannot;
   hidden, link removed, link restored: still hidden; an admin decision holds against Show and
