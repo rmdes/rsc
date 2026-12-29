@@ -829,6 +829,21 @@ test('guid branch: a legacy item carrying a real guid converges on the SAME deli
   expect(await pollAfterCutover(raw, feed)).toEqual({ items: 1, deliveries: 1 })
 })
 
+test('a converted post is removed by its site, also when another item holds the permalink key', async () => {
+  for (const contested of [false, true]) {
+    const raw = await fresh()
+    seedRemote(raw)
+    seedRemote(raw, { id: 'u2', handle: 'bob', feed_url: 'https://b.test/f.xml' })
+    const link = 'https://a.test/post/1'
+    if (contested) seedPost(raw, { id: 'p0', author_id: 'u2', guid: 'g0', url: link, created_at: LEGACY_AT })
+    seedPost(raw, { url: link })
+    convert(raw)
+    expect(one(raw, `SELECT logical_item_id AS id FROM logical_identity_keys_v2 WHERE kind = 'permalink'`)).toEqual({ id: contested ? 'p0' : 'p1' })
+    await pollAfterCutover(raw, RSS(`<guid isPermaLink="false">g1</guid><link>${link}</link><description>This post was removed by its author.</description>`))
+    expect(all(raw, `SELECT id FROM logical_items_v2 WHERE hidden_at IS NOT NULL`)).toEqual([{ id: 'p1' }])
+  }
+})
+
 test('url branch: a guid-less but link-bearing legacy item converges on the SAME item', async () => {
   const raw = await fresh()
   seedRemote(raw)

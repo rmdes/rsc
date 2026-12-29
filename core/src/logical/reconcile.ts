@@ -400,10 +400,10 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // ---- the origin deleted it: drop our copy ------------------------------
   // hidden_at is the one item-level visibility gate, so this covers every surface,
   // and the upsert journalled below projects as a remove. Honoured only from the
-  // host that owns the permalink — a relay may not delete someone else's post —
+  // post's own site — a relay may not delete someone else's post —
   // and for ANY of that host's feeds, not just the displayed delivery: that one is
   // often the author's own feed, which 404s once the account is gone.
-  if (!tombstoned && isRemovalNotice(material.content) && sameHost(source.canonical_url, normalized.permalink)) {
+  if (isRemovalNotice(material.content) && fromItsSite(tx, targetId, source.canonical_url, normalized.permalink)) {
     tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`).run(now, targetId)
   }
 
@@ -420,7 +420,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
   // On every pass, not only when the text changed: the verified copy may have written it.
-  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, contentMarkdown: normalized.contentMarkdown, publicUrl, now })
+  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, normalized, publicUrl, now })
   return { kind: outcome, logicalItemId: targetId }
 }
 
@@ -428,25 +428,32 @@ function sameHost(a: string, b: string | null): boolean {
   return b !== null && URL.canParse(a) && URL.canParse(b) && new URL(a).host === new URL(b).host
 }
 
+// Does a copy come from the site of the post? Told by the item's own permalink, not by the
+// one in the copy: its sender can join an item by the right address and change it later. An
+// item without that key (the address came later, or another item holds it) is joined by no
+// other source's address, so there the copy may say. No for a post from here that came
+// back, and for one whose content is gone.
+function fromItsSite(tx: WriteTx, itemId: string, sourceUrl: string, copyPermalink: string | null): boolean {
+  const item = tx.prepare(
+    `SELECT (SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = i.id) AS permalink
+     FROM logical_items_v2 i WHERE i.id = ? AND i.origin = 'remote' AND i.structural_tombstone = 0`,
+  ).get(itemId) as { permalink: string | null } | undefined
+  return item !== undefined && sameHost(sourceUrl, item.permalink ?? copyPermalink)
+}
+
 // Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
 // author's site, whichever copy is shown: display may prefer another site's copy, say an
-// excerpt, which must neither add one nor take one away. The site is told by the item's own
-// permalink, not by the one in this copy, which its sender can change at any time. A post
-// from here that came back, or one whose content is gone, has no site to ask.
-export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; contentMarkdown: string | null | undefined; publicUrl: string | null; now: string }): void {
+// excerpt, which must neither add one nor take one away.
+export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; normalized: { permalink: string | null; contentMarkdown?: string | null }; publicUrl: string | null; now: string }): void {
   safely(tx, 'recording mentions', undefined, () => {
     const { itemId, sourceUrl, publicUrl, now } = a
-    const permalink = tx.prepare(
-      `SELECT k.key FROM logical_identity_keys_v2 k JOIN logical_items_v2 i ON i.id = k.logical_item_id
-       WHERE k.logical_item_id = ? AND k.kind = 'permalink' AND i.origin = 'remote'`,
-    ).pluck().get(itemId) as string | undefined
-    if (!permalink || !sameHost(sourceUrl, permalink)) return
+    if (!fromItsSite(tx, itemId, sourceUrl, a.normalized.permalink)) return
     const removed = isRemovalNotice(a.content)
     const mayAdd = !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
       && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
     // Most posts end here, before their text is rendered.
     if (!mayAdd && !tx.prepare(`SELECT 1 FROM mentions WHERE logical_item_id = ? AND gone = 0 LIMIT 1`).get(itemId)) return
-    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.contentMarkdown, source: 'remote' })
+    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.normalized.contentMarkdown, source: 'remote' })
     recordMentions(tx, { itemId, html, authorId: null, mayAdd, publicUrl, now })
   })
 }

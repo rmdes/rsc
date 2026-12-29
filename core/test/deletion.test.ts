@@ -43,12 +43,13 @@ type Instance = Awaited<ReturnType<typeof instance>>
 
 // `peer` polls `origin`'s firehose, exactly as a federated instance does.
 async function poll(peer: Instance, origin: Instance, path = '/users/rss.xml', host = 'a.test'): Promise<void> {
-  const id = host + path
+  await receive(peer, host + path, await origin.text(path))
+}
+async function receive(peer: Instance, id: string, body: string): Promise<void> {
   peer.raw.prepare(
     `INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
      VALUES (?, ?, ?, 'enabled', 'allowed', 'admin_federation', NULL, 0, '2026-01-01T00:00:00.000Z')`,
-  ).run(id, `https://${id}`, path === '/users/rss.xml' ? 'aggregate' : 'single_publisher')
-  const body = await origin.text(path)
+  ).run(id, `https://${id}`, id.endsWith('/users/rss.xml') ? 'aggregate' : 'single_publisher')
   const engine = createAcquisition({ db: peer.db, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(body)) as unknown as typeof fetch })
   expect(await engine.acquireSource(id, { kind: 'scheduled' }, undefined)).toMatchObject({ outcome: 'parsed' })
   drainReconciliation({ store: peer.store, now: () => new Date().toISOString() })
@@ -174,6 +175,45 @@ test('a third party relaying a removal notice cannot delete another host\'s post
   await a.service.deletePost(p.id, { kind: 'author' }) // a genuine notice document...
   await poll(b, a, '/users/rss.xml', 'evil.test') // ...served from somewhere else
   expect(b.river()).toHaveLength(1)
+})
+
+const item = (text: string, link = '') => `<rss version="2.0"><channel><title>T</title><item><guid isPermaLink="false">g1</guid>${link && `<link>${link}</link>`}<description>${text}</description></item></channel></rss>`
+const NOTICE = 'This post was removed by its author.'
+
+test.each(['evil.test/users/rss.xml', 'evil.test/feed.xml'])('a feed that changes the address in its copy cannot delete another host\'s post: %s', async (feed) => {
+  const a = await instance('https://a.test')
+  const b = await instance('https://b.test')
+  const { id } = await a.service.createLocalPostAs('alice', 'Alice', 'hello')
+  await poll(b, a)
+  await receive(b, feed, item('hello', `https://a.test/post/${id}`))
+  await receive(b, feed, item('hello', 'https://evil.test/1'))
+  await receive(b, feed, item(NOTICE, 'https://evil.test/1'))
+  expect(b.raw.prepare(`SELECT origin, hidden_at FROM logical_items_v2`).all()).toEqual([{ origin: 'remote', hidden_at: null }])
+  await a.service.deletePost(id, { kind: 'author' })
+  await poll(b, a)
+  expect(b.river()).toEqual([])
+})
+
+test('a removal in the author feed alone reaches the peer', async () => {
+  const a = await instance('https://a.test')
+  const b = await instance('https://b.test')
+  const { id } = await a.service.createLocalPostAs('alice', 'Alice', 'hello')
+  await poll(b, a)
+  await poll(b, a, '/users/alice/feed.xml')
+  await a.service.deletePost(id, { kind: 'author' })
+  await poll(b, a, '/users/alice/feed.xml')
+  expect(b.river()).toEqual([])
+})
+
+test('a post whose address came only with a later copy can still be removed by its site, and by no other', async () => {
+  const b = await instance('https://b.test')
+  await receive(b, 'c.test/feed.xml', item('hello'))
+  await receive(b, 'c.test/feed.xml', item('hello', 'https://c.test/1'))
+  expect(b.raw.prepare(`SELECT count(*) FROM logical_identity_keys_v2 WHERE kind = 'permalink'`).pluck().get()).toBe(0)
+  await receive(b, 'evil.test/feed.xml', item(NOTICE, 'https://c.test/1'))
+  expect(b.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE hidden_at IS NOT NULL`).pluck().get()).toBe(0)
+  await receive(b, 'c.test/feed.xml', item(NOTICE, 'https://c.test/1'))
+  expect(b.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE hidden_at IS NOT NULL`).pluck().get()).toBe(1)
 })
 
 test('a peer that never saw the post does not show its announcement', async () => {
