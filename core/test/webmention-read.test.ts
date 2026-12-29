@@ -1,0 +1,166 @@
+import { test, expect } from 'vitest'
+import { readResponse, readEndpoint } from '../src/webmentions/read.ts'
+import { readPageResponse, readPageEndpoint } from '../src/domain/read-page.ts'
+
+const POST = 'https://rsc.test/post/p1'
+const PAGE = 'https://Jane.example./blog/answer'
+const html = (body: string, head = '') => `<html><head>${head}</head><body>${body}</body></html>`
+const entry = (inner: string) => html(`<div class="h-entry">${inner}</div>`)
+const read = (body: string) => readResponse(body, PAGE, POST)
+const LINK = `<a href="${POST}">the post</a>`
+const before = () => Date.now()
+
+test.each([['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']])('u-%s is a %s, plain or as an h-cite', (prop, kind) => {
+  expect(read(entry(`<a class="u-${prop}" href="${POST}">x</a>`))?.kind).toBe(kind)
+  expect(read(entry(`<div class="u-${prop} h-cite"><a class="u-url" href="${POST}">x</a></div>`))?.kind).toBe(kind)
+  expect(read(entry(`<a class="u-${prop} h-cite" href="${POST}">x</a>`))?.kind).toBe(kind)
+})
+
+test('a reply that also likes is a reply', () => {
+  expect(read(entry(`<a class="u-like-of" href="${POST}">l</a><a class="u-in-reply-to" href="${POST}">r</a>`))?.kind).toBe('reply')
+})
+
+test('a whole reply', () => {
+  const r = read(entry(`<a class="u-in-reply-to" href="${POST}">re</a>
+    <a class="p-author h-card" href="https://jane.example/">Jane Doe</a>
+    <time class="dt-published" datetime="2026-01-02T03:04:05+00:00">then</time>
+    <a class="u-url" href="https://elsewhere.example/other">permalink</a>
+    <div class="e-content"><p>Hello <em>there</em></p></div>`))
+  expect(r).toEqual({
+    kind: 'reply', page: PAGE, authorName: 'Jane Doe', authorUrl: 'https://jane.example/',
+    content: '<p>Hello <em>there</em></p>', publishedAt: '2026-01-02T03:04:05.000Z',
+  })
+})
+
+test('a link only in the text of the entry is a mention by its author', () => {
+  expect(read(entry(`<span class="p-author">Jane</span><div class="e-content">see ${LINK}</div>`))).toMatchObject({ kind: 'mention', authorName: 'Jane' })
+  expect(read(entry(`<span class="p-author">Jane</span><p>see ${LINK}</p>`))).toMatchObject({ kind: 'mention', authorName: 'Jane' })
+})
+
+test('a page without an entry is a mention named after its host', () => {
+  const t = before()
+  const r = read(html(`<p>see ${LINK}</p>`))!
+  expect(r).toMatchObject({ kind: 'mention', page: PAGE, authorName: 'jane.example', authorUrl: '', content: '' })
+  expect(Date.parse(r.publishedAt)).toBeGreaterThanOrEqual(t)
+})
+
+test.each([
+  ['a second entry', `<div class="h-entry"><a class="u-in-reply-to" href="${POST}">r</a></div>`],
+  ['outside every entry', LINK],
+])('a link in %s, not in the first, is a mention by nobody', (_n, rest) => {
+  const first = '<div class="h-entry"><a class="p-author h-card" href="https://jane.example/">Jane</a><div class="e-content">mine</div></div>'
+  expect(read(html(first + rest))).toMatchObject({ kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' })
+})
+
+test('author as text, as an address, as a card, missing', () => {
+  const by = (author: string) => read(entry(LINK + author))
+  expect(by('<span class="p-author">Jane Doe</span>')).toMatchObject({ authorName: 'Jane Doe', authorUrl: '' })
+  expect(by('<a class="u-author" href="https://jane.example/me">me</a>')).toMatchObject({ authorName: 'jane.example', authorUrl: 'https://jane.example/me' })
+  expect(by('<div class="p-author h-card"><span class="p-name">Jane</span><a class="u-url" href="/about">a</a></div>')).toMatchObject({ authorName: 'Jane', authorUrl: 'https://jane.example./about' })
+  expect(by('')).toMatchObject({ authorName: 'jane.example', authorUrl: '' })
+})
+
+test.each(['javascript:alert(1)', 'data:text/html,x', 'https://jane:pw@jane.example/', `https://jane.example/${'a'.repeat(2048)}`, 'http://[bad'])('the author address %s is dropped', (href) => {
+  expect(read(entry(`${LINK}<a class="p-author h-card" href="${href}">Jane</a>`))).toMatchObject({ authorName: 'Jane', authorUrl: '' })
+})
+
+test('long text is cut, and unseen characters leave the name', () => {
+  const r = read(entry(`${LINK}<span class="p-author">Ja\u202Ene\u200B ${'😀'.repeat(200)}</span><div class="e-content">${'😀'.repeat(20_100)}</div>`))!
+  expect(r.authorName).toBe(`Jane ${'😀'.repeat(95)}`)
+  expect([...r.content]).toHaveLength(20_000)
+})
+
+test('content given as plain text is not read as HTML', () => {
+  expect(read(entry(`${LINK}<p class="p-content">a &lt;img src=x&gt; &amp; b</p>`))?.content).toBe('a &lt;img src=x&gt; &amp; b')
+})
+
+test.each(['2999-01-01T00:00:00Z', 'soon', ''])('the date "%s" becomes now', (date) => {
+  const t = before()
+  const at = Date.parse(read(entry(`${LINK}<time class="dt-published" datetime="${date}">d</time>`))!.publishedAt)
+  expect(at).toBeGreaterThanOrEqual(t)
+  expect(at).toBeLessThanOrEqual(Date.now())
+})
+
+test.each([
+  'HTTPS://RSC.TEST/post/p1', `${POST}?x=1`, `${POST}#y`, `  ${POST} `, 'https://user@rsc.test:443/post/p1',
+])('%s is a link to the post', (href) => {
+  expect(read(html(`<a href="${href}">x</a>`))).not.toBeNull()
+})
+
+test.each([
+  'https://rsc.test/post/p2', 'https://rsc.test.example/post/p1', 'https://rsc.test/post/p1/more', 'https://rsc.test/post/p1/',
+  'https://rsc.test/post/P1', 'http://rsc.test/post/p1', 'https://rsc.test:8443/post/p1', 'https://a.example/?u=https://rsc.test/post/p1',
+])('%s is not', (href) => {
+  expect(read(html(`<a href="${href}">x</a>`))).toBeNull()
+})
+
+test('entities and relative addresses are resolved before comparing', () => {
+  expect(readResponse(html('<a href="/post/a&amp;b">x</a>'), 'https://rsc.test/x', 'https://rsc.test/post/a&b')).not.toBeNull()
+  expect(readResponse(html('<a href="p1">x</a>'), 'https://rsc.test/post/other', POST)).not.toBeNull()
+  expect(read(html('<a href="p1">x</a>', '<base href="https://rsc.test/post/">'))).not.toBeNull()
+  expect(read(html('<a href="p1">x</a>'))).toBeNull()
+})
+
+test.each([
+  ['a comment', `<!-- ${LINK} -->`], ['text', `<p>${POST}</p>`], ['a script', `<script>"${LINK}"</script>`],
+  ['a template', `<template>${LINK}</template>`], ['noscript', `<noscript>${LINK}</noscript>`], ['another attribute', `<a title="${POST}" data-href="${POST}">x</a>`],
+  ['the base alone', ''],
+])('a link in %s does not count', (_n, body) => {
+  expect(read(html(body, `<base href="${POST}">`))).toBeNull()
+})
+
+test.each([
+  `<img src="${POST}">`, `<video src="${POST}"></video>`, `<video poster="${POST}"></video>`, `<q cite="${POST}">q</q>`, `<object data="${POST}"></object>`,
+])('%s counts', (body) => {
+  expect(read(html(body))).not.toBeNull()
+})
+
+test('a <link href> counts', () => {
+  expect(read(html('', `<link href="${POST}">`))).not.toBeNull()
+})
+
+test('a page the parser would throw on still reads', () => {
+  expect(read(entry(`<a class="u-in-reply-to" href="${POST}">r</a><video poster="http://[bad"></video>`))?.kind).toBe('reply')
+})
+
+const endpoint = (body: string, head = '') => readEndpoint(html(body, head), 'https://a.example/dir/page?q=1#f')
+
+test('the endpoint is the first <link> or <a> with rel=webmention', () => {
+  expect(endpoint('<a rel="webmention" href="/two">x</a>', '<link rel="webmention" href="/one">')).toBe('https://a.example/one')
+  expect(endpoint('<a rel="webmention" href="/one">x</a><link rel="webmention" href="/two">')).toBe('https://a.example/one')
+  expect(endpoint('<a rel="nofollow WebMention" href="wm?token=1">x</a>')).toBe('https://a.example/dir/wm?token=1')
+  expect(endpoint('<a rel="webmention">no href</a><a rel="webmention" href="/two">x</a>')).toBe('https://a.example/two')
+  expect(endpoint('<a rel="webmention" href="wm">x</a>', '<base href="/b/">')).toBe('https://a.example/b/wm')
+})
+
+test('an empty href is the page itself, whatever the base', () => {
+  expect(endpoint('', '<base href="/b/"><link rel="webmention" href="">')).toBe('https://a.example/dir/page?q=1')
+})
+
+test.each([
+  '<!-- <a rel="webmention" href="/x">x</a> -->', '<template><a rel="webmention" href="/x">x</a></template>',
+  '<area rel="webmention" href="/x">', '<a rel="webmentions" href="/x">x</a>',
+  '<a rel="webmention" href="javascript:alert(1)">x</a><a rel="webmention" href="/later">x</a>', '',
+])('no endpoint in %s', (body) => {
+  expect(endpoint(body)).toBeNull()
+})
+
+test('both jobs run in the page thread', async () => {
+  await expect(readPageResponse(entry(`<a class="u-like-of" href="${POST}">x</a>`), PAGE, POST)).resolves.toMatchObject({ kind: 'like' })
+  await expect(readPageResponse(html('nothing'), PAGE, POST)).resolves.toBeNull()
+  await expect(readPageEndpoint(html('<a rel="webmention" href="/wm">x</a>'), PAGE)).resolves.toBe('https://jane.example./wm')
+})
+
+// The hostile pages of read-page.test.ts.
+const nested = html('<div>'.repeat(300_000))
+const links = entry(LINK + Array.from({ length: 60_000 }, (_, i) => `<a rel="me" href="/${i}">x</a>`).join(''))
+
+test.each([
+  ['a response, deep nesting', () => readPageResponse(nested, PAGE, POST, { limitMs: 400 })],
+  ['a response, many links', () => readPageResponse(links, PAGE, POST, { limitMs: 400 })],
+  ['an endpoint, deep nesting', () => readPageEndpoint(nested, PAGE, { limitMs: 400 })],
+])('a hostile page is given up: %s', async (_n, job) => {
+  const started = performance.now()
+  await expect(job()).rejects.toThrow('took too long')
+  expect(performance.now() - started).toBeLessThan(2000)
+})

@@ -3,7 +3,7 @@ import { createPhotoFetcher, type PhotoAnswer } from '../cards/photo.ts'
 import { squarePicture } from '../cards/draw.ts'
 import { createPageFetcher, type PageAnswer } from '../domain/fetch-page.ts'
 import type { PageProfile } from '../domain/hcard.ts'
-import { MAX_LINKS, PROFILE_LIMITS, UNSEEN, validateProfile, type PublicProfile } from '../domain/profile.ts'
+import { cut, MAX_LINKS, PROFILE_LIMITS, validateProfile, type PublicProfile } from '../domain/profile.ts'
 import { readPageProfile } from '../domain/read-page.ts'
 import { samePage } from '../domain/same-page.ts'
 import type { Service } from '../domain/service.ts'
@@ -43,17 +43,6 @@ function typedAddress(v: unknown): string | null {
   const s = typeof v === 'string' ? v.trim() : ''
   if (!s || s.length > 2048) return null
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`
-}
-
-function cut(v: string | null, max: number, size = (_ch: string): number => 1): string {
-  let out = '', n = 0
-  for (const ch of v ?? '') {
-    if (UNSEEN.test(ch)) continue
-    n += size(ch)
-    if (n > max) break
-    out += ch
-  }
-  return out.trim()
 }
 
 // What a page says about its owner, as a save would accept it. Null: nothing usable.

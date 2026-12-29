@@ -8,6 +8,18 @@ export interface PublicProfile { bio: string; role: string; pronouns: string; pl
 // and U+200D (joined emoji) stay allowed.
 export const UNSEEN = /[\x00-\x1F\x7F-\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
 
+// The first `max` of a stranger's text, without what UNSEEN names. `size`: what one character counts.
+export function cut(v: string | null, max: number, size = (_ch: string): number => 1): string {
+  let out = '', n = 0
+  for (const ch of v ?? '') {
+    if (UNSEEN.test(ch)) continue
+    n += size(ch)
+    if (n > max) break
+    out += ch
+  }
+  return out.trim()
+}
+
 export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } as const
 export const MAX_LINKS = 10
 const MAX_LINK_CHARS = 2048

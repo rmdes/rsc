@@ -17,11 +17,11 @@ export interface HCard {
 export interface PageProfile { card: HCard | null; relMe: string[] }
 
 type Props = Record<string, unknown[] | undefined>
-interface Item { type?: string[]; properties?: Props; children?: Item[]; value?: unknown }
+export interface Item { type?: string[]; properties?: Props; children?: Item[]; value?: unknown }
 const isItem = (v: unknown): v is Item => typeof v === 'object' && v !== null && Array.isArray((v as Item).type)
 
 // A property is a string, { value, alt } or a nested item with a value.
-function text(v: unknown): string | null {
+export function text(v: unknown): string | null {
   const s = typeof v === 'object' && v !== null ? (v as { value?: unknown }).value : v
   const t = typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
   return t || null
@@ -31,7 +31,7 @@ const first = (p: Props, ...names: string[]): string | null => {
   return null
 }
 const MAX_LINK = 2048
-const webAddress = (v: string | null): string | null => {
+export const webAddress = (v: string | null): string | null => {
   const u = v && URL.canParse(v) ? new URL(v) : null
   return u && /^https?:$/.test(u.protocol) && !u.username && !u.password && u.href.length <= MAX_LINK ? u.href : null
 }
@@ -74,7 +74,7 @@ const MARKED_PRIVATE = new RegExp(`^(?:p|u|dt|e|h)-${PRIVATE}$`)
 const OLD_PRIVATE = new RegExp(`^${PRIVATE}$`) // hCard 1 has no prefix: elsewhere on a page, "key" is only styling
 const CARD = /^(?:h-card|vcard)$/
 const ADDRESS = /^(?:(?:p|u|dt|e|h)-)?adr$/
-const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp', 'textarea', 'title'] // their markup is one piece of text here
+export const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp', 'textarea', 'title'] // their markup is one piece of text here
 const TOWN = /^(?:p-)?(?:locality|country-name)$/
 
 interface Found { base: string | null; relMe: string[]; cards: boolean }
@@ -82,7 +82,7 @@ interface Found { base: string | null; relMe: string[]; cards: boolean }
 // Its text is the name, unless it looks like the address or a number.
 const isNameOnly = (e: Tree.Element): boolean =>
   e.childNodes.length > 0 && e.childNodes.every((c) => c.nodeName === '#text' && !/[@\d]/.test((c as Tree.TextNode).value))
-const isElement = (n: Tree.ChildNode): n is Tree.Element => 'tagName' in n
+export const isElement = (n: Tree.ChildNode): n is Tree.Element => 'tagName' in n
 
 // Takes the private elements out, and from an address everything but town and country.
 // Notes the links and the base on the way: the parser reads rel by its exact spelling.
@@ -113,7 +113,7 @@ function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inA
 
 // What relative addresses count from. A base that is too long makes them unusable; a
 // broken one is ignored, as in a browser.
-function baseOf(base: string | null, page: string): string {
+export function baseOf(base: string | null, page: string): string {
   if (base === null || !URL.canParse(base, page)) return page
   const u = new URL(base, page)
   if (!/^https?:$/.test(u.protocol)) return page
@@ -123,7 +123,10 @@ function baseOf(base: string | null, page: string): string {
 // The parser throws on one unusable address anywhere, also in a poster or in the text of a
 // u- property, and real pages have them. It calls the global URL, in one go, so for that
 // moment URL gives about:blank instead, which webAddress drops.
-function itemsIn(html: string, baseUrl: string): Item[] {
+export function itemsIn(doc: Tree.Document, baseUrl: string): Item[] {
+  // The parser refuses a body without elements, such as <body class="h-card">Jane</body>.
+  const body = doc.childNodes.filter(isElement).flatMap((n) => n.childNodes).filter(isElement).find((n) => n.tagName === 'body')
+  const html = serialize(doc) + (body?.childNodes.some(isElement) ? '' : '<wbr>')
   const Real = globalThis.URL
   globalThis.URL = class extends Real {
     constructor(link: string | URL, base?: string | URL) {
@@ -146,9 +149,7 @@ export function readProfile(html: string, page: string): PageProfile {
   const base = baseOf(found.base, page)
   const relMe = distinct(found.relMe.map((u) => (URL.canParse(u, base) ? new URL(u, base).href : null))).slice(0, MAX_REL_ME)
   if (!found.cards) return { card: null, relMe }
-  // The parser refuses a body without elements, such as <body class="h-card">Jane</body>.
-  const body = doc.childNodes.filter(isElement).flatMap((n) => n.childNodes).filter(isElement).find((n) => n.tagName === 'body')
-  const items = itemsIn(serialize(doc) + (body?.childNodes.some(isElement) ? '' : '<wbr>'), base)
+  const items = itemsIn(doc, base)
   const p = ownersCard(cardsIn(items), page, relMe)
   if (!p) return { card: null, relMe }
   const inside = [p, ...(p.adr ?? []).filter(isItem).map((a) => a.properties ?? {})]
