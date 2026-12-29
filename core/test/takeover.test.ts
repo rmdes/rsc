@@ -298,3 +298,15 @@ test('a verified copy read through a redirect stays one of elsewhere when its or
   expect(b.repo.raw.prepare(`SELECT count(*) FROM observation_versions_v2 WHERE CAST(canonical_material AS TEXT) LIKE '%was removed%'`).pluck().get()).toBe(1)
   expect(hidden(b)).toBe(0)
 })
+
+test('a site read honestly once does not name authors after its address sends on to another site', async () => {
+  const b = await makeTestApp()
+  const taken: Item = { guid: 'g1', link: LINK, text: 'TAKEN', by: EVIL_AUTHOR }
+  const web: Record<string, string> = { [A]: feed(real), [ANN]: feed(real), [EVIL]: feed(taken), [EVIL_AUTHOR]: feed(taken) }
+  const read = reader(b, web)
+  await read(A)
+  await read(A, `-> ${EVIL}`)
+  expect(river(b)).toHaveLength(1)
+  expect(verified(b)).toEqual([ANN])
+  expect(shown(b)).toEqual([['hello', ANN]])
+})

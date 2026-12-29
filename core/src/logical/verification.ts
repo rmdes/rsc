@@ -311,15 +311,15 @@ function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, claimingSourceId:
 }
 
 // Whether the word of a source on an item is that of the post's own site: by its address,
-// and by where its copy of the item was read last.
+// and by where its copy of the item was read last: an earlier reading lends no name.
 function namedByItsSite(tx: WriteTx, itemId: string, sourceId: string): boolean {
   const sourceUrl = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string
   if (!isOfItsSite(tx, itemId, sourceUrl)) return false
-  const runs = tx.prepare(
+  const run = tx.prepare(
     `SELECT v.last_seen_run_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN observation_versions_v2 v ON v.delivery_id = d.id
-     WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ?`,
-  ).pluck().all(itemId, sourceId) as string[]
-  return runs.some((run) => answersItself(tx, sourceUrl, run))
+     WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ? ORDER BY v.last_seen_at DESC LIMIT 1`,
+  ).pluck().get(itemId, sourceId) as string | undefined
+  return run !== undefined && answersItself(tx, sourceUrl, run)
 }
 
 // Containment holds ONLY by the two convergence keys (spec §4.2): exact normalized
