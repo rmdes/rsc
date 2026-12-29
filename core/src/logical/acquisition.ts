@@ -599,9 +599,28 @@ export function failAcquisition(tx: WriteTx, input: { runId: string; sourceId: s
   return { runId: input.runId, sourceId: input.sourceId, status: 'terminal', outcome: input.outcome }
 }
 
-function insertRedirects(tx: WriteTx, runId: string, redirects: RedirectObservation[]): void {
+export function insertRedirects(tx: WriteTx, runId: string, redirects: RedirectObservation[]): void {
   const stmt = tx.prepare(`INSERT INTO redirect_observations_v2 (id, run_id, ordinal, status, from_evidence, to_evidence, permanent_proof) VALUES (?, ?, ?, ?, ?, ?, ?)`)
   for (const r of redirects) stmt.run(randomUUID(), runId, r.ordinal, r.status, r.fromEvidence, r.toEvidence, r.permanentProof ? 1 : 0)
+}
+
+// The address that answered a run, or undefined for a run that is no longer there.
+export function answeredAt(tx: ReadTx, runId: string): string | undefined {
+  return tx.prepare(
+    `SELECT coalesce((SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = r.id ORDER BY ordinal DESC LIMIT 1), s.canonical_url)
+     FROM acquisition_runs_v2 r JOIN remote_sources_v2 s ON s.id = r.source_id WHERE r.id = ?`,
+  ).pluck().get(runId) as string | undefined
+}
+
+// The redirects of the last run that got an answer. A pushed document comes without a fetch,
+// from a hub that answer named, so it counts as coming from the same place.
+function lastRedirects(tx: ReadTx, sourceId: string): RedirectObservation[] {
+  const rows = tx.prepare(
+    `SELECT ordinal, status, from_evidence AS fromEvidence, to_evidence AS toEvidence, permanent_proof AS permanentProof FROM redirect_observations_v2
+     WHERE run_id = (SELECT id FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated', 'not_modified')
+       ORDER BY started_at DESC, id DESC LIMIT 1) ORDER BY ordinal`,
+  ).all(sourceId) as (Omit<RedirectObservation, 'permanentProof'> & { permanentProof: 0 | 1 })[]
+  return rows.map((r) => ({ ...r, permanentProof: r.permanentProof === 1 }))
 }
 
 function insertFindings(tx: WriteTx, runId: string, findings: AcquisitionFinding[], now: string): void {
@@ -926,7 +945,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
         // direct record that the source moved — falling back to canonicalUrl when
         // it never has. Getting this wrong yields a second identity key for an item
         // the poll cadence keeps re-seeing under the first.
-        return await commitFromBody({ runId, sourceId, body: reason.document, effectiveUrl: ctxData.effectiveBaseUrl, res: null, redirects: [], aliases: [], committedAt: now() })
+        return await commitFromBody({ runId, sourceId, body: reason.document, effectiveUrl: ctxData.effectiveBaseUrl, res: null, redirects: db.read((tx) => lastRedirects(tx, sourceId)), aliases: [], committedAt: now() })
       }
       const fetchSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]) : AbortSignal.timeout(deadlineMs)
       const ctx: FetchCtx = { fetchFn, lookupFn: deps.lookupFn, signal: fetchSignal, sourceId, ownedAliases: ctxData.ownedAliases, validators: ctxData.validators, aliasOwner: ctxData.aliasOwner, isTombstoned: ctxData.isTombstoned }

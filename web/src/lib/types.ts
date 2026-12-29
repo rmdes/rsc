@@ -144,6 +144,14 @@ export interface ProfileInput {
 	links: string[]
 	pictureUrl?: string | null
 }
+// Someone in the list behind `@`; `insert` is what picking them writes.
+export interface NamedPerson {
+	handle: string
+	displayName: string
+	avatar: string | null
+	site: string | null // null: here
+	insert: string
+}
 // What an import found; '' and null mean the page did not say.
 export interface ProfileDraft {
 	name: string

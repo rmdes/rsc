@@ -22,7 +22,7 @@ export function markClipped(el: HTMLElement) {
 }
 
 export function toggleClamp(e: MouseEvent) {
-	if ((e.target as HTMLElement).closest('a')) return // link clicks navigate, never toggle
+	if ((e.target as HTMLElement).closest('a, .person-card')) return // link clicks navigate, never toggle
 	if (window.getSelection()?.toString()) return
 	const el = e.currentTarget as HTMLElement
 	if (el.classList.contains('expanded')) el.classList.remove('expanded')

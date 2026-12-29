@@ -13,11 +13,11 @@ import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp({ publicUrl = PUB, ...over }: { publicUrl?: string; cards?: Cards; profiles?: ProfileTools; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
+export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
-  const store = createLogicalStore(db)
+  const store = createLogicalStore(db, { publicUrl })
   const service = createService(repo, bus, publicUrl, store)
   const { sent, mailer } = fakeMailer()
   const adminEmails = new Set(['boss@x.test'])

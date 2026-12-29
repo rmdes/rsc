@@ -12,3 +12,12 @@ export function samePage(a: string, b: string): boolean {
   const k = pageKey(a)
   return k !== null && k === pageKey(b)
 }
+// Whether two addresses are of one site; www. is no other one.
+export function sameHost(a: string, b: string): boolean {
+  return URL.canParse(a) && URL.canParse(b) && samePage(new URL(a).origin, new URL(b).origin)
+}
+
+// Parsing a long host of other characters takes time that grows with its square and would
+// block the process. RSC sends addresses in this form.
+const SHORT_ASCII = /^[\x21-\x7e]{1,2048}$/
+export const parseable = (v: unknown): v is string => typeof v === 'string' && SHORT_ASCII.test(v)

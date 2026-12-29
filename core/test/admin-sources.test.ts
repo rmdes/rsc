@@ -194,7 +194,7 @@ test('a blocked author feed is not created again by a reused verification respon
   raw.prepare(`INSERT INTO reconciliation_jobs_v2 (id, kind, verification_batch_key, status, attempts, next_attempt_at, created_at) VALUES ('j', 'verification', ?, 'processing', 0, ?, ?)`).run(url, NOW, NOW)
   raw.prepare(`INSERT INTO blocked_source_tombstones_v2 (id, canonical_url, action, category, created_at, updated_at) VALUES ('t', ?, 'purge', 'operator_policy', ?, ?)`).run(url, NOW, NOW)
   t.db.write((tx) => resolveVerificationBatch(tx, { claim: { kind: 'verification', jobId: 'j', batchKey: url }, now: NOW,
-    outcome: { kind: 'fetched', parsedItems: [{ normalizedPermalink: permalink, opaqueId: null }], publisherRedirect: null } } as never))
+    outcome: { kind: 'fetched', parsedItems: [{ normalizedPermalink: permalink, opaqueId: null }], publisherRedirect: null, redirects: [] } } as never))
   expect(raw.prepare(`SELECT count(*) FROM remote_sources_v2 WHERE canonical_url = ?`).pluck().get(url)).toBe(0)
   expect(raw.prepare(`SELECT status FROM reconciliation_jobs_v2 WHERE id = 'j'`).pluck().get()).toBe('reconciled')
 })

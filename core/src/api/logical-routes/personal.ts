@@ -1,4 +1,5 @@
 import type { Hono, Context } from 'hono'
+import { MAX_NAME } from '../../domain/profile.ts'
 import { jsonWrite, isBadSourceUrl, NOT_YET } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
@@ -135,7 +136,6 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
-    if (content === post.content) return c.json({ post }, 200) // no-op: no phantom revision
     const entry = await service.editLocalPost(post, content, me)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
@@ -256,7 +256,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { handle, displayName } = body
     if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    if (displayName !== undefined && !isString(displayName, 1, 200)) return c.json({ error: 'displayName invalid' }, 400)
+    if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
     if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
     try {
       const user = await service.updateUserProfile(c.get('coreUser').id, {

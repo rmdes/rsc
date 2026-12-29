@@ -1,7 +1,9 @@
 import { base } from '#lib/server/session.ts'
-import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { NamedPerson, OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
+import { isWeb } from './link.ts'
+import type { PersonCard } from './person-card.ts'
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
 	try {
@@ -31,6 +33,17 @@ export async function getFollowing(f: typeof fetch, handle: string): Promise<Tim
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/follows`)
 	if (!res.ok) throw new Error(await errorMessage(res, `following ${res.status}`))
 	return (await res.json()).following
+}
+
+// Someone on a site connected both ways, as core has them stored; null when it has nobody of
+// that name there. Asked without cookies, as anybody.
+export async function getPersonThere(f: typeof fetch, site: string, handle: string): Promise<Omit<PersonCard, 'source' | 'following'> | null> {
+	const res = await f(`${base()}/people/${encodeURIComponent(site)}/${encodeURIComponent(handle)}`, { credentials: 'omit' })
+	if (res.status === 404) return null
+	if (!res.ok) throw new Error(await errorMessage(res, `person ${res.status}`))
+	const { origin, ...person } = (await res.json()) as Omit<PersonCard, 'source' | 'following' | 'profile'> & { origin: string }
+	const link = isWeb(person.link) ? person.link : null
+	return { ...person, link, verified: link !== null && person.verified, profile: `${origin}/u/${person.handle}` }
 }
 
 // null ⇒ the handle does not resolve (core 404) — the caller renders not-found;
@@ -75,15 +88,31 @@ export async function editPost(f: typeof fetch, id: string, content: string): Pr
 	if (!res.ok) throw new Error(await errorMessage(res, `editPost ${res.status}`))
 }
 
+// Your own post as the edit form shows it: with names instead of the links to them.
+export async function getPostText(f: typeof fetch, id: string): Promise<string> {
+	const res = await f(`${base()}/me/posts/${encodeURIComponent(id)}/text`)
+	if (!res.ok) throw new Error(await errorMessage(res, `postText ${res.status}`))
+	return (await res.json()).content
+}
+
+// Who can be mentioned. Nobody for those core refuses: guests, and who is logged out by now.
+export async function findPeople(f: typeof fetch, q: string, post: string | null): Promise<NamedPerson[]> {
+	const res = await f(`${base()}/me/people?${new URLSearchParams({ q, ...(post && { post }) })}`)
+	if (res.status >= 400 && res.status < 500) return []
+	if (!res.ok) throw new Error(await errorMessage(res, `people ${res.status}`))
+	return (await res.json()).people
+}
+
 // emailVerified is optional and NOT sent by core's /me today (hard verification
 // means an unverified password account can never reach a resolvable session —
 // see auth.ts). Typed here so the identity bar's verify-nudge branch (which
 // can never fire yet) is ready without another core change.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; waitingResponses?: number } | null> {
+// forYouNew: up to 100; null for guests, and when core could not count.
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; waitingResponses?: number }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -93,6 +122,16 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 		body: JSON.stringify(patch)
 	})
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, 'updateProfile failed')), { status: res.status })
+}
+
+// Everything on "For you" up to this arrival has been seen.
+export async function markForYouSeen(f: typeof fetch, asOf: string): Promise<void> {
+	const res = await f(`${base()}/me/for-you/seen`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ asOf })
+	})
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `for-you seen ${res.status}`)), { status: res.status })
 }
 
 const NO_SITE = { name: null, description: null, imageUrl: null }

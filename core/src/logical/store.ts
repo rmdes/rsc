@@ -12,13 +12,13 @@ import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved } from './schema.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { RemovalActor } from './local.ts'
-import { BOUNDS } from './acquisition.ts'
+import { BOUNDS, answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
-import { projectItem, projectTimeline, projectHistory, projectLocalActivity, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
-import type { EvidenceLevel } from './projector.ts'
+import { projectItem, projectTimeline, projectHistory, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
+import type { EvidenceLevel, ForYou } from './projector.ts'
 import type { ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
@@ -35,6 +35,8 @@ import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { isTombstoned, unblockTombstone } from './tombstones.ts'
 import type { UnblockCommandInput, UnblockResult } from './tombstones.ts'
 import { deriveRoot as adminDeriveRoot } from './roots.ts'
+import { mutualPeople, peoplePublic, type ListedPerson, type PeerPerson } from './peers.ts'
+import { editableText, findPeople, type NamedPerson } from './mentions.ts'
 
 // Bounded transactional reads/writes over the logical-v2 schema (plan File map,
 // VP6: the concrete factory is exported and TS infers its type — no LogicalStore
@@ -52,9 +54,15 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
   projectHistory(id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined
   projectLocalActivity(opts: { authorId: string | null; limit: number }): LogicalItemDto[]
+  projectForYou(input: Parameters<typeof projectForYou>[1]): ForYou
+  countForYou(userId: string): number
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
+  peoplePublic(): ListedPerson[]
+  mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
+  editableText(input: Parameters<typeof editableText>[1]): string | undefined
+  findPeople(input: Parameters<typeof findPeople>[1]): NamedPerson[] | undefined
 }
 
 function makeReadTx(tx: ReadTx): ReadSeam {
@@ -79,9 +87,15 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts),
+    projectForYou: (input) => projectForYou(tx, input),
+    countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
+    peoplePublic: () => peoplePublic(tx),
+    mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
+    editableText: (input) => editableText(tx, input),
+    findPeople: (input) => findPeople(tx, input),
   }
 }
 
@@ -139,13 +153,6 @@ function overallStatus(tx: ReadTx, row: RunRow): 'terminal' | 'processing' {
   return n === 0 ? 'terminal' : 'processing'
 }
 
-function effectiveUrlFor(tx: ReadTx, row: RunRow): string | null {
-  const redirect = tx.prepare(`SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ? ORDER BY ordinal DESC LIMIT 1`).get(row.id) as { to_evidence: string } | undefined
-  if (redirect) return redirect.to_evidence
-  const src = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).get(row.source_id) as { canonical_url: string } | undefined
-  return src?.canonical_url ?? null
-}
-
 function reconciliationCounters(tx: ReadTx, runId: string): AdminReconciliationCounters {
   const rows = tx.prepare(`SELECT status, failure_category, COUNT(*) AS n FROM reconciliation_jobs_v2 WHERE run_id = ? GROUP BY status, failure_category`).all(runId) as { status: string; failure_category: string | null; n: number }[]
   const c: AdminReconciliationCounters = { reconciled: 0, conflicted: 0, pending: 0, processing: 0, retrying: 0, failed: 0, failedByCategory: { operationalExhausted: 0, invariantOrDataFailure: 0 } }
@@ -173,7 +180,7 @@ function runProjection(tx: ReadTx, row: RunRow): AdminRunProjection {
     statusLocation: `/admin/acquisition-runs/${row.id}`,
     fetch: {
       outcome: row.outcome,
-      effectiveUrl: effectiveUrlFor(tx, row),
+      effectiveUrl: answeredAt(tx, row.id) ?? null,
       httpStatus: row.outcome === 'not_modified' ? 304 : null,
       failureCategory: row.failure_category,
       diagnostic: row.diagnostic,
@@ -373,7 +380,7 @@ function schedulableSourceWhere(tx: ReadTx): { sql: string; params: string[] } {
 // so local storage, logical metadata, and journal effects commit atomically (spec
 // §2.6). service.ts routes v2-on local mutations here; later tasks widen the store
 // with acquisition/reconciliation write methods.
-export function createLogicalStore(db: DatabaseContext) {
+export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { publicUrl?: string | null } = {}) {
   return {
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx)))
@@ -388,14 +395,22 @@ export function createLogicalStore(db: DatabaseContext) {
     replyTargetVisible(id: string): boolean {
       return db.read((tx) => itemOrdinaryVisible(tx, id))
     },
-    editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): LogicalItemDto {
-      return db.write((tx) => editLocalPost({ tx, ...input }))
+    editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): ReturnType<typeof editLocalPost> {
+      return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
       db.write((tx) => deleteLocalPost({ tx, ...input }))
     },
     deleteLocalAccount(input: { accountId: string; actorId: string; now: string }): void {
       db.write((tx) => deleteLocalAccount({ tx, ...input }))
+    },
+
+    // Only ever forward, and never past now, or posts still to come would count as seen.
+    markForYouSeen({ userId, asOf, now }: { userId: string; asOf: string; now: string }): void {
+      db.write((tx) => tx.prepare(
+        `INSERT INTO for_you_seen (user_id, seen_at) VALUES (?, MIN(?, ?))
+         ON CONFLICT (user_id) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)`,
+      ).run(userId, asOf, now))
     },
 
     // --- V1 membership/profile bridge (Task 9, spec §3.7) -----------------
@@ -463,7 +478,7 @@ export function createLogicalStore(db: DatabaseContext) {
       return db.write((tx) => claimReconciliation(tx, now))
     },
     reconcileClaim(input: ReconcileClaimInput): ReconcileResult {
-      return db.write((tx) => reconcileClaim(tx, input))
+      return db.write((tx) => reconcileClaim(tx, input, publicUrl))
     },
     recordReconciliationFailure(input: RecordJobFailureInput): void {
       db.write((tx) => recordReconciliationFailure(tx, input))
@@ -483,7 +498,7 @@ export function createLogicalStore(db: DatabaseContext) {
     // per-check verified/unverified, verified direct-origin evidence, the audit,
     // hint recompute, journal effect, and publisher aliases all commit atomically.
     resolveVerificationBatch(input: ResolveVerificationInput): void {
-      db.write((tx) => resolveVerificationBatch(tx, input))
+      db.write((tx) => resolveVerificationBatch(tx, input, publicUrl))
     },
 
     // --- orphan-work write seam (Task 7) ----------------------------------

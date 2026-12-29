@@ -163,7 +163,7 @@ const ROWS: Row[] = [
       drain(store) // creates the item + the pending check + the verification job
       const id = remoteId(raw, 's_agg')
       const jobId = verifyJobId(raw)
-      return { id, mutate: () => store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: { kind: 'fetched', parsedItems: [evidenceFor('g1')], publisherRedirect: null }, now: NOW }) }
+      return { id, mutate: () => store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: { kind: 'fetched', parsedItems: [evidenceFor('g1')], publisherRedirect: null, redirects: [] }, now: NOW }) }
     },
   },
   {
@@ -177,7 +177,7 @@ const ROWS: Row[] = [
       drain(store)
       const id = remoteId(raw, 's_agg')
       const jobId = verifyJobId(raw)
-      return { id, mutate: () => store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: { kind: 'fetched', parsedItems: [evidenceFor('g1')], publisherRedirect: null }, now: NOW }) }
+      return { id, mutate: () => store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: { kind: 'fetched', parsedItems: [evidenceFor('g1')], publisherRedirect: null, redirects: [] }, now: NOW }) }
     },
   },
 ]

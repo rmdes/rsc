@@ -4,6 +4,7 @@ import { logicalToEntry, placeholderToEntry, type LogicalItemDto, type SelectedA
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
 const { default: ReplyTree } = await import('./ReplyTree.svelte')
 
 // A resolved reply whose author is <over> — logicalToEntry gives it

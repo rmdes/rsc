@@ -14,7 +14,7 @@ export type LocalWriteStore = Pick<LogicalStore,
   'createLocalPost' | 'replyTargetVisible' | 'editLocalPost' | 'deleteLocalPost'
   | 'deleteLocalAccount' | 'addLocalFollow' | 'removeLocalFollow' | 'updateUserProfile'>
 
-const HANDLE_RE = /^[a-z0-9-]{1,64}$/
+export const HANDLE_RE = /^[a-z0-9-]{1,64}$/
 
 function normalizeHandle(handle: string): string {
   const normalized = handle.toLowerCase()
@@ -122,15 +122,15 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // matching deletePost's error-union below, so the route picks the status
     // instead of a thrown error falling through to app.onError's generic 500.
     async editLocalPost(post: Post, content: string, author: User): Promise<PostWithAuthor | { error: 'removed' }> {
-      const now = new Date().toISOString()
+      let result
       try {
-        logical.editLocalPost({ postId: post.id, authorId: author.id, content, now })
+        result = logical.editLocalPost({ postId: post.id, authorId: author.id, content, now: new Date().toISOString() })
       } catch (err) {
         if (err instanceof PostRemovedError) return { error: 'removed' }
         throw err
       }
-      const entry: PostWithAuthor = { ...post, content, editedAt: now, author }
-      bus.emitNewPost({ authorId: author.id, handle: author.handle })
+      const entry: PostWithAuthor = { ...post, content: result.content as string, editedAt: result.updatedAt, author }
+      if (!result.unchanged) bus.emitNewPost({ authorId: author.id, handle: author.handle })
       return entry
     },
     // The reply-target resolver: a reply may target a remote item that exists

@@ -194,6 +194,24 @@ a {
 	color: var(--color-accent);
 }
 
+/* How many are new at "for you", and "new" at each of them: solid accent squares. */
+.nav-count,
+.new-mark {
+	display: inline-block;
+	min-width: 1.125rem;
+	padding: 3px 4px;
+	background: var(--color-accent);
+	color: var(--color-on-accent);
+	font-size: 0.8125rem;
+	font-weight: var(--font-heading-weight);
+	line-height: 1;
+	text-align: center;
+}
+
+.nav-count {
+	margin-left: var(--space-xs);
+}
+
 .nav .spacer {
 	margin-left: auto;
 }
@@ -300,7 +318,7 @@ a {
 		display: flex;
 		order: 10;
 		flex: 1 0 100%;
-		gap: var(--space-md);
+		gap: var(--space-3);
 		overflow-x: auto;
 		padding-top: var(--space-sm);
 		margin-top: var(--space-sm);
@@ -1988,6 +2006,17 @@ dialog.composer-dialog::backdrop {
    .carta-theme__default alone has lost these ties twice (600px editors,
    raw-hex borders). Keep the prefix on every new rule. */
 
+/* Carta writes the light colours of its highlighting inline and leaves the dark ones in a
+   variable: without this the text one types is near black on the dark ground. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .carta-highlight :is(.shiki, .shiki span) {
+		color: var(--shiki-dark) !important;
+	}
+}
+:root[data-theme='dark'] .carta-highlight :is(.shiki, .shiki span) {
+	color: var(--shiki-dark) !important;
+}
+
 body .carta-theme__default.carta-editor {
 	background: var(--color-background);
 	border: 1px solid var(--color-divider);
@@ -2105,6 +2134,73 @@ body .carta-emoji {
 
 body .carta-emoji {
 	--contrast-background: var(--color-background);
+}
+
+/* The people behind `@`. A popover inside the editor: it takes nothing over from it. */
+.mention-list {
+	position: fixed;
+	inset: auto;
+	width: min(360px, calc(100vw - 16px));
+	overflow: auto;
+	overscroll-behavior: contain;
+	margin: 0;
+	padding: 0;
+	border: 2px solid var(--color-foreground);
+	border-radius: var(--radius);
+	background: var(--color-background);
+	color: var(--color-foreground);
+	box-shadow: var(--shadow-lg);
+	font-family: var(--font-body);
+	font-size: 0.9375rem;
+	line-height: 1.2;
+	list-style: none;
+}
+
+.mention-list li {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: 44px;
+	margin: 0;
+	padding: 4px var(--space-3);
+	cursor: pointer;
+}
+
+.mention-list li + li {
+	border-top: 1px solid var(--color-border);
+}
+
+.mention-list li:hover,
+.mention-list [aria-selected='true'] {
+	background: var(--color-surface);
+}
+
+.mention-list [aria-selected='true'] {
+	box-shadow: inset 4px 0 0 var(--color-accent);
+}
+
+.mention-list .who {
+	flex: 1;
+	min-width: 0;
+}
+
+.mention-list .who > * {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mention-list .who span,
+.mention-list .site {
+	color: var(--color-secondary);
+	font-size: 0.875rem;
+}
+
+.mention-list .site {
+	max-width: 45%;
+	overflow-wrap: anywhere;
+	text-align: end;
 }
 
 /* Admin list + open item (/admin/instances, /feeds, /users). One side at a time when

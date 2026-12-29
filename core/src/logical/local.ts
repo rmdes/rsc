@@ -10,6 +10,8 @@ import { deriveRoot } from './roots.ts'
 // already reaches projector.ts through threading.ts, so this adds no cycle.
 import { parentReplyRef } from './projector.ts'
 import { queueExpand } from '../webmentions/store.ts'
+import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
+import { renderPostHtml } from '@rsc/render/src/render.ts'
 
 export { resolveInitialParent }
 
@@ -141,7 +143,16 @@ function buildDto(
 
 // answersPage: the page of the webmention response this post answers.
 export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string }): LogicalItemDto {
-  const { tx, author, content, replyToId, now } = input
+  const { tx, author, replyToId, now } = input
+  // Guest posts never federate (migration 24). Stamped HERE and not derived
+  // from the author on read, because onLinkAccount (auth.ts) re-points the same
+  // core row at a registered auth user — a derived rule would publish the whole
+  // back-catalogue the moment a guest signs up.
+  const isGuest = !!tx.prepare(
+    `SELECT 1 FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous = 1`,
+  ).get(author.id)
+  const content = linkNames(tx, input.content, { publicUrl: input.publicUrl ?? null, now, peers: !isGuest })
+
   const id = randomUUID()
   // v1-parity storage (service.ts): the stored url is the ABSOLUTE permalink under a
   // public URL (or null without one); that same value is the item's rss.chat guid.
@@ -160,20 +171,13 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   // emits <source:inReplyTo> and cross-instance conversations reassemble.
   const inReplyToRef = parentLogicalItemId ? parentReplyRef(tx, parentLogicalItemId) : null
 
-  // Guest posts never federate (migration 24). Stamped HERE and not derived
-  // from the author on read, because onLinkAccount (auth.ts) re-points the same
-  // core row at a registered auth user — a derived rule would publish the whole
-  // back-catalogue the moment a guest signs up.
-  const isGuest = !!tx.prepare(
-    `SELECT 1 FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous = 1`,
-  ).get(author.id)
-
   tx.prepare(
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
      VALUES (?, ?, 'local', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
   ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
+  safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
   // Only posts that other sites can read. Outside this module nothing is sent.
   if (url && !isGuest) queueExpand(tx, id, now)
@@ -189,10 +193,21 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
 // route's lookup and this write. A distinct class so service.ts can answer it.
 export class PostRemovedError extends Error {}
 
-export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string }): LogicalItemDto {
-  const { tx, postId, authorId, content, now } = input
+export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string; publicUrl?: string | null }): LogicalItemDto & { unchanged?: true } {
+  const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
+  const publicUrl = input.publicUrl ?? null
+  // Sent back as the form showed it: nothing changes, also when a plain name in it has got
+  // a meaning since.
+  const untouched = input.content === cur.content || (input.content.includes('@') && input.content === editableText(tx, { postId, authorId, publicUrl, now }))
+  const content = untouched ? cur.content : linkNames(tx, input.content, { publicUrl, now, peers: !cur.local_only, stored: cur.content })
+  const dto = (editedAt: string | null): LogicalItemDto => buildDto(
+    { id: postId, title: cur.title, content, contentMarkdown: cur.content_markdown, permalink: cur.url ?? permalinkFor(postId), inReplyToRef: cur.in_reply_to, publishedAt: cur.published_at, editedAt },
+    { id: authorId, handle: '', displayName: '' },
+    { state: cur.in_reply_to_post_id ? 'resolved' : 'none', parentLogicalItemId: cur.in_reply_to_post_id, threadRootId: cur.thread_root_id },
+  )
+  if (content === cur.content) return { ...dto(cur.edited_at), unchanged: true }
 
   // Snapshot the superseded version, then overwrite (posts is the sole content
   // authority; post_revisions is the sole history authority — spec §2.6).
@@ -205,14 +220,11 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
+  safely(tx, `recording mentions of ${postId}`, undefined, () => recordMentions(tx, { itemId: postId, html: renderPostHtml({ content, source: 'local' }), authorId, mayAdd: true, publicUrl, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: postId, changeMask: 'presentation' }, now)
   if (cur.url && !cur.local_only) queueExpand(tx, postId, now)
 
-  return buildDto(
-    { id: postId, title: cur.title, content, contentMarkdown: cur.content_markdown, permalink, inReplyToRef: cur.in_reply_to, publishedAt: cur.published_at, editedAt: now },
-    { id: authorId, handle: '', displayName: '' },
-    { state: cur.in_reply_to_post_id ? 'resolved' : 'none', parentLogicalItemId: cur.in_reply_to_post_id, threadRootId: cur.thread_root_id },
-  )
+  return dto(now)
 }
 
 // Who deleted a post, and why. An author needs no reason; a moderator picks from
@@ -261,6 +273,7 @@ function terminallyDelete(tx: WriteTx, postId: string, actor: RemovalActor, now:
   tx.prepare(`DELETE FROM logical_local_origins_v2 WHERE post_id = ?`).run(postId)
   tx.prepare(`DELETE FROM post_revisions WHERE post_id = ?`).run(postId)
   tx.prepare(`DELETE FROM posts WHERE id = ?`).run(postId)
+  tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(postId)
   tx.prepare(
     `INSERT OR IGNORE INTO logical_deleted_local_v2 (logical_item_id, canonical_permalink, deleted_at, author_id, notice) VALUES (?, ?, ?, ?, ?)`,
   ).run(postId, permalink, now, cur.author_id, cur.local_only ? null : removalNotice(actor))

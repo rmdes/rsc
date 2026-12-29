@@ -100,7 +100,8 @@ const MARKUP = /[^\p{L}\p{M}\p{N}\s]|\n/gu
 // drawn rule (`- - - -`) is one line of one character and nests nothing.
 const DEEP = /^(?![ ]{0,3}([-*])(?:[ \t]*\1)*[ \t]*$)(?:[ \t]{200}|(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])){20})/m
 
-function overBudget(markdown: string): boolean {
+// Expects "\n" line ends, see render().
+export function overBudget(markdown: string): boolean {
   return markdown.length > MARKDOWN_MAX_CHARS || (markdown.match(MARKUP)?.length ?? 0) > MARKUP_MAX || DEEP.test(markdown)
 }
 

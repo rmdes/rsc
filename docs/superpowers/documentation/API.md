@@ -193,6 +193,9 @@ GET /api/v1/post/:id           # a single item
 GET /api/v1/post/:id/thread    # an item with its ancestors and replies
 GET /api/v1/users/:handle/profile      # what a member says about themselves
 GET /api/v1/users/:handle/avatar.jpg   # their picture
+GET /api/v1/people             # every member, for the hover card and mentions
+GET /api/v1/people/:host/:handle       # a person on a site connected both ways
+GET /api/v1/peers              # the sites this one is connected to
 ```
 
 `/post/:id/thread` covers `/post/:id`: for a visible item it carries the same
@@ -222,6 +225,11 @@ conversation around it, or is empty if there is none.
 picture or `null`. Empty fields are `""` or `[]`. All of it is plain text that a member
 wrote: escape it before you put it in a page. The picture is a 256 × 256 JPEG; without one
 the answer is `404`. Both answer `404` for someone who is unknown or waiting for approval.
+
+`/people` answers `{people: [{handle, displayName, avatar, bio, link, verified, place}]}`:
+registered, approved members, by handle, at most 5,000. `bio` is cut to 150 characters.
+`/people/:host/:handle` answers the same fields with `site` and `origin`, or `404`. The text
+from another site is as untrusted as any.
 
 These are a **stated contract**, not an accident of the proxy — build against
 them.
@@ -279,6 +287,12 @@ your own local posts; anything else returns `403`.
 
 Content goes through the same rendering and sanitising path as a post written
 in the web UI, so HTML is sanitised server-side regardless of entry point.
+
+**Mentions.** `@name` in `content` is stored as a link to that person's profile, if they are a
+member here or the only one of that name on the sites connected both ways. So `content` in
+the answer can differ from what you sent: keep the answer. An edit that repeats the stored
+text, or the text with `@name` in place of the links, changes nothing. "For you" has no API
+yet.
 
 ### Follows and subscriptions
 

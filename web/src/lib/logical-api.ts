@@ -5,7 +5,7 @@
 import { base } from '#lib/server/session.ts'
 import { isWeb } from './link.ts'
 import type { AnsweredResponse, ThreadResponses, TimelineEntry } from './types.ts'
-import { asLogicalTimeline, asLogicalThread, asLogicalHistory, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
+import { asLogicalTimeline, asLogicalThread, asLogicalHistory, asForYou, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type ForYouEntryDto, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
 
 // Exactly one lens selector (spec §3.5). Built with encodeURIComponent, never
 // URLSearchParams (the cursor wire format `<ts>~<id>` mangles under form-encoding).
@@ -103,6 +103,20 @@ export async function getLogicalHistory(f: typeof fetch, id: string): Promise<Lo
 	if (res.status === 404) return null
 	if (!res.ok) throw new Error(`revisions ${res.status}`)
 	return asLogicalHistory(await res.json())
+}
+
+// The member's own page: `f` carries the session. The status is for who may not read it.
+export interface ForYouPage {
+	entries: (Omit<ForYouEntryDto, 'item'> & { post: TimelineEntry })[]
+	nextCursor: string | null
+	asOf: string | null
+	seenAt: string | null
+}
+export async function getForYou(f: typeof fetch, before: string | null): Promise<ForYouPage> {
+	const res = await f(`${base()}/me/for-you${before ? `?before=${encodeURIComponent(before)}` : ''}`)
+	if (!res.ok) throw Object.assign(new Error(`for-you ${res.status}`), { status: res.status })
+	const { entries, nextCursor, asOf, seenAt } = asForYou(await res.json())
+	return { entries: entries.map(({ item, ...e }) => ({ ...e, post: logicalToEntry(item) })), nextCursor, asOf, seenAt }
 }
 
 // --- Admin acquisition operations (spec §6.2-6.3) — run/status only -----------

@@ -4,15 +4,17 @@ import { isPrivateIp } from '../domain/push-guard.ts'
 import type { LookupFn } from '../domain/push-guard.ts'
 import {
   BOUNDS, fetchBounded, readCappedBody, raceDeadline, DeadlineError, parseCandidates,
-  overwriteObservationVersion, resetObservationJob, findCurrentDeliveryVersion,
+  insertRedirects, overwriteObservationVersion, resetObservationJob, findCurrentDeliveryVersion,
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
-import type { ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
-import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordReconciliationFailure } from './reconcile.ts'
+import type { RedirectObservation, ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
+import { applyPresentation, applySelectionHints, getOrCreatePublisher, answersItself, isOfItsSite, recordIncomingMentions, removeItems, recordReconciliationFailure } from './reconcile.ts'
 import { projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
 import { isTombstoned } from './tombstones.ts'
+import { isRemovalNotice } from './local.ts'
+import { sameHost } from '../domain/same-page.ts'
 import { approvedInstanceFor } from './membership.ts'
 
 // Bounded origin verification — SCHEDULING + the batched fetch (V3 Task 4, spec
@@ -63,8 +65,19 @@ export function scheduleVerification(
   const url = normalizeVerificationUrl(input.publisherFeedUrl)
   if (!url) return // fails normalization / sync SSRF gate
 
-  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it)
-  if (tx.prepare(`SELECT 1 FROM verification_checks_v2 WHERE logical_item_id = ? AND publisher_feed_url = ?`).get(logicalItemId, url)) return
+  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it), with one
+  // exception: whose word it is decides whether the author feed may be joined (mayJoin). When
+  // a relay named the author first and the post's own site says so now, the check passes to
+  // the site, and one that has failed runs again. That happens once for a check.
+  const known = tx.prepare(`SELECT id, state, source_id FROM verification_checks_v2 WHERE logical_item_id = ? AND publisher_feed_url = ?`)
+    .get(logicalItemId, url) as { id: string; state: string; source_id: string } | undefined
+  if (known) {
+    if (known.state === 'verified' || namedByItsSite(tx, logicalItemId, known.source_id) || !namedByItsSite(tx, logicalItemId, sourceId)) return
+    if (known.state === 'pending') {
+      tx.prepare(`UPDATE verification_checks_v2 SET source_id = ? WHERE id = ?`).run(sourceId, known.id)
+      return
+    }
+  }
 
   // cap: at most 50 pending checks per publisher URL
   const perPublisher = (tx.prepare(`SELECT COUNT(*) AS n FROM verification_checks_v2 WHERE publisher_feed_url = ? AND state = 'pending'`).get(url) as { n: number }).n
@@ -86,7 +99,8 @@ export function scheduleVerification(
     if (distinctUrls >= VERIFICATION_MAX_NEW_PER_RESPONSE) return
   }
 
-  tx.prepare(
+  if (known) tx.prepare(`UPDATE verification_checks_v2 SET source_id = ?, state = 'pending', resolved_at = NULL WHERE id = ?`).run(sourceId, known.id)
+  else tx.prepare(
     `INSERT INTO verification_checks_v2 (id, logical_item_id, source_id, publisher_feed_url, batch_key, state, created_at, resolved_at)
      VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
   ).run(randomUUID(), logicalItemId, sourceId, url, url, now)
@@ -212,7 +226,7 @@ async function fetchAndParse(url: string, fetchFn: typeof fetch, lookupFn: Looku
   const publisherRedirect = result.provenAliases.length > 0
     ? { fromUrl: url, toUrl: result.provenAliases[result.provenAliases.length - 1] }
     : null
-  return { kind: 'fetched', parsedItems, publisherRedirect }
+  return { kind: 'fetched', parsedItems, publisherRedirect, redirects: result.redirects }
 }
 
 // ---- outcome handling (V3 Task 5, spec §4.2-4.3) ----------------------------
@@ -239,7 +253,7 @@ const ANON_VIEWER: ProjectionViewer = { localAccountId: null, activeSourceIds: [
 // byte-copy, so the two can never drift apart.
 export const EMPTY_COUNTERS = JSON.stringify({ candidates: 0, seen: 0, observed: 0, unchanged: 0, skipped: 0, omitted: 0, itemsTruncated: false, bodyLimitExceeded: false, notModified: false, retentionFiltered: 0 })
 
-export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerificationInput): void {
+export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerificationInput, publicUrl: string | null = null): void {
   const { claim, outcome, now } = input
   const batchKey = claim.batchKey
 
@@ -254,6 +268,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   // The fetch checks the block list per hop, but a reused response never fetches and a
   // running one is past its check. Matching nothing settles the checks normally.
   const parsedItems = isTombstoned(tx, batchKey) ? [] : outcome.parsedItems
+  const ownAnswer = sameHost(batchKey, outcome.redirects.at(-1)?.toEvidence ?? batchKey)
 
   const checks = tx.prepare(`SELECT id, logical_item_id, source_id FROM verification_checks_v2 WHERE batch_key = ? AND state IN ('pending', 'unverified')`).all(batchKey) as { id: string; logical_item_id: string; source_id: string }[]
   let anyVerified = false
@@ -261,7 +276,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   let originPublisherId: string | null = null
 
   for (const check of checks) {
-    const match = matchContainment(tx, check.logical_item_id, parsedItems)
+    const match = mayJoin(tx, check.logical_item_id, batchKey, check.source_id, ownAnswer) ? matchContainment(tx, check.logical_item_id, parsedItems) : null
     if (!match) {
       tx.prepare(`UPDATE verification_checks_v2 SET state = 'unverified', resolved_at = ? WHERE id = ?`).run(now, check.id)
       continue
@@ -270,7 +285,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
       originSourceId = findOrCreateOriginSource(tx, batchKey, check.source_id, now)
       originPublisherId = getOrCreatePublisher(tx, batchKey, 'feed_anchored', now)
     }
-    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, now })
+    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, redirects: outcome.redirects, ownAnswer, publicUrl, now })
     tx.prepare(`UPDATE verification_checks_v2 SET state = 'verified', resolved_at = ? WHERE id = ?`).run(now, check.id)
     anyVerified = true
   }
@@ -281,6 +296,30 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   if (anyVerified && outcome.publisherRedirect) writePublisherFeedAlias(tx, outcome.publisherRedirect, originPublisherId!, now)
 
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = 'reconciled' WHERE id = ?`).run(claim.jobId)
+}
+
+// An author feed is joined only if it is of the post's own site, or if that site named it: a
+// planet may say who wrote what it publishes under its own address. Otherwise any feed could
+// name itself as author of another site's post and show its own text there. Accepted loss: an
+// author feed on a third host (a feed service), named by a planet that links to the original
+// post, looks just the same and is not joined; the planet's copy stays, without a verified
+// author. An item without a permalink key is reached only by the source that names the feed.
+// A feed that answered from another site is no feed of the site it was asked under.
+function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, claimingSourceId: string, ownAnswer: boolean): boolean {
+  const site = ownAnswer ? feedUrl : '' // '' is of no site
+  return isOfItsSite(tx, itemId, site, () => true) || (ownAnswer && namedByItsSite(tx, itemId, claimingSourceId))
+}
+
+// Whether the word of a source on an item is that of the post's own site: by its address,
+// and by where its copy of the item was read last: an earlier reading lends no name.
+function namedByItsSite(tx: WriteTx, itemId: string, sourceId: string): boolean {
+  const sourceUrl = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string
+  if (!isOfItsSite(tx, itemId, sourceUrl)) return false
+  const run = tx.prepare(
+    `SELECT v.last_seen_run_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN observation_versions_v2 v ON v.delivery_id = d.id
+     WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ? ORDER BY v.last_seen_at DESC LIMIT 1`,
+  ).pluck().get(itemId, sourceId) as string | undefined
+  return run !== undefined && answersItself(tx, sourceUrl, run)
 }
 
 // Containment holds ONLY by the two convergence keys (spec §4.2): exact normalized
@@ -326,7 +365,7 @@ function findOrCreateOriginSource(tx: WriteTx, url: string, assertingSourceId: s
 // is ordinary-eligible), the delivery identity key + a baseline presentation entry,
 // and a verified_origin publisher claim. Then a system-actor audit + inline hint
 // recompute + the §6 journal effect.
-function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; now: string }): void {
+function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; redirects: RedirectObservation[]; ownAnswer: boolean; publicUrl: string | null; now: string }): void {
   const { itemId, sourceId, publisherId, match, commandId, batchKey, now } = a
   const ev = match.evidence
   const keyKind = match.opaqueId ? 'opaque' : 'permalink'
@@ -369,6 +408,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
     `INSERT INTO acquisition_runs_v2 (id, source_id, reason, status, started_at, acquisition_committed_at, completed_at, outcome, counters_json, failure_category, diagnostic, push_capability_json)
      VALUES (?, ?, 'scheduled', 'terminal', ?, ?, ?, 'parsed', ?, NULL, NULL, NULL)`,
   ).run(runId, sourceId, now, now, now, EMPTY_COUNTERS)
+  insertRedirects(tx, runId, a.redirects)
 
   if (existingDelivery) tx.prepare(`UPDATE deliveries_v2 SET last_seen_at = ?, last_seen_run_id = ?, seen_count = seen_count + 1 WHERE id = ?`).run(now, runId, deliveryId)
   else tx.prepare(`INSERT INTO deliveries_v2 (id, source_id, key_kind, key, first_seen_at, last_seen_at, last_seen_run_id, seen_count) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`).run(deliveryId, sourceId, keyKind, key, now, now, runId)
@@ -426,6 +466,13 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
+  // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
+  // its mentions, until the feed is read again. Accepted.
+  // Not `now`: that was before the request, and the member may have looked since.
+  if (a.ownAnswer) recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, publicUrl: a.publicUrl, now: new Date().toISOString() })
+  // The first thing read of the author's feed can be that the post is gone.
+  const removed = a.ownAnswer && isRemovalNotice(mat.content) ? removeItems(tx, { itemId, versionId, sourceUrl: batchKey, permalink: norm.permalink, now }) : []
+  for (const id of removed) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }

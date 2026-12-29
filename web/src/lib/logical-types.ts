@@ -91,6 +91,11 @@ export type LogicalHistoryEntry = {
 }
 export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: string; origin: 'local' | 'remote'; entries: LogicalHistoryEntry[]; currentSequence: number; journalCursor: string }
 
+// GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
+// answered, with the start of its text ('' when it has none).
+export type ForYouEntryDto = { why: 'reply' | 'mention'; arrivedAt: string; item: LogicalItemDto; yours: { id: string; text: string } | null }
+export type ForYouEnvelope = { entries: ForYouEntryDto[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
+
 export type ReplyCountOverlay = { rootLogicalItemId: string; rootConversationReplyCount: number }
 export type LogicalV2StreamEvent =
 	| { model: 'logical-v2'; kind: 'upsert'; logicalItemId: string; item: LogicalItemDto; replyCounts?: ReplyCountOverlay }
@@ -206,6 +211,16 @@ export function asLogicalHistory(x: unknown): LogicalHistoryEnvelope {
 	if (!isV2(x)) throw new LogicalContractError('history model')
 	if (!Array.isArray(x.entries) || typeof x.logicalItemId !== 'string') throw new LogicalContractError('history shape')
 	return x as unknown as LogicalHistoryEnvelope
+}
+
+export function asForYou(x: unknown): ForYouEnvelope {
+	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
+	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
+	for (const e of x.entries) {
+		if (!isObj(e) || (e.why !== 'reply' && e.why !== 'mention') || typeof e.arrivedAt !== 'string' || !isLogicalItem(e.item)) throw new LogicalContractError('for-you entry')
+		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
+	}
+	return x as unknown as ForYouEnvelope
 }
 
 export function asStreamEvent(x: unknown): LogicalV2StreamEvent {

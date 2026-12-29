@@ -481,16 +481,16 @@ test('a held answer goes with its waiting post', async () => {
 })
 
 // RUNNING.md, "Going back": the previous image opens the database at the older version.
-test('back to version 29 and forward again keeps what was stored', async () => {
+test('back to version 30 and forward again keeps what was stored', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
   const first = await createSqliteRepository(file)
   first.raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(T)
   first.raw.prepare(`INSERT INTO webmention_modes (user_id, mode) VALUES ('ann', 'hold')`).run()
   first.raw.prepare(`INSERT INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES (NULL, 'block', 'site', 'a.example', '', ?)`).run(T)
-  first.raw.pragma('user_version = 29')
+  first.raw.pragma('user_version = 30')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(30)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(31)
   expect(new WebmentionStore(again.raw).rulesFor('ann')).toHaveLength(1)
   expect(again.raw.prepare(`SELECT mode FROM webmention_modes`).pluck().get()).toBe('hold')
   again.raw.close()

@@ -10,12 +10,14 @@ import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
+import { mountPeopleRoutes } from './people-routes.ts'
+import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
-import { UNSEEN } from '../domain/profile.ts'
+import { MAX_NAME, UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import type { Cursor, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
@@ -370,7 +372,6 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
-    if (content === post.content) return c.json({ post }, 200) // no-op: no phantom revision
     const entry = await service.editLocalPost(post, content, me)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
@@ -408,6 +409,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
+    forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
@@ -754,7 +756,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { handle, displayName } = body
     if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    if (displayName !== undefined && !isString(displayName, 1, 200)) return c.json({ error: 'displayName invalid' }, 400)
+    if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
     if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
     try {
       const user = await service.updateUserProfile(c.get('coreUser').id, {
@@ -806,6 +808,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     mountWebmentionRoutes(app, deps.webmentions)
     mountModerationRoutes(app, deps.webmentions, authed, limits.responses) // after the /admin/* gate
   }
+
+  mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
+  mountForYouRoutes(app, { store: deps.logical.store, authed })
 
   app.post('/hub', formLimit, async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

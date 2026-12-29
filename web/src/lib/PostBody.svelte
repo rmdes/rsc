@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { plaintext } from '@rsc/render/src/plaintext.ts'
 	import { toggleClamp, markClipped } from './expand'
+	import PersonCard from './PersonCard.svelte'
 
 	// THE {@html} chokepoint — the only one in the codebase. contentHtml is
 	// produced exclusively by lib/server/render.ts (sanitized server-side at
@@ -32,18 +33,23 @@
 	const enclosures = $derived((post.enclosures ?? []).filter((e) => httpUrl(e.url)))
 </script>
 
-<!-- click-to-expand is a pointer convenience; keyboard/AT users reach the full text via the conversation link -->
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="body" class:e-content={mf} onclick={toggleClamp} use:markClipped>
-	<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
-	{#if post.contentHtml !== undefined}
-		{@html post.contentHtml}
-	{:else}
-		<p>{plaintext(post.content)}</p>
-	{/if}
-</div>
+<!-- The card opens on the mentions in the text. -->
+<PersonCard mentions text={post.contentHtml}>
+	{#snippet children(names)}
+		<!-- click-to-expand is a pointer convenience; keyboard/AT users reach the full text via the conversation link -->
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="body" class:e-content={mf} onclick={toggleClamp} use:markClipped {@attach names}>
+			<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
+			{#if post.contentHtml !== undefined}
+				{@html post.contentHtml}
+			{:else}
+				<p>{plaintext(post.content)}</p>
+			{/if}
+		</div>
+	{/snippet}
+</PersonCard>
 {#if enclosures.length > 0}
 	<div class="enclosures">
 		{#each enclosures as e (e.url)}

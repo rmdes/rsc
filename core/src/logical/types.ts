@@ -568,7 +568,7 @@ export interface PermanentRedirectProof {
 export interface ResolveVerificationInput {
   claim: { kind: 'verification'; jobId: string; batchKey: string }
   outcome:
-    | { kind: 'fetched'; parsedItems: VerificationFeedItem[]; publisherRedirect: PermanentRedirectProof | null }
+    | { kind: 'fetched'; parsedItems: VerificationFeedItem[]; publisherRedirect: PermanentRedirectProof | null; redirects: RedirectObservation[] }
     | { kind: 'operational_failure'; category: string; diagnostic: string | null }
   now: string
 }

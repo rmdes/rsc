@@ -8,6 +8,7 @@ import { discoverFeed } from '../../../../../core/src/domain/discovery.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
 
 const { default: Page } = await import('./+page.svelte')
 

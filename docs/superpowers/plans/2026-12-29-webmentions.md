@@ -52,7 +52,7 @@ What to reuse from it, not rebuild:
 
 ### Task 1: Rules and store
 
-**Files:** Create `core/src/webmentions/rules.ts`, `core/src/webmentions/store.ts`. Modify `core/src/storage/sqlite.ts` (migration 30), `core/src/domain/bans.ts` (export `hostUnder`), `core/src/housekeeping.ts`. Test `core/test/webmention-rules.test.ts`, `core/test/webmention-store.test.ts`; update the pinned migration count in `logical-schema.test.ts`, `migrations.test.ts`, `people.test.ts` and `profiles-store.test.ts` (12 places, all `toBe(29)`).
+**Files:** Create `core/src/webmentions/rules.ts`, `core/src/webmentions/store.ts`. Modify `core/src/storage/sqlite.ts` (migration 31), `core/src/domain/bans.ts` (export `hostUnder`), `core/src/housekeeping.ts`. Test `core/test/webmention-rules.test.ts`, `core/test/webmention-store.test.ts`; update the pinned migration count in `logical-schema.test.ts`, `migrations.test.ts`, `people.test.ts` and `profiles-store.test.ts` (12 places, all `toBe(29)`).
 
 **Interfaces — Produces:**
 
@@ -91,10 +91,10 @@ sweep(now: string): number
 
 - [ ] **Step 1: Failing tests, rules.** A table with every rule kind against every mode. Named cases: approving a page without an author (`covers: 'person'`, `authorUrl: ''`) shows another authorless page of that site and leaves an authored one waiting; an allowed author on another site waits; a blocked person is dropped on any site; blocking a person with `authorUrl: ''` never matches; blocking `a.example` drops `x.a.example` but not `ba.example`; allowing `a.example` does not cover `x.a.example`; `siteOf('https://A.example./')` is `a.example`, so a trailing dot passes no block; `hold` keeps allowed senders waiting; a block beats an allow, whoever made either.
 - [ ] **Step 2: Failing tests, store** (`makeTestApp` for people and posts). `apply`: new, by each decision; the same page from two sources is one row; changed text of an allowed sender stays shown, of another waits and clears `decidedByAdmin`; unchanged text changes nothing, `changedAt` included; hidden stays hidden with changed text; an update whose sender is now blocked becomes hidden; `removed` deletes a shown or waiting row and turns a hidden one into an empty hidden row; hidden, gone, back again: still hidden; **`removed` for an address that is only the `source` of a row changes nothing and returns the row's page**; two rows whose addresses lead to each other, both hidden and emptied, end in `null` and not in a circle. An admin-shown response that becomes hidden through a member's block is not `decidedByAdmin`. Jobs: a job re-queued while claimed survives `finishJob` and `retryJob`; `except` holds back running ones; the retry times. Limits: the 11th waiting from one site is dropped; the 201st for a member removes the oldest of the site with the most, subdomains counted together; `sweep` deletes waiting rows older than 30 days and no others. Mode `off`: a new pair stores nothing, an existing one with changed text waits. `queueRead`: the same pair replaces the job; the 51st of one site and the 1,001st are `'full'`, unless a retried job can make room. Deleting the post or the account removes responses; deleting the account removes its rules and mode. Migration 30 runs a second time on a filled database (`user_version` set back to 29) without an error or a lost row.
-- [ ] **Step 3: Migration 30:**
+- [ ] **Step 3: Migration 31:**
 
 ```ts
-  // Migration 30 (2026-12-29, spec webmentions). Apart from feed governance and bans.
+  // Migration 31 (2026-12-29, spec webmentions). Apart from feed governance and bans.
   [
     `CREATE TABLE IF NOT EXISTS webmentions (
       id TEXT PRIMARY KEY,
@@ -389,7 +389,7 @@ export function replyTarget(entry: TimelineEntry): string | null {
 **Files:** Create `core/test/webmention-both-ends.test.ts`. Modify `CLAUDE.md`, `README.md`, `web/src/routes/about/+page.svelte`, `docs/superpowers/documentation/{RUNNING,API}.md`, `docs/superpowers/ideas.md`, both specs' status, `design-system/rsc/MASTER.md` (responses).
 
 - [ ] Two apps in one test, each with its own database, joined by a fake `fetchFn` that serves the other's `/webmention` and a page built with the post page's markup: a reply on A waits on B; approved, it is in B's conversation; B's member answers, A receives it; an edit on A updates B; a deletion on A removes it from B. Neither follows the other.
-- [ ] Docs: "Going back" in RUNNING.md covers version 30 (set `user_version` to 29; the tables stay and are used again after the upgrade; while the old image runs, removals sent by other sites are lost); what members and admins can do; `/webmention` is reachable directly; both proxies; CLAUDE.md: webmention moderation is separate from feed governance, `/webmention` joins the list of paths that reach core directly, a post page has one main `h-entry`, `replyAddress` is the only source of `u-in-reply-to`. README and About: Webmention is no longer "next".
+- [ ] Docs: "Going back" in RUNNING.md covers version 31 (set `user_version` to 30; the tables stay and are used again after the upgrade; while the old image runs, removals sent by other sites are lost); what members and admins can do; `/webmention` is reachable directly; both proxies; CLAUDE.md: webmention moderation is separate from feed governance, `/webmention` joins the list of paths that reach core directly, a post page has one main `h-entry`, `replyAddress` is the only source of `u-in-reply-to`. README and About: Webmention is no longer "next".
 - [ ] Everything: core, web and mcp suites, both type checks; `/ponytail-review`; a security review of the branch.
 - [ ] Build the Cloudron image and run it with a throwaway database behind its own nginx: `POST /webmention` reaches core from another origin; a reply page on a local test site arrives, waits, is approved, answered, changed and removed; both screens and a conversation in a real browser, light and dark, 380 px wide, by keyboard, without JavaScript. Look at every screen.
 - [ ] **Commit** `docs: webmentions; test both ends`. Then report to the operator before merging: this is the first public address that strangers can write to.

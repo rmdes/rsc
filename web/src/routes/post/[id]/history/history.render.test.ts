@@ -1,6 +1,10 @@
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import Page from './+page.svelte'
+
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
+const { default: Page } = await import('./+page.svelte')
 
 // The maintainer's pin: "a local post with two revisions RENDERS." AND "a null
 // timestamp is 'created'" — the projector gives every non-current revision

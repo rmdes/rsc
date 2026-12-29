@@ -258,8 +258,7 @@ browser with a short sentence.
 
 ## 5. Data
 
-One migration, the next free number after the profiles migration (29). The profiles work
-merges first; this starts from there.
+One migration, number 31, after profiles (29) and mentions (30).
 
 - `webmentions`: `id`, `post_id` → `posts` ON DELETE CASCADE, `source`, `page`, `site`,
   `kind`, `author_name`, `author_url`, `content`, `published_at`, `changed_at`, `state`,

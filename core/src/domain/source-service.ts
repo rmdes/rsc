@@ -82,8 +82,9 @@ export function createSourcePlane(
   repo: SourceStore,
   publicUrl: string | null,
   logicalStore: { isTombstoned(url: string): boolean } | undefined,
+  onConnected?: () => void,
 ): { service: SourceService; repo: SourceRepository } {
-  return { service: createSourceService(repo, publicUrl, undefined, logicalStore && ((url) => logicalStore.isTombstoned(url))), repo: repo.sources }
+  return { service: createSourceService(repo, publicUrl, undefined, logicalStore && ((url) => logicalStore.isTombstoned(url)), onConnected), repo: repo.sources }
 }
 
 // SourceService.subscribeByUrl owns the raw-URL dispatch (Task 3, design §4
@@ -98,7 +99,8 @@ export function createSourcePlane(
 // omitted (or with empty tombstone tables) it never fires, so the OFF path is
 // byte-identical. A tombstoned URL resolves to the SAME generic unavailable result
 // an SSRF/invalid URL returns — no oracle distinguishes the two (spec §5.1).
-export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean): SourceService {
+// `onConnected` is told after a site was connected, by whichever route; it must not throw.
+export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void): SourceService {
   return {
     async subscribeByUrl(owner: User, url: string, commandId: string): Promise<SubscribeResult> {
       if (!repo.people.isVisible(owner.id)) return { kind: 'waiting' }
@@ -221,7 +223,9 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
         commandId: input.commandId,
         requestFingerprint: fingerprintRequest([FEDERATION_OPERATION, canonicalUrl, input.attributionMode]),
       }
-      return repo.sources.establishFederation({ command, canonicalUrl, attributionMode: input.attributionMode, category: input.category, note: input.note, actorKind: input.actorKind, now })
+      const result = await repo.sources.establishFederation({ command, canonicalUrl, attributionMode: input.attributionMode, category: input.category, note: input.note, actorKind: input.actorKind, now })
+      if (result.kind === 'established') onConnected?.()
+      return result
     },
 
     // The lifecycle transition matrix (Task 6). Fingerprint is exactly
@@ -241,10 +245,12 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
         commandId: input.commandId,
         requestFingerprint: fingerprintRequest([input.action, input.sourceId, input.actorId, input.attributionMode ?? '']),
       }
-      return repo.sources.transition({
+      const result = await repo.sources.transition({
         command, sourceId: input.sourceId, action: input.action, category: input.category,
         note: input.note, attributionMode: input.attributionMode, actorKind: input.actorKind, now,
       })
+      if (result.kind === 'applied' && input.action === 'approve') onConnected?.()
+      return result
     },
   }
 }

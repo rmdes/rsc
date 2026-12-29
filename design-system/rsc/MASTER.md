@@ -314,11 +314,18 @@ the bio at 66ch with its line breaks kept, the links as host and path with
 **verified** beside those that link back, and the actions. Follow is a filled
 button; Following and Feed are outlined in ink. Empty fields leave no gap.
 
-**Card on a name** (`PersonName.svelte`). Opens under a member's name on hover,
+**Card on a name** (`PersonCard.svelte`). Opens under a member's name on hover,
 keyboard focus or tap; without JavaScript the name is only a link. 380px at most,
 2px ink border, ground colour, `--shadow-lg`. A 64px picture beside name and
 handle, the start of the bio, then a 1px rule over one link with its mark (else the
 place) and Follow. The host of the link is never cut short.
+
+It opens on a mention in a post's text too. Under the rule it then first says
+"On **rsc.example**", in secondary with the host in ink, if the person is on
+another site; the link or place has a line of its own, and "Open profile" stands
+beside Follow. The button reads "Waiting for review" (outlined, like Following)
+while an administrator still has to look at their feed. A mention itself looks like
+any other link in the text and never names the site.
 
 **Nested replies.** The 1px indent rule stays (`.replies`'s `border-left`).
 Reply rows are whitespace-separated from each other the same way top-level
@@ -431,6 +438,13 @@ Write/Preview tab becomes a solid accent cell with ground-coloured label
 adopt the 11px uppercase style; the icons menu and the slash/emoji popups are
 square with `--shadow-md`, and their `--group-color` is the accent.
 
+**People behind `@`** (`MentionList.svelte`). Opens at the `@` once a letter follows,
+under the line or above it, whichever has room, and never leaves the window: 360px at
+most, 2px ink border, ground colour, `--shadow-lg`, like the card on a name. Rows of
+44px with 1px rules: picture, name over `@handle`, and at the right the site of
+someone who is elsewhere, in secondary, never cut short. The chosen row has the
+surface colour and a 4px accent bar. A search that finds nobody shows nothing.
+
 ---
 
 ## Page Patterns
@@ -497,6 +511,19 @@ a box-shadow — so it reads at a glance in a deep tree.
 
 The Reply composer stays a `<details>` at the foot, now as a labelled rail
 section rather than a boxed panel.
+
+### For you (`/for-you`)
+
+A page head, then the standard ruled river. Above each byline one 14px line in
+secondary says why the post is here: "Mentioned you" or "Replied to you". Under the
+byline of a reply stands the start of the member's own post, linked, in secondary on a
+2px rule. What is new carries the word `new` in a solid accent square (`.new-mark`,
+13px, weight 800).
+
+"for you" is the last of the nav's rivers, for registered members only. The number of
+new posts behind it (`.nav-count`) is the same square, `99+` from 100, and part of the
+link's `aria-label`; without news there is none. Below 768px the rivers stand 12px
+apart, so that all five and `99+` stay on one line at 360px and up.
 
 ### Edit history (`/post/[id]/history`)
 
