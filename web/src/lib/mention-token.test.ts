@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { linkMentions } from '@rsc/render/src/mentions.ts'
-import { tokenAt } from './mention-token.ts'
+import { nameEnd, tokenAt } from './mention-token.ts'
 
 // `|` is the caret.
 const at = (marked: string) => tokenAt(marked.replace('|', ''), marked.indexOf('|'))
@@ -26,6 +26,20 @@ test('what may stand before a name is what saving allows', () => {
 		const text = `${before}@paul`
 		expect([before, tokenAt(text, text.length) !== null]).toEqual([before, linkMentions(text, () => 'https://rsc.example/u/paul') !== text])
 	}
+})
+
+test.each([
+	['Hi @pa| there', 'paul', 'Hi @paul ', 'there'],
+	['Hi @pa|ul there', 'paul', 'Hi @paul ', 'there'], // the whole name stands there already
+	['Hi @PA|UL', 'paul', 'Hi @paul ', ''],
+	['Hi @pa|ulette', 'paul', 'Hi @paul ', 'ulette'], // the next word is not part of it
+	['Hi @pa|ul-2', 'paul', 'Hi @paul ', 'ul-2'],
+	['Hi @pa|', 'pauline', 'Hi @pauline ', '']
+])('picking for %j replaces the name and no more', (marked, handle, before, after) => {
+	const caret = marked.indexOf('|')
+	const text = marked.replace('|', '')
+	const end = nameEnd(text, 3, caret, handle)
+	expect(text.slice(0, 3) + `@${handle} ` + text.slice(end)).toBe(before + after)
 })
 
 test('a long text costs nothing', () => {

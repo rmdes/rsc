@@ -14,7 +14,7 @@
 	<h1>Edit post</h1>
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 	<form method="POST" action="?/edit" class="composer" use:enhance>
-		<MarkdownComposer post={data.post.id} bind:value={content} />
+		{#key data.post.id}<MarkdownComposer post={data.post.id} bind:value={content} />{/key}
 		<button>Save</button>
 	</form>
 	<p><a href="/post/{data.post.id}">Cancel</a></p>

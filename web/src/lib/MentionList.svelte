@@ -4,7 +4,7 @@
 	import type { Carta } from 'carta-md'
 	import { page } from '$app/state'
 	import Avatar from './Avatar.svelte'
-	import { tokenAt } from './mention-token'
+	import { nameEnd, tokenAt } from './mention-token'
 	import type { NamedPerson } from './types'
 
 	// The people that match the name being typed. `post`: the one being edited, whose names
@@ -71,10 +71,7 @@
 		const { textarea, history } = carta.input!
 		const { start } = token!
 		const text = textarea.value
-		// All of the name if it stands there already, and the space behind it: `insert` has one.
-		let end = textarea.selectionStart
-		if (text.slice(start + 1, start + 1 + person.handle.length).toLowerCase() === person.handle) end = Math.max(end, start + 1 + person.handle.length)
-		if (text[end] === ' ') end++
+		const end = nameEnd(text, start, textarea.selectionStart, person.handle)
 		close()
 		// Two steps of their own, so that undo brings back exactly what was typed.
 		history.saveState(text, textarea.selectionStart, { force: true })
@@ -183,7 +180,7 @@
 		{#each people as person, i (`${person.handle}@${person.site ?? ''}`)}
 			<li id="{id}-{i}" role="option" aria-selected={i === at}>
 				<Avatar author={{ id: '', kind: 'local', handle: person.handle, displayName: person.displayName, avatar: person.avatar }} site={person.site ? `https://${person.site}` : ''} />
-				<span class="who"><b>{person.displayName}</b><span>@{person.handle}</span></span>
+				<span class="who"><b dir="auto">{person.displayName}</b><span>@{person.handle}</span></span>
 				{#if person.site}<span class="site">{person.site}</span>{/if}
 			</li>
 		{/each}

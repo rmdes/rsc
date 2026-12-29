@@ -9,3 +9,12 @@ export function tokenAt(text: string, caret: number): { start: number; q: string
 	const found = TOKEN.exec(text.slice(from, caret))
 	return found && { start: from + found.index, q: found[1] }
 }
+
+// Where the text goes on once a person is picked: behind the caret, or behind the whole
+// name if just that stands there already; and behind one space, as what is inserted has one.
+export function nameEnd(text: string, start: number, caret: number, handle: string): number {
+	const whole = start + 1 + handle.length
+	const there = text.slice(start + 1, whole).toLowerCase() === handle && !/^[\p{L}\p{M}\p{N}-]/u.test(text.slice(whole, whole + 2))
+	const end = there ? Math.max(caret, whole) : caret
+	return text[end] === ' ' ? end + 1 : end
+}
