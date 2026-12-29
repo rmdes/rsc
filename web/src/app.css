@@ -1961,6 +1961,17 @@ dialog.composer-dialog::backdrop {
    .carta-theme__default alone has lost these ties twice (600px editors,
    raw-hex borders). Keep the prefix on every new rule. */
 
+/* Carta writes the light colours of its highlighting inline and leaves the dark ones in a
+   variable: without this the text one types is near black on the dark ground. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .carta-highlight :is(.shiki, .shiki span) {
+		color: var(--shiki-dark) !important;
+	}
+}
+:root[data-theme='dark'] .carta-highlight :is(.shiki, .shiki span) {
+	color: var(--shiki-dark) !important;
+}
+
 body .carta-theme__default.carta-editor {
 	background: var(--color-background);
 	border: 1px solid var(--color-divider);
