@@ -1,5 +1,6 @@
 import { mf2 } from 'microformats-parser'
 import { parse, serialize, type DefaultTreeAdapterTypes as Tree } from 'parse5'
+import { pageKey } from './same-page.ts'
 
 // What a web page says about its owner. Runs in the page thread (page-worker.ts):
 // the parser is slow on hostile pages.
@@ -35,18 +36,6 @@ const webAddress = (v: string | null): string | null => {
   return u && /^https?:$/.test(u.protocol) && !u.username && !u.password && u.href.length <= MAX_LINK ? u.href : null
 }
 
-// One page under its usual spellings: http or https, www., a trailing slash.
-function pageKey(v: string): string | null {
-  if (!URL.canParse(v)) return null
-  const u = new URL(v)
-  let end = u.pathname.length
-  while (u.pathname[end - 1] === '/') end-- // not /\/+$/, whose time grows with the square of the slashes
-  return `${u.host.replace(/^www\./, '')}${u.pathname.slice(0, end)}${u.search}`
-}
-export function samePage(a: string, b: string): boolean {
-  const k = pageKey(a)
-  return k !== null && k === pageKey(b)
-}
 // Web addresses only, the first spelling of each page.
 function distinct(addresses: (string | null)[]): string[] {
   const found = new Map<string | null, string>()

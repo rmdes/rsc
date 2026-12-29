@@ -1,9 +1,11 @@
 import type Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
 import type { ProfileFields, PublicProfile } from '../domain/profile.ts'
+import { personVisibleSql } from './person-visible.ts'
 
 // How long an unreachable page keeps its mark after the last success.
 const KEEP_MARK_MS = 30 * 86_400_000
+const keepSince = (now: string): string => new Date(Date.parse(now) - KEEP_MARK_MS).toISOString()
 const EMPTY: ProfileFields = { bio: '', role: '', pronouns: '', place: '', links: [] }
 
 // Profiles of local accounts and the state of their links. The rows go with the
@@ -71,29 +73,53 @@ export class SqliteProfiles {
 
   // The handle is retired now, not when it is given up: from here on a website links to
   // it, and assertHandleUnreserved keeps it for this account whatever happens next.
+  // No mark under a handle retired for someone else: the website means them. That is
+  // whoever took the handle before a check of its former owner ended (see retire).
   markVerified(userId: string, url: string, now: string): void {
     this.raw.transaction(() => {
-      const { changes } = this.raw.prepare(`UPDATE profile_links SET verified_at = ?, checked_at = ? WHERE user_id = ? AND url = ?`).run(now, now, userId, url)
+      const { changes } = this.raw.prepare(
+        `UPDATE profile_links SET checked_at = ?, verified_at = CASE WHEN EXISTS (
+           SELECT 1 FROM users u JOIN retired_handles r ON r.handle = u.handle WHERE u.id = profile_links.user_id AND r.user_id <> u.id
+         ) THEN NULL ELSE ? END WHERE user_id = ? AND url = ?`,
+      ).run(now, now, userId, url)
       if (changes === 0) return // the link was taken off meanwhile
-      this.raw.prepare(
-        `INSERT INTO retired_handles (handle, user_id, retired_at) SELECT handle, id, ? FROM users WHERE id = ? ON CONFLICT DO NOTHING`,
-      ).run(now, userId)
+      this.retire(this.handleOf(userId)!, userId, now)
     }).immediate()
+  }
+
+  // A website links to this handle: from now on it is only for this account, which may
+  // have given it up while the page was being read.
+  retire(handle: string, userId: string, now: string): void {
+    this.raw.prepare(`INSERT INTO retired_handles (handle, user_id, retired_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(handle, userId, now)
   }
 
   // definite: the page answered and does not link back, or is gone. Anything else keeps
   // the mark for 30 days since the last success.
   markFailed(userId: string, url: string, now: string, definite: boolean): void {
-    const keepSince = new Date(Date.parse(now) - KEEP_MARK_MS).toISOString()
     this.raw.prepare(
       `UPDATE profile_links SET checked_at = ?, verified_at = CASE WHEN ? OR verified_at < ? THEN NULL ELSE verified_at END WHERE user_id = ? AND url = ?`,
-    ).run(now, definite ? 1 : 0, keepSince, userId, url)
+    ).run(now, definite ? 1 : 0, keepSince(now), userId, url)
+  }
+
+  // The 30 days end whether or not there was room to check again.
+  expireMarks(now: string): void {
+    this.raw.prepare(`UPDATE profile_links SET verified_at = NULL WHERE verified_at < ?`).run(keepSince(now))
+  }
+
+  // What a check starts from. Undefined: the link was taken off, or its owner is gone or
+  // waits for approval, so nobody else can see the profile.
+  linkToCheck(userId: string, url: string): { handle: string; checkedAt: string | null } | undefined {
+    return this.raw.prepare(
+      `SELECT u.handle, l.checked_at AS checkedAt FROM profile_links l JOIN users u ON u.id = l.user_id
+       WHERE l.user_id = ? AND l.url = ? AND ${personVisibleSql('u')}`,
+    ).get(userId, url) as { handle: string; checkedAt: string | null } | undefined
   }
 
   // Never checked first (NULL sorts lowest), then the longest unchecked.
   dueLinks(before: string, limit: number): { userId: string; url: string }[] {
     return this.raw.prepare(
-      `SELECT user_id AS userId, url FROM profile_links WHERE checked_at IS NULL OR checked_at < ? ORDER BY checked_at, user_id, position LIMIT ?`,
+      `SELECT l.user_id AS userId, l.url FROM profile_links l JOIN users u ON u.id = l.user_id
+       WHERE (l.checked_at IS NULL OR l.checked_at < ?) AND ${personVisibleSql('u')} ORDER BY l.checked_at, l.user_id, l.position LIMIT ?`,
     ).all(before, limit) as { userId: string; url: string }[]
   }
 }

@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest'
-import { readProfile, samePage } from '../src/domain/hcard.ts'
+import { readProfile } from '../src/domain/hcard.ts'
+import { samePage } from '../src/domain/same-page.ts'
 
 const PAGE = 'https://jane.example/'
 const read = (inner: string, page = PAGE) => readProfile(`<html><body>${inner}</body></html>`, page)

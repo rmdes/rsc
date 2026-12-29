@@ -101,15 +101,18 @@ test('a definite failure takes the mark at once, any other after 30 days without
 })
 
 test('due links: never checked first, then the longest unchecked', async () => {
-  const { p } = await setup('ann', 'bob')
+  const { p, raw } = await setup('ann', 'bob')
   p.save('ann', fields({ links: [A, B] }), undefined, T)
   p.save('bob', fields({ links: [A, B] }), undefined, T)
   p.markFailed('ann', A, day(2), true)
   p.markVerified('ann', B, day(1))
   p.markVerified('bob', A, day(9))
+  raw.prepare(`UPDATE users SET approved_at = ?`).run(T)
   const due = [{ userId: 'bob', url: B }, { userId: 'ann', url: B }, { userId: 'ann', url: A }]
   expect(p.dueLinks(day(5), 10)).toEqual(due)
   expect(p.dueLinks(day(5), 2)).toEqual(due.slice(0, 2))
+  raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = 'bob'`).run() // waits for approval
+  expect(p.dueLinks(day(5), 10)).toEqual(due.slice(1))
 })
 
 test('deleting the account by any path leaves no profile rows', async () => {
