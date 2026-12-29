@@ -118,9 +118,16 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     try {
       if (webmentions) {
         const { store: responses, publicUrl } = webmentions
+        const items = env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item.id] : []))
+        // The viewed post and what is below it, like members' replies. Parents come first in nodes.
+        const listed = new Set([env.requestedLogicalItemId])
+        for (const n of env.nodes) {
+          const [id, parent] = n.kind === 'item' ? [n.item.id, n.item.parentLogicalItemId] : [n.logicalItemId, n.parentLogicalItemId]
+          if (parent && listed.has(parent)) listed.add(id)
+        }
         const mode = responses.acceptingPost(env.requestedLogicalItemId)?.mode ?? 'off'
         return {
-          responses: responses.forThread(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item.id] : []))),
+          responses: responses.forThread([...listed], items),
           webmentionEndpoint: publicUrl !== null && mode !== 'off' ? `${publicUrl}/webmention` : null,
         }
       }

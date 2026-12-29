@@ -257,15 +257,15 @@ export class WebmentionStore {
     ).pluck().all(JSON.stringify(pages.map(normalizePermalink)), JSON.stringify(ids)) as string[])
   }
 
-  // postIds: the items the thread shows. Texts are read last, for the replies that are sent.
+  // items: all the thread shows, to know what is there as a feed's item too. Texts are read last, for the replies that are sent.
   // ponytail: reads every shown row, without its text, to count; counts in SQL if one post
   // ever has many thousands.
-  forThread(postIds: string[]): { replies: PublicResponse[]; lines: ResponseLine[] } {
+  forThread(postIds: string[], items = postIds): { replies: PublicResponse[]; lines: ResponseLine[] } {
     const all = this.raw.prepare(
       `SELECT id, post_id AS postId, page, kind, author_name AS name, author_url AS authorUrl FROM webmentions
        WHERE post_id IN (SELECT value FROM json_each(?)) AND state = 'shown' AND published_at <> '' ORDER BY published_at, rowid`,
     ).all(JSON.stringify(postIds)) as { id: string; postId: string; page: string; kind: Kind; name: string; authorUrl: string }[]
-    const copies = this.asItems(all.map((r) => r.page), postIds)
+    const copies = this.asItems(all.map((r) => r.page), items)
     const shown = all.filter((r) => !copies.has(normalizePermalink(r.page)))
 
     const lines = new Map<string, ResponseLine>()

@@ -245,6 +245,40 @@ test('a deleted post answers 410, with what hangs from it or empty; an unknown o
   expect((await s.get('no-such-post')).status).toBe(404)
 })
 
+test('responses are listed for the viewed post and those below it, not for those above', async () => {
+  const s = await setup()
+  const reply = s.post('reply', s.root)
+  const gap = s.post('gap', reply)
+  const below = s.post('below', gap)
+  s.response(P('root'))
+  s.response(P('root-like'), 'shown', { kind: 'like' })
+  s.response(P('reply'), 'shown', {}, reply)
+  s.response(P('gap'), 'shown', {}, gap)
+  s.response(P('below'), 'shown', {}, below)
+  s.response(P('below-like'), 'shown', { kind: 'like' }, below)
+  const listed = async (id: string) => {
+    const { replies, lines } = (await s.get(id)).body.responses
+    return [replies.map((r) => r.page).sort(), lines.map((l) => l.postId).sort()]
+  }
+  expect(await listed(s.root)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], [s.root, below].sort()])
+  expect(await listed(reply)).toEqual([[P('below'), P('gap'), P('reply')], [below]])
+  expect(await listed(below)).toEqual([[P('below')], [below]])
+
+  // Deleted: its own are gone; those below it still belong to it, and to what is above.
+  await s.send('DELETE', `/posts/${gap}`, s.ann.cookie)
+  expect(await listed(gap)).toEqual([[P('below')], [below]])
+  expect(await listed(reply)).toEqual([[P('below'), P('reply')], [below]])
+})
+
+test('a feed copy above the viewed post still leaves the response out', async () => {
+  const s = await setup()
+  await s.ingest('blog', item(P('above'), { to: `${PUB}/post/${s.root}` }))
+  const viewed = s.post('viewed', s.itemAt(P('above')))
+  s.response(P('above'), 'shown', {}, viewed)
+  s.response(P('only-here'), 'shown', {}, viewed)
+  expect((await s.get(viewed)).body.responses.replies.map((r) => r.page)).toEqual([P('only-here')])
+})
+
 test('the endpoint is named only where a webmention is accepted', async () => {
   const s = await setup()
   const endpoint = async (id: string) => (await s.get(id)).body.webmentionEndpoint
