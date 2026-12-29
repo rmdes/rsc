@@ -10,6 +10,7 @@ import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
+import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
@@ -397,6 +398,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/me', authed, (c) => c.json({
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
+    forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
@@ -792,6 +794,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   })
 
   mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
+  mountForYouRoutes(app, { store: deps.logical.store, authed })
 
   app.post('/hub', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

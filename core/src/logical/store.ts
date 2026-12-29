@@ -17,8 +17,8 @@ import { claimReconciliation, reconcileClaim, recordReconciliationFailure, defer
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
-import { projectItem, projectTimeline, projectHistory, projectLocalActivity, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
-import type { EvidenceLevel } from './projector.ts'
+import { projectItem, projectTimeline, projectHistory, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
+import type { EvidenceLevel, ForYou } from './projector.ts'
 import type { ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
@@ -54,6 +54,8 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
   projectHistory(id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined
   projectLocalActivity(opts: { authorId: string | null; limit: number }): LogicalItemDto[]
+  projectForYou(input: Parameters<typeof projectForYou>[1]): ForYou
+  countForYou(userId: string): number
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
@@ -85,6 +87,8 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts),
+    projectForYou: (input) => projectForYou(tx, input),
+    countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
@@ -406,6 +410,14 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     },
     deleteLocalAccount(input: { accountId: string; actorId: string; now: string }): void {
       db.write((tx) => deleteLocalAccount({ tx, ...input }))
+    },
+
+    // Only ever forward, and never past now, or posts still to come would count as seen.
+    markForYouSeen({ userId, asOf, now }: { userId: string; asOf: string; now: string }): void {
+      db.write((tx) => tx.prepare(
+        `INSERT INTO for_you_seen (user_id, seen_at) VALUES (?, MIN(?, ?))
+         ON CONFLICT (user_id) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)`,
+      ).run(userId, asOf, now))
     },
 
     // --- V1 membership/profile bridge (Task 9, spec §3.7) -----------------

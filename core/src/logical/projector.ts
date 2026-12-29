@@ -6,9 +6,12 @@ import type {
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
-import { encodeCursor } from '../domain/cursor.ts'
+import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
+import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { decodeEntities } from '@rsc/render/src/plaintext.ts'
+import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
+import { cut } from '@rsc/render/src/card-text.ts'
+import { renderPostHtml } from '@rsc/render/src/render.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -938,6 +941,82 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))
+}
+
+// --- "For you" (spec 2026-12-29-mentions, §5) --------------------------------
+
+export interface ForYouEntry {
+  why: 'reply' | 'mention'
+  arrivedAt: string
+  item: LogicalItemDto
+  yours: { id: string; text: string } | null // the post that was answered: how it starts
+}
+export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
+
+// The one source of rows for the page and the number, so they cannot disagree. Local posts
+// are read from `posts`: a deleted one has left it, while its logical row stays and looks
+// visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
+// item that answers and mentions is a reply, with the reply's arrival.
+const FOR_YOU_SQL = `
+  SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
+    SELECT p.id, 0 AS kind, COALESCE(li.created_at, p.published_at) AS arrived, p.published_at AS sort_at
+      FROM posts mine JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id
+      WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me
+    UNION ALL
+    SELECT li.id, 0, li.created_at, li.timeline_sort_at
+      FROM posts mine JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
+      WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+    UNION ALL
+    SELECT m.logical_item_id, 1, m.created_at, p.published_at
+      FROM mentions m JOIN posts p ON p.id = m.logical_item_id AND p.source = 'local'
+      WHERE m.user_id = @me AND m.gone = 0 AND p.author_id <> @me
+    UNION ALL
+    SELECT m.logical_item_id, 1, m.created_at, li.timeline_sort_at
+      FROM mentions m JOIN logical_items_v2 li ON li.id = m.logical_item_id
+      WHERE m.user_id = @me AND m.gone = 0 AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+  ) GROUP BY id`
+
+function forYouSeenAt(tx: ReadTx, userId: string): string | null {
+  return (tx.prepare(`SELECT seen_at FROM for_you_seen WHERE user_id = ?`).pluck().get(userId) as string | undefined) ?? null
+}
+
+// Newest arrival first, then by date. `asOf` is the newest arrival on this page.
+export function projectForYou(tx: ReadTx, input: { userId: string; before: string | null; limit: number }): ForYou {
+  const { userId, limit } = input
+  const cursor = input.before === null ? null : decodeCursor(input.before)?.tuple
+  if (cursor !== null && cursor?.length !== 3) throw new DomainError('invalid cursor')
+  const [arrived, sortAt, id] = cursor ?? []
+  const rows = tx.prepare(
+    `SELECT * FROM (${FOR_YOU_SQL}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
+     ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1; arrived: string; sort_at: string }[]
+  const page = rows.slice(0, limit)
+  const entries: ForYouEntry[] = []
+  for (const r of page) {
+    const item = projectItem(tx, r.id, { localAccountId: userId, activeSourceIds: [] })
+    if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
+    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
+  }
+  const last = page[page.length - 1]
+  return {
+    entries,
+    nextCursor: rows.length > limit && last ? encodeCursor(1, [last.arrived, last.sort_at, last.id]) : null,
+    asOf: page[0]?.arrived ?? null,
+    seenAt: forYouSeenAt(tx, userId),
+  }
+}
+
+function startOf(tx: ReadTx, postId: string | null): ForYouEntry['yours'] {
+  const post = tx.prepare(`SELECT id, content, content_markdown AS contentMarkdown FROM posts WHERE id = ?`).get(postId) as { id: string; content: string; contentMarkdown: string | null } | undefined
+  return post ? { id: post.id, text: cut(plaintext(renderPostHtml({ ...post, source: 'local' })), 140) } : null
+}
+
+// How many entries are new, at most 100.
+// ponytail: reads all entries of the member, new or not: 25 ms for one with 3,000 of them.
+// If that is ever felt, keep the number and count again only when something arrived.
+export function countForYou(tx: ReadTx, userId: string): number {
+  return tx.prepare(`SELECT COUNT(*) FROM (SELECT 1 FROM (${FOR_YOU_SQL}) WHERE arrived > @seen LIMIT 100)`)
+    .pluck().get({ me: userId, seen: forYouSeenAt(tx, userId) ?? '' }) as number
 }
 
 // --- history (spec §4.5) -----------------------------------------------------
