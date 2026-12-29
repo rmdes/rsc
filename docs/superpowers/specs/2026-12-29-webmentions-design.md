@@ -105,7 +105,9 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   the first such address only.
 - **Moved pages.** When the address of a response now leads to another page that links here,
   the response moves there with its state, so it does not show twice and a hidden one stays
-  hidden.
+  hidden. Only on the same site (`www.` or not, `http` or `https`) and by the same author.
+  Otherwise the old response is removed and the new page is decided on its own: a stranger
+  could else redirect a hidden response to Jane's reply and have hers arrive hidden.
 - A refused address, another file type or a page too large: dropped at once. Unreachable or
   too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped; at once if the
   post is gone or the site has been blocked since. A response
