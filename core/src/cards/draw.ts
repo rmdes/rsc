@@ -18,6 +18,11 @@ const WAVES = svg(140, 170, `<circle cx="16" cy="85" r="15" fill="${ACCENT}"/>${
 const THREAD = svg(70, 110, `<path d="M6 0V54Q6 92 44 92H64" fill="none" stroke="${INK}" stroke-width="10"/>`)
 const PHOTO = 'post:photo'
 
+// One visible character, so a flag or a joined emoji stays whole.
+const graphemes = new Intl.Segmenter()
+const initial = (name: string): string =>
+  (graphemes.segment(name.replace(/^@/, ''))[Symbol.iterator]().next().value?.segment ?? '?').toUpperCase()
+
 export interface CardContent { name: string; body: string; site: string }
 
 export async function drawCard({ name, body, site }: CardContent, photo: Buffer | null): Promise<Buffer> {
@@ -35,7 +40,7 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
             children: [
               container({
                 style: { width: 84, height: 84, flexShrink: 0, backgroundColor: ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center' },
-                children: [text(([...name.replace(/^@/, '')][0] ?? '?').toUpperCase(), { fontSize: 54, fontWeight: 800, color: GROUND })],
+                children: [text(initial(name), { fontSize: 54, fontWeight: 800, color: GROUND })],
               }),
               text(name, { ...bold, fontSize: 42, lineClamp: 1, wordBreak: 'break-all', flexShrink: 1, minWidth: 0 }),
               ...(photo ? [] : [image({ src: WAVES, width: 110, height: 134, style: { marginLeft: 'auto', marginRight: 20, flexShrink: 0 } })]),
@@ -61,18 +66,30 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
   }))
 }
 
+// Only these formats, told by their first bytes before Takumi sees them. An SVG reports
+// its outer size while it can hold a far larger picture inside.
+const isRaster = (b: Buffer): boolean => {
+  const head = b.toString('latin1', 0, 12)
+  return head.startsWith('\xff\xd8\xff') || head.startsWith('\x89PNG\r\n\x1a\n') || head.startsWith('GIF8') || (head.startsWith('RIFF') && head.endsWith('WEBP'))
+}
+
 // Takumi leaves out a picture it cannot decode and only logs it, which would leave a
 // blank strip. Draw it 4×4 on nothing: no visible pixel means it is not usable.
 // The size is read first, without decoding: a 200 KB file can unpack to 8,000×8,000,
 // and four of those at once took more than the 1 GB the whole app has.
 const MAX_PIXELS = 16_000_000
 export async function isReadable(photo: Buffer): Promise<boolean> {
+  if (!isRaster(photo)) return false
   const images = [{ src: PHOTO, data: photo }]
-  const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
-  if (!width || width * height > MAX_PIXELS) return false
-  const pixels = await render(
-    image({ src: PHOTO, width: 4, height: 4, style: { objectFit: 'cover' } }),
-    { width: 4, height: 4, format: 'raw', emoji: false, images },
-  )
-  return pixels.some((v, i) => i % 4 === 3 && v > 0)
+  try {
+    const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
+    if (!width || width * height > MAX_PIXELS) return false
+    const pixels = await render(
+      image({ src: PHOTO, width: 4, height: 4, style: { objectFit: 'cover' } }),
+      { width: 4, height: 4, format: 'raw', emoji: false, images },
+    )
+    return pixels.some((v, i) => i % 4 === 3 && v > 0)
+  } catch {
+    return false // cut off or corrupt: Takumi throws for some of these
+  }
 }

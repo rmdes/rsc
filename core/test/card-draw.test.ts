@@ -33,9 +33,9 @@ test.each([
   expect(network).not.toHaveBeenCalled()
 })
 
-test('a photo changes the card', async () => {
+test('the picture itself is drawn on the card', async () => {
   const content = { name: 'Ann', body: 'Hello', site: 'RSC' }
-  expect((await drawCard(content, photo)).equals(await drawCard(content, null))).toBe(false)
+  expect((await drawCard(content, flatPng(500, 700, 40))).equals(await drawCard(content, flatPng(500, 700, 200)))).toBe(false)
 })
 
 test('isReadable tells a picture from anything else', async () => {
@@ -45,7 +45,7 @@ test('isReadable tells a picture from anything else', async () => {
 })
 
 // A one-colour PNG: tiny as a file, large in memory.
-function flatPng(width: number, height: number): Buffer {
+function flatPng(width: number, height: number, grey = 0): Buffer {
   const chunk = (type: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
     const out = Buffer.alloc(body.length + 8)
@@ -54,11 +54,23 @@ function flatPng(width: number, height: number): Buffer {
   }
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8 // 8-bit grey
-  const pixels = deflateSync(Buffer.alloc((width + 1) * height))
+  const rows = Buffer.alloc((width + 1) * height, grey)
+  for (let y = 0; y < height; y++) rows[y * (width + 1)] = 0 // each row starts with its filter type
+  const pixels = deflateSync(rows)
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
 }
 
 test('isReadable refuses a small file that unpacks to a huge picture', async () => {
   expect(await isReadable(flatPng(1000, 1000))).toBe(true)
   expect(await isReadable(flatPng(5000, 5000))).toBe(false)
+})
+
+test('isReadable refuses an SVG, which can hide a huge picture behind a small size', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#c00"/></svg>'
+  expect(await isReadable(Buffer.from(svg))).toBe(false)
+})
+
+test('isReadable says no to a cut-off picture instead of throwing', async () => {
+  const png = flatPng(1000, 1000)
+  expect(await isReadable(png.subarray(0, png.length / 2))).toBe(false)
 })
