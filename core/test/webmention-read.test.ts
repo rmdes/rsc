@@ -86,6 +86,75 @@ test.each(['h-card', 'h-cite', 'vcard'])('an entry inside another item (%s) is n
   expect(read(html(`<div class="h-feed"><div class="${item}">${inner}</div></div>`))).toMatchObject(nobody)
 })
 
+const janes = (inner: string) => entry(`<a class="p-author h-card" href="https://jane.example/">Jane</a><div class="e-content">mine</div>${inner}`)
+const NOBODY = { kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' }
+
+test.each(['u-comment', 'p-comment', 'u-like', 'p-like', 'u-repost', 'p-repost'])('a link inside a %s the page shows is not its author\'s', (cls) => {
+  expect(read(janes(`<div class="${cls} h-cite"><div class="p-content">${LINK}</div></div>`))).toMatchObject(NOBODY)
+  expect(read(janes(`<div class="${cls}">${LINK}</div>`))).toMatchObject(NOBODY)
+  expect(read(janes(`<a class="${cls} h-cite" href="${POST}">x</a>`))).toMatchObject(NOBODY)
+  expect(read(entry(`<a class="p-author h-card" href="https://jane.example/">Jane</a><div class="e-content"><p class="${cls}">${LINK}</p></div>`))).toMatchObject(NOBODY)
+})
+
+test('a comment beside the entry\'s own link changes nothing', () => {
+  expect(read(janes(`<a class="u-in-reply-to" href="${POST}">r</a><div class="u-comment h-cite">${LINK}</div>`))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+test.each(['h-full', 'h-screen', 'h-auto', 'h-x-wrap'])('%s is styling, not an item', (cls) => {
+  const post = `<div class="h-entry"><a class="u-in-reply-to" href="${POST}">r</a><span class="p-author">Jane</span></div>`
+  const reply = { kind: 'reply', authorName: 'Jane' }
+  expect(read(`<html><body class="${cls}">${post}</body></html>`)).toMatchObject(reply)
+  expect(read(html(`<div class="${cls}">${post}</div>`))).toMatchObject(reply)
+  expect(read(html(`<div class="h-feed ${cls}"><div class="${cls}">${post}</div></div>`))).toMatchObject(reply)
+})
+
+test('p-author h-full is an author given as text', () => {
+  expect(read(entry(`${LINK}<a class="p-author h-full" href="https://other.example/">Jane</a>`))).toMatchObject({ authorName: 'Jane', authorUrl: '' })
+})
+
+test('an author with a colon is still a name', () => {
+  expect(read(entry(`${LINK}<span class="p-author">By: Jane Doe</span>`))).toMatchObject({ authorName: 'By: Jane Doe', authorUrl: '' })
+})
+
+test.each(['javascript:alert(1)', 'data:text/html,x', 'mailto:jane@jane.example'])('the author string %s is no name', (s) => {
+  expect(read(entry(`${LINK}<span class="p-author">${s}</span>`))).toMatchObject({ authorName: 'jane.example', authorUrl: '' })
+})
+
+test('an <iframe src> counts, in an entry too', () => {
+  expect(read(html(`<iframe src="${POST}"></iframe>`))).toMatchObject(NOBODY)
+  expect(read(entry(`<span class="p-author">Jane</span><div class="e-content"><iframe src="${POST}"><a href="/x">no</a></iframe></div>`))).toMatchObject({ authorName: 'Jane' })
+})
+
+const replyBy = (name: string, cls = 'h-entry') => `<div class="${cls}"><span class="p-author">${name}</span><a class="u-in-reply-to" href="${POST}">r</a></div>`
+const otherBy = (name: string, cls = 'h-entry') => `<div class="${cls}"><span class="p-author">${name}</span><div class="e-content">other</div></div>`
+const feed = (inner: string) => html(`<div class="h-feed">${inner}</div>`)
+
+test('an entry filed as a property of the feed is found', () => {
+  expect(read(feed(replyBy('Jane', 'p-entry h-entry')))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+test.each([['p-entry h-entry', 'h-entry'], ['h-entry', 'p-entry h-entry']])('the first entry is first however it is filed: %s, then %s', (one, two) => {
+  expect(read(feed(otherBy('Jane', one) + replyBy('Joe', two)))).toMatchObject(NOBODY)
+  expect(read(feed(replyBy('Jane', one) + otherBy('Joe', two)))).toMatchObject({ kind: 'reply', authorName: 'Jane' })
+})
+
+test('an entry without an author takes the feed\'s', () => {
+  const card = '<a class="p-author h-card" href="https://jane.example/">Jane</a>'
+  const bare = `<div class="h-entry"><a class="u-in-reply-to" href="${POST}">r</a></div>`
+  expect(read(feed(card + bare))).toMatchObject({ kind: 'reply', authorName: 'Jane', authorUrl: 'https://jane.example/' })
+  expect(read(feed(card + replyBy('Joe')))).toMatchObject({ authorName: 'Joe', authorUrl: '' })
+  expect(read(feed(card + otherBy('Jane') + replyBy('Joe')))).toMatchObject(NOBODY)
+})
+
+test('without content the summary is the text, else the title, as plain text', () => {
+  const link = `<a class="u-in-reply-to" href="${POST}">r</a>`
+  const said = (inner: string) => read(entry(link + inner))?.content
+  expect(said('<h1 class="p-name">Title</h1><p class="p-summary">a &lt;b&gt; &amp; c</p>')).toBe('a &lt;b&gt; &amp; c')
+  expect(said('<div class="e-summary"><em>short</em></div>')).toBe('short')
+  expect(said('<h1 class="p-name">A &lt;title&gt;</h1>')).toBe('A &lt;title&gt;')
+  expect(said('<h1 class="p-name">Title</h1><div class="e-content">body</div>')).toBe('body')
+})
+
 test('author as text, as an address, as a card, missing', () => {
   const by = (author: string) => read(entry(LINK + author))
   expect(by('<span class="p-author">Jane Doe</span>')).toMatchObject({ authorName: 'Jane Doe', authorUrl: '' })

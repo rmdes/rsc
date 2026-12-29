@@ -9,8 +9,11 @@ import type { ReadResponse } from './store.ts'
 const MAX_NAME = 100
 const MAX_CONTENT = 20_000
 const LINK_ATTRS = new Set(['href', 'src', 'cite', 'poster', 'data'])
-// What makes an element an item of its own to the parser (microformats2, and the old names).
-const ROOT = /^(?:h-(?:[a-z0-9]+-)?[a-z]+(?:-[a-z]+)*|hentry|hfeed|vcard|vevent|hreview|hreview-aggregate|hproduct|hrecipe|hresume|adr|geo)$/
+// What makes an element an item of its own: the known microformats and the parser's old names.
+// Other h-* classes (Tailwind's h-full) are taken out before the parser can see them.
+const ROOT = /^(?:h-(?:entry|feed|card|cite|event|adr|geo|item|product|recipe|resume|review|review-aggregate)|hentry|hfeed|hnews|hproduct|hresume|hreview|hreview-aggregate|vcard|vevent|adr|geo|item)$/
+// What a page shows of others: a link in there is not its author's.
+const RECEIVED = /^[up]-(?:comment|like|repost)$/
 const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
 
 const attr = (e: Tree.Element, name: string): string | undefined => e.attrs.find((a) => a.name === name)?.value
@@ -21,32 +24,43 @@ const isKind = (classes: string[], name: string, old: string): boolean =>
 
 const TOP = 0, IN_FEED = 1, DEEPER = 2 // where an element is: in no item, directly in a top-level h-feed
 
-// Every element in document order; inEntry: inside the page's entry, the first h-entry at
-// the top or directly in the h-feed. A list of its own, not recursion. Template content is
-// not among the child nodes.
-function walk(doc: Tree.Document, visit: (e: Tree.Element, inEntry: boolean) => void): { base: string | null; entry: boolean } {
+// Every element in document order; own: part of what the page's entry says itself. The entry
+// is the first h-entry at the top or directly in the h-feed. Every other one there is emptied
+// afterwards, so the parser cannot take a different one. A list of its own, not recursion.
+// Template content is not among the child nodes.
+function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void): { base: string | null; entry: boolean } {
   let base: string | null = null
   let entry = false
-  const queue: [Tree.ParentNode, number, boolean][] = [[doc, TOP, false]] // node, where, inside the entry
+  const others: Tree.Element[] = []
+  const queue: [Tree.ParentNode, number, boolean, boolean][] = [[doc, TOP, false, false]] // node, where, inside the entry, inside others' words
   while (queue.length) {
-    let [node, where, inEntry] = queue.pop()!
+    let [node, where, inEntry, received] = queue.pop()!
     if (isElement(node as Tree.ChildNode)) {
       const e = node as Tree.Element
-      const classes = (attr(e, 'class') ?? '').split(/\s+/)
-      if (!entry && where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) entry = inEntry = true
+      const all = (attr(e, 'class') ?? '').split(/\s+/)
+      const classes = all.filter((c) => !c.startsWith('h-') || ROOT.test(c))
+      if (classes.length < all.length) for (const a of e.attrs) if (a.name === 'class') a.value = classes.join(' ')
+      if (inEntry) received ||= classes.some((c) => RECEIVED.test(c))
+      if (where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) {
+        if (entry) others.push(e)
+        else entry = inEntry = true
+      }
       if (classes.some((c) => ROOT.test(c))) where = where === TOP && isKind(classes, 'h-feed', 'hfeed') ? IN_FEED : DEEPER
-      visit(e, inEntry)
+      visit(e, inEntry && !received)
     }
     node.childNodes = node.childNodes.filter((c) => {
-      if (!isElement(c)) return true
-      if (c.tagName === 'base') base ??= attr(c, 'href')?.trim() || null
-      return c.tagName !== 'base' && !RAW.includes(c.tagName)
+      if (!isElement(c) || c.tagName !== 'base') return true
+      base ??= attr(c, 'href')?.trim() || null
+      return false
     })
+    // Markup kept as text is not read; the element's own addresses are.
+    if (RAW.includes((node as Tree.Element).tagName)) node.childNodes = []
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]
-      if (isElement(child)) queue.push([child, where, inEntry])
+      if (isElement(child)) queue.push([child, where, inEntry, received])
     }
   }
+  for (const e of others) { e.attrs = []; e.childNodes = [] }
   return { base, entry }
 }
 
@@ -65,43 +79,59 @@ function authorOf(v: unknown): { name: string | null; url: string } {
   }
   const s = text(v)
   // A string is a name or, from u-author, an address. about:blank stands for an unusable one.
-  return s && URL.canParse(s) ? { name: null, url: webAddress(s) ?? '' } : { name: s, url: '' }
+  return s && /^(?:https?|javascript|data|mailto|about):/i.test(s) ? { name: null, url: webAddress(s) ?? '' } : { name: s, url: '' }
 }
 
-function contentOf(v: unknown): string {
-  // e-content has its HTML; p-content is plain text and must not turn into HTML.
-  const html = (v as { html?: unknown } | undefined)?.html
-  const s = typeof html === 'string' ? html : (text(v) ?? '').replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
+const asText = (s: string): string => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
+
+// e-content has its HTML. p-content, a summary and a title are plain text and must not turn into HTML.
+function contentOf(said: NonNullable<Item['properties']>): string {
+  const html = (said.content?.[0] as { html?: unknown } | undefined)?.html
+  const s = (typeof html === 'string' ? html : asText(text(said.content?.[0]) ?? ''))
+    || asText(text(said.summary?.[0]) ?? text(said.name?.[0]) ?? '')
   return Array.from(s.slice(0, 2 * MAX_CONTENT)).slice(0, MAX_CONTENT).join('')
+}
+
+// The entry the walk left, and the feed it is in.
+function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
+  const isEntry = (v: unknown): boolean => (v as Item).type?.includes('h-entry') ?? false
+  for (const item of items) {
+    if (isEntry(item)) return { entry: item }
+    if (!item.type?.includes('h-feed')) continue
+    // Its child, or a property of it (class="p-entry h-entry").
+    const entry = [...(item.children ?? []), ...Object.values(item.properties ?? {}).flatMap((v) => v ?? [])].find(isEntry) as Item | undefined
+    if (entry) return { entry, feed: item }
+  }
+  return {}
 }
 
 // Null: the page has no link to the post. `post` is its plain address.
 export function readResponse(html: string, page: string, post: string): Omit<ReadResponse, 'site'> | null {
   const doc = parse(html)
   const links: [string, boolean][] = []
-  const { base: found, entry } = walk(doc, (e, inEntry) => {
-    for (const a of e.attrs) if (LINK_ATTRS.has(a.name)) links.push([a.value, inEntry])
+  const { base: found, entry } = walk(doc, (e, own) => {
+    for (const a of e.attrs) if (LINK_ATTRS.has(a.name)) links.push([a.value, own])
     e.attrs = e.attrs.filter((a) => a.name !== 'rel') // the parser's own list of rels is slow
   })
   const base = baseOf(found, page)
   const target = plain(new URL(post))
   const isPost = (v: string): boolean => { const u = resolve(v, base); return u !== null && plain(u) === target }
   let linked = false, held = false
-  for (const [href, inEntry] of links) {
-    if (held || (linked && !inEntry) || !isPost(href)) continue
+  for (const [href, own] of links) {
+    if (held || (linked && !own) || !isPost(href)) continue
     linked = true
-    held = inEntry
+    held = own
   }
   if (!linked) return null
 
-  const items = entry ? itemsIn(doc, base).flatMap((i) => (i.type?.includes('h-feed') ? [i, ...(i.children ?? [])] : [i])) : []
-  const first = items.find((i) => i.type?.includes('h-entry'))?.properties
+  const read = entry ? entryIn(itemsIn(doc, base)) : {}
+  const first = read.entry?.properties
   // A property is an address, or an item (h-cite) with its own.
   const holds = (name: string): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && isPost(s)))
   const kind = KINDS.find(([name]) => holds(name))?.[1]
   // An entry that does not link the post says nothing about it: nobody is its author.
   const said = kind || held ? first ?? {} : {}
-  const author = authorOf(said.author?.[0])
+  const author = authorOf(said.author?.[0] ?? (kind || held ? read.feed?.properties?.author?.[0] : undefined))
   const now = Date.now()
   const published = Date.parse(text(said.published?.[0]) ?? '')
   return {
@@ -109,7 +139,7 @@ export function readResponse(html: string, page: string, post: string): Omit<Rea
     page,
     authorName: cut(author.name, MAX_NAME) || siteOf(page),
     authorUrl: author.url,
-    content: contentOf(said.content?.[0]),
+    content: contentOf(said),
     publishedAt: new Date(published <= now ? published : now).toISOString(),
   }
 }
