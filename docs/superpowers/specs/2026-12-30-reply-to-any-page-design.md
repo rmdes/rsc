@@ -1,8 +1,8 @@
 # Reply to any web page
 
-**Status:** rev 1, design approved by the operator 2026-12-30 · **Date:** 2026-12-30
+**Status:** rev 2, design approved by the operator 2026-12-30; rev 2 folds in the review · **Date:** 2026-12-30
 **Piece 4 of:** `2026-12-29-indieweb-overall-design.md` · **Needs:** page markup and sending (pieces 1 and 3, built)
-**Screens:** https://claude.ai/artifact/TxPGprWZ7jE75YRZKeZDiR (private to the operator)
+**Screens:** shown to the operator as mock-ups; §5 says what they settle
 
 ## Purpose
 
@@ -33,10 +33,14 @@ it by webmention. Readers see what is answered without leaving RSC.
 | A page RSC could read | The card, then the editor |
 | A page it could not read | The address, the reason, then the editor |
 
-- "A post RSC has" is asked twice: for the address given, and for the one that answered
-  after redirects.
+- **A post RSC has**, asked for the address given and again for the one that answered after
+  redirects: `/post/:id` on this site's own address goes by the id (`resolveReplyTarget`), also for a post
+  that came by feed. Any other address is looked up among the `permalink` keys in the four
+  spellings that `webmentions/store.ts` already uses (shared, not copied), and must be
+  visible. A post whose feed is on another host than its link has no such key: it counts as
+  an ordinary page.
 - "Use another address" goes back to the field.
-- An error on publishing shows the form again with the text and the same card.
+- An error on publishing shows the form again with the text and the same card (§3).
 - Without JavaScript everything works except the bookmark button, which is JavaScript itself.
 - **Guests** see "Register to reply to pages on other sites": their posts do not leave the site.
 - **Signed out:** "Log in first, then open this page again", with a link that opens the login
@@ -47,6 +51,8 @@ A link "Reply to a web page" stands below the composer, in the tools column and 
 
 Looking a page up is a request to an address someone else may have chosen, made by opening a
 link. It publishes nothing, takes only registered members, and counts against their limit.
+**Pointing at a link must not be enough:** SvelteKit loads pages on hover (`web/src/app.html`),
+so `PostBody` turns that off for links in posts and responses.
 
 ## 2. Reading a page
 
@@ -57,13 +63,14 @@ addresses, never HTML.
 **The page's entry** is found with the walk that reads webmentions (`webmentions/read.ts`),
 so comments and other posts on the page are not taken for it. An entry whose own `u-url` is
 another page is not this page's: a home page lists posts. It is then left out.
+What the page shows of others (`u-comment`, `u-like`, `u-repost`) is taken out before anything is read.
 
 | Part | First that has it |
 |---|---|
-| Title | the entry's `p-name`; `og:title`; `twitter:title`; `<title>` |
-| Summary | the entry's `p-summary`; its content, when it has no title of its own; `og:description`; `twitter:description`; `meta description` |
-| Picture | the entry's `u-featured`, then `u-photo`; `og:image`; `twitter:image`; oEmbed `thumbnail_url` |
-| Author | the entry's `p-author`; the page's own h-card (as in a profile import); oEmbed; `meta author` |
+| Title | the entry's `p-name`; `og:title`; `<title>` |
+| Summary | the entry's `p-summary`; its content, when it has no title of its own; `og:description`; `meta description` |
+| Picture | the entry's `u-featured`, then `u-photo`; `og:image`; oEmbed `thumbnail_url` |
+| Author | the entry's `p-author`; the page's own h-card; oEmbed; `meta author` |
 | Site | the host that answered. Never a name the page gives |
 
 - **A note without a title.** The parser gives such an entry its whole text as a name. A name
@@ -71,6 +78,8 @@ another page is not this page's: a home page lists posts. It is then left out.
 - **The author.** Name, address and photo, as far as given. If the name or the photo is
   missing and the author's address is on the same site, RSC reads that page too and takes its
   h-card. On another site it does not: anyone can name anyone as the author.
+- **The page's own h-card** is one whose address is the page or one of its `rel="me"` links. The
+  import's last resort, "the only card there is", is not used here: it could be a commenter's.
 - **oEmbed** is asked only when the page has no entry and names no author. The address comes
   from the page's `application/json+oembed` link, never from a list of ours. Only
   `author_name`, `author_url`, `title` and `thumbnail_url` are read, the title only if there is
@@ -79,6 +88,8 @@ another page is not this page's: a home page lists posts. It is then left out.
   most two pictures.
 - Private parts of an h-card (email, phone, street) are taken out first, as in the import.
 - Lengths: title 200 characters, summary 300, author name 100, addresses 2,048.
+  All through `cut` (`domain/profile.ts`), which also drops invisible and direction-changing
+  characters.
 
 All requests go through the guarded fetch (`domain/fetch-page.ts`, `cards/photo.ts`): private
 addresses refused on every redirect, time and size limits, pictures by `https` only. oEmbed
@@ -86,30 +97,41 @@ needs a JSON variant of the page fetch, at most 100 KB.
 
 A picture that cannot be had is left out. It is no reason to fail.
 
+**Time.** A lookup has 20 seconds in all. What is not there by then (the author's page, oEmbed,
+pictures) is left out; without the page itself it counts as no answer. At most three lookups run at
+once for the site; more hear "busy". Pages from lookups join the one queue for parsing, so the
+note in `read-page.ts` on how many wait there changes with it.
+
 ## 3. Keeping it
 
 Migration 33:
 
-- **`page_cards`**: `id` (random), `url` (the address that answered), `title`, `summary`,
+- **`page_cards`**: `id` (random), `asked` (the address given), `url` (the one that answered), `title`, `summary`,
   `author_name`, `author_url`, `read_by` (user, CASCADE), `read_at`, `author_photo`,
   `picture` (JPEG, 256×256, drawn anew by `squarePicture`, which drops location data).
 - **`post_page_cards`**: `post_id` (primary key, CASCADE), `card_id`.
-- **`held_page_replies`**: `held_post_id` (primary key, CASCADE), `url`, `card_id` (may be null).
+- **`held_page_replies`**: `held_post_id` (primary key, CASCADE), `url`, `card_id` (SET NULL).
 
 A card never changes. Reading the page again makes a new one.
 
-- The same member asking for the same address within an hour gets the card already read, so
-  a reload costs nothing.
+- The same member asking for the same address within a day of its reading gets the card already
+  read. So a reload, or the form after an error, costs nothing and shows the same card.
 - The hourly sweep deletes cards older than a day that no post and no waiting post uses. That
   is also how the card of a deleted post goes.
 - The post's `in_reply_to` holds the address, with no parent post. That column feeds
   `replyAddress`, which `u-in-reply-to` and the webmention already share. Nothing new decides
   the address.
 
-**Which address is kept:** the one that answered, if the page was read. Otherwise the one given,
-without its fragment. Never one the page claims to have.
+**Which address is kept:** the one that answered, if the page was read. Otherwise the one given.
+Both go through `webUrl` (`webmentions/rules.ts`), which drops the fragment, so that the feed and the
+webmention name the same address. Never one the page claims to have.
 
-**Limits:** 30 lookups an hour for a member, 200 for the site, one at a time for a member.
+**Limits:** 30 lookups an hour for a member, 5 while waiting for approval, 200 for the site,
+one at a time for a member.
+
+**Going back** to the image before (RUNNING.md gets an entry): set the database version to 32 and leave the tables; they are made with
+`IF NOT EXISTS`. Published replies keep their address and only lose the card. While the older image
+runs, do not approve people whose waiting posts answer a page: it would publish them without the address.
 
 ## 4. Publishing
 
@@ -119,11 +141,11 @@ without its fragment. Never one the page claims to have.
 - A card must have been read by the same member. Its address is used. **The browser sends
   nothing of what the card says**, so nobody can publish "In reply to Jane: …" with words she
   did not write.
-- A card that is gone (older than a day): 409, and the form reads the page again with the text kept.
-- `url` alone is for a page that could not be read. It is checked as in §1; a post RSC has
-  answers with its id, and the form goes there.
+- A card that is gone (unused for a day, and swept): 409, and the form reads the page again with the text kept.
+- `url` alone is for a page that could not be read. It must be a web address (`webUrl`) and not
+  on this site.
 - `createLocalPost` gains the address and the card. A member waiting for approval has the
-  post held with both. The review page shows the address and the card. On approval it is
+  post held with both. The review page and the member's own list of waiting posts show the address and the card. On approval it is
   published with them.
 - The webmention goes out through the sender as it is, blocks included.
 
@@ -134,18 +156,19 @@ The address cannot be changed later. An edit changes the text only.
 The projected item gains `pageCard`: title, summary, author, site, address and whether there
 are pictures. Null without one. Timelines, lenses, "For you", the thread and `/api/v1` get it there.
 
-One component, `PageCard.svelte`, between the byline and the text. It replaces today's
-"in reply to ↗" for these posts. Without a card it is the label and the address.
+One component, `PageCard.svelte`, between the byline and the text. It stands on every local post
+that has a `replyAddress` and no parent; without a card it is the label and the address. It
+takes the place of the hidden `u-in-reply-to` link there, so that there is only one.
 
 - A flat block in the surface colour, no border and no rounded corners. Label "In reply to";
   the author's photo (28px) with name and host; title in weight 800; summary in secondary;
   the picture as a 112px square at the right, 80px on a phone.
 - Everything is text (`{…}`), never `{@html}`. Links carry `rel="nofollow noopener"`.
-- Markup on the post that is the page's `h-entry`: `u-in-reply-to h-cite`, with `u-url`,
-  `p-name`, and `p-author h-card`. The address is `replyAddress`. Elsewhere on that page no
-  microformats, as today.
+- Markup, on every post that is an `h-entry` (so in the home and profile pages' `h-feed` too): `u-in-reply-to h-cite`, with `u-url`,
+  `p-name`, and `p-author h-card`. The address is `replyAddress`. On a post page the other posts
+  carry no microformats, as today.
 - Pictures come from `/page-card/:id/author.jpg` and `/page-card/:id/picture.jpg`, served by
-  web from core, only while a post with that card is visible. Before publishing, and in
+  web from core, only while a post with that card is visible, and kept by browsers for ten minutes. Before publishing, and in
   review, they are inside the page, as in the profile import.
 
 **Elsewhere.** The feed carries the address as `source:inReplyTo`, as for any reply. Another
@@ -162,20 +185,23 @@ have no editor.
 |---|---|
 | 404 or 410 | "There is no page at that address." |
 | Not HTML, too large, too slow, no answer | the reason |
+| Another lookup of theirs still runs, or the site is busy | "RSC is still reading other pages. Try again in a moment." |
 | Limit reached | "You have looked up many pages. Try again in an hour, or publish with the address alone." |
 
 ## 7. Testing
 
 - **Reader:** an `h-entry` with and without a title; an author as h-card, as name, as address;
   the h-card on the author's page, same site and another; a home page with a feed; OpenGraph
-  only; oEmbed; nothing but `<title>`; comments that carry their own authors; a hostile page
+  only; oEmbed; nothing but `<title>`; an entry without an author but
+  with a comment by Jane, which must not name Jane; a hostile page
   is given up.
 - **Lookup:** each row of the table in §1; a redirect that ends on a post RSC has; the limits;
-  the second lookup within an hour makes no request; a private address.
+  a second lookup of a redirected address makes no request;
+  the time limit; a link in a post is not loaded on hover; a private address.
 - **Publishing:** a card of another member is refused; made-up card text is ignored; an
   expired card; a waiting member, held and approved.
-- **Showing:** markup parsed with the microformats parser gives one entry with one
-  `in-reply-to` and its author; hostile text stays text; pictures are gone once the post is.
+- **Showing:** markup of the post, home and profile pages, parsed with the microformats parser, gives one
+  `in-reply-to` with its author; hostile text stays text; pictures are gone once the post is.
 - **Both ends:** a reply from one RSC site to a page served by a test server arrives there as
   a webmention whose source names exactly that address.
 - In a browser, at 360px and 1280px, light and dark, with and without JavaScript.
