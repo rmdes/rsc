@@ -307,7 +307,7 @@ test('a queued pair is one job, and survives news that arrives while it runs', a
   expect(job).toEqual({ id: job.id, kind: 'read', postId: s.post, url: PAGE, attempts: 0, claim: T, told: 0 })
   queue(T) // in the same millisecond
   s.wm.finishJob(job)
-  expect(s.wm.retryJob(job, 'x', T)).toBe(true)
+  s.wm.retryJob(job, 'x', T)
   s.wm.postpone(job, later(DAY))
   const [again] = s.wm.dueJobs(later(1), 10, new Set())
   expect(again).toMatchObject({ id: job.id, attempts: 0 })
@@ -333,14 +333,14 @@ test.each(['read', 'expand', 'send'])('a %s job is tried again after 15 minutes 
   let now = T
   for (const wait of [15 * MIN, HOUR, 4 * HOUR, 12 * HOUR, 24 * HOUR]) {
     const [job] = s.wm.dueJobs(now, 1, new Set())
-    expect(s.wm.retryJob(job, 'no answer', now)).toBe(true)
+    s.wm.retryJob(job, 'no answer', now)
     const next = new Date(Date.parse(now) + wait).toISOString()
     expect(s.wm.dueJobs(new Date(Date.parse(next) - 1).toISOString(), 1, new Set())).toEqual([])
     now = next
   }
   const [job] = s.wm.dueJobs(now, 1, new Set())
   expect(job.attempts).toBe(5)
-  expect(s.wm.retryJob(job, 'no answer', now)).toBe(false)
+  s.wm.retryJob(job, 'no answer', now)
   expect(s.raw.prepare(`SELECT state, error FROM webmention_jobs`).all()).toEqual(kind === 'send' ? [{ state: 'failed', error: 'no answer' }] : [])
 })
 

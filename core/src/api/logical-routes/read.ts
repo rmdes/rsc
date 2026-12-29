@@ -119,7 +119,6 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       // Without a public URL the feature is off, also for what arrived before.
       if (webmentions?.publicUrl) {
         const { store: responses, publicUrl } = webmentions
-        const items = env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item.id] : []))
         // The viewed post and what is below it, like members' replies. Parents come first in nodes.
         const listed = new Set([env.requestedLogicalItemId])
         for (const n of env.nodes) {
@@ -128,7 +127,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
         }
         const mode = responses.acceptingPost(env.requestedLogicalItemId)?.mode ?? 'off'
         return {
-          responses: responses.forThread([...listed], items),
+          responses: responses.forThread([...listed]),
           webmentionEndpoint: mode !== 'off' ? `${publicUrl}/webmention` : null,
           answering: responses.answeredBy(env.requestedLogicalItemId),
         }

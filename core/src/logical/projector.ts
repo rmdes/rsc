@@ -367,7 +367,7 @@ interface ItemRow {
 // vanishes from all of them with no per-surface copy. The SQL fragment (on the
 // `li` alias) gates the timeline WHERE before ORDER/LIMIT so a hidden row never
 // shorts a page; the JS twin gates projectItem. They must stay in lockstep.
-const ORDINARY_ITEM_VISIBLE_SQL = `li.hidden_at IS NULL AND li.structural_tombstone = 0`
+export const ORDINARY_ITEM_VISIBLE_SQL = `li.hidden_at IS NULL AND li.structural_tombstone = 0`
 function ordinaryItemVisible(row: { hidden_at: string | null; structural_tombstone: number }): boolean {
   return row.hidden_at == null && row.structural_tombstone === 0
 }
@@ -867,7 +867,7 @@ export function resolvePublisher(tx: ReadTx, publisherId: string): PublicPublish
 // existence alone (governance-blind to job status) can admit a delivery whose
 // job later regressed while its entry lingers, over-counting a row LIMIT
 // cannot then render (projectRemote drops it), shorting the page.
-const REMOTE_VISIBLE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
+export const REMOTE_VISIBLE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
 const REMOTE_SUBSCRIBED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN source_subscriptions_v2 sub ON sub.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND sub.owner_id = ? AND sub.state = 'active')`
 const REMOTE_FEDERATED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN federation_relationships_v2 f ON f.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND f.status = 'approved')`
 

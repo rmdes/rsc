@@ -6,6 +6,7 @@ import { mountPublicFirehoseRoute } from '../src/api/logical-routes.ts'
 import type { LogicalThreadEnvelope } from '../src/logical/types.ts'
 import type { PublicResponse, ReadResponse, ResponseLine } from '../src/webmentions/store.ts'
 import { asLogicalThread } from '../../web/src/lib/logical-types.ts'
+import { webUrl } from '../src/webmentions/rules.ts'
 import { Hono } from 'hono'
 import { makeTestApp, PUB } from './approval-helper.ts'
 
@@ -112,6 +113,11 @@ test('the other kinds are lines: all counted, the newest 20 named, by the author
   expect(of(s.root, 'like').senders).toHaveLength(20)
   expect(of(s.root, 'like').senders.slice(0, 2)).toEqual([{ name: 'n22', url: P('l22') }, { name: 'n21', url: 'https://a.example/n21' }])
   expect(of(s.root, 'repost')).toMatchObject({ count: 1 })
+  // Whose address is on another host than the page: that host is named too.
+  s.response(P('b'), 'shown', { kind: 'bookmark', authorUrl: 'https://bank.example/al' })
+  s.response(P('m'), 'shown', { kind: 'mention', authorUrl: 'https://A.example./al' })
+  expect(s.wm.forThread([s.root]).lines.filter((l) => /bookmark|mention/.test(l.kind)).flatMap((l) => l.senders)).toEqual(expect.arrayContaining([
+    { name: 'Al', url: 'https://bank.example/al', site: 'a.example' }, { name: 'Al', url: 'https://A.example./al' }]))
   expect(of(other, 'like').count).toBe(1)
   expect(s.wm.forThread([other]).lines).toHaveLength(1)
 })
@@ -120,7 +126,7 @@ test('left out when the feed copy is in this conversation or hidden by an admin;
   const s = await setup()
   await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }) + item(P('elsewhere')))
   // Another spelling of the same address still names the feed's item.
-  s.response('https://A.example/here')
+  s.response(webUrl('https://A.example/here#top')!.href) // as the worker stores it
   const kept = s.response(P('elsewhere'))
   s.response(P('elsewhere-like'), 'shown', { kind: 'like' })
   const pages = async () => (await s.get(s.root)).body.responses.replies.map((r) => r.page)
@@ -411,4 +417,68 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
   expect(wire).toHaveLength(6)
   for (const out of wire.slice(0, 5)) expect(out).toContain('to the response')
   for (const out of wire) expect(out).not.toContain(P(1))
+})
+
+test('a response whose page is also a feed\'s item here does not wait; when the feed goes, it does', async () => {
+  const s = await setup()
+  const to = { to: `${PUB}/post/${s.root}` }
+  const arrive = (n: number | string, postId = s.root) =>
+    s.wm.apply({ postId, source: P(n), read: { kind: 'reply', page: P(n), site: 'a.example', authorName: 'Al', authorUrl: 'https://a.example/al', content: 'x', publishedAt: T }, now: T })
+  const waiting = async () => {
+    const pages = s.wm.list(s.ann.id, { state: 'waiting', limit: 100 }).items.map((i) => i.page).sort()
+    const me = (await (await s.send('GET', '/me', s.ann.cookie)).json()) as { waitingResponses: number }
+    expect([s.wm.countWaiting(s.ann.id), me.waitingResponses, s.wm.list(null, { state: 'waiting', limit: 100 }).items.length]).toEqual(Array(3).fill(pages.length))
+    return pages
+  }
+  const numbers = Array.from({ length: 14 }, (_, i) => i)
+  for (const i of numbers.slice(0, 5)) arrive(i) // these before the feed, the others after it
+  expect(await waiting()).toHaveLength(5)
+  await s.ingest('blog', numbers.map((i) => item(P(i), to)).join('') + item(P('elsewhere')))
+  await s.ingest('blog', item(P('deep'), { to: P(3) })) // apart: its parent is there first
+  for (const i of numbers.slice(5)) arrive(i)
+  arrive('deep')
+  expect(await waiting()).toEqual([])
+  arrive('only-here')
+  arrive('elsewhere')
+  arrive(3, s.post('another')) // its copy is in the other conversation
+  expect(await waiting()).toEqual([P(3), P('elsewhere'), P('only-here')])
+
+  // Approve reaches only what is listed.
+  const one = s.wm.list(s.ann.id, { state: 'waiting', limit: 100 }).items.find((i) => i.page === P('only-here'))!
+  expect(s.wm.act(s.ann.id, s.ann.id, { id: one.id, action: 'approve', changedAt: one.changedAt, now: T })).toBe('ok')
+  expect(s.raw.prepare(`SELECT state, count(*) AS n FROM webmentions GROUP BY state ORDER BY state`).all()).toEqual([{ state: 'shown', n: 3 }, { state: 'waiting', n: 15 }])
+  expect(await waiting()).toEqual([])
+
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
+  expect(await waiting()).toHaveLength(15)
+})
+
+test('a response whose feed copy an admin hid is in no list, wherever that copy is', async () => {
+  const s = await setup()
+  await s.ingest('blog', item(P('elsewhere')))
+  for (const state of ['waiting', 'shown', 'hidden'] as const) {
+    s.setState(s.response(P('elsewhere')), state)
+    const listed = () => s.wm.list(s.ann.id, { state, limit: 10 }).items.length
+    const hide = (at: string | null) => s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(at, s.itemAt(P('elsewhere')))
+    expect([state, listed()]).toEqual([state, 1])
+    hide(T)
+    expect([state, listed()]).toEqual([state, 0])
+    hide(null)
+  }
+})
+
+test('200 waiting responses of long conversations are counted in a moment', async () => {
+  const s = await setup()
+  const P = (n: number, host: number) => `https://h${host}.example/${n}`
+  // Each is one more answer below the last, the worst for walking up.
+  await s.ingest('blog', Array.from({ length: 200 }, (_, i) => item(P(1, i))).join(''))
+  const hang = s.raw.prepare(`UPDATE logical_items_v2 SET parent_state = 'resolved', parent_logical_item_id = ? WHERE id = ?`)
+  for (let i = 0; i < 200; i++) hang.run(i ? s.itemAt(P(1, i - 1)) : s.root, s.itemAt(P(1, i)))
+  for (let i = 0; i < 200; i++) s.response(P(1, i), 'waiting')
+  const start = performance.now()
+  const n = s.wm.countWaiting(s.ann.id)
+  const ms = performance.now() - start
+  // Seen by feed as far down as the page shows it: 64 steps.
+  expect(n).toBe(136)
+  expect(ms).toBeLessThan(200)
 })
