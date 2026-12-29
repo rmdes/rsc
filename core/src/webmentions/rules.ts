@@ -58,7 +58,10 @@ export function authorKey(url: string | null): string {
   return pageKey(u.href) ?? ''
 }
 
+// A host as siteOf gives it. The URL parser has turned every spelling into the usual one.
+export const isAddress = (host: string): boolean => host.startsWith('[') || isIP(host) !== 0
+
 // Limits count a host by its last two labels, so subdomains cannot multiply them.
 export function countingHost(host: string): string {
-  return host.startsWith('[') || isIP(host) ? host : host.split('.').slice(-2).join('.')
+  return isAddress(host) ? host : host.split('.').slice(-2).join('.')
 }

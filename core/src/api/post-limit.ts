@@ -50,6 +50,8 @@ export function createWriteLimits(service: Pick<Service, 'getSetting'>) {
     }) as MiddlewareHandler,
     renames: writeLimit({ windowMs: HOUR_MS, perGuest: 5, allGuests: 60, perAccount: 5, error: 'too many name changes; try again in an hour' }),
     follows: writeLimit({ windowMs: HOUR_MS, perGuest: 60, allGuests: 60, perAccount: 60, error: 'too many follows; try again in an hour' }),
+    // Deciding about webmentions. Enough to go through a full list of 200; guests have none.
+    responses: writeLimit({ windowMs: HOUR_MS, perGuest: 0, allGuests: 0, perAccount: 300, error: 'too many changes; try again in an hour' }),
   }
 }
 export type WriteLimits = ReturnType<typeof createWriteLimits>

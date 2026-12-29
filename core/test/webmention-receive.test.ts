@@ -75,6 +75,7 @@ test('each thing wrong with a request is a 400 with its own sentence', async () 
     [JANE, ''], [JANE, 'mailto:ann@x.test'], [JANE, `${s.target}?${'a'.repeat(2048)}`], [JANE, s.target.replace('//', '//u@')],
     [s.target, s.target], [`${PUB}/other`, s.target], ['https://rsc.test./other', s.target],
     [JANE, 'https://other.test/post/x'], [JANE, `${PUB}/u/ann`], [JANE, `${s.target}/x`], [JANE, `${PUB}/post/`],
+    ...['192.0.2.7', '0xc0.0.2.7', '3221225991', '192.0.2.7.', '[2001:db8::7]', '[::ffff:192.0.2.7]'].map((host): [string, string] => [`http://${host}/a`, s.target]),
     [JANE, `${PUB}/post/nothing`], [`https://${'a.'.repeat(127)}test/x`, s.target],
   ]
   const said = new Set<string>()
@@ -87,6 +88,7 @@ test('each thing wrong with a request is a 400 with its own sentence', async () 
     'source and target are the same page',
     'source is on this site',
     'source must be an http(s) address without a password, at most 2,048 characters',
+    'source must be on a site with a name, not an IP address',
     'target is not a post on this site',
     'target must be an http(s) address without a password, at most 2,048 characters',
     'that post does not take webmentions',
@@ -111,14 +113,16 @@ test('a deleted post takes no webmentions', async () => {
   expect((await s.send(JANE)).status).toBe(400)
 })
 
-test('when off, only a page that already has a response is accepted', async () => {
+test('when off, only a page that already has a response is read, and nobody hears the difference', async () => {
   const s = await setup()
   s.pages.set(JANE, s.reply(JANE))
   await s.deliver(JANE)
   await s.repo.setSetting('webmentions', 'off')
-  const res = await s.send(STRANGER)
-  expect([res.status, await res.json()]).toEqual([400, { error: 'webmentions are off for that post' }])
-  expect((await s.send(JANE)).status).toBe(202)
+  for (const [source, jobs] of [[STRANGER, []], [JANE, [{ url: JANE }]]] as const) {
+    const res = await s.send(source)
+    expect([res.status, await res.json()]).toEqual([202, { ok: true }])
+    expect(s.jobs()).toMatchObject(jobs)
+  }
 })
 
 test('a blocked site is told yes, and nothing is queued', async () => {
@@ -180,7 +184,7 @@ test('a browser gets a page with the sentence and a way back, everything else JS
   // The target as sent is never repeated, only the post that was found.
   expect(await visit(JANE, `${s.target}?x="><script>`)).toEqual([202, 'Thank you. Your page will be read shortly.', [s.target]])
   s.wm.setMode(s.user.id, 'off')
-  expect(await visit(STRANGER)).toEqual([400, 'This post does not take responses from other sites.', [s.target]])
+  expect(await visit(STRANGER)).toEqual([202, 'Thank you. Your page will be read shortly.', [s.target]])
   const site = `${PUB}/`
   expect(await visit(`${PUB}/x`)).toEqual([400, 'That address is on this site. Give the address of your own page.', [s.target]])
   expect(await visit('')).toEqual([400, 'That is not a web address.', [s.target]])
@@ -216,7 +220,7 @@ test('a reply is read and stored under the site of the final address', async () 
   expect(s.jobs()).toEqual([])
 })
 
-test.each([['a blocked site', 'https://bad.test/a'], ['this site', `${PUB}/u/ann`], ['an address too long', `https://jane.example/${'a'.repeat(2048)}`]])(
+test.each([['a blocked site', 'https://bad.test/a'], ['this site', `${PUB}/u/ann`], ['an address too long', `https://jane.example/${'a'.repeat(2048)}`], ['an IPv4 address', 'http://192.0.2.7/a'], ['an IPv6 address', 'http://[2001:db8::7]/a']])(
   'a redirect to %s is dropped', async (_n, final) => {
     const s = await setup()
     s.rule('bad.test', s.user.id)
@@ -501,4 +505,22 @@ test('a page read after its own site was blocked has not moved: a hidden respons
   s.rule('jane.example', s.user.id)
   await s.deliver(JANE)
   expect(s.rows()).toMatchObject([{ page: JANE, content: 'yes' }])
+})
+
+test('one IPv6 /48 gets 600 an hour, whatever its /64s; another /48 and IPv4 are not concerned', async () => {
+  const s = await setup()
+  const from = (address: string) => s.send('not an address', s.target, { 'x-forwarded-for': address })
+  for (let i = 0; i < 600; i++) expect((await from(`2001:db8:1:${i % 6}::${i + 1}`)).status).toBe(400)
+  expect((await from('2001:db8:1:ffff::1')).status).toBe(429)
+  expect((await from('2001:db8:2::1')).status).toBe(400)
+  expect((await from('::ffff:192.0.2.9')).status).toBe(400)
+})
+
+test('one site gets 600 an hour over all clients, subdomains together', async () => {
+  const s = await setup()
+  const about = (host: string, i: number) => s.send(`https://${host}/p`, s.target, { 'x-forwarded-for': `192.0.2.${i}` })
+  for (let i = 0; i < 600; i++) expect((await about(`s${i % 7}.big.example`, i % 12)).status).toBe(202)
+  const res = await about('big.example', 99)
+  expect([res.status, await res.json()]).toEqual([429, { error: 'Too many webmentions about that site. Try again in an hour.' }])
+  expect((await about('other.test', 99)).status).toBe(202)
 })

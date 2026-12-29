@@ -316,7 +316,7 @@ test('lists are newest first and page without gaps or repeats', async () => {
   expect(seen.map((i) => i.changedAt)).toEqual([later(3), later(3), later(2), later(1)])
   expect(seen.map((i) => i.id).sort()).toEqual([...ids].sort())
   expect(seen.at(-1)).toEqual({
-    id: ids[0], postId: s.ann.post, source: P(1), page: P(1), site: 'a.example', kind: 'reply', authorName: 'Al', authorUrl: AL,
+    id: ids[0], postId: s.ann.post, page: P(1), site: 'a.example', kind: 'reply', authorName: 'Al', authorUrl: AL,
     content: '<p>one</p>', publishedAt: T, changedAt: later(1), state: 'waiting', decidedByAdmin: false, postText: 'hi from ann', ownerHandle: s.ann.handle,
   })
   for (const bad of ['state=gone', 'cursor=x', 'limit=x', `q=${'a'.repeat(257)}`]) {
@@ -339,7 +339,8 @@ test('a typed site is stored as its host; a bad one is refused', async () => {
   const s = await setup()
   for (const typed of ['Example.COM.', 'https://example.com/x', ' example.com ']) expect((await s.addRule(s.ann.cookie, 'block', typed)).status).toBe(200)
   expect((await s.settings(s.ann.cookie)).rules).toMatchObject([{ action: 'block', covers: 'site', site: 'example.com', authorUrl: '' }])
-  for (const [action, site] of [['block', ''], ['block', 'nodot'], ['block', 'two words.test'], ['mute', 'a.example'], ['block', 7 as unknown as string]]) {
+  for (const [action, site] of [['block', ''], ['block', 'nodot'], ['block', 'two words.test'], ['mute', 'a.example'], ['block', 7 as unknown as string],
+    ['block', '192.0.2.10'], ['block', '0xc0.0.2.10'], ['block', 'http://3221225994/'], ['block', '[2001:db8::1]'], ['allow', '192.0.2.10.'], ['block', `${'a.'.repeat(127)}example`]]) {
     expect((await s.addRule(s.ann.cookie, action, site)).status).toBe(400)
   }
 })
@@ -430,4 +431,65 @@ test('feed governance and bans change no response, and a webmention block change
   await s.act(s.admin, one, 'block-site')
   await s.addRule(s.ann.cookie, 'block', 'a.example')
   expect(feeds()).toEqual(governed)
+})
+
+test.each(['hold', 'off'])('from %s back to accept: what waits from an allowed sender is shown, the rest still waits', async (mode) => {
+  const s = await setup()
+  await s.addRule(s.ann.cookie, 'allow', 'a.example')
+  await s.addRule(s.admin, 'allow', 'b.example')
+  s.hold(s.ann.id)
+  s.hold(s.bob.id)
+  const mine = s.response(P(1)), byAdmin = s.response(P(2, 'b.example')), unknown = s.response(P(3, 'c.example'))
+  const hidden = s.response(P(4)), bobs = s.response(P(5, 'b.example'), { postId: s.bob.post })
+  await s.act(s.ann.cookie, hidden, 'hide')
+  s.wm.setMode(s.ann.id, mode as 'hold')
+  expect(s.states(mine, byAdmin, unknown, hidden, bobs)).toEqual(['waiting', 'waiting', 'waiting', 'hidden', 'waiting'])
+  const save = (m: string) => s.send('PUT', '/me/webmentions/settings', s.ann.cookie, { mode: m })
+  // While the site is off nothing new is shown.
+  s.wm.setSiteSettings(s.admin, { on: false, now: T })
+  await save('accept')
+  expect(s.states(mine)).toEqual(['waiting'])
+  s.wm.setSiteSettings(s.admin, { on: true, now: T })
+  await save('accept')
+  expect(s.states(mine, byAdmin, unknown, hidden, bobs)).toEqual(['shown', 'shown', 'waiting', 'hidden', 'waiting'])
+  expect(s.row(mine).changedAt).not.toBe(T) // a screen that shows it waiting is stale
+
+  // The default for all members acts for nobody.
+  s.raw.prepare(`DELETE FROM webmention_modes`).run()
+  await s.send('PUT', '/admin/webmentions/settings', s.admin, { defaultMode: 'accept' })
+  expect(s.states(bobs)).toEqual(['waiting'])
+})
+
+test('at most 1,000 rules each, the admin too; one that is there can still be changed', async () => {
+  const s = await setup()
+  const fill = (owner: string | null) => {
+    const add = s.raw.prepare(`INSERT INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES (?, 'allow', 'site', ?, '', ?)`)
+    s.raw.transaction(() => { for (let i = 0; i < 1000; i++) add.run(owner, `s${i}.example`, T) })()
+  }
+  fill(s.ann.id)
+  fill(null)
+  const one = s.response(P(1))
+  for (const cookie of [s.ann.cookie, s.admin]) {
+    const res = await s.addRule(cookie, 'block', 'new.example')
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, 'there are 1,000 rules already, the most there can be; remove some first'])
+    const before = [s.row(one), s.audit().length]
+    for (const action of ['approve', 'block-person', 'block-site']) expect(await s.act(cookie, one, action)).toEqual([409, 'there are 1,000 rules already, the most there can be; remove some first'])
+    expect([s.row(one), s.audit().length]).toEqual(before)
+    expect((await s.addRule(cookie, 'block', 's1.example')).status).toBe(200)
+  }
+  expect((await s.addRule(s.bob.cookie, 'block', 'new.example')).status).toBe(200)
+  expect(await s.act(s.ann.cookie, one, 'hide')).toEqual([200, null]) // needs no rule
+})
+
+test('a member\'s changes are limited by the hour, an admin\'s are not; reading is free', async () => {
+  const s = await setup()
+  const rule = async (cookie: string, i: number) => (await s.addRule(cookie, i % 2 ? 'allow' : 'block', 'z.example')).status
+  expect((await s.addRule(s.ann.cookie, 'block', 'nodot')).status).toBe(400) // refused: not counted
+  for (let i = 0; i < 300; i++) expect(await rule(s.ann.cookie, i)).toBe(200)
+  expect(await rule(s.ann.cookie, 0)).toBe(429)
+  expect((await s.act(s.ann.cookie, s.response(P(1)), 'hide'))[0]).toBe(429)
+  expect((await s.drop(s.ann.cookie, 1)).status).toBe(429)
+  expect((await s.send('GET', '/me/webmentions', s.ann.cookie)).status).toBe(200)
+  expect(await rule(s.bob.cookie, 0)).toBe(200)
+  for (let i = 0; i < 301; i++) expect(await rule(s.admin, i)).toBe(200)
 })

@@ -804,7 +804,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   if (deps.webmentions) {
     mountWebmentionRoutes(app, deps.webmentions)
-    mountModerationRoutes(app, deps.webmentions, authed) // after the /admin/* gate
+    mountModerationRoutes(app, deps.webmentions, authed, limits.responses) // after the /admin/* gate
   }
 
   app.post('/hub', formLimit, async (c) => {

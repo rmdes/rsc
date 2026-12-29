@@ -6,7 +6,7 @@ import { formLimit, jsonWrite, pageArgs } from '../api/app.ts'
 import { registeredOnly } from '../api/auth.ts'
 import { normalizeDomain } from '../domain/bans.ts'
 import { fixedWindow } from '../fixed-window.ts'
-import { clientKey, countingHost, siteOf, webUrl, type Mode } from './rules.ts'
+import { clientKey, countingHost, isAddress, siteOf, webUrl, type Mode } from './rules.ts'
 import type { Action, Owner, WebmentionStore } from './store.ts'
 
 export interface WebmentionRouteDeps { store: WebmentionStore; publicUrl: string | null; wake: () => void }
@@ -14,6 +14,12 @@ export interface WebmentionRouteDeps { store: WebmentionStore; publicUrl: string
 const HOUR_MS = 3_600_000
 const PER_CLIENT = 120
 const PER_CLIENT_AND_SITE = 60
+// One customer of a provider may have a whole /48: 65,536 clients.
+const PER_NETWORK = 600
+// All clients together, against many who send about one site. The price: whoever has ten
+// clients can use up a named site's share and keep its webmentions out for the hour. So it
+// is high, and one client alone (60) or a busy honest site does not come near it.
+const PER_SITE = 600
 
 const RECENT = 50
 const ACTIONS: readonly unknown[] = ['approve', 'hide', 'show', 'block-person', 'block-site'] satisfies Action[]
@@ -24,17 +30,20 @@ const MODES: readonly unknown[] = ['accept', 'hold', 'off']
 function typedSite(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 2048) return null
   const s = v.trim()
-  return normalizeDomain(siteOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`))
+  const site = normalizeDomain(siteOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`))
+  return site && site.length <= 253 && !isAddress(site) ? site : null
 }
+
+const FULL = 'there are 1,000 rules already, the most there can be; remove some first'
 
 const readBody = (c: Context): Promise<Record<string, unknown> | null> => c.req.json().catch(() => null)
 
 // Mounted after app.use('/admin/*', authed, requireAdmin()), which gates the admin's routes.
-export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler): void {
+export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler, limited: MiddlewareHandler): void {
   app.use('/me/webmentions/*', authed, registeredOnly())
 
   // The owner comes from the session, never from the request.
-  function mount(base: string, ownerOf: (c: Context) => Owner): void {
+  function mount(base: string, ownerOf: (c: Context) => Owner, limit: MiddlewareHandler): void {
     const actor = (c: Context): string => c.get('coreUser').id
 
     app.get(base, (c) => {
@@ -48,26 +57,25 @@ export function mountModerationRoutes(app: Hono, { store, publicUrl }: Webmentio
     })
 
     // Before /:id, which would take "rules" for an id.
-    app.post(`${base}/rules`, jsonWrite, async (c) => {
+    app.post(`${base}/rules`, limit, jsonWrite, async (c) => {
       const body = await readBody(c)
       const action = body?.action
       if (action !== 'allow' && action !== 'block') return c.json({ error: 'body invalid' }, 400)
       const site = typedSite(body?.site)
       if (!site) return c.json({ error: 'enter a site, such as example.com' }, 400)
-      store.addSiteRule(ownerOf(c), actor(c), { action, site, now: new Date().toISOString() })
-      return c.json({ ok: true })
+      return store.addSiteRule(ownerOf(c), actor(c), { action, site, now: new Date().toISOString() }) === 'ok' ? c.json({ ok: true }) : c.json({ error: FULL }, 409)
     })
 
-    app.delete(`${base}/rules/:id`, (c) =>
+    app.delete(`${base}/rules/:id`, limit, (c) =>
       store.removeRule(ownerOf(c), actor(c), Number(c.req.param('id')), new Date().toISOString())
         ? c.json({ ok: true })
         : c.json({ error: 'unknown rule' }, 404))
 
-    app.post(`${base}/:id`, jsonWrite, async (c) => {
+    app.post(`${base}/:id`, limit, jsonWrite, async (c) => {
       const body = await readBody(c)
       if (!body || !ACTIONS.includes(body.action) || typeof body.changedAt !== 'string') return c.json({ error: 'body invalid' }, 400)
       const result = store.act(ownerOf(c), actor(c), { id: c.req.param('id') ?? '', action: body.action as Action, changedAt: body.changedAt, now: new Date().toISOString() })
-      return result === 'ok' ? c.json({ ok: true }) : c.json({ error: result }, result === 'unknown' ? 404 : 409)
+      return result === 'ok' ? c.json({ ok: true }) : c.json({ error: result === 'full' ? FULL : result }, result === 'unknown' ? 404 : 409)
     })
   }
 
@@ -94,8 +102,8 @@ export function mountModerationRoutes(app: Hono, { store, publicUrl }: Webmentio
     return c.json({ ok: true })
   })
 
-  mount('/me/webmentions', (c) => c.get('coreUser').id)
-  mount('/admin/webmentions', () => null)
+  mount('/me/webmentions', (c) => c.get('coreUser').id, limited)
+  mount('/admin/webmentions', () => null, (_c, next) => next())
 }
 
 const badAddress = (name: string): string => `${name} must be an http(s) address without a password, at most 2,048 characters`
@@ -118,7 +126,9 @@ function sayTo(c: Context, back: () => { href: string; text: string } | null): S
 
 export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: WebmentionRouteDeps): void {
   const clients = fixedWindow(HOUR_MS, PER_CLIENT)
-  const sites = fixedWindow(HOUR_MS, PER_CLIENT_AND_SITE)
+  const networks = fixedWindow(HOUR_MS, PER_NETWORK)
+  const pairs = fixedWindow(HOUR_MS, PER_CLIENT_AND_SITE)
+  const sites = fixedWindow(HOUR_MS, PER_SITE)
 
   app.post('/webmention', formLimit, async (c) => {
     // Set only once the post was found: what was sent is never repeated in a link.
@@ -129,7 +139,8 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
     // Never no allowance: web's /api/v1 proxy reaches this path too and names no client.
     const client = clientKey(c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
     const tooMany = () => say(429, 'Too many webmentions from you. Try again in an hour.', 'You gave too many addresses. Try again in an hour.')
-    if (!clients.take(client)) return tooMany()
+    // An IPv6 client is four groups, its /48 the first three. Any other stands for itself.
+    if (!clients.take(client) || !networks.take(client.split(':', 3).join(':'))) return tooMany()
 
     const form = await c.req.parseBody().catch((): Record<string, unknown> => ({}))
     const source = webUrl(form.source)
@@ -144,17 +155,19 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
     if (!source) return say(400, badAddress('source'), 'That is not a web address.')
     if (!target) return say(400, badAddress('target'), 'That is not a post on this site.')
     if (source.href === target.href) return say(400, 'source and target are the same page', 'That is the post itself. Give the address of your own page.')
-    if (siteOf(source.href) === siteOf(publicUrl)) return say(400, 'source is on this site', 'That address is on this site. Give the address of your own page.')
-    if (!sites.take(`${client} ${countingHost(siteOf(source.href))}`)) return tooMany()
+    const site = siteOf(source.href)
+    // An address costs nothing: each would have a site's share, and a block would cover only that one.
+    if (isAddress(site)) return say(400, 'source must be on a site with a name, not an IP address', 'That address has numbers in place of a name. Give one such as https://example.com/my-answer.')
+    if (site === siteOf(publicUrl)) return say(400, 'source is on this site', 'That address is on this site. Give the address of your own page.')
+    if (!pairs.take(`${client} ${countingHost(site)}`)) return tooMany()
+    if (!sites.take(countingHost(site))) return say(429, 'Too many webmentions about that site. Try again in an hour.')
 
     if (!named) return say(400, 'target is not a post on this site', 'That is not a post on this site.')
     if (!post) return say(400, 'that post does not take webmentions', takesNone('post'))
-    // A page that already answered may still tell us it is gone.
-    if (post.mode === 'off' && !store.hasResponse(postId, source.href)) return say(400, 'webmentions are off for that post', takesNone('post'))
-
     const thanks = 'Thank you. Your page will be read shortly.'
-    // A blocked site hears the same, so that it does not learn it is blocked.
-    if (store.blocksSite(post.ownerId, siteOf(source.href))) return say(202, thanks)
+    // Off: only a page that already answered is read, since it may be gone. A blocked site is
+    // not. Both hear the same, or anyone could ask who is blocked and which responses exist.
+    if ((post.mode === 'off' && !store.hasResponse(postId, source.href)) || store.blocksSite(post.ownerId, site)) return say(202, thanks)
     if (store.queueRead({ postId, source: source.href, now: new Date().toISOString() }) === 'full') {
       return say(503, 'Too many pages wait to be read. Try again later.')
     }

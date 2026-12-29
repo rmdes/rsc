@@ -5,7 +5,7 @@ import { renderMarkdown } from '@rsc/render/src/render.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
 import { unreadable, type readPageResponse as ReadPageResponse } from '../domain/read-page.ts'
 import { fixedWindow } from '../fixed-window.ts'
-import { countingHost, siteOf, webUrl } from './rules.ts'
+import { countingHost, isAddress, siteOf, webUrl } from './rules.ts'
 import { linksIn, type Notify } from './send.ts'
 import type { Job, WebmentionStore } from './store.ts'
 
@@ -48,7 +48,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     const page = webUrl(answer.url)
     const site = page ? siteOf(page.href) : ''
     const post = store.acceptingPost(job.postId)
-    if (!page || site === ownSite || (post && store.blocksSite(post.ownerId, site))) {
+    if (!page || site === ownSite || isAddress(site) || (post && store.blocksSite(post.ownerId, site))) {
       // Nothing to read there. If the address moved there, what it said before is gone; if
       // it did not move (its site was blocked meanwhile), the block has dealt with it.
       return page?.href === job.url || removed(job)
