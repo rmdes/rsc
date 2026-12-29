@@ -41,14 +41,18 @@ const NOT_IN_FONTS = /[\u{1D400}-\u{1D7FF}\u{3000}-\u{303F}\u{FF00}-\u{FFEF}]/u
 const drawable = (...strings: string[]): boolean => strings.every((s) => DRAWABLE.test(s) && !NOT_IN_FONTS.test(s))
 
 function photoOf(html: string, enclosures: CardInput['enclosures'] = []): string | null {
+  // Never an SVG: core refuses to open one, and the next picture may be usable.
+  const isSvg = (url: string): boolean => /\.svgz?(\?|#|$)/i.test(url)
   const isImage = (e: { url: string; mimeType: string | null }): boolean =>
-    e.mimeType ? e.mimeType.startsWith('image/') : /\.(png|jpe?g|gif|webp)(\?|$)/i.test(e.url)
+    !isSvg(e.url) && !e.mimeType?.startsWith('image/svg') && (e.mimeType ? e.mimeType.startsWith('image/') : /\.(png|jpe?g|gif|webp)(\?|$)/i.test(e.url))
   const attached = enclosures.find((e) => e.url.startsWith('https://') && isImage(e))
   if (attached) return attached.url
   // The sanitizer writes src="…" with & < > " escaped. &amp; is decoded last, or
   // a literal "&lt;" in the URL would be decoded twice.
-  const src = /<img[^>]* src="(https:\/\/[^"]+)"/.exec(html)?.[1]
-  return src ? src.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&') : null
+  for (const [, src] of html.matchAll(/<img[^>]* src="(https:\/\/[^"]+)"/g)) {
+    if (!isSvg(src)) return src.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+  }
+  return null
 }
 
 export function cardText({ title: rawTitle, author, html, enclosures, siteName }: CardInput): CardText {

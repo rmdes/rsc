@@ -40,10 +40,12 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent }) => {
 		if (stats === null) throw error(404, 'No such user')
 		const { lens, entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(fetch, { before, author: params.handle })
 		const { site } = await parent()
-		const at = `@${params.handle}`
-		const name = lens?.kind === 'local_author' ? lens.account.displayName : at
+		// /u/Alice works too: the account's own handle is the one address.
+		const account = lens?.kind === 'local_author' ? lens.account : null
+		const handle = account?.handle ?? params.handle
+		const path = `/u/${encodeURIComponent(handle)}`
 		return { handle: params.handle, timeline: enrichEntries(timeline), nextCursor, isFirstPage, stats,
-			meta: nameMeta({ title: at, name, line: at, path: `/u/${encodeURIComponent(params.handle)}` }, site.name) }
+			meta: { ...nameMeta({ title: `@${handle}`, name: account?.displayName ?? `@${handle}`, line: `@${handle}`, path }, site.name), canonical: url.origin + path } }
 	} catch (e) {
 		// A redirect or a 404 is control flow, not a core failure — never swallow
 		// them into the coreDown fallback below.

@@ -73,6 +73,14 @@ test('a live local handle renders as today — no redirect', async () => {
 	expect(fetch.mock.calls.some((c) => String(c[0]).includes('author=alice'))).toBe(true)
 })
 
+test('an uppercase address names the account by its own handle', async () => {
+	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? notReserved() : isStats(u) ? stats() : river()))
+	const event = { fetch, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }
+	const { meta } = (await load(event as never)) as { meta: { image: string } }
+	expect(meta).toMatchObject({ title: '@alice — RSC', canonical: 'http://x/u/alice' })
+	expect(meta.image).toMatch(/^\/u\/alice\/card\.jpg\?v=/)
+})
+
 test('an unknown handle 404s instead of rendering a blank river', async () => {
 	// core /users/:handle/stats 404s an unresolved handle; the page must surface
 	// that as a not-found, not a blank timeline. The river is never fetched.

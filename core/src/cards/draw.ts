@@ -23,6 +23,17 @@ const graphemes = new Intl.Segmenter()
 const initial = (name: string): string =>
   (graphemes.segment(name.replace(/^@/, ''))[Symbol.iterator]().next().value?.segment ?? '?').toUpperCase()
 
+// A decoded photo is the one large thing here: at the pixel limit below, up to 200 MB for a
+// moment, whatever its file size. Four at once took more memory than core has, so photos
+// are opened one at a time, by the check and by the card alike. This holds on to the work
+// itself, not to its caller: a decode whose caller gave up still finishes first.
+let lastPhoto: Promise<unknown> = Promise.resolve()
+function onePhoto<T>(work: () => Promise<T>): Promise<T> {
+  const mine = lastPhoto.then(work)
+  lastPhoto = mine.catch(() => {}) // a failure must not stop the ones behind it
+  return mine
+}
+
 export interface CardContent { name: string; body: string; site: string }
 
 // Photo bytes must have passed isReadable.
@@ -61,10 +72,11 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
       ...(photo ? [image({ src: PHOTO, width: 430, height: 630, style: { objectFit: 'cover', flexShrink: 0 } })] : []),
     ],
   })
-  return Buffer.from(await render(node, {
+  const draw = () => render(node, {
     width: 1200, height: 630, format: 'jpeg', quality: 88, fonts: FONTS, emoji: false,
     images: photo ? [{ src: PHOTO, data: photo }] : [],
-  }))
+  })
+  return Buffer.from(await (photo ? onePhoto(draw) : draw()))
 }
 
 // Only these formats, told by their first bytes before Takumi sees them. An SVG reports
@@ -76,13 +88,12 @@ const isRaster = (b: Buffer): boolean => {
 
 // Takumi leaves out a picture it cannot decode and only logs it, which would leave a
 // blank strip. Draw it 4×4 on nothing: no visible pixel means it is not usable.
-// The size is read first, without decoding: a 200 KB file can unpack to 8,000×8,000,
-// and four of those at once took more than the 1 GB the whole app has.
+// The size is read first, without decoding: a 200 KB file can unpack to 8,000×8,000.
 const MAX_PIXELS = 16_000_000
 export async function isReadable(photo: Buffer): Promise<boolean> {
   if (!isRaster(photo)) return false
   const images = [{ src: PHOTO, data: photo }]
-  try {
+  return onePhoto(async () => {
     const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
     if (!width || width * height > MAX_PIXELS) return false
     const pixels = await render(
@@ -90,7 +101,5 @@ export async function isReadable(photo: Buffer): Promise<boolean> {
       { width: 4, height: 4, format: 'raw', emoji: false, images },
     )
     return pixels.some((v, i) => i % 4 === 3 && v > 0)
-  } catch {
-    return false // cut off or corrupt: Takumi throws for some of these
-  }
+  }).catch(() => false) // cut off or corrupt: Takumi throws for some of these
 }

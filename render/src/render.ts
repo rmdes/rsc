@@ -131,20 +131,26 @@ const CACHE_ENTRY_MAX_CHARS = 500_000 // a huge one would push everything else o
 const cache = new Map<string, string>()
 let cachedChars = 0
 
-// Markdown we render: local composes and any item's source:markdown.
-export function renderMarkdown(markdown: string): string {
-  const hit = cache.get(markdown)
-  const html = hit ?? render(markdown)
-  if (markdown.length + html.length > CACHE_ENTRY_MAX_CHARS) return html
-  if (hit !== undefined) cache.delete(markdown) // re-added below as the newest
-  else cachedChars += markdown.length + html.length
-  cache.set(markdown, html)
+// `kind` starts the key: the same text gives different HTML as markdown and as HTML.
+function cached(kind: 'markdown:' | 'html:', source: string, make: (source: string) => string): string {
+  const key = kind + source
+  const hit = cache.get(key)
+  const html = hit ?? make(source)
+  if (key.length + html.length > CACHE_ENTRY_MAX_CHARS) return html
+  if (hit !== undefined) cache.delete(key) // re-added below as the newest
+  else cachedChars += key.length + html.length
+  cache.set(key, html)
   for (const [k, v] of cache) {
     if (cachedChars <= CACHE_MAX_CHARS) break
     cache.delete(k)
     cachedChars -= k.length + v.length
   }
   return html
+}
+
+// Markdown we render: local composes and any item's source:markdown.
+export function renderMarkdown(markdown: string): string {
+  return cached('markdown:', markdown, render)
 }
 
 // Untrusted HTML shown in web (remote posts with no markdown). Note feeds do
@@ -158,5 +164,5 @@ export function sanitize(html: string): string {
 // remote HTML. Shared, so a drawn card (core) and the page (web) read the same text.
 export function renderPostHtml(post: { content: string; contentMarkdown?: string | null; source: 'local' | 'remote' }): string {
   const md = post.contentMarkdown ?? (post.source === 'local' ? post.content : null)
-  return md !== null ? renderMarkdown(md) : sanitize(post.content)
+  return md !== null ? renderMarkdown(md) : cached('html:', post.content, sanitize)
 }

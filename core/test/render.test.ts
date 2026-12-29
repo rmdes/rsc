@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { renderMarkdown, sanitize } from '@rsc/render/src/render.ts'
+import { renderMarkdown, renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
 import { makeTestApp } from './approval-helper.ts'
 
 // The XSS gate's own suite (render/src/render.ts, @rsc/render). It runs in
@@ -253,4 +253,21 @@ test('a post the parser cannot handle leaves every feed working', async () => {
     expect([path, res.status]).toEqual([path, 200])
     expect(await res.text()).toContain('still here')
   }
+})
+
+test('the same text as remote HTML and as markdown stays apart in the cache', () => {
+  const text = 'cache **apart** <b>bold</b>'
+  const remote = () => renderPostHtml({ content: text, source: 'remote' })
+  const first = remote()
+  expect(first).toBe('cache **apart** <b>bold</b>')
+  expect(renderMarkdown(text)).toContain('<strong>apart</strong>')
+  expect(remote()).toBe(first)
+  expect(renderMarkdown(text)).toContain('<strong>apart</strong>')
+})
+
+test('remote HTML is sanitized once, not on every read', () => {
+  const content = '<p>a <b>b</b> <script>x</script></p>'.repeat(5000)
+  const time = () => { const t = performance.now(); renderPostHtml({ content, source: 'remote' }); return performance.now() - t }
+  const first = time()
+  expect(time()).toBeLessThan(first / 3)
 })

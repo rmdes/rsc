@@ -86,3 +86,13 @@ test('fancy letters and CJK punctuation are not drawable', () => {
   expect(nameCard({ name: 'Ann。', line: '@ann', siteName: 'RSC' }).drawable).toBe(false)
   expect(cardText({ ...base, author: 'Ann！' }).drawable).toBe(false)
 })
+
+test('an SVG is never the photo; the next usable picture is', () => {
+  const png = { url: 'https://x.test/p.png', mimeType: null }
+  for (const svg of [{ url: 'https://x.test/a', mimeType: 'image/svg+xml' }, { url: 'https://x.test/a.svg?v=1', mimeType: null }, { url: 'https://x.test/a.SVG', mimeType: 'image/png' }]) {
+    expect(cardText({ ...base, enclosures: [svg, png] }).photo).toBe(png.url)
+    expect(cardText({ ...base, enclosures: [svg] }).photo).toBeNull()
+  }
+  const html = '<img src="https://x.test/badge.svg" loading="lazy" /><img src="https://x.test/b.jpg" loading="lazy" />'
+  expect(cardText({ ...base, html }).photo).toBe('https://x.test/b.jpg')
+})
