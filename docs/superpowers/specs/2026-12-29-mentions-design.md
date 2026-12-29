@@ -170,8 +170,8 @@ from 100.
 member; not their own; only what is visible to them anywhere else. An item that is both is a
 reply. Replies count from everywhere they show in the conversation, also from rss.chat or a
 feed a member added: whoever can answer under your post today can appear here. Newest first by
-**arrival here** (`logical_items_v2.created_at` for a reply, the row's time for a mention), then by date: a post that arrives late is still seen. 30 a page, with the
-usual cursor. A post released from quarantine keeps its old place and does not count as new.
+**arrival here** (`logical_items_v2.created_at` for a reply, the row's time for a mention), then
+by date: a post that arrives late is still seen. 30 a page, with the usual cursor. A post released from quarantine keeps its old place and does not count as new.
 
 `projectForYou` in `projector.ts` uses the timeline's own conditions: local posts through the
 `posts` table, which a deleted post has left (its logical row stays and looks visible), remote
@@ -221,10 +221,18 @@ first). `IF NOT EXISTS` throughout and new tables only, so going back works as d
 
 The webmentions branch has its own page `/responses`, where a member decides about responses.
 "For you" does not decide anything. Once both are on main, shown replies and mentions from
-webmentions can be added to `projectForYou`; that is a change of its own. A post mentioning
-someone on a peer may also cause a webmention to their profile address, which RSC refuses
-(only posts are targets). To save its hourly
-allowance the sender should skip profile addresses of peers; the other session is told.
+webmentions can be added to `projectForYou`, by the same rules as `forThread` in
+`core/src/webmentions/store.ts`; that is a change of its own.
+
+Agreed between the two sessions, for whichever merges second:
+
+- The webmention sender skips a link whose text is `@handle` and whose path is
+  `/u/<the same handle>`: a profile is no target. One condition in `linksIn`
+  (`core/src/webmentions/send.ts`) with a test. It asks nothing about federation, because
+  webmentions never read feed governance. Until it is there, RSC fetches a profile page once
+  and sends nothing.
+- In `createLocalPost` and `editLocalPost`, names are linked before the text is stored, and so
+  before a webmention job is queued. An edit that changes nothing queues nothing.
 
 ## 8. Failure behaviour
 
@@ -244,8 +252,8 @@ allowance the sender should skip profile addresses of peers; the other session i
   revision and no message; a name keeps its person when the peer lapses or somebody here takes
   the name meanwhile.
 - **Peers:** mutual, one way, 404, 500, time-out, 25 hours, blocked, paused, itself, a list
-  with hostile texts, 5,001 people, more than
-  4 MB, a redirect to another host and to a private address.
+  with hostile texts, 5,001 people, more than 4 MB,
+  a redirect to another host and to a private address.
 - **Recording:** a peer's post, its edit that drops the name, its removal; a relay; a one-way
   peer; a quarantined one; a blog; a verified copy; a name dropped and added again (old time,
   not new); a failure while recording keeps the post; an own mention; 11 people.
