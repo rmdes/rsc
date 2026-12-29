@@ -45,19 +45,44 @@ test('a place marked as a whole address is not taken', () => {
 test.each([
   ['the values as shown', 'Jane <span class="u-email">jane@x.example</span> <time class="dt-bday">1980-02-03</time>'],
   ['an email link', 'Jane <a class="u-email" href="mailto:jane@x.example">jane@x.example</a>'],
-  ['a birthday written out', 'Jane <time class="dt-bday" datetime="1980-02-03">3 February 1980</time>'],
-  ['a phone number spelled another way', 'Jane <a class="u-tel" href="tel:+32400112233">0400 11 22 33</a>'],
-  ['a position', 'Jane <a class="u-geo" href="geo:50.1,4.3">50.1, 4.3</a>'],
-  ['an address', 'Jane <span class="dt-adr">Hidden Street</span>'],
-])('a name made of the whole card is dropped when it holds private details: %s', (_n, inner) => {
-  const c = card(inner)
-  expect(c).not.toBeNull()
-  expect(c?.name).toBeNull()
+  ['a birthday written out', 'Jane <time class="dt-bday" datetime="1980-02-03">3 February</time>'],
+  ['a phone number', 'Jane <a class="u-tel" href="tel:+32400112233">0400 11 22 33</a>'],
+  ['a position', 'Jane <a class="h-geo" href="geo:50.1,4.3">50.1, 4.3</a>'],
+  ['an address', 'Jane <span class="u-adr">Hidden Street</span>'],
+])('an unmarked name leaves out the private parts of the card: %s', (_n, inner) => {
+  expect(card(inner)?.name).toBe('Jane')
 })
 
-test('a name beside private details is kept', () => {
-  expect(card(`<b class="p-name">Jane</b>${PRIVATE}`)?.name).toBe('Jane')
+test('a marked name beside private details is kept', () => {
+  expect(card(`<b class="p-name">Jane 2</b>${PRIVATE}`)?.name).toBe('Jane 2')
   expect(card('Jane <a class="u-url" href="/">home</a>')?.name).toBe('Jane home')
+})
+
+const SECRETS = `<i class="p-tel">SECRET</i><i class="u-email extra">SECRET</i><i class="p-street-address">SECRET</i>
+  <i class="dt-anniversary">SECRET</i><i class="p-extended-address">SECRET</i><i class="p-post-office-box">SECRET</i><i class="u-impp">SECRET</i>
+  <i class="U-KEY">SECRET</i><i class="x\tp-postal-code">SECRET</i><i class="p-longitude">SECRET</i><i class="tel">SECRET</i>
+  <span class="p-adr h-adr">SECRET <b>SECRET</b> <img alt="SECRET" src="/s"></span>`
+test.each(['p-name', 'p-note', 'e-note', 'p-job-title', 'p-role', 'p-pronouns', 'p-locality', 'p-country-name'])('private details inside %s are left out', (name) => {
+  const c = card(`<p class="${name}">Open ${SECRETS}</p><b class="p-name">Jane</b>`)
+  expect(JSON.stringify(c)).toContain('Open')
+  expect(JSON.stringify(c)).not.toContain('SECRET')
+})
+
+test('markup kept as text, for browsers without scripts, is not read', () => {
+  expect(card(`<b class="p-name">Jane</b><p class="p-note">Hi <noscript><i class="p-tel">SECRET</i></noscript></p>`)?.bio).toBe('Hi')
+})
+
+test('a private element is private, whatever else it is', () => {
+  expect(card('<a class="u-email p-name" href="mailto:jane@x.example">jane@x.example</a>')?.name).toBeNull()
+  expect(read(`<div class="p-tel">${'<a class="h-card" href="/">Jane</a>'}</div>`)).toEqual({ card: null, relMe: [] })
+})
+
+test('an old-style card: its private classes are left out, the same words elsewhere are only styling', () => {
+  const { card: c, relMe } = read(`<div class="vcard"><b class="fn">Jane</b><p class="note">Hi <i class="tel">SECRET</i></p>
+    <p class="adr"><i class="street-address">SECRET</i> <i class="locality">Springfield</i></p></div>
+    <p class="key"><a rel="me" href="https://social.example/@jane">s</a></p>`)
+  expect(c).toMatchObject({ name: 'Jane', bio: 'Hi', place: 'Springfield' })
+  expect(relMe).toEqual(['https://social.example/@jane'])
 })
 
 const two = (jane: string, other = 'href="https://bob.example/"') =>
@@ -137,10 +162,41 @@ test('a relative base counts from the page', () => {
 test('the usual URL is back afterwards, also when the parser fails', () => {
   const before = globalThis.URL
   read(JANE)
-  expect(() => read('<a rel="constructor" href="/x">x</a>')).toThrow()
+  expect(() => read('<p class="h-card"><b class="p-constructor">x</b></p>')).toThrow()
   expect(globalThis.URL).toBe(before)
 })
 
 test('an empty page', () => {
   expect(readProfile('', PAGE)).toEqual({ card: null, relMe: [] })
+})
+
+test('a base over 2,048 characters makes addresses unusable', () => {
+  const { card: c, relMe } = read(`<base href="/${'a'.repeat(2048)}/">${JANE}<a rel="me" href="https://social.example/@jane">s</a>`)
+  expect(relMe).toEqual(['https://social.example/@jane'])
+  expect(c).toMatchObject({ name: 'Jane', links: [PAGE, 'https://social.example/@jane'] })
+})
+
+test.each(['ME', 'nofollow\nme', 'noopener\tMe  x'])('rel=%j is a rel=me link', (rel) => {
+  expect(read(`<a rel="${rel}" href="/me">x</a>`).relMe).toEqual(['https://jane.example/me'])
+})
+test('rel=home is not', () => { expect(read('<a rel="home" href="/me">x</a>').relMe).toEqual([]) })
+
+test('many links: duplicates go before the cut, in linear time', () => {
+  const started = performance.now()
+  const same = '<a rel="me" class="u-url" href="/same">x</a>'.repeat(5000)
+  const { relMe } = read(`${same}<a rel="me" href="/last">x</a>`)
+  expect(relMe).toEqual(['https://jane.example/same', 'https://jane.example/last'])
+  const many = Array.from({ length: 20_000 }, (_, i) => `<a rel="me" href="/${i}">x</a>`).join('')
+  const got = read(`<div class="h-card"><b class="p-name">Jane</b></div>${many}`)
+  expect(got.relMe).toHaveLength(1000)
+  expect(got.card?.name).toBe('Jane')
+  expect(performance.now() - started).toBeLessThan(3000)
+})
+
+test.each(['only text', '  \n ', '<!-- nothing -->', '<!doctype html>'])('a page of %j has no card', (html) => {
+  expect(readProfile(html, PAGE)).toEqual({ card: null, relMe: [] })
+})
+test('a page with only text in its body still gives what it has', () => {
+  expect(readProfile('<head><link rel="me" href="https://social.example/@jane"></head><body>Hello', PAGE)).toEqual({ card: null, relMe: ['https://social.example/@jane'] })
+  expect(readProfile('<body class="h-card">Jane <a class="u-email" href="mailto:j@x.example">j@x.example</a>', PAGE).card?.name).toBe('Jane')
 })

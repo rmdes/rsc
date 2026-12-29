@@ -1,4 +1,5 @@
 import { mf2 } from 'microformats-parser'
+import { parse, serialize, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 
 // What a web page says about its owner. Runs in the page thread (page-worker.ts):
 // the parser is slow on hostile pages.
@@ -35,16 +36,22 @@ const webAddress = (v: string | null): string | null => {
 }
 
 // One page under its usual spellings: http or https, www., a trailing slash.
+function pageKey(v: string): string | null {
+  if (!URL.canParse(v)) return null
+  const u = new URL(v)
+  let end = u.pathname.length
+  while (u.pathname[end - 1] === '/') end-- // not /\/+$/, whose time grows with the square of the slashes
+  return `${u.host.replace(/^www\./, '')}${u.pathname.slice(0, end)}${u.search}`
+}
 export function samePage(a: string, b: string): boolean {
-  const key = (v: string): string | null => {
-    if (!URL.canParse(v)) return null
-    const u = new URL(v)
-    let end = u.pathname.length
-    while (u.pathname[end - 1] === '/') end-- // not /\/+$/, whose time grows with the square of the slashes
-    return `${u.host.replace(/^www\./, '')}${u.pathname.slice(0, end)}${u.search}`
-  }
-  const k = key(a)
-  return k !== null && k === key(b)
+  const k = pageKey(a)
+  return k !== null && k === pageKey(b)
+}
+// Web addresses only, the first spelling of each page.
+function distinct(addresses: (string | null)[]): string[] {
+  const found = new Map<string | null, string>()
+  for (const u of addresses.map(webAddress)) if (u && !found.has(pageKey(u))) found.set(pageKey(u), u)
+  return [...found.values()]
 }
 
 function cardsIn(items: Item[]): Props[] {
@@ -61,60 +68,104 @@ function cardsIn(items: Item[]): Props[] {
 // https://microformats.org/wiki/representative-h-card-parsing, then: the only card there is.
 function ownersCard(cards: Props[], page: string, relMe: string[]): Props | undefined {
   const has = (p: Props, name: string, match: (v: string) => boolean): boolean => (p[name] ?? []).some((v) => { const t = text(v); return t !== null && match(t) })
-  const isPage = (v: string): boolean => samePage(v, page)
+  const pageIs = pageKey(page)
+  const isPage = (v: string): boolean => pageKey(v) === pageIs
+  const mine = new Set(relMe.map(pageKey))
   const withPage = cards.filter((c) => has(c, 'url', isPage))
   return withPage.find((c) => has(c, 'uid', isPage))
-    ?? cards.find((c) => has(c, 'url', (v) => relMe.some((r) => samePage(r, v))))
+    ?? cards.find((c) => has(c, 'url', (v) => mine.has(pageKey(v))))
     ?? (withPage.length === 1 ? withPage[0] : undefined)
     ?? (cards.length === 1 ? cards[0] : undefined)
 }
 
-// Without a marked name the parser takes all the text of the card for one, private details
-// included, and does not say so. They may be shown in other words than their value (a date
-// written out, a phone number with spaces), so a digit or an @ is enough to drop the name.
-function publicName(p: Props): string | null {
-  const name = first(p, 'name')
-  const hidden = ['email', 'tel', 'bday', 'adr', 'geo', 'key'].flatMap((n) => p[n] ?? [])
-  if (!name || hidden.length === 0) return name
-  return /[@\d]/.test(name) || hidden.some((v) => { const t = text(v); return t !== null && name.includes(t) }) ? null : name
+// An h-card may also carry a birthday, phone, email or street. They go before any text is
+// read: a bio, or a name nobody marked, is all the text inside it, private parts included.
+const PRIVATE = '(?:email|tel|bday|anniversary|geo|latitude|longitude|street-address|extended-address|post-office-box|postal-code|key|impp)'
+const MARKED_PRIVATE = new RegExp(`^(?:p|u|dt|e|h)-${PRIVATE}$`)
+const OLD_PRIVATE = new RegExp(`^${PRIVATE}$`) // hCard 1 has no prefix: elsewhere on a page, "key" is only styling
+const CARD = /^(?:h-card|vcard)$/
+const ADDRESS = /^(?:(?:p|u|dt|e|h)-)?adr$/
+const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp'] // their markup is one piece of text here
+const TOWN = /^(?:p-)?(?:locality|country-name)$/
+
+interface Found { base: string | null; relMe: string[]; cards: boolean }
+const isElement = (n: Tree.ChildNode): n is Tree.Element => 'tagName' in n
+
+// Takes the private elements out, and from an address everything but town and country.
+// Notes the links and the base on the way: the parser reads rel by its exact spelling.
+function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inAddress = false): void {
+  node.childNodes = node.childNodes.filter((child) => {
+    if (!isElement(child)) return !inAddress
+    if (RAW.includes(child.tagName)) return false
+    const attr = (name: string): string => child.attrs.find((a) => a.name === name)?.value ?? ''
+    const classes = attr('class').toLowerCase().split(/\s+/)
+    const is = (kind: RegExp): boolean => classes.some((c) => kind.test(c))
+    if (is(MARKED_PRIVATE) || (inCard && is(OLD_PRIVATE))) return false
+    const href = attr('href').trim()
+    if (child.tagName === 'base') {
+      found.base ??= href || null
+      return false
+    }
+    if (['a', 'area', 'link'].includes(child.tagName) && href && !href.startsWith('#') && attr('rel').toLowerCase().split(/\s+/).includes('me')) found.relMe.push(href)
+    child.attrs = child.attrs.filter((a) => a.name !== 'rel') // read above; the parser's own list is slow
+    const card = is(CARD)
+    const address = !card && is(ADDRESS)
+    const hidden = address || (inAddress && !card && !is(TOWN))
+    if (card) found.cards = true
+    takeOutPrivate(child, found, inCard || card, hidden)
+    return !hidden || child.childNodes.some(isElement)
+  })
 }
 
-// One unusable address anywhere (href, src, data, poster, a u- text, <base>) makes the
-// parser throw, and real pages have them. It calls the global URL, in one go, so for that
-// moment URL gives about:blank instead, which webAddress drops. A <base> may be relative.
-function parse(html: string, page: string): { items: Item[]; rels: Record<string, string[] | undefined> } {
+// What relative addresses count from. A base that is too long makes them unusable; a
+// broken one is ignored, as in a browser.
+function baseOf(base: string | null, page: string): string {
+  if (base === null || !URL.canParse(base, page)) return page
+  const u = new URL(base, page)
+  if (!/^https?:$/.test(u.protocol)) return page
+  return u.href.length > MAX_LINK ? 'about:blank' : u.href
+}
+
+// The parser throws on one unusable address anywhere, also in a poster or in the text of a
+// u- property, and real pages have them. It calls the global URL, in one go, so for that
+// moment URL gives about:blank instead, which webAddress drops.
+function itemsIn(html: string, baseUrl: string): Item[] {
   const Real = globalThis.URL
   globalThis.URL = class extends Real {
-    constructor(link: string | URL, base: string | URL = page) {
-      const from = String(base).length <= MAX_LINK && Real.canParse(base, page) ? new Real(base, page) : page
-      super(Real.canParse(link, from) ? link : 'about:blank', from)
+    constructor(link: string | URL, base?: string | URL) {
+      super(Real.canParse(link, base) ? link : 'about:blank', base)
     }
   }
   try {
-    return mf2(html, { baseUrl: page }) as unknown as ReturnType<typeof parse>
+    return mf2(html, { baseUrl }).items as Item[]
   } finally {
     globalThis.URL = Real
   }
 }
 
+const MAX_REL_ME = 1000
+
 export function readProfile(html: string, page: string): PageProfile {
-  if (!html) return { card: null, relMe: [] }
-  const doc = parse(html, page)
-  const relMe = (doc.rels.me ?? []).map(webAddress).filter((u) => u !== null)
-  const p = ownersCard(cardsIn(doc.items), page, relMe)
+  const doc = parse(html)
+  const found: Found = { base: null, relMe: [], cards: false }
+  takeOutPrivate(doc, found)
+  const base = baseOf(found.base, page)
+  const relMe = distinct(found.relMe.map((u) => (URL.canParse(u, base) ? new URL(u, base).href : null))).slice(0, MAX_REL_ME)
+  if (!found.cards) return { card: null, relMe }
+  // The parser refuses a body without elements, such as <body class="h-card">Jane</body>.
+  const body = doc.childNodes.filter(isElement).flatMap((n) => n.childNodes).filter(isElement).find((n) => n.tagName === 'body')
+  const items = itemsIn(serialize(doc) + (body?.childNodes.some(isElement) ? '' : '<wbr>'), base)
+  const p = ownersCard(cardsIn(items), page, relMe)
   if (!p) return { card: null, relMe }
-  // Only these. An h-card may also carry a street address, birthday, phone or email.
   const inside = [p, ...(p.adr ?? []).filter(isItem).map((a) => a.properties ?? {})]
-  // An item in place of a plain value would give all its text, the street too.
-  const place = (name: string): string | null => inside.map((q) => first({ [name]: q[name]?.filter((v) => !isItem(v)) }, name)).find(Boolean) ?? null
-  const links = [...[page, ...(p.url ?? []).map(text)].map(webAddress).filter((u) => u !== null), ...relMe]
+  const place = (name: string): string | null => inside.map((q) => first(q, name)).find(Boolean) ?? null
   return {
     relMe,
     card: {
-      name: publicName(p), photo: webAddress(first(p, 'photo')), bio: first(p, 'note'),
+      name: first(p, 'name'), photo: webAddress(first(p, 'photo')), bio: first(p, 'note'),
       role: first(p, 'job-title', 'role'), pronouns: first(p, 'pronouns', 'pronoun')?.replace(/^\((.*)\)$/, '$1') ?? null,
       place: [place('locality'), place('country-name')].filter(Boolean).join(', ') || null,
-      links: links.filter((u, i) => links.findIndex((v) => samePage(u, v)) === i),
+      links: distinct([page, ...(p.url ?? []).map(text), ...relMe]),
     },
   }
 }

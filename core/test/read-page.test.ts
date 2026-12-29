@@ -57,7 +57,7 @@ test('profiles have the same limits, and wait in the same line as feeds', async 
 })
 
 test('a page the parser fails on gives a sentence, not its raw message', async () => {
-  await expect(readPageProfile(page('<a rel="constructor" href="/x">x</a>'), 'https://a.test/')).rejects.toThrow(/^That page could not be read$/)
+  await expect(readPageProfile(page('<p class="h-card"><b class="p-constructor">x</b></p>'), 'https://a.test/')).rejects.toThrow(/^That page could not be read$/)
   await expect(readPageProfile(nested, 'https://a.test/', { limitMs: 300 })).rejects.toThrow('took too long')
-  expect(await readPage(page('<a rel="constructor" href="/x">x</a>'), 'https://a.test/')).toEqual({ feedUrl: null, hentries: [] })
+  expect(await readPage(page('<p class="h-card"><b class="p-constructor">x</b></p>'), 'https://a.test/')).toEqual({ feedUrl: null, hentries: [] })
 })
