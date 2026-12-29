@@ -20,9 +20,15 @@
 	let opened: string | undefined
 	const since = $derived((opened ??= data.since) ?? '')
 
-	// Shown, not only loaded: now it counts as seen, and the number in the menu goes.
+	let left = false
+	$effect(() => () => void (left = true))
+
+	// Shown, not only loaded: now it counts as seen, and the number in the menu goes. In a
+	// background tab that is when somebody first looks at it.
 	afterNavigate(async () => {
 		if (!data.isFirstPage || !data.unseen || !data.asOf) return
+		if (document.visibilityState === 'hidden') await new Promise((shown) => document.addEventListener('visibilitychange', shown, { once: true }))
+		if (left) return
 		const body = new FormData()
 		body.set('asOf', data.asOf)
 		try {
