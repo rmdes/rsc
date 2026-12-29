@@ -108,6 +108,8 @@ sanitized HTML. `https` only.
   skipped. Known ceiling: file size only approximates picture size.
 - Takumi leaves out a picture it cannot read without reporting an error, so a 4×4 test
   drawing decides first whether the photo is usable.
+- Over 16 megapixels is refused before decoding: a 200 KB file can unpack to 8,000×8,000,
+  and four at once took more memory than the app has.
 - Any failure draws the card without the photo, kept for 10 minutes so it is tried again.
 - The photo is drawn into the card and not stored separately.
 

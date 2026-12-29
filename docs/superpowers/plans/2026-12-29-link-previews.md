@@ -14,12 +14,12 @@
 
 - The only new dependency is `takumi-js`, exactly `2.23.2`, in `core`. Only `core/src/cards/draw.ts` and `core/scripts/site-card.ts` import it.
 - Takumi never touches the network: `emoji: false`, images as bytes, fonts as bytes.
-- Card: JPEG, 1200×630. Limits: 200 kept, 4 at a time, 20 waiting, photo 5 s / 5 MB / at least 5 KB / `https` only, failed photo retried after 10 minutes.
+- Card: JPEG, 1200×630. Limits: 200 kept, 4 at a time, 20 waiting, photo 5 s / 5 MB / 16 megapixels / at least 5 KB / `https` only, failed photo retried after 10 minutes.
 - Lengths: first words 70, description 200, card text 300 characters.
 - Defaults: site name `RSC`; description "A social timeline built on open feeds, where people who post here and people who post from their own site are equal citizens."; image `/site-card.jpg`.
 - No page writes `og:*`, `twitter:*`, `description` or `canonical` itself; only `MetaTags.svelte` does.
 - `core/src` runs by type stripping: no parameter properties, import paths end in `.ts`. No raw hex in Svelte components.
-- Stage explicit paths, never `git add -A`. No attribution lines in commits. Do not push.
+- Stage explicit paths, never `git add -A`. No attribution lines in commits (this overrides CLAUDE.md's closing line, as in the recent history). Do not push.
 - Before Task 1: `npx npm@12 ci` in the worktree root. Tests: `npm test -w core`, `npm test -w web`; types: `npm run typecheck -w core`, `npm run check -w web`.
 
 ---
@@ -127,8 +127,8 @@ test('only Latin letters, digits, punctuation and emoji are drawable, in every s
   expect(cardText({ ...base, siteName: 'サイト' }).drawable).toBe(false)
 })
 
-test('a name card shows the address line above the name', () => {
-  expect(nameCard({ name: 'Ann Lee', line: '@ann', siteName: 'RSC' })).toEqual({ line: '@ann', body: 'Ann Lee', drawable: true })
+test('a name card checks both of its lines', () => {
+  expect(nameCard({ name: 'Ann Lee', line: '@ann', siteName: 'RSC' })).toEqual({ body: 'Ann Lee', drawable: true })
   expect(nameCard({ name: '山田', line: '@y', siteName: 'RSC' }).drawable).toBe(false)
 })
 ```
@@ -160,7 +160,7 @@ export interface CardText {
   photo: string | null
   drawable: boolean
 }
-export interface NameCard { line: string; body: string; drawable: boolean }
+export interface NameCard { body: string; drawable: boolean }
 
 export function cut(text: string, max: number): string {
   const chars = [...text]
@@ -202,7 +202,7 @@ export function cardText({ title: rawTitle, author, html, enclosures, siteName }
 }
 
 export function nameCard({ name, line, siteName }: { name: string; line: string; siteName: string }): NameCard {
-  return { line, body: cut(name, 300), drawable: drawable(name, line, siteName) }
+  return { body: cut(name, 300), drawable: drawable(name, line, siteName) }
 }
 ```
 
@@ -403,6 +403,7 @@ cp $S/fonts/*-OFL.txt core/assets/fonts/; cp $S/photo.jpg core/test/fixtures/pho
 ```ts
 import { test, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { crc32, deflateSync } from 'node:zlib'
 import { drawCard, isReadable } from '../src/cards/draw.ts'
 
 const photo = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
@@ -445,6 +446,25 @@ test('isReadable tells a picture from anything else', async () => {
   expect(await isReadable(Buffer.from('<html>nope</html>'))).toBe(false)
   expect(await isReadable(Buffer.concat([photo.subarray(0, 4), Buffer.alloc(9000)]))).toBe(false)
 })
+
+// A one-colour PNG: tiny as a file, large in memory.
+function flatPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8 // 8-bit grey
+  const pixels = deflateSync(Buffer.alloc((width + 1) * height))
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', Buffer.alloc(0))])
+}
+
+test('isReadable refuses a small file that unpacks to a huge picture', async () => {
+  expect(await isReadable(flatPng(1000, 1000))).toBe(true)
+  expect(await isReadable(flatPng(5000, 5000))).toBe(false)
+})
 ```
 
 - [ ] **Step 3: Run it, expect failure:** `npm test -w core -- card-draw`
@@ -453,7 +473,7 @@ test('isReadable tells a picture from anything else', async () => {
 
 ```ts
 import { readFileSync } from 'node:fs'
-import { render } from 'takumi-js'
+import { measure, render } from 'takumi-js'
 import { container, image, text } from 'takumi-js/helpers'
 
 // The only runtime file that knows the drawing library. It never touches the network:
@@ -517,10 +537,16 @@ export async function drawCard({ name, body, site }: CardContent, photo: Buffer 
 
 // Takumi leaves out a picture it cannot decode and only logs it, which would leave a
 // blank strip. Draw it 4×4 on nothing: no visible pixel means it is not usable.
+// The size is read first, without decoding: a 200 KB file can unpack to 8,000×8,000,
+// and four of those at once took more than the 1 GB the whole app has.
+const MAX_PIXELS = 16_000_000
 export async function isReadable(photo: Buffer): Promise<boolean> {
+  const images = [{ src: PHOTO, data: photo }]
+  const { width, height } = await measure(image({ src: PHOTO }), { emoji: false, images })
+  if (!width || width * height > MAX_PIXELS) return false
   const pixels = await render(
     image({ src: PHOTO, width: 4, height: 4, style: { objectFit: 'cover' } }),
-    { width: 4, height: 4, format: 'raw', emoji: false, images: [{ src: PHOTO, data: photo }] },
+    { width: 4, height: 4, format: 'raw', emoji: false, images },
   )
   return pixels.some((v, i) => i % 4 === 3 && v > 0)
 }
@@ -781,14 +807,15 @@ test('keeps 200 cards, the oldest leaves first', async () => {
 
 test('four at a time, twenty waiting, then busy; all waiting ones finish', async () => {
   let running = 0, most = 0
-  const gate = Promise.withResolvers<void>()
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
   const cards = createCards({
-    draw: async () => { most = Math.max(most, ++running); await gate.promise; running--; return Buffer.from('jpg') },
+    draw: async () => { most = Math.max(most, ++running); await gate; running--; return Buffer.from('jpg') },
     loadPhoto: async () => null,
   })
   const accepted = Array.from({ length: 24 }, (_, i) => cards.get(spec(`n${i}`)))
   expect(await cards.get(spec('one too many'))).toBe('busy')
-  gate.resolve()
+  open()
   expect((await Promise.all(accepted)).includes('busy')).toBe(false)
   expect(most).toBe(4)
   expect(await cards.get(spec('later'))).not.toBe('busy')
@@ -924,7 +951,7 @@ test('a card without its photo is kept briefly; a full queue asks to come back',
   expect([res.status, res.headers.get('retry-after')]).toEqual([503, '30'])
 })
 
-test('waiting, removed, hidden, unknown and undrawable posts have no card', async () => {
+test('waiting, removed, unknown and undrawable posts have no card', async () => {
   const t = await setup()
   const member = await t.register('new@x.test')
   await t.send('POST', '/posts', member, { content: 'waiting' })
@@ -933,10 +960,8 @@ test('waiting, removed, hidden, unknown and undrawable posts have no card', asyn
   const gone = await t.post(t.boss, 'gone')
   await t.post(t.boss, 'a reply keeps the thread alive', gone.id)
   await t.send('DELETE', `/posts/${gone.id}`, t.boss)
-  const hidden = await t.post(t.boss, 'hidden')
-  t.repo.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = '2026-01-01T00:00:00.000Z' WHERE id = ?`).run(hidden.id)
   const other = await t.post(t.boss, '静かな復活')
-  for (const id of [waiting.id, gone.id, hidden.id, 'nope', other.id]) expect((await t.app.request(`/post/${id}/card.jpg`)).status, id).toBe(404)
+  for (const id of [waiting.id, gone.id, 'nope', other.id]) expect((await t.app.request(`/post/${id}/card.jpg`)).status, id).toBe(404)
   expect(t.asked).toEqual([])
 })
 
@@ -953,7 +978,7 @@ test('a person has a name card; someone waiting for approval and an unknown name
 })
 ```
 
-Add a publisher success case by copying `seedRemoteItem` and `drain` from `core/test/logical-feeds.test.ts:31-61`: seed one item, drain, read its `selected_publisher_id`, and expect `/publishers/<id>/card.jpg` to be 200 with `name` equal to the feed's host.
+Add a publisher success case by copying `seedRemoteItem` and `drain` from `core/test/logical-feeds.test.ts:31-61`: seed one item, drain, read its `selected_publisher_id`, and expect `/publishers/<id>/card.jpg` to be 200 with `name` equal to the feed's host (`feed.test`). Then set `hidden_at` on that item and expect `/post/<item id>/card.jpg` to be 404. Only remote items can be hidden; do not change the projector for a local one.
 
 - [ ] **Step 6: Run it, expect failure:** `npm test -w core -- card-routes`
 
@@ -988,7 +1013,7 @@ export function mountCardRoutes(app: Hono, { store, service, cards }: { store: L
   async function sendName(c: Context, name: string, line: string) {
     const site = await siteName()
     const card = nameCard({ name, line, siteName: site })
-    return card.drawable ? send(c, { name: card.line, body: card.body, site, photoUrl: null }) : notFound(c)
+    return card.drawable ? send(c, { name: line, body: card.body, site, photoUrl: null }) : notFound(c)
   }
 
   app.get('/post/:id/card.jpg', async (c) => {
@@ -1022,8 +1047,6 @@ In `core/src/api/app.ts`: add `cards?: Cards` to `createApp`'s deps and, right a
   })
 ```
 
-If `PublicPublisher.canonicalFeedUrl` is nullable in `core/src/logical/types.ts`, use `publisher.canonicalFeedUrl ? new URL(…).host : publisher.displayName`.
-
 - [ ] **Step 8: Run the whole core suite and typecheck.** PASS.
 - [ ] **Step 9: Commit** `feat(core): card routes for posts, people and publishers`.
 
@@ -1034,7 +1057,7 @@ If `PublicPublisher.canonicalFeedUrl` is nullable in `core/src/logical/types.ts`
 **Files:**
 - Create: `web/src/lib/MetaTags.svelte`, `web/src/lib/MetaTags.test.ts`, `web/src/lib/server/meta.ts`, `web/src/lib/server/meta.test.ts`, `web/src/lib/server/card.ts`, `web/src/routes/post/[id]/card.jpg/+server.ts`, `web/src/routes/u/[handle]/card.jpg/+server.ts`, `web/src/routes/p/[publisherId]/card.jpg/+server.ts`, `web/src/routes/card.server.test.ts`, `web/src/routes/+error.svelte`, `web/src/routes/post/[id]/post.load.test.ts`
 - Modify: `web/src/lib/types.ts`, `web/src/lib/logical-api.ts:54-67`, `web/src/app.d.ts`, `web/src/lib/assets/favicon.svg`, `web/src/routes/+layout.svelte`, `+page.svelte:132`, `about/+page.svelte:10-13`, and `+page.server.ts` / `+page.svelte` in `post/[id]`, `u/[handle]`, `p/[publisherId]`
-- Test (update): `web/src/lib/logical-api.test.ts:199`, `u-page.test.ts`, `publisher.load.test.ts`, `delete.actions.test.ts`
+- Test (update): `web/src/lib/logical-api.test.ts:199`, `u-page.test.ts`, `publisher.load.test.ts`, `delete.actions.test.ts`, `web/src/routes/page.render.test.ts:26-36` and `profile.render.test.ts` (add `site: { name: 'RSC', description: '', imageUrl: null }` to their data)
 
 **Interfaces — Consumes:** `Site` and `data.site` (Task 2); `cardText`, `nameCard` (Task 1); core card routes (Task 5).
 
@@ -1142,6 +1165,17 @@ test('a missing post is a 404, a backend failure is a 503', async () => {
 	await expect(load(event(vi.fn(async () => new Response('{"model":"other"}', { status: 200 }))))).rejects.toMatchObject({ status: 503 })
 })
 
+test("a reply's page describes the reply, not the post that started the thread", async () => {
+	const item = (id: string, content: string, parent: string | null) => ({ kind: 'item', item: {
+		kind: 'logical_item', id, origin: 'local', parentResolutionState: parent ? 'resolved' : 'none', parentLogicalItemId: parent, threadRootId: parent,
+		selectedAuthor: { kind: 'local', id: 'u1', handle: 'ann', displayName: 'Ann' }, title: null, content, contentMarkdown: null, permalink: `/post/${id}`,
+		sourceLink: null, replyContext: null, enclosures: [], publishedAt: '2026-12-29T00:00:00.000Z', updatedAt: null, updatedAtProvenance: null,
+		directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false } } })
+	const body = { model: 'logical-v2', requestedLogicalItemId: 'p1', rootId: 'root', nodes: [item('root', 'The question', null), item('p1', 'The answer', 'root')], truncated: { depth: false, nodes: false, cycle: false } }
+	const out = (await load(event(vi.fn(async () => new Response(JSON.stringify(body)))))) as { meta: { title: string } }
+	expect(out.meta.title).toBe('The answer — RSC')
+})
+
 test('removing the post you are viewing goes home; removing another one stays', async () => {
 	const run = (id: string) => actions.deletePost({
 		request: new Request('http://x/', { method: 'POST', body: new URLSearchParams({ id }) }),
@@ -1237,7 +1271,7 @@ export function nameMeta(p: { title: string; name: string; line: string; path: s
 		ogTitle: p.name,
 		description: `Posts by ${p.name} on ${siteName}`,
 		type: 'profile',
-		...(card.drawable ? { image: `${p.path}/card.jpg?v=${version(card.line, card.body, siteName, null)}`, alt: p.name } : {})
+		...(card.drawable ? { image: `${p.path}/card.jpg?v=${version(p.line, card.body, siteName, null)}`, alt: p.name } : {})
 	}
 }
 ```
@@ -1250,7 +1284,8 @@ export function nameMeta(p: { title: string; name: string; line: string; path: s
 
 	// The ONLY writer of preview tags, rendered once by the root layout: Svelte keeps
 	// every copy of a <meta> that layouts and pages write, and each must appear once.
-	let { meta, site, url }: { meta?: PageMeta; site: Site; url: URL } = $props()
+	// `url` is typed by what is read: SvelteKit's page.url is a read-only URL.
+	let { meta, site, url }: { meta?: PageMeta; site: Site; url: Pick<URL, 'origin' | 'pathname'> & { searchParams: { has(name: string): boolean } } } = $props()
 
 	const self = $derived(url.origin + url.pathname)
 	const description = $derived(meta?.description ?? site.description)
@@ -1305,7 +1340,7 @@ At the end of `deletePost`, before `return { removed: true }` and outside the `t
 
 `logical-api.ts`, `getLogicalRiverOrEmpty`: add `lens: TimelineLens | null` to the return type, `lens: page.lens` on success and `lens: null` on a contract violation; add `lens: null` to the expectation at `logical-api.test.ts:199`.
 
-`u/[handle]/+page.server.ts`: take `parent`; destructure `lens` from the river; return also `meta: nameMeta({ title: `@${params.handle}`, name: lens?.kind === 'local_author' ? lens.account.displayName : `@${params.handle}`, line: `@${params.handle}`, path: `/u/${encodeURIComponent(params.handle)}` }, (await parent()).site.name)`. Its `+page.svelte` title: `{data.meta?.title ?? `@${data.handle}`}`.
+`u/[handle]/+page.server.ts`: take `parent`; destructure `lens` from the river; return also `meta: nameMeta({ title: `@${params.handle}`, name: lens?.kind === 'local_author' ? lens.account.displayName : `@${params.handle}`, line: `@${params.handle}`, path: `/u/${encodeURIComponent(params.handle)}` }, (await parent()).site.name)`. Its `+page.svelte` title: `{data.meta?.title ?? `@${data.handle} — ${data.site.name}`}` (an outage has no `meta`).
 
 `p/[publisherId]/+page.server.ts`: replace the `try/catch` so that only core's 404 is a 404:
 
@@ -1319,12 +1354,12 @@ At the end of `deletePost`, before `return { removed: true }` and outside the `t
 	if (page.lens.kind !== 'publisher') error(404, 'no such page')
 	const { publisher } = page.lens
 	const { site } = await parent()
-	const line = publisher.canonicalFeedUrl ? new URL(publisher.canonicalFeedUrl).host : publisher.displayName
+	const line = new URL(publisher.canonicalFeedUrl).host
 	return { publisher, timeline: enrichEntries(page.entries), nextCursor: page.nextCursor, isFirstPage: !before,
 		meta: nameMeta({ title: publisher.displayName, name: publisher.displayName, line, path: `/p/${encodeURIComponent(params.publisherId)}` }, site.name) }
 ```
 
-(import `LogicalContractError` from `#lib/logical-types.ts`.) Its title: `{data.meta?.title ?? data.publisher.displayName}`. In `u-page.test.ts` and `publisher.load.test.ts` add `parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } })` to the events, and add a publisher test: a 500 from core gives status 503. In `delete.actions.test.ts` change the default `id = 'p1'` of `sessionedEvent` to `'viewed'`, so those tests keep checking the request rather than the redirect.
+(import `LogicalContractError` from `#lib/logical-types.ts`.) Its title: `{data.meta?.title ?? data.publisher.displayName}`. In `u-page.test.ts` and `publisher.load.test.ts` add `parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } })` to the events, and add to them: a live handle's result has `meta` matching `{ title: '@alice — RSC', ogTitle: 'Alice' }`; the empty publisher's has `{ title: 'Pub One — RSC', description: 'Posts by Pub One on RSC' }`; a 500 from core gives the publisher page status 503. In `delete.actions.test.ts` change the default `id = 'p1'` of `sessionedEvent` to `'viewed'`, so those tests keep checking the request rather than the redirect.
 
 - [ ] **Step 6: Card pass-through.** `web/src/lib/server/card.ts`:
 
