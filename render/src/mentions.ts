@@ -14,8 +14,10 @@ export type Resolve = (handle: string) => string | null
 
 const parser = unified().use(remarkParse).use(remarkGfm)
 const CLOSED = new Set(['code', 'inlineCode', 'link', 'linkReference', 'image', 'imageReference', 'definition', 'html', 'footnoteReference'])
-// Not after `!`: `!@paul` would become an image.
-const NAME = /(?<![\p{L}\p{N}@./\\^!-])@([a-z0-9-]{1,64})(?![\p{L}\p{N}@-]|[._][\p{L}\p{N}])/giu
+// Not after `!`: `!@paul` would become an image. Not before `**` and a letter: behind a link
+// the emphasis would no longer close there, as in `**@paul**さん`.
+// ponytail: rarer punctuation can still change emphasis (`@paul**<b>x**`).
+const NAME = /(?<![\p{L}\p{M}\p{N}@./\\^!-])@([a-z0-9-]{1,64})(?![\p{L}\p{M}\p{N}@-]|[._][\p{L}\p{N}]|[*_~]+[\p{L}\p{N}])/giu
 const MAX_PEOPLE = 10
 
 interface Zone { start: number; end: number; node?: Nodes }
@@ -88,6 +90,8 @@ export function linkMentions(markdown: string, resolve: Resolve): string {
       if (mention) people.add(mention.address)
     }
     if (next < zones.length && zones[next].start <= match.index) continue
+    // `[docs]@paul`: the new link would take the place of the address `[docs]` refers to.
+    if (next > 0 && zones[next - 1].end === match.index && zones[next - 1].node?.type === 'linkReference') continue
     const handle = match[1].toLowerCase()
     let address = known.get(handle)
     if (address === undefined) known.set(handle, (address = resolve(handle)))

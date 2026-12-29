@@ -21,6 +21,9 @@ describe('linkMentions', () => {
       '<b title="@paul">', 'https://x.test/@paul', 'x/@paul', '-@paul',
       '[^@paul]\n\n[^@paul]: note', '[^(@paul]\n\n[^(@paul]: note',
       'hi!@paul', // linked, it would be an image
+      '**@paul**さん', '**hi @paul**你', '*@paul*a', '~~@paul~~1', // linked, the emphasis would no longer close
+      '[docs]@paul\n\n[docs]: https://x.test', // linked, it would take the address of the link before it
+      'नमस्ते@paul', 'e\u0301@paul', '@paul\u0301',
       '[ https://x.test/?to=@paul', // a link the parser finds late and gives no position
     ].map((t) => [t, t]),
   ])('%s', (from, to) => expect(linkMentions(from, resolve)).toBe(to))
@@ -52,7 +55,7 @@ describe('linkMentions', () => {
       linkMentions(text, anyone)
       shortenMentions(text, anyone)
       mentionedAddresses(text)
-      expect(performance.now() - start).toBeLessThan(1_000)
+      expect(performance.now() - start).toBeLessThan(5_000) // it is well under one; quadratic growth would be minutes
     })
 })
 

@@ -127,7 +127,7 @@ JSON) keeps what is stored; after 24 hours without a good answer it no longer co
 Requests use `fetchBounded` with a 10 second limit, 5 MB, and no redirect to another host.
 
 **Checked before storing.** Each person: handle by the handle rule; bio, place and link through
-`validateProfile`, the function their own site saved them with; name at most 100 characters
+`validateProfile`, the function their own site saved them with; name at most 200 characters
 without invisible ones; avatar 16 hex digits or none. Who fails is left out. At most 5,000.
 
 A dishonest peer can invent people, but only on its own address.
