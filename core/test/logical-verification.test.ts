@@ -270,7 +270,7 @@ function seedCheck(raw: Raw, opts: { itemId: string; sourceId: string; batchKey:
 }
 
 const fetched = (parsedItems: ReturnType<typeof evidenceFor>[], publisherRedirect: { fromUrl: string; toUrl: string } | null = null) =>
-  ({ kind: 'fetched' as const, parsedItems, publisherRedirect })
+  ({ kind: 'fetched' as const, parsedItems, publisherRedirect, redirects: [] })
 
 // ---- outcomes: match, no-match, operational failure -------------------------
 

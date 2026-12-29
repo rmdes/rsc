@@ -7,6 +7,7 @@ import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
+import { answeredAt } from './acquisition.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
@@ -166,7 +167,7 @@ interface VersionRow {
   // ordering (compareFirstArrival elsewhere), but last_seen_at moves forward on
   // every overwrite-in-place — the correct "when was this content last seen"
   // instant for a churn-overwritten version's presentation entry.
-  last_seen_at: string; wire_ordinal: number; run_id: string
+  last_seen_at: string; last_seen_run_id: string; wire_ordinal: number; run_id: string
   canonical_material: Buffer; raw_evidence_json: string; normalized_json: string
 }
 interface Material { title: string | null; content: string | null; link: string | null; published: string | null; updated: string | null; inReplyTo: string | null; enclosures: unknown[] }
@@ -248,7 +249,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   if (claim.kind !== 'observation') throw new ReconcileDataError('reconcileClaim: expected an observation claim')
   const v = tx.prepare(
     `SELECT v.id AS version_id, v.delivery_id, d.source_id, d.key_kind, d.key,
-            v.last_seen_at, v.wire_ordinal, v.run_id,
+            v.last_seen_at, v.last_seen_run_id, v.wire_ordinal, v.run_id,
             v.canonical_material, v.raw_evidence_json, v.normalized_json
      FROM observation_versions_v2 v
      JOIN deliveries_v2 d ON d.id = v.delivery_id
@@ -403,20 +404,11 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // and the upsert journalled below projects as a remove. Honoured from the post's own
   // site — a relay may not delete someone else's post — for ANY of its feeds, not just
   // the displayed delivery: that one is often the author's own feed, which 404s once the
-  // account is gone. Without a permalink key the address in the copy says whose post it is:
-  // such an item is reached only by its own source and by the author feed that source
-  // named and verification joined.
-  // The author's verified feed also removes what another site published under its own
-  // address; one copy can be the verified one of several items.
-  if (isRemovalNotice(material.content)) {
-    const copies = tx.prepare(
-      `SELECT DISTINCT c.logical_item_id FROM publisher_claims_v2 c JOIN logical_items_v2 i ON i.id = c.logical_item_id
-       WHERE c.observation_version_id = ? AND c.evidence_level = 'verified_origin' AND i.origin = 'remote' AND i.structural_tombstone = 0`,
-    ).pluck().all(v.version_id) as string[]
-    const ofSite = isOfItsSite(tx, targetId, source.canonical_url, () => normalized.permalink !== null && sameHost(source.canonical_url, normalized.permalink))
-    for (const id of new Set(ofSite ? [targetId, ...copies] : copies)) {
-      const hidden = tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`).run(now, id).changes > 0
-      if (hidden && id !== targetId) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
+  // account is gone.
+  const ownAnswer = answersItself(tx, source.canonical_url, v.last_seen_run_id)
+  if (ownAnswer && isRemovalNotice(material.content)) {
+    for (const id of removeItems(tx, { itemId: targetId, versionId: v.version_id, sourceUrl: source.canonical_url, permalink: normalized.permalink, now })) {
+      if (id !== targetId) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
     }
   }
 
@@ -433,7 +425,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
   // On every pass, not only when the text changed: the verified copy may have written it.
-  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, publicUrl, now })
+  if (ownAnswer) recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, publicUrl, now })
   return { kind: outcome, logicalItemId: targetId }
 }
 
@@ -449,6 +441,34 @@ export function isOfItsSite(tx: ReadTx, itemId: string, url: string, otherwise: 
   return item !== undefined && (item.permalink === null ? otherwise() : sameHost(url, item.permalink))
 }
 
+// Whether what a run read came from the site its source names. An address can send on to
+// another site: RSC does so for the old handle of somebody elsewhere. Such a document has no
+// say in the name of the first one. A run that is no longer there proves nothing.
+export function answersItself(tx: ReadTx, sourceUrl: string, runId: string): boolean {
+  const url = answeredAt(tx, runId)
+  return url !== undefined && sameHost(sourceUrl, url)
+}
+
+// A removal notice was read: hides the item, if the copy is of its site, and every item
+// this copy is the verified one of (the author may remove what a planet published under its
+// own address), with their mentions. Returns what is newly hidden. Without a permalink key
+// the address in the copy says whose post it is: such an item is reached only by its own
+// source and by the author feed that source named and verification joined.
+export function removeItems(tx: WriteTx, a: { itemId: string; versionId: string; sourceUrl: string; permalink: string | null; now: string }): string[] {
+  const { itemId, sourceUrl, permalink } = a
+  const ids = new Set(tx.prepare(
+    `SELECT DISTINCT c.logical_item_id FROM publisher_claims_v2 c JOIN logical_items_v2 i ON i.id = c.logical_item_id
+     WHERE c.observation_version_id = ? AND c.evidence_level = 'verified_origin' AND i.origin = 'remote' AND i.structural_tombstone = 0`,
+  ).pluck().all(a.versionId) as string[])
+  if (isOfItsSite(tx, itemId, sourceUrl, () => permalink !== null && sameHost(sourceUrl, permalink))) ids.add(itemId)
+  const hide = tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`)
+  const forget = tx.prepare(`UPDATE mentions SET gone = 1 WHERE logical_item_id = ? AND gone = 0`)
+  return [...ids].filter((id) => {
+    safely(tx, `taking away the mentions of ${id}`, undefined, () => forget.run(id))
+    return hide.run(a.now, id).changes > 0
+  })
+}
+
 // Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
 // author's site, whichever copy is shown: display may prefer another site's copy, say an
 // excerpt, which must neither add one nor take one away. Without a permalink key nobody
@@ -456,16 +476,15 @@ export function isOfItsSite(tx: ReadTx, itemId: string, url: string, otherwise: 
 export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; publicUrl: string | null; now: string }): void {
   const { itemId, sourceUrl, publicUrl, now } = a
   safely(tx, `recording mentions of ${itemId}`, undefined, () => {
-    if (!isOfItsSite(tx, itemId, sourceUrl)) return
-    const removed = isRemovalNotice(a.content)
-    const mayAdd = !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
+    // removeItems has dealt with a notice; the note in it mentions nobody.
+    if (isRemovalNotice(a.content) || !isOfItsSite(tx, itemId, sourceUrl)) return
+    const mayAdd = mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
       && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
     // Most posts end here, before their text is read.
     if (!mayAdd && !tx.prepare(`SELECT 1 FROM mentions WHERE logical_item_id = ? AND gone = 0 LIMIT 1`).get(itemId)) return
     // Never the markdown: a feed can be made of texts that take seconds each to render, and
     // nothing else runs meanwhile. RSC sends the HTML along.
-    const html = removed ? '' : sanitize(a.content ?? '')
-    recordMentions(tx, { itemId, html, authorId: null, mayAdd, publicUrl, now })
+    recordMentions(tx, { itemId, html: sanitize(a.content ?? ''), authorId: null, mayAdd, publicUrl, now })
   })
 }
 

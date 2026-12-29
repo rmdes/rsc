@@ -12,7 +12,7 @@ import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved } from './schema.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { RemovalActor } from './local.ts'
-import { BOUNDS } from './acquisition.ts'
+import { BOUNDS, answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
@@ -153,13 +153,6 @@ function overallStatus(tx: ReadTx, row: RunRow): 'terminal' | 'processing' {
   return n === 0 ? 'terminal' : 'processing'
 }
 
-function effectiveUrlFor(tx: ReadTx, row: RunRow): string | null {
-  const redirect = tx.prepare(`SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ? ORDER BY ordinal DESC LIMIT 1`).get(row.id) as { to_evidence: string } | undefined
-  if (redirect) return redirect.to_evidence
-  const src = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).get(row.source_id) as { canonical_url: string } | undefined
-  return src?.canonical_url ?? null
-}
-
 function reconciliationCounters(tx: ReadTx, runId: string): AdminReconciliationCounters {
   const rows = tx.prepare(`SELECT status, failure_category, COUNT(*) AS n FROM reconciliation_jobs_v2 WHERE run_id = ? GROUP BY status, failure_category`).all(runId) as { status: string; failure_category: string | null; n: number }[]
   const c: AdminReconciliationCounters = { reconciled: 0, conflicted: 0, pending: 0, processing: 0, retrying: 0, failed: 0, failedByCategory: { operationalExhausted: 0, invariantOrDataFailure: 0 } }
@@ -187,7 +180,7 @@ function runProjection(tx: ReadTx, row: RunRow): AdminRunProjection {
     statusLocation: `/admin/acquisition-runs/${row.id}`,
     fetch: {
       outcome: row.outcome,
-      effectiveUrl: effectiveUrlFor(tx, row),
+      effectiveUrl: answeredAt(tx, row.id) ?? null,
       httpStatus: row.outcome === 'not_modified' ? 304 : null,
       failureCategory: row.failure_category,
       diagnostic: row.diagnostic,
