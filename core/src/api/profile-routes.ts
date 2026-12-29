@@ -97,8 +97,8 @@ export function mountProfileRoutes(app: Hono, { service, authed, tools, publicUr
   const imports = fixedWindow(HOUR_MS, 10)
   const allImports = fixedWindow(HOUR_MS, 60)
 
-  // One person cannot take every place for pictures (the overall limit on memory is
-  // createPhotoFetcher's maxOpen). Before `limited`: what is refused here fetched nothing.
+  // One person holds one place for pictures at a time, or a little more while a picture is
+  // still being decoded (the overall limit on memory is createPhotoFetcher's maxOpen). Before `limited`: what is refused here fetched nothing.
   const busy = new Set<string>()
   const oneAtATime: MiddlewareHandler = async (c, next) => {
     const { id } = c.get('coreUser')

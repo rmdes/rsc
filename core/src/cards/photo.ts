@@ -38,7 +38,9 @@ export function createPhotoFetcher(
       sourceId: 'card-photo', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
     }
     try {
-      const result = await fetchBounded(url, ctx)
+      // Nothing stops a DNS lookup, but it holds no picture: past the deadline it must not
+      // keep a place, or a few slow names would shut everyone else out.
+      const result = await raceDeadline(fetchBounded(url, ctx), deadlineMs)
       if (result.kind === 'failure' && result.diagnostic === 'blocked not https') return { why: 'the address of a picture must start with https://' }
       if (result.kind !== 'response') return { why: NO_ANSWER }
       if (!result.res.ok) return { why: `that address answered with error ${result.res.status}` }
@@ -58,7 +60,7 @@ export function createPhotoFetcher(
     // The place comes back when the work ends, not at the deadline: nothing stops a
     // picture that waits for its turn to be decoded, and it stays in memory until then.
     const work = load(url).finally(() => { open-- })
-    // The signal stops the request; the race also covers a DNS lookup, which has no signal.
+    // The answer does not wait for that turn.
     return raceDeadline(work, deadlineMs).catch(() => ({ why: NO_ANSWER }))
   }
 }

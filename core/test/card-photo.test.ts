@@ -150,13 +150,14 @@ test.each<[string, () => Response | Promise<Response>, object]>([
 // --- places: every picture in memory holds one until its work is over ---
 
 const BUSY = { why: 'RSC is busy with other pictures. Try again in a moment.' }
-const settled = () => new Promise((r) => setTimeout(r, 20))
+const settled = () => new Promise((r) => setTimeout(r, 300))
 
 test.each(['ends', 'fails'])('a place stays taken after the deadline, until the decoding %s', async (how) => {
   let end = (): void => {}
   decoder.hold = new Promise((ok, no) => { end = how === 'ends' ? ok : () => no(new Error('boom')) })
   try {
-    const { get, fetchFn } = fetcher(() => new Response(png), { deadlineMs: 50 })
+    // Real decoding has to fit in the deadline too, also on a busy machine.
+    const { get, fetchFn } = fetcher(() => new Response(png), { deadlineMs: 1000 })
     expect(await Promise.all([1, 2, 3].map(() => get('https://a.test/p')))).toEqual([1, 2, 3].map(() => ({ why: NO_ANSWER })))
     expect(await get('https://a.test/p')).toEqual(BUSY)
     expect(fetchFn).toHaveBeenCalledTimes(3) // refused without a request
@@ -178,4 +179,14 @@ test('cards: four at once, one more goes without its photo', async () => {
   const { load, fetchFn } = loader({ 'https://a.test/p': () => new Response(jpeg) })
   expect((await Promise.all([1, 2, 3, 4, 5].map(() => load('https://a.test/p')))).map((b) => b !== null)).toEqual([true, true, true, true, false])
   expect(fetchFn).toHaveBeenCalledTimes(4)
+})
+
+test('a DNS lookup that never ends gives its place back at the deadline', async () => {
+  const { get } = fetcher(() => new Response(png), {
+    deadlineMs: 1000,
+    lookupFn: (host: string) => (host === 'slow.test' ? new Promise(() => {}) : lookupFn(host)),
+  })
+  expect(await Promise.all([1, 2, 3].map(() => get('https://slow.test/p')))).toEqual([1, 2, 3].map(() => ({ why: NO_ANSWER })))
+  await settled()
+  expect(await get('https://a.test/p')).toEqual({ ok: png })
 })
