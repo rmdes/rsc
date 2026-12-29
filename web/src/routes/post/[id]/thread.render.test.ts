@@ -3,6 +3,7 @@ import { render } from 'svelte/server'
 import type { ThreadReply, TimelineEntry } from '#lib/types.ts'
 import { underResponses } from '#lib/wedge.ts'
 import { readEndpoint, readResponse } from '../../../../../core/src/webmentions/read.ts'
+import { postPage } from '../../../../../core/test/post-page.ts'
 import { mf2 } from 'microformats-parser'
 
 // SvelteKit virtual modules the page's import graph pulls in (ThemeToggle →
@@ -296,4 +297,18 @@ test('the receiver reads a reply\'s page as that reply, whatever hangs around it
 	})
 	// What others said is theirs: Alice says nothing to Jane here.
 	expect(readResponse(html, at('/post/mine'), 'https://jane.example/1')).toMatchObject({ kind: 'mention', authorName: 'rsc.test', content: '' })
+})
+
+// core/test/post-page.ts stands in for this page in core's test between two sites.
+test('core\'s copy of this page reads the same to another site', () => {
+	const entries = [...thread, card({ id: 'answer', inReplyToPostId: 'mine', contentHtml: '<p>answer text</p>' })]
+	const replies = [response({ answers: ['answer'] }), response({ id: 'w2', postId: 'root', authorUrl: null })]
+	const read = (html: string, postId: string) => JSON.parse(JSON.stringify(mf2(html, { baseUrl: at(`/post/${postId}`) }).items).replaceAll(/<!--.*?-->/g, ''), (_k, v) => (typeof v === 'string' ? v.trim() : v)) as Item[]
+	const webmentionEndpoint = 'https://rsc.test/webmention'
+	for (const postId of ['root', 'side', 'mine', 'below', 'gone', 'answer']) {
+		const real = show(postId, { replies, webmentionEndpoint }, entries).html
+		const copy = postPage({ postId, rootId: 'root', thread: entries, replies, webmentionEndpoint })
+		expect(read(copy, postId), postId).toEqual(read(real, postId))
+		expect(readEndpoint(copy, at(`/post/${postId}`))).toBe(readEndpoint(real, at(`/post/${postId}`)))
+	}
 })

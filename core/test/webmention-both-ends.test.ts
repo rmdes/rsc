@@ -1,0 +1,139 @@
+// Two sites that do not follow each other talk by webmention: two apps, each with its own
+// database, and between them only what one can fetch from the other.
+import { test, expect } from 'vitest'
+import { createPageFetcher } from '../src/domain/fetch-page.ts'
+import { readPageEndpoint, readPageResponse } from '../src/domain/read-page.ts'
+import { createAcquisition } from '../src/logical/acquisition.ts'
+import { drainReconciliation } from '../src/logical/reconcile.ts'
+import { createSender } from '../src/webmentions/send.ts'
+import { createWebmentionWorker } from '../src/webmentions/worker.ts'
+import type { ListedResponse } from '../src/webmentions/store.ts'
+import { asLogicalThread, logicalToEntry, placeholderToEntry, threadResponses } from '../../web/src/lib/logical-types.ts'
+import { makeTestApp } from './approval-helper.ts'
+import { postPage } from './post-page.ts'
+
+const lookupFn = async () => [{ address: '93.184.216.34' }]
+type Site = Awaited<ReturnType<typeof site>>
+
+async function site(publicUrl: string, internet: typeof fetch, clock: () => Date, person: string) {
+  const t = await makeTestApp({ publicUrl })
+  const cookie = await t.register(`${person}@x.test`)
+  const { user } = await t.me(cookie)
+  t.repo.people.stampApproved(user.id, clock().toISOString())
+  const worker = createWebmentionWorker({
+    store: t.webmentions, publicUrl, now: clock, readPageResponse,
+    fetchPage: createPageFetcher({ fetchFn: internet, lookupFn, isTombstoned: () => false }),
+    notify: createSender({ fetchFn: internet, lookupFn, readPageEndpoint }),
+  })
+
+  const thread = async (id: string) => {
+    const res = await t.app.request(`/post/${id}/thread`)
+    const env = asLogicalThread(await res.json()) as ReturnType<typeof asLogicalThread> & { responses: unknown; webmentionEndpoint: string | null }
+    const entries = env.nodes.map((n) => (n.kind === 'item' ? logicalToEntry(n.item) : placeholderToEntry(n)))
+    return { status: res.status, rootId: env.rootId ?? id, entries, replies: threadResponses(env.responses).replies, webmentionEndpoint: env.webmentionEndpoint }
+  }
+  // As nginx and web answer a stranger.
+  const answer = async (url: URL, init?: RequestInit): Promise<Response> => {
+    if (url.pathname === '/webmention') return t.app.request('/webmention', init)
+    const postId = url.pathname.replace('/post/', '')
+    const { status, entries, ...page } = await thread(postId)
+    return new Response(postPage({ ...page, postId, thread: entries }), { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
+  }
+  const ok = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const res = await t.send(method, path, cookie, body)
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
+    return await res.json() as T
+  }
+  const list = async (state: string) => (await ok<{ items: ListedResponse[] }>('GET', `/me/webmentions?state=${state}`)).items
+  return {
+    ...t, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
+    write: async (content: string, to: { inReplyTo?: string; answers?: string } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
+    edit: (id: string, content: string) => ok('PATCH', `/posts/${id}`, { content }),
+    remove: (id: string) => ok('DELETE', `/posts/${id}`),
+    approve: async () => { for (const r of await list('waiting')) await ok('POST', `/me/webmentions/${r.id}`, { action: 'approve', changedAt: r.changedAt }) },
+  }
+}
+
+// The item is on a third site's feed. That is how a member of one site can come across a post of
+// the other and reply to it, though neither site follows the other.
+async function readElsewhere(s: Site, link: string): Promise<string> {
+  const now = new Date().toISOString()
+  s.repo.raw.prepare(
+    `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
+     VALUES ('planet', 'https://planet.example/feed', 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`,
+  ).run(now)
+  const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Planet</title><item><guid>${link}</guid><link>${link}</link><description>d</description></item></channel></rss>`
+  const engine = createAcquisition({ db: s.db, fetchFn: (async () => new Response(feed)) as unknown as typeof fetch, lookupFn, now: () => now })
+  await engine.acquireSource('planet', { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: s.store, now: () => now })
+  return s.repo.raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(link) as string
+}
+
+test('reply, approve, answer, edit and delete between two sites that do not follow each other', async () => {
+  let ahead = 0
+  const clock = () => new Date(Date.now() + ahead)
+  const asked: string[] = []
+  const internet = (async (address: string, init?: RequestInit) => {
+    const url = new URL(address)
+    asked.push(`${init?.method ?? 'GET'} ${url.href}`)
+    return (url.host === 'a.test' ? a : b).answer(url, init)
+  }) as unknown as typeof fetch
+  const a = await site('https://a.test', internet, clock, 'ann')
+  const b = await site('https://b.test', internet, clock, 'bob')
+  // The half minute a post waits, then everything either site has to do about it.
+  const settle = async () => {
+    ahead += 31_000
+    while (await a.worker.runDue() + await b.worker.runDue()) { /* one's notice is the other's job */ }
+  }
+  const everywhere = async (s: Site) => JSON.stringify([
+    await (await s.app.request('/timeline')).json(), await (await s.app.request('/users/rss.xml')).text(),
+  ])
+
+  const post = await b.write('What do you grow?')
+  const postAtB = `https://b.test/post/${post}`
+  const reply = await a.write('Beans, **mostly**', { inReplyTo: await readElsewhere(a, postAtB) })
+  const replyAtA = `https://a.test/post/${reply}`
+  await settle()
+
+  // It waits, and only Bob can see it.
+  expect(await b.list('waiting')).toMatchObject([{ postId: post, kind: 'reply', page: replyAtA, site: 'a.test', authorUrl: a.author, content: expect.stringContaining('<strong>mostly</strong>') }])
+  expect((await b.thread(post)).replies).toEqual([])
+
+  await b.approve()
+  const [shown] = (await b.thread(post)).replies
+  expect(shown).toMatchObject({ postId: post, page: replyAtA, content: expect.stringContaining('Beans') })
+  expect(await everywhere(b)).not.toContain('Beans')
+
+  // Bob answers. Ann's site is told and has it waiting under her reply.
+  const answer = await b.write('Which kind?', { inReplyTo: post, answers: shown.id })
+  const answerAtB = `https://b.test/post/${answer}`
+  await settle()
+  expect(await a.list('waiting')).toMatchObject([{ postId: reply, kind: 'reply', page: answerAtB, authorUrl: b.author, content: expect.stringContaining('Which kind?') }])
+  await a.approve()
+  expect((await a.thread(reply)).replies).toMatchObject([{ postId: reply, page: answerAtB }])
+
+  // Ann's page now also holds Bob's answer; only her own words are her reply. She is allowed, so
+  // the new text shows without asking again.
+  await a.edit(reply, 'Peas, after all')
+  await settle()
+  const edited = (await b.thread(post)).replies
+  expect(edited).toMatchObject([{ id: shown.id, answers: [answer], content: expect.stringContaining('Peas') }])
+  expect(edited[0].content).not.toMatch(/Beans|Which kind/)
+
+  // Deleted with an answer under it: Ann's page still stands, as 410.
+  await a.remove(reply)
+  await settle()
+  expect((await b.thread(post)).replies).toEqual([])
+  expect((await b.thread(post)).entries.map((e) => e.id)).toEqual([post, answer]) // Bob's answer stays, under his post
+
+  // What was said to Ann went with her reply, so nobody there needs to hear that the answer goes too.
+  expect([await a.list('waiting'), await a.list('shown'), await a.list('hidden')]).toEqual([[], [], []])
+  await b.remove(answer)
+  await settle()
+  expect(a.webmentions.failures(10)).toEqual([])
+  expect(b.webmentions.failures(10)).toEqual([{ postId: answer, target: replyAtA, error: 'the page answered with error 410' }])
+  // Nobody asked for anything but these pages and the one address.
+  expect(new Set(asked)).toEqual(new Set([
+    `GET ${postAtB}`, `GET ${answerAtB}`, `GET ${replyAtA}`, 'POST https://a.test/webmention', 'POST https://b.test/webmention',
+  ]))
+})

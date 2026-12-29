@@ -13,20 +13,20 @@ import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
+export async function makeTestApp({ publicUrl = PUB, ...over }: { publicUrl?: string; cards?: Cards; profiles?: ProfileTools; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
   const store = createLogicalStore(db)
-  const service = createService(repo, bus, PUB, store)
+  const service = createService(repo, bus, publicUrl, store)
   const { sent, mailer } = fakeMailer()
   const adminEmails = new Set(['boss@x.test'])
   const auth = makeAuth(repo, mailer, false, adminEmails)
-  const webmentions: WebmentionRouteDeps = { store: new WebmentionStore(repo.raw), publicUrl: PUB, wake: () => {}, ...over.webmentions }
+  const webmentions: WebmentionRouteDeps = { store: new WebmentionStore(repo.raw), publicUrl, wake: () => {}, ...over.webmentions }
   const app = createApp({
     service, bus, token: 'secret', auth, users: repo, adminEmails,
-    feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
-    sources: { service: createSourceService(repo, PUB), repo: repo.sources },
+    feeds: { publicUrl, hubUrl: null, rssCloud: false },
+    sources: { service: createSourceService(repo, publicUrl), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
     ...over,
     webmentions,
