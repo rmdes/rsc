@@ -841,7 +841,6 @@ export const MIGRATIONS: string[][] = [
       kind TEXT NOT NULL CHECK (kind IN ('read', 'expand', 'send')),
       post_id TEXT NOT NULL,
       url TEXT NOT NULL,
-      target TEXT,
       state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'done', 'failed')),
       attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt_at TEXT NOT NULL,

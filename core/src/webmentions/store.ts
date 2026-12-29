@@ -7,7 +7,7 @@ import { authorKey, countingHost, decide, siteOf, type Kind, type Mode, type Rul
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; source: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
 // claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
-export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; target: string | null; attempts: number; claim: string }
+export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string }
 export type Owner = string | null // a member's id, or null for the admin
 
 const HOUR = 3_600_000
@@ -61,8 +61,8 @@ export class WebmentionStore {
   }
 
   // The same pair again replaces its job. When too many wait, the oldest retry goes.
-  queueRead(input: { postId: string; source: string; target: string; now: string }): 'queued' | 'full' {
-    const { postId, source, target, now } = input
+  queueRead(input: { postId: string; source: string; now: string }): 'queued' | 'full' {
+    const { postId, source, now } = input
     return this.raw.transaction(() => {
       const had = this.raw.prepare(
         `SELECT attempts, next_attempt_at AS next FROM webmention_jobs WHERE kind = 'read' AND post_id = ? AND url = ?`,
@@ -80,14 +80,14 @@ export class WebmentionStore {
           this.raw.prepare(`DELETE FROM webmention_jobs WHERE id = ?`).run(retry.id)
         }
       }
-      // A first try not yet due later than now may be running: its claim must change
-      // even within the same millisecond.
-      const at = had && had.attempts === 0 && had.next >= now ? new Date(Date.parse(had.next) + 1).toISOString() : now
+      // The job may be running, so a re-queue always changes next_attempt_at, its claim,
+      // even within the same millisecond. A retry waiting for later is simply due now.
+      const at = had && had.next >= now && (had.attempts === 0 || had.next === now) ? new Date(Date.parse(had.next) + 1).toISOString() : now
       this.raw.prepare(
-        `INSERT INTO webmention_jobs (kind, post_id, url, target, next_attempt_at) VALUES ('read', ?, ?, ?, ?)
-         ON CONFLICT (kind, post_id, url) DO UPDATE SET target = excluded.target, state = 'pending', attempts = 0,
+        `INSERT INTO webmention_jobs (kind, post_id, url, next_attempt_at) VALUES ('read', ?, ?, ?)
+         ON CONFLICT (kind, post_id, url) DO UPDATE SET state = 'pending', attempts = 0,
            next_attempt_at = excluded.next_attempt_at, error = NULL`,
-      ).run(postId, source, target, at)
+      ).run(postId, source, at)
       return 'queued'
     }).immediate()
   }
@@ -95,7 +95,7 @@ export class WebmentionStore {
   // except: the jobs being worked on now.
   dueJobs(now: string, limit: number, except: ReadonlySet<number>): Job[] {
     return this.raw.prepare(
-      `SELECT id, kind, post_id AS postId, url, target, attempts, next_attempt_at AS claim FROM webmention_jobs
+      `SELECT id, kind, post_id AS postId, url, attempts, next_attempt_at AS claim FROM webmention_jobs
        WHERE state = 'pending' AND next_attempt_at <= ? AND id NOT IN (SELECT value FROM json_each(?))
        ORDER BY next_attempt_at, id LIMIT ?`,
     ).all(now, JSON.stringify([...except]), limit) as Job[]
@@ -130,6 +130,8 @@ export class WebmentionStore {
     const { postId, source, read, now } = input
     this.raw.transaction(() => {
       const post = this.acceptingPost(postId)
+      // Changed text is lost while the owner is not visible. Acceptable: the post and its
+      // responses are not shown then, and the sender's next webmention reads the page again.
       if (!post) return
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
       const had = this.raw.prepare(
@@ -152,7 +154,7 @@ export class WebmentionStore {
       this.raw.prepare(
         `UPDATE webmentions SET kind = ?, author_name = ?, author_url = ?, content = ?, published_at = ?, changed_at = ?, state = ?, decided_by_admin = ?
          WHERE id = ?`,
-      ).run(read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, state, state === 'hidden' ? had.byAdmin : 0, had.id)
+      ).run(read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, state, had.state === 'hidden' ? had.byAdmin : 0, had.id)
     }).immediate()
   }
 
@@ -165,9 +167,11 @@ export class WebmentionStore {
     const counts = new Map<string, number>()
     for (const w of waiting) counts.set(countingHost(w.site), (counts.get(countingHost(w.site)) ?? 0) + 1)
     if ((counts.get(countingHost(site)) ?? 0) >= MAX_WAITING_PER_SITE) return false
-    if (waiting.length >= MAX_WAITING) {
+    // More than one may have to go: rows that went back to waiting are not counted in.
+    while (waiting.length >= MAX_WAITING) {
       const most = Math.max(...counts.values())
-      const oldest = waiting.find((w) => counts.get(countingHost(w.site)) === most)!
+      const [oldest] = waiting.splice(waiting.findIndex((w) => counts.get(countingHost(w.site)) === most), 1)
+      counts.set(countingHost(oldest.site), most - 1)
       this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(oldest.id)
     }
     return true
@@ -183,7 +187,13 @@ export class WebmentionStore {
       // A new changed_at: an action on the text that was there is stale now.
       this.raw.prepare(`UPDATE webmentions SET content = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND content <> ''`)
         .run(postId, source)
-      const led = this.raw.prepare(`SELECT page FROM webmentions WHERE post_id = ? AND source = ? AND page <> source ORDER BY changed_at DESC`)
+      // An emptied hidden row has nothing left to lose; returning it would let two rows
+      // that lead to each other go round for ever.
+      // ponytail: only the newest page, if one source led to several; return them all if
+      // an old one left behind ever matters.
+      const led = this.raw.prepare(
+        `SELECT page FROM webmentions WHERE post_id = ? AND source = ? AND page <> source
+           AND NOT (state = 'hidden' AND content = '') ORDER BY changed_at DESC`)
         .pluck().get(postId, source) as string | undefined
       return led ?? null
     }).immediate()

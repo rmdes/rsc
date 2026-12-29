@@ -139,6 +139,15 @@ test('an update from a sender who is now blocked is hidden', async () => {
   expect(s.rows()[0]).toMatchObject({ state: 'hidden', changedAt: later(MIN) })
 })
 
+test('an admin\'s showing does not make a member\'s block the admin\'s', async () => {
+  const s = await setup()
+  s.apply()
+  s.raw.prepare(`UPDATE webmentions SET state = 'shown', decided_by_admin = 1`).run()
+  s.rule(s.ann.id, 'block', 'person', '', authorKey('https://b.example/mal'))
+  s.apply({ authorUrl: 'https://b.example/mal' }, later(MIN))
+  expect(s.rows()[0]).toMatchObject({ state: 'hidden', byAdmin: 0 })
+})
+
 test('while off, nothing new is stored and changed text waits', async () => {
   const s = await setup()
   s.rule(s.ann.id, 'allow', 'site', 'a.example')
@@ -199,19 +208,42 @@ test('an address that was a page and now redirects: its old response goes, the n
   expect(s.rows()).toMatchObject([{ page: `${PAGE}/new` }])
 })
 
-test('a queued pair is one job with the newest target, and survives news that arrives while it runs', async () => {
+test('two emptied rows whose addresses lead to each other end the chain', async () => {
   const s = await setup()
-  const queue = (now: string, target = 't1') => s.wm.queueRead({ postId: s.post, source: PAGE, target, now })
+  const P = `${PAGE}/p`, Q = `${PAGE}/q`
+  s.apply({ page: Q }, T, P)
+  s.apply({ page: P }, T, Q)
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
+  expect(s.wm.removed({ postId: s.post, source: P })).toBe(Q)
+  expect(s.wm.removed({ postId: s.post, source: Q })).toBeNull()
+  expect(s.wm.removed({ postId: s.post, source: P })).toBeNull()
+})
+
+test('news that arrives in the millisecond a retry was claimed is kept', async () => {
+  const s = await setup()
+  const queue = (now: string) => s.wm.queueRead({ postId: s.post, source: PAGE, now })
+  queue(T)
+  s.wm.retryJob(s.wm.dueJobs(T, 1, new Set())[0], 'x', T)
+  const due = later(15 * MIN)
+  const [job] = s.wm.dueJobs(due, 1, new Set())
+  queue(due)
+  s.wm.finishJob(job)
+  expect(s.wm.dueJobs(later(HOUR), 1, new Set())).toMatchObject([{ id: job.id, attempts: 0 }])
+})
+
+test('a queued pair is one job, and survives news that arrives while it runs', async () => {
+  const s = await setup()
+  const queue = (now: string) => s.wm.queueRead({ postId: s.post, source: PAGE, now })
   expect(queue(T)).toBe('queued')
   const [job] = s.wm.dueJobs(T, 10, new Set())
-  expect(job).toEqual({ id: job.id, kind: 'read', postId: s.post, url: PAGE, target: 't1', attempts: 0, claim: T })
-  queue(T, 't2') // in the same millisecond
+  expect(job).toEqual({ id: job.id, kind: 'read', postId: s.post, url: PAGE, attempts: 0, claim: T })
+  queue(T) // in the same millisecond
   s.wm.finishJob(job)
   expect(s.wm.retryJob(job, 'x', T)).toBe(true)
   s.wm.postpone(job, later(DAY))
   const [again] = s.wm.dueJobs(later(1), 10, new Set())
-  expect(again).toMatchObject({ id: job.id, target: 't2', attempts: 0 })
-  queue(later(1), 't3')
+  expect(again).toMatchObject({ id: job.id, attempts: 0 })
+  queue(later(1))
   s.wm.finishJob(again)
   s.wm.finishJob(s.wm.dueJobs(later(2), 10, new Set())[0])
   expect(s.wm.dueJobs(later(DAY), 10, new Set())).toEqual([])
@@ -219,7 +251,7 @@ test('a queued pair is one job with the newest target, and survives news that ar
 
 test('due jobs: the oldest first, up to the limit, without the running and the later ones', async () => {
   const s = await setup()
-  for (const [n, at] of [[1, 2], [2, 1], [3, 3], [4, HOUR]]) s.wm.queueRead({ postId: s.post, source: `${PAGE}/${n}`, target: 't', now: later(at) })
+  for (const [n, at] of [[1, 2], [2, 1], [3, 3], [4, HOUR]]) s.wm.queueRead({ postId: s.post, source: `${PAGE}/${n}`, now: later(at) })
   const due = s.wm.dueJobs(later(3), 2, new Set())
   expect(due.map((j) => j.url)).toEqual([`${PAGE}/2`, `${PAGE}/1`])
   expect(s.wm.dueJobs(later(3), 10, new Set(due.map((j) => j.id))).map((j) => j.url)).toEqual([`${PAGE}/3`])
@@ -253,7 +285,7 @@ test.each([['read', []], ['expand', []], ['send', [{ state: 'done' }]]] as const
 
 test('50 pages of one site wait to be read, unless a retry can make room', async () => {
   const s = await setup()
-  const queue = (source: string) => s.wm.queueRead({ postId: s.post, source, target: 't', now: T })
+  const queue = (source: string) => s.wm.queueRead({ postId: s.post, source, now: T })
   for (let i = 0; i < 50; i++) expect(queue(`https://s${i}.a.example/p`)).toBe('queued')
   expect(queue('https://a.example./p')).toBe('full')
   expect(queue('https://s0.a.example/p')).toBe('queued') // already there
@@ -270,7 +302,7 @@ test('1,000 pages wait to be read, unless a retry can make room', async () => {
   for (let i = 0; i < 1000; i++) put.run(s.post, `https://h${i}.example/p`, T)
   put.run(s.post + 'x', 'https://other.example/p', T)
   s.raw.prepare(`UPDATE webmention_jobs SET kind = 'send' WHERE url = 'https://other.example/p'`).run() // sending does not count
-  const queue = () => s.wm.queueRead({ postId: s.post, source: 'https://new.example/p', target: 't', now: T })
+  const queue = () => s.wm.queueRead({ postId: s.post, source: 'https://new.example/p', now: T })
   expect(queue()).toBe('full')
   s.raw.prepare(`UPDATE webmention_jobs SET attempts = 2 WHERE url IN ('https://h5.example/p', 'https://h9.example/p')`).run()
   expect(queue()).toBe('queued')
@@ -303,6 +335,23 @@ test('200 responses wait for a member; the oldest of the site with the most make
   expect(pages).toHaveLength(200)
   expect(pages).not.toContain('https://h0.big.example/0')
   expect(pages).toEqual(expect.arrayContaining(['https://old.example/0', 'https://h1.big.example/1', 'https://new.example/1']))
+})
+
+test('a list that grew past 200 is brought back to it, from whoever has the most each time', async () => {
+  const s = await setup()
+  for (let i = 0; i < 5; i++) s.from(`h${i}.big.example`, i, { now: later(i) })
+  s.raw.prepare(`UPDATE webmentions SET state = 'shown'`).run()
+  for (let i = 0; i < 100; i++) for (const n of [1, 2]) s.from(`site${i}.example`, n, { now: later(HOUR) })
+  s.raw.prepare(`UPDATE webmentions SET state = 'waiting'`).run() // the five came back
+  s.from('new.example', 1, { now: later(2 * HOUR) })
+  const pages = s.rows().map((r) => r.page)
+  expect(pages).toHaveLength(200)
+  // Six go: three of the five bring that site level, then the oldest of all, one a site.
+  expect(pages.filter((p) => p.includes('.big.example'))).toEqual(['https://h4.big.example/4'])
+  expect(pages).not.toContain('https://site0.example/1')
+  expect(pages).not.toContain('https://site1.example/1')
+  expect(pages).toContain('https://site2.example/1')
+  expect(pages).toContain('https://new.example/1')
 })
 
 test('the sweep removes responses that waited more than 30 days and nothing else', async () => {
