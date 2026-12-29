@@ -13,8 +13,21 @@ import { makeTestApp, PUB } from './approval-helper.ts'
 const T = '2026-12-29T00:00:00.000Z'
 const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString()
 const P = (n: number | string) => `https://a.example/${n}`
+const OWN = 'https://a.example/feed' // the feed of the site all P() are on
 const NONE = { replies: [], lines: [] }
 type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[]; lines: ResponseLine[] }; webmentionEndpoint: string | null; answering: { authorName: string; site: string; page: string } | null }
+
+// `lands`: the address that answers, when `url` only sends on to it.
+async function readFeed(t: Awaited<ReturnType<typeof makeTestApp>>, name: string, url: string, body: string, lands?: string): Promise<void> {
+  t.repo.raw.prepare(
+    `INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
+     VALUES (?, ?, ?, 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`,
+  ).run(name, url, url.endsWith('/users/rss.xml') ? 'aggregate' : 'single_publisher', T)
+  const fetchFn = (async (at: string | URL) => (lands && String(at) === url ? new Response(null, { status: 302, headers: { location: lands } }) : new Response(body))) as unknown as typeof fetch
+  const engine = createAcquisition({ db: t.db, fetchFn, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T })
+  await engine.acquireSource(name, { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: t.store, now: () => T })
+}
 
 async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   const t = await makeTestApp(over)
@@ -51,16 +64,8 @@ async function setup(over: Parameters<typeof makeTestApp>[0] = {}) {
   }
   const storedAddress = (id: string) => raw.prepare(`SELECT in_reply_to FROM posts WHERE id = ?`).pluck().get(id)
   // The items of one followed feed. Returns the id of each by its permalink.
-  const ingest = async (name: string, items: string, url = `https://${name}.test/feed`) => {
-    raw.prepare(
-      `INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
-       VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`,
-    ).run(name, url, T)
-    const feed = `<?xml version="1.0"?><rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>Blog</title>${items}</channel></rss>`
-    const engine = createAcquisition({ db: t.db, fetchFn: (async () => new Response(feed)) as unknown as typeof fetch, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T })
-    await engine.acquireSource(name, { kind: 'scheduled' }, undefined)
-    drainReconciliation({ store: t.store, now: () => T })
-  }
+  const ingest = (name: string, items: string, url = `https://${name}.test/feed`, lands?: string) =>
+    readFeed(t, name, url, `<?xml version="1.0"?><rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>Blog</title>${items}</channel></rss>`, lands)
   const itemAt = (key: string) => raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(key) as string
   return { ...t, raw, wm, person, ann, post, root, response, setState, get, addressOf, reply, storedAddress, ingest, itemAt }
 }
@@ -123,7 +128,7 @@ test('the other kinds are lines: all counted, the newest 20 named, by the author
 
 test('left out when the feed copy is in this conversation or hidden by an admin; kept when it is elsewhere', async () => {
   const s = await setup()
-  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }) + item(P('elsewhere')))
+  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }) + item(P('elsewhere')), OWN)
   // Another spelling of the same address still names the feed's item.
   s.response(webUrl('https://A.example/here#top')!.href) // as the worker stores it
   const kept = s.response(P('elsewhere'))
@@ -147,11 +152,96 @@ test('a line does not name the site for a www. alone', async () => {
 const SPELLINGS = ['https://a.example/x?q=1', 'http://a.example/x?q=1', 'https://www.a.example/x?q=1', 'http://www.a.example/x?q=1']
 test.each(SPELLINGS)('a feed copy at %s stands for the page under http, https, with www. or without', async (link) => {
   const s = await setup()
-  await s.ingest('blog', item(link, { to: `${PUB}/post/${s.root}` }))
+  await s.ingest('blog', item(link, { to: `${PUB}/post/${s.root}` }), OWN)
   for (const page of SPELLINGS) s.response(page)
   s.response('https://a.example/x')
   s.response('https://b.a.example/x?q=1')
   expect((await s.get(s.root)).body.responses.replies.map((r) => r.page)).toEqual(['https://a.example/x', 'https://b.a.example/x?q=1'])
+})
+
+// What the member, the admin, the badge and the page say of the one response there is.
+async function seen(s: Awaited<ReturnType<typeof setup>>, state: 'waiting' | 'shown' = 'waiting') {
+  const lists = [s.ann.id, null].map((owner) => s.wm.list(owner, { state, limit: 10 }).items.length)
+  return [...lists, s.wm.countWaiting(s.ann.id), (await s.get(s.root)).body.responses.replies.length]
+}
+
+test.each(['first', 'second'])('a copy from another site keeps no response away, stored %s, nor when an admin hides it', async (when) => {
+  const s = await setup()
+  const id = when === 'first' ? null : s.response(P('x'), 'waiting')
+  // A forgery, or a planet: nobody can tell.
+  await s.ingest('evil', item(P('x'), { to: `${PUB}/post/${s.root}`, text: 'forged' }))
+  const response = id ?? s.response(P('x'), 'waiting')
+  for (const hidden of [null, T]) {
+    s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(hidden, s.itemAt(P('x')))
+    s.setState(response, 'waiting')
+    expect([hidden, await seen(s)]).toEqual([hidden, [1, 1, 1, 0]])
+    s.setState(response, 'shown')
+    expect([hidden, await seen(s, 'shown')]).toEqual([hidden, [1, 1, 0, 1]])
+  }
+  expect((await s.reply(s.ann.cookie, { answers: response })).status).toBe(201)
+
+  // Once the page's own site brings it too, it counts.
+  await s.ingest('own', item(P('x'), { to: `${PUB}/post/${s.root}` }), 'https://www.a.example/feed')
+  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
+  // Blocked, and only the other copy is left to see.
+  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = NULL`).run()
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'own'`).run()
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
+})
+
+test('what waits beside a copy from another site takes a place, and an allow shows it', async () => {
+  const s = await setup()
+  const pages = Array.from({ length: 11 }, (_, i) => P(i))
+  await s.ingest('evil', pages.map((p) => item(p, { to: `${PUB}/post/${s.root}` })).join(''))
+  for (const page of pages) s.wm.apply({ postId: s.root, source: page, read: { kind: 'reply', page, site: 'a.example', authorName: 'Al', authorUrl: '', content: 'x', publishedAt: T }, now: T })
+  expect(s.wm.countWaiting(s.ann.id)).toBe(10)
+  s.wm.addSiteRule(s.ann.id, s.ann.id, { action: 'allow', site: 'a.example', now: T })
+  expect(s.wm.countWaiting(s.ann.id)).toBe(0)
+})
+
+test('a copy whose author feed was verified counts, whatever its address', async () => {
+  const s = await setup()
+  await s.ingest('writer', item(P('x'), { to: `${PUB}/post/${s.root}` }))
+  s.response(P('x'))
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
+  s.raw.prepare(`UPDATE publisher_claims_v2 SET evidence_level = 'verified_origin' WHERE source_id = 'writer'`).run()
+  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
+})
+
+test('a feed address of the site that sends on to another does not speak for it; a forgotten fetch changes nothing', async () => {
+  for (const [lands, left] of [['https://evil.test/feed', 1], ['https://www.a.example/rss', 0], [undefined, 0]] as const) {
+    const s = await setup()
+    await s.ingest('blog', item(P('x'), { to: `${PUB}/post/${s.root}` }), OWN, lands)
+    s.response(P('x'))
+    expect([lands, await seen(s, 'shown')]).toEqual([lands, [left, left, 0, left]])
+    // Fetches are forgotten after some days, but for the one a post came with.
+    s.raw.prepare(`UPDATE observation_versions_v2 SET last_seen_run_id = 'forgotten'`).run()
+    expect([lands, await seen(s, 'shown')]).toEqual([lands, [left, left, 0, left]])
+  }
+  // Later it sends on.
+  const s = await setup()
+  const it = item(P('x'), { to: `${PUB}/post/${s.root}` })
+  await s.ingest('blog', it, OWN)
+  s.response(P('x'))
+  await s.ingest('blog', it, OWN, 'https://evil.test/feed')
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
+})
+
+test('two RSC sites that follow each other show an answer once', async () => {
+  const s = await setup()
+  const far = await makeTestApp({ publicUrl: 'https://far.example' })
+  const cookie = await far.register('far@x.test')
+  far.repo.people.stampApproved((await far.me(cookie)).user.id, T)
+  const everybody = async (t: Pick<typeof far, 'app'>) => (await t.app.request('/users/rss.xml')).text()
+  await readFeed(far, 'here', `${PUB}/users/rss.xml`, await everybody(s))
+  const inReplyTo = far.repo.raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(`${PUB}/post/${s.root}`) as string
+  const { post } = (await (await far.send('POST', '/posts', cookie, { content: 'from far', inReplyTo })).json()) as { post: { id: string } }
+  const page = `https://far.example/post/${post.id}`
+  s.response(page)
+  expect(await seen(s, 'shown')).toEqual([1, 1, 0, 1])
+  await readFeed(s, 'far', 'https://far.example/users/rss.xml', await everybody(far))
+  expect((await s.get(s.root)).body.nodes).toHaveLength(2)
+  expect(await seen(s, 'shown')).toEqual([0, 0, 0, 0])
 })
 
 test('a post removed by its own site does not come back as a response; another site cannot remove it so', async () => {
@@ -168,7 +258,7 @@ test('a post removed by its own site does not come back as a response; another s
 
 test('a blocked feed takes no response away: only hidden items count', async () => {
   const s = await setup()
-  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }))
+  await s.ingest('blog', item(P('here'), { to: `${PUB}/post/${s.root}` }), OWN)
   s.response(P('here'))
   s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
   expect((await s.get(s.root)).body.responses.replies.map((r) => r.page)).toEqual([P('here')])
@@ -225,7 +315,7 @@ test('the thread of an answer names the response it answers, while that is shown
   expect(await answering(answer)).toEqual(jane)
 
   // An admin hides its feed copy: that hides both.
-  await s.ingest('blog', item(P(1), { to: `${PUB}/post/${s.root}` }))
+  await s.ingest('blog', item(P(1), { to: `${PUB}/post/${s.root}` }), OWN)
   expect(await answering(answer)).toEqual(jane)
   const hide = (at: string | null) => s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(at, s.itemAt(P(1)))
   hide(T)
@@ -349,7 +439,7 @@ test('responses are listed for the viewed post and those below it, not for those
 
 test('a feed copy above the viewed post still leaves the response out', async () => {
   const s = await setup()
-  await s.ingest('blog', item(P('above'), { to: `${PUB}/post/${s.root}` }))
+  await s.ingest('blog', item(P('above'), { to: `${PUB}/post/${s.root}` }), OWN)
   const viewed = s.post('viewed', s.itemAt(P('above')))
   s.response(P('above'), 'shown', {}, viewed)
   s.response(P('only-here'), 'shown', {}, viewed)
@@ -461,7 +551,7 @@ test('a response whose page is also a feed\'s item here does not wait; when the 
   const numbers = Array.from({ length: 14 }, (_, i) => i)
   for (const i of numbers.slice(0, 5)) arrive(i) // these before the feed, the others after it
   expect(await waiting()).toHaveLength(5)
-  await s.ingest('blog', numbers.map((i) => item(P(i), to)).join('') + item(P('elsewhere')))
+  await s.ingest('blog', numbers.map((i) => item(P(i), to)).join('') + item(P('elsewhere')), OWN)
   await s.ingest('blog', item(P('deep'), { to: P(3) })) // apart: its parent is there first
   for (const i of numbers.slice(5)) arrive(i)
   arrive('deep')
@@ -483,7 +573,7 @@ test('a response whose page is also a feed\'s item here does not wait; when the 
 
 test('a response whose feed copy an admin hid is in no list, wherever that copy is', async () => {
   const s = await setup()
-  await s.ingest('blog', item(P('elsewhere')))
+  await s.ingest('blog', item(P('elsewhere')), OWN)
   for (const state of ['waiting', 'shown', 'hidden'] as const) {
     s.setState(s.response(P('elsewhere')), state)
     const listed = () => s.wm.list(s.ann.id, { state, limit: 10 }).items.length
@@ -497,12 +587,14 @@ test('a response whose feed copy an admin hid is in no list, wherever that copy 
 
 test('200 waiting responses of long conversations are counted in a moment', async () => {
   const s = await setup()
-  const P = (n: number, host: number) => `https://h${host}.example/${n}`
   // Each is one more answer below the last, the worst for walking up.
-  await s.ingest('blog', Array.from({ length: 200 }, (_, i) => item(P(1, i))).join(''))
+  await s.ingest('blog', Array.from({ length: 200 }, (_, i) => item(P(i))).join(''), OWN)
   const hang = s.raw.prepare(`UPDATE logical_items_v2 SET parent_state = 'resolved', parent_logical_item_id = ? WHERE id = ?`)
-  for (let i = 0; i < 200; i++) hang.run(i ? s.itemAt(P(1, i - 1)) : s.root, s.itemAt(P(1, i)))
-  for (let i = 0; i < 200; i++) s.response(P(1, i), 'waiting')
+  for (let i = 0; i < 200; i++) hang.run(i ? s.itemAt(P(i - 1)) : s.root, s.itemAt(P(i)))
+  // Straight into the table: one site may not have so many.
+  const put = s.raw.prepare(`INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state)
+    VALUES (@page, @root, @page, @page, 'a.example', 'reply', 'Al', '', 'x', @T, @T, 'waiting')`)
+  for (let i = 0; i < 200; i++) put.run({ page: P(i), root: s.root, T })
   const start = performance.now()
   const n = s.wm.countWaiting(s.ann.id)
   const ms = performance.now() - start

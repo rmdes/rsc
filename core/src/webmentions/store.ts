@@ -7,8 +7,9 @@ import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, 
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
+import { sameHost } from '../domain/same-page.ts'
 import type { WriteTx } from '../logical/database.ts'
-import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, REMOTE_VISIBLE } from '../logical/projector.ts'
+import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, remoteVisibleSql } from '../logical/projector.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
@@ -55,13 +56,27 @@ const under = (id: string, from: string): string =>
              SELECT i.parent_logical_item_id FROM up JOIN logical_items_v2 i ON i.id = up.id
              WHERE i.parent_state = 'resolved' AND i.parent_logical_item_id IS NOT NULL LIMIT 65)
            SELECT 1 FROM up WHERE id = ${from})`
-const HIDDEN_BY_ADMIN = copyWhere(`li.hidden_at IS NOT NULL`)
+// Whether delivery `d` of source `s` speaks for the page: it comes from the page's own site, or
+// it is the verified one. Anybody can put a stranger's address into a feed. The same reading as
+// answersItself (reconcile.ts): an address that sent on to another site does not count. Fetches
+// are forgotten after some days, except the one a post came with, so both that one and the last
+// are asked, and only a redirect on record speaks against it: a post may leave its feed.
+const answered = (run: string): string =>
+  `coalesce((SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ${run} ORDER BY ordinal DESC LIMIT 1), s.canonical_url)`
+const SPEAKS = `(same_host(s.canonical_url, w.page) AND EXISTS (
+    SELECT 1 FROM observation_versions_v2 ov WHERE ov.delivery_id = d.id
+      AND same_host(${answered('ov.run_id')}, w.page) AND same_host(${answered('ov.last_seen_run_id')}, w.page)))
+  OR EXISTS (SELECT 1 FROM publisher_claims_v2 c WHERE c.logical_item_id = li.id AND c.source_id = d.source_id AND c.evidence_level = 'verified_origin')`
+const HIDDEN = `li.hidden_at IS NOT NULL AND EXISTS (
+  SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id
+  WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND (${SPEAKS}))`
+const HIDDEN_BY_ADMIN = copyWhere(HIDDEN)
 // Left out wherever responses are listed or counted: a feed's item that people see below the
 // post, or that the post answers, says the same; one that an admin hid, or that its own site
 // removed, stays away. Asked each time, because either copy may come first, and when the
 // feed's goes the response is back.
 const SEEN_BY_FEED = copyWhere(
-  `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+  `(${HIDDEN}) OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${remoteVisibleSql(SPEAKS)}
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)
 
 // Due at that time, from the first attempt on. The job may be running, so its next_attempt_at,
@@ -92,6 +107,7 @@ export class WebmentionStore {
 
   constructor(raw: Database.Database) {
     this.raw = raw
+    raw.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   }
 
   private setting(key: string): string | undefined {
