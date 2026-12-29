@@ -312,3 +312,8 @@ test('core\'s copy of this page reads the same to another site', () => {
 		expect(readEndpoint(copy, at(`/post/${postId}`))).toBe(readEndpoint(real, at(`/post/${postId}`)))
 	}
 })
+
+test('a line names the site when the author\'s address is on another one', () => {
+	const { body } = show('root', { lines: [{ postId: 'root', kind: 'like', count: 3, senders: [{ name: 'Jane', url: 'https://bank.example/jane', site: 'shop.example' }, { name: 'Bo', url: 'https://bo.example/' }, { name: 'Cy', url: 'data:x', site: 'b\u00fccher.example' }] }] })
+	expect(words(body).replace(/ ([,)])/g, '$1')).toContain('3 likes · Jane (from shop.example), Bo, Cy (from xn--bcher-kva.example)')
+})

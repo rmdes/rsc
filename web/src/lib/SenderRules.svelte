@@ -56,7 +56,7 @@
 	{#key answer}
 		<details class="confirm-gate unfollow-form">
 			<summary><span class="action-name">Block</span></summary>
-			<p class="consequence">Hide everything from this site, and drop what it sends later?</p>
+			<p class="consequence">Hide every response from this site, and drop what it sends later? What comes by feed stays.</p>
 			<button name="verb" value="block">Confirm block</button>
 		</details>
 	{/key}

@@ -8,7 +8,7 @@ const { default: Page } = await import('./+page.svelte')
 
 const T = '2026-12-29T00:00:00.000Z'
 const item = {
-	id: 'w1', postId: 'p1', source: 'https://jane.example/r', page: 'https://jane.example/answer', site: 'jane.example', kind: 'like', authorName: 'Jane',
+	id: 'w1', postId: 'p1', page: 'https://jane.example/answer', site: 'jane.example', kind: 'like', authorName: 'Jane',
 	authorUrl: 'https://jane.example/', content: '', publishedAt: T, changedAt: T, state: 'shown', decidedByAdmin: true, postText: '', ownerHandle: 'ann'
 }
 const settings = { on: true, defaultMode: 'accept', rules: [], audit: [] as object[], failures: [] as object[] }

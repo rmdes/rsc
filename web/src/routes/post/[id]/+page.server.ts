@@ -68,7 +68,7 @@ export const actions = {
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'remove failed' })
 		}
-		// This page may be gone now (a post without replies is a 404).
+		// This page may be gone now (a deleted post without replies is a 410).
 		if (id === event.params.id) redirect(303, '/')
 		return { removed: true }
 	}

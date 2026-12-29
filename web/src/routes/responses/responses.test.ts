@@ -8,7 +8,7 @@ const { default: Page } = await import('./+page.svelte')
 
 const T = '2026-12-29T00:00:00.000Z'
 const item = {
-	id: 'w1', postId: 'p1', source: 'https://jane.example/r', page: 'https://jane.example/answer', site: 'jane.example', kind: 'reply', authorName: 'Jane',
+	id: 'w1', postId: 'p1', page: 'https://jane.example/answer', site: 'jane.example', kind: 'reply', authorName: 'Jane',
 	authorUrl: 'https://jane.example/', content: '<p>Good <a href="https://shop.example">bread</a></p>', publishedAt: T, changedAt: T, state: 'waiting', decidedByAdmin: false,
 	postText: 'What do you **bake**?', ownerHandle: 'ann'
 }
@@ -202,8 +202,8 @@ test.each([
 	['approve', 'Shown. Later responses from Jane on jane.example appear directly.'],
 	['hide', 'Hidden: the response from Jane on jane.example.'],
 	['show', 'Shown: the response from Jane on jane.example.'],
-	['block-person', 'Blocked Jane. Everything from them is hidden.'],
-	['block-site', 'Blocked jane.example. Everything from it is hidden.']
+	['block-person', 'Blocked Jane. Their responses are hidden.'],
+	['block-site', 'Blocked jane.example. Responses from it are hidden.']
 ])('%s is sent with the time that was seen, and answered with a line', async (verb, done) => {
 	const { event, sent } = post({ response: seen(), verb })
 	expect(await actions.act(event)).toEqual({ at: 'list', done })
@@ -249,7 +249,7 @@ test('no answer from core, a response that is gone, a session that ended', async
 })
 
 test('a typed site is allowed or blocked; Enter alone does neither, and a refusal keeps what was typed', async () => {
-	for (const [verb, done] of [['allow', 'Allowed z.example.'], ['block', 'Blocked z.example. Everything from it is hidden.']]) {
+	for (const [verb, done] of [['allow', 'Allowed z.example.'], ['block', 'Blocked z.example. Responses from it are hidden.']]) {
 		const { event, sent } = post({ site: ' z.example ', verb })
 		expect(await actions.addRule(event)).toEqual({ at: 'rules', done })
 		expect(sent()).toEqual([['POST', '/me/webmentions/rules', { action: verb, site: 'z.example' }]])
@@ -290,4 +290,32 @@ test('new responses: the choice is shown and saved, also while the site is off',
 	expect(await actions.mode(event)).toEqual({ at: 'mode', done: 'Saved.' })
 	expect(sent()).toEqual([['PUT', '/me/webmentions/settings', { mode: 'off' }]])
 	expect(await actions.mode(post({}, () => json({ error: 'mode invalid' }, 400)).event)).toMatchObject({ status: 400, data: { at: 'mode' } })
+})
+
+test('the author\'s address is written out; only among the shown ones it is a link', async () => {
+	const items = [{ ...item, authorName: 'Jane', authorUrl: 'https://shop.example/jane' }]
+	for (const state of ['waiting', 'hidden']) {
+		const html = await show(`?state=${state}`, { items })
+		expect(html).toMatch(/Author: (<!--.*?-->)*https:\/\/shop\.example\/jane/)
+		expect(html).not.toContain('href="https://shop.example')
+	}
+	expect(await show('?state=shown', { items })).toMatch(/Author: (<!--.*?-->)*<a href="https:\/\/shop\.example\/jane" rel="nofollow noopener"/)
+	expect(await show('?state=shown', { items: [{ ...item, authorUrl: 'javascript:alert(1)' }] })).not.toContain('href="javascript')
+	expect(await show('', { items: [{ ...item, authorUrl: '' }] })).not.toContain('Author:')
+})
+
+test('the questions before a block speak of responses, not of what feeds bring', async () => {
+	const questions = [...(await show()).matchAll(/class="consequence[^>]*>([^<]*(?:<!--.*?-->[^<]*)*)/g)].map((m) => m[1].replace(/<!--.*?-->/g, ''))
+	expect(questions).toEqual([
+		'Hide every response from Jane (https://jane.example/), on every site, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
+		'Hide every response from jane.example and every host under it, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
+		'Hide every response from this site, and drop what it sends later? What comes by feed stays.'
+	])
+})
+
+test('taking a text apart writes nothing to the log', async () => {
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+	await visit().data
+	expect(warn).not.toHaveBeenCalled()
+	warn.mockRestore()
 })

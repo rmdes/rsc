@@ -58,7 +58,7 @@ export interface ResponseLine {
 	postId: string
 	kind: (typeof LINE_KINDS)[number]
 	count: number
-	senders: { name: string; url: string }[] // the newest
+	senders: { name: string; url: string; site?: string }[] // the newest; site: only if url is on another host
 }
 export interface ThreadResponses {
 	replies: ThreadReply[]

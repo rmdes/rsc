@@ -32,6 +32,7 @@ function takeApart(content: string): Pick<ListedResponse, 'text' | 'links' | 'pi
 	sanitizeHtml(html, {
 		allowedTags: false,
 		allowedAttributes: false,
+		allowVulnerableTags: true, // else it warns on the server's log, twice for each response
 		onOpenTag: (tag, { href, src }) => {
 			if (tag === 'a' && isWeb(href)) links.add(address(href))
 			if (tag === 'img' && isWeb(src)) pictures.add(address(src))
@@ -74,10 +75,10 @@ const DONE: Record<string, (r: SeenResponse) => string> = {
 	},
 	hide: (r) => `Hidden: the response from ${r.name} on ${r.site}.`,
 	show: (r) => `Shown: the response from ${r.name} on ${r.site}.`,
-	'block-person': (r) => `Blocked ${r.name}. Everything from them is hidden.`,
+	'block-person': (r) => `Blocked ${r.name}. Their responses are hidden.`,
 	'block-site': (r) => blocked(r.site)
 }
-const blocked = (site: string) => `Blocked ${site}. Everything from it is hidden.`
+const blocked = (site: string) => `Blocked ${site}. Responses from it are hidden.`
 
 // The host core takes from what was typed: "https://example.com/x" is about all of example.com.
 function hostOf(typed: string): string {

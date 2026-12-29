@@ -7,7 +7,7 @@
 	import { place, STATES, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
 
 	// The responses of one tab. Strangers write them and nobody may have looked yet, so
-	// everything is plain text, never HTML or markdown, and only a shown page is a link.
+	// everything is plain text, never HTML or markdown, and only a shown page and its author are links.
 	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own.
 	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false }: {
 		items: ListedResponse[]
@@ -43,6 +43,9 @@
 
 <Said {answer} at="list" />
 
+{#snippet named(label: string, address: string)}
+	<p class="address">{label}: {#if at.state === 'shown' && isWeb(address)}<a href={address} rel="nofollow noopener">{address}</a>{:else}{address}{/if}</p>
+{/snippet}
 {#snippet lines(all: string[])}<ul>{#each all as address (address)}<li>{address}</li>{/each}</ul>{/snippet}
 {#snippet addresses(label: string, all: string[], who: string)}
 	{#if all.length}
@@ -84,7 +87,8 @@
 				{/if}
 				{@render addresses('Links to:', r.links, who)}
 				{@render addresses('Pictures:', r.pictures, who)}
-				<p class="address">Page: {#if at.state === 'shown' && isWeb(r.page)}<a href={r.page} rel="nofollow noopener">{r.page}</a>{:else}{r.page}{/if}</p>
+				{@render named('Page', r.page)}
+				{#if r.authorUrl}{@render named('Author', r.authorUrl)}{/if}
 				{#if r.decidedByAdmin && !admin}<p class="label">Decided by an administrator</p>{/if}
 				<!-- Again here: the line at the top may be far out of sight. -->
 				{#if mine?.error && mine.id === r.id}<p class="error">{mine.error}</p>{/if}
@@ -105,13 +109,13 @@
 						{#if r.authorUrl}
 							<details class="confirm-gate unfollow-form">
 								<summary aria-label="Block person {who}"><span class="action-name">Block person</span></summary>
-								<p class="consequence">Hide everything from {r.authorName} ({r.authorUrl}), on every site{everywhere} and drop what they send later? Lifting the block does not bring it back.</p>
+								<p class="consequence">Hide every response from {r.authorName} ({r.authorUrl}), on every site{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
 								<button name="verb" value="block-person" aria-label="Confirm block person {who}">Confirm block person</button>
 							</details>
 						{/if}
 						<details class="confirm-gate unfollow-form">
 							<summary aria-label="Block site {r.site}"><span class="action-name">Block site</span></summary>
-							<p class="consequence">Hide everything from {r.site} and every host under it{everywhere} and drop what they send later? Lifting the block does not bring it back.</p>
+							<p class="consequence">Hide every response from {r.site} and every host under it{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
 							<button name="verb" value="block-site" aria-label="Confirm block site {r.site}">Confirm block site</button>
 						</details>
 					{/if}
