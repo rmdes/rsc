@@ -317,10 +317,13 @@ number of new ones.
 
 **Whose word counts.** Several feeds can carry the same post. If the site it comes from is read
 here, its text, title and author are shown as that site has them; another feed's version, an
-excerpt or a fuller text, shows only for posts whose own site is not read here. Only the site
+excerpt or a fuller text, shows only for posts whose own site is not read here. So if you read
+a site's blog feed as well as its podcast feed on another host, a post in both shows as in the
+blog, without the audio. A site whose feed is on another host, such as a feed service, counts
+as not read here: the first feed that brings one of its posts is shown. Only the site
 a post comes from can remove it here or mention people with it. Another site's feed can confirm the author of a post only if the post's own site
 names that feed. If an address on a site forwards to another site, it does not count as that
-site. An author whose feed is on a different host than their posts, such as a feed service,
+site, even if it is sent back. An author whose feed is on a different host than their posts, such as a feed service,
 is therefore shown without being verified when their posts arrive through somebody else.
 
 ## Responses from other sites

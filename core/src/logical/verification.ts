@@ -268,7 +268,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   // The fetch checks the block list per hop, but a reused response never fetches and a
   // running one is past its check. Matching nothing settles the checks normally.
   const parsedItems = isTombstoned(tx, batchKey) ? [] : outcome.parsedItems
-  const ownAnswer = sameHost(batchKey, outcome.redirects.at(-1)?.toEvidence ?? batchKey)
+  const ownAnswer = outcome.redirects.every((hop) => sameHost(batchKey, hop.toEvidence))
 
   const checks = tx.prepare(`SELECT id, logical_item_id, source_id FROM verification_checks_v2 WHERE batch_key = ? AND state IN ('pending', 'unverified')`).all(batchKey) as { id: string; logical_item_id: string; source_id: string }[]
   let anyVerified = false

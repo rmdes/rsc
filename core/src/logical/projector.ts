@@ -425,16 +425,17 @@ function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
 
 // Whether delivery `d` of source `s` is the item's own: it comes from the site of the item's
 // permalink, or is the verified copy of its author. The same reading as answersItself
-// (reconcile.ts): an address that sent on to another site does not count. Fetches are
+// (reconcile.ts): an address that sent on to another site does not count, also if that one
+// sent back: it may have answered itself in between. Fetches are
 // forgotten after some days, except the one a post came with, so both that one and the last
 // are asked, and only a redirect on record speaks against it: a post may leave its feed.
 // Needs the SQL function same_host (createDatabaseContext).
 export function ownCopySql(d: string, s: string, li: string): string {
-  const answered = (run: string): string =>
-    `coalesce((SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ${run} ORDER BY ordinal DESC LIMIT 1), ${s}.canonical_url)`
+  const stayed = (run: string): string =>
+    `NOT EXISTS (SELECT 1 FROM redirect_observations_v2 hop WHERE hop.run_id = ${run} AND NOT same_host(hop.to_evidence, pk.key))`
   return `(EXISTS (SELECT 1 FROM logical_identity_keys_v2 pk JOIN observation_versions_v2 ov ON ov.delivery_id = ${d}.id
       WHERE pk.kind = 'permalink' AND pk.logical_item_id = ${li}.id AND same_host(${s}.canonical_url, pk.key)
-        AND same_host(${answered('ov.run_id')}, pk.key) AND same_host(${answered('ov.last_seen_run_id')}, pk.key))
+        AND ${stayed('ov.run_id')} AND ${stayed('ov.last_seen_run_id')})
     OR EXISTS (SELECT 1 FROM publisher_claims_v2 oc JOIN observation_versions_v2 cv ON cv.id = oc.observation_version_id
       WHERE oc.logical_item_id = ${li}.id AND cv.delivery_id = ${d}.id AND oc.evidence_level = 'verified_origin'))`
 }
@@ -733,7 +734,7 @@ function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery): Sel
     // publisher-level name is some OTHER item's author (or nothing). Only when
     // this item's claims assert no name does the publisher-level name — and
     // then the hostname — speak for it.
-    displayName: itemAssertedName(tx, item.id, claim.observationVersionId) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher',
+    displayName: itemAssertedName(tx, item.id, claim) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher',
     canonicalFeedUrl: navigable ? url : null,
     profileAvailable: navigable,
     attributionLevel: claim.level,
@@ -744,7 +745,7 @@ function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery): Sel
 // observation first, then the strongest-level assertion among the item's other
 // eligible claims (covers a nameless just-minted verified publisher whose item
 // still carries the aggregate's <source> assertion).
-function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string): string | null {
+function itemAssertedName(tx: ReadTx, itemId: string, claim: { observationVersionId: string; level: EvidenceLevel }): string | null {
   let rows = tx.prepare(
     `SELECT n.normalized_name, n.evidence_level, c.observation_version_id, v.delivery_id FROM publisher_names_v2 n
      JOIN publisher_claims_v2 c ON c.observation_version_id = n.observation_version_id AND c.publisher_id = n.publisher_id
@@ -752,11 +753,12 @@ function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string)
      JOIN remote_sources_v2 s ON s.id = n.source_id
      WHERE c.logical_item_id = ? AND n.normalized_name IS NOT NULL AND s.governance = 'allowed'`,
   ).all(itemId) as { normalized_name: string; evidence_level: EvidenceLevel; observation_version_id: string; delivery_id: string }[]
-  const selected = rows.find((r) => r.observation_version_id === selectedVersionId)
+  const selected = rows.find((r) => r.observation_version_id === claim.observationVersionId)
   if (selected) return selected.normalized_name
   // A stranger's copy does not name the author of a post whose own site has a copy here.
   const own = ownDeliveries(tx, itemId)
   if (own.size > 0) rows = rows.filter((r) => own.has(r.delivery_id))
+  else if (claim.level === 'bound_single_publisher') return null // nor that of a feed which names none
   if (rows.length === 0) return null
   return rows.reduce((a, b) => (LEVEL_RANK[a.evidence_level] <= LEVEL_RANK[b.evidence_level] ? a : b)).normalized_name
 }

@@ -7,7 +7,6 @@ import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
-import { answeredAt } from './acquisition.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
@@ -443,10 +442,12 @@ export function isOfItsSite(tx: ReadTx, itemId: string, url: string, otherwise: 
 
 // Whether what a run read came from the site its source names. An address can send on to
 // another site: RSC does so for the old handle of somebody elsewhere. Such a document has no
-// say in the name of the first one. A run that is no longer there proves nothing.
+// say in the name of the first one, also if it was sent back: the other site may have answered
+// itself in between. A run that is no longer there proves nothing.
 export function answersItself(tx: ReadTx, sourceUrl: string, runId: string): boolean {
-  const url = answeredAt(tx, runId)
-  return url !== undefined && sameHost(sourceUrl, url)
+  if (!tx.prepare(`SELECT 1 FROM acquisition_runs_v2 WHERE id = ?`).get(runId)) return false
+  const hops = tx.prepare(`SELECT to_evidence FROM redirect_observations_v2 WHERE run_id = ?`).pluck().all(runId) as string[]
+  return hops.every((hop) => sameHost(sourceUrl, hop))
 }
 
 // A removal notice was read: hides the item, if the copy is of its site, and every item

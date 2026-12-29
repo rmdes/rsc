@@ -382,3 +382,35 @@ test('posts whose own site is not read, or is blocked, show as before', async ()
   b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE canonical_url IN (?, ?)`).run(A, ANN)
   expect(seen(b)).toEqual([['a summary', 'News']])
 })
+
+// An address of the site that passes over the stranger's server and comes back.
+const OVER = { 'https://a.test/users/old/feed.xml': '-> https://evil.test/go', 'https://evil.test/go': '-> https://a.test/users/ann/extra.xml', 'https://a.test/users/ann/extra.xml': named('Ann', { guid: 'other', link: 'https://a.test/post/2', text: 'something else', by: ANN }) }
+const OLD_HANDLE = 'https://a.test/users/old/feed.xml'
+const post1 = (b: Site) => river(b).filter((i) => i.permalink === LINK).map((i) => [i.content, i.selectedAuthor.displayName])
+
+test('every stop of a redirect must be on the site: a document pushed there shows nothing and removes nothing', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, { [A]: everybody, ...OVER })
+  await read(OLD_HANDLE)
+  await read(OLD_HANDLE, undefined, { pushed: forged })
+  expect(post1(b)).toEqual([['FORGED', 'Mallory']]) // nobody has read the site yet
+  await read(A)
+  expect(post1(b)).toEqual([['hello', 'Ann']])
+  await read(OLD_HANDLE, undefined, { pushed: named('Mallory', { guid: 'x', link: LINK, text: NOTICE }) })
+  expect(post1(b)).toEqual([['hello', 'Ann']])
+})
+
+test('nor does it name an author', async () => {
+  const b = await makeTestApp()
+  const read = reader(b, { ...OVER, [EVIL]: named('E', { guid: 'x', link: LINK, text: 'TAKEN', by: OLD_HANDLE }), 'https://a.test/users/ann/extra.xml': named('Ann', real) })
+  await read(EVIL)
+  expect(verified(b)).toEqual([])
+})
+
+test('a stranger\'s name does not stand in for a feed without a title elsewhere', async () => {
+  const b = await makeTestApp()
+  const HOSTED = 'https://feeds.test/a.xml'
+  const read = reader(b, { [HOSTED]: feed({ ...real, by: undefined }).replace('<title>T</title>', ''), [COPY]: forged })
+  await read(HOSTED); await read(COPY)
+  expect(seen(b)).toEqual([['hello', 'feeds.test']])
+})
