@@ -1,6 +1,6 @@
 # Profiles, h-cards and the hover card — design
 
-**Status:** rev 1, in review · **Date:** 2026-12-29
+**Status:** rev 2 (code review folded in), awaiting operator review · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/WebCEYeu8RWC2DGQhGd3To
 
 Step 1 of 3. Step 2 is `@mentions` and people on other sites; step 3 is "For you"
@@ -19,6 +19,18 @@ and no microformats, so neither a visitor nor another site can learn who it is.
    it links back to the profile with `rel="me"`.
 3. A small card opens on a member's name, by hover, focus or tap.
 4. The profile page leads with the name; the handle is under it.
+
+## First, on its own: reading web pages safely
+
+`mf2()` runs in one go and its time grows with the square of the page: 298 KB of `rel=me`
+links blocks core for 0.5 s, 50 KB of nested `<div>` for 0.3 s, and 5 MB is allowed.
+`discoverFeed` has this exposure today for any followed address that answers with a web
+page. It ships before the rest.
+
+Pages are parsed in a worker thread with a 5 second limit and a memory limit; at the limit
+the thread is ended and the page counts as unreadable. HTML over 2 MB is not parsed. One
+page at a time. Feeds in RSS, Atom and JSON are not affected. `parseCandidates` becomes
+asynchronous for its two callers (`acquisition.ts`, `verification.ts`).
 
 ## What a profile holds
 
@@ -44,24 +56,33 @@ Migration 29:
   `(user_id, url)`.
 
 Both reference `users(id) ON DELETE CASCADE`, so every way an account goes away takes the
-profile with it.
+profile with it. `updated_at` changes only when the person edits, never by a link check.
+
+- `retired_handles`: `handle` primary key, `user_id` (null once deleted), `retired_at`.
 
 ## Saving and importing
 
 `GET /me/profile`, `PUT /me/profile` (whole profile), `POST /me/profile/import`. Cookie
-session, registered accounts, 30 saves and 10 imports an hour per account. They work while
-waiting for approval; nobody else sees the result.
+session, registered accounts. They work while waiting for approval; nobody else sees the
+result. An hour allows 30 saves and 10 imports per account and 60 imports in total. A failed
+import counts too (`fixedWindow` without release): it made a request to an address the
+person chose.
+
+The display name stays where it is, in its own form with its own limit of 5 changes an
+hour. Import fills that form as well; each form has its own Save.
 
 **Import** takes a website address and returns a draft. It stores nothing.
 
-- The page is fetched with `fetchBounded` (private addresses refused on every redirect,
-  5 MB, 10 seconds) and read with `microformats-parser`.
+- The page is fetched with `fetchBounded` (private addresses refused on every redirect) with
+  an HTML `Accept` header, a 10 second deadline of the caller's own covering the body, and
+  a check for a 2xx answer; then read as above.
 - Which h-card: the representative one (its `uid` and `url` are the page; else its `url` is
   one of the page's `rel=me`; else the only one whose `url` is the page), else the only
-  h-card on the page. None: "No h-card found on that page. You can fill in the form."
+  h-card on the page. Cards are looked for at every level: in `items`, `children` and
+  properties such as an entry's `author`. None: "No h-card found on that page. You can fill in the form."
 - Taken: `name`, `photo`, `note`, `pronoun(s)`, `job-title` or `role`, `locality` and
-  `country-name`, `url`, and the page's `rel=me` links. White space is collapsed and each
-  value cut to its limit.
+  `country-name` (on the card or inside its `adr`), `url`, and the page's `rel=me` links. White space is collapsed and each
+  value cut to its limit. `photo` may be a string or `{ value, alt }`.
 - Never taken, even when published: street address, postal code, birthday, telephone,
   email, keys, location coordinates.
 - Links: `http(s)` only, the website first, without duplicates or the RSC profile itself.
@@ -69,9 +90,10 @@ waiting for approval; nobody else sees the result.
 The settings form shows the draft, with the picture as a small preview core made, and the
 person presses Save. It works without JavaScript.
 
-**Picture.** Save sends an address, never bytes: from the import, or typed. Core fetches it
-with the card photo loader (`https`, 5 MB, 16 megapixels, JPEG/PNG/WebP/GIF, one decode at a
-time), without its 5 KB minimum, and draws it to 256×256. Drawing it anew also drops the
+**Picture.** Save sends an address, never bytes: from the import, or typed. Left out means
+keep the present one, `null` removes it. Core fetches it with the guts of the card photo
+loader, split out so that it reports why it failed and takes the minimum size as an option: `https`, 5 MB, 16 megapixels, JPEG/PNG/WebP/GIF, one decode at a
+time, no 5 KB minimum here. It draws it to 256×256. Drawing it anew also drops the
 location data a phone photo carries. If it cannot be fetched, the save is refused with the
 reason and the form keeps what was typed. The address itself is not stored.
 
@@ -80,13 +102,22 @@ reason and the form keeps what was typed. The address itself is not stored.
 A link is verified when its page has a `rel="me"` link to `<public address>/u/<handle>`
 (compared without trailing slash, letter case of host and handle ignored).
 
-- Checked when saved, up to 10 links, in the background; the page shows them unverified
-  until then. Checked again weekly by the housekeeping sweep, at most 20 links an hour.
-- The page must be answered by the same host, `www.` aside. Otherwise a redirect on a
-  famous site could lend its name.
-- A page that answers without the link loses the mark at once. A page that cannot be
-  reached keeps it for 30 days.
-- Changing the handle clears every mark and checks again: the old address is gone.
+- Checked when saved, new or changed links only, in the background; the page shows them
+  unverified until then. A result is dropped if the handle or the link changed meanwhile.
+- Checked again weekly by the housekeeping sweep. All checks together: 60 an hour.
+- Redirects may only go from `http` to `https`, add or drop `www.`, or add or drop a trailing
+  slash. Anything else, even on the same host, could be a page that sends visitors
+  wherever its address says, and would lend its name to anyone.
+- Links to this instance's own address are refused: profile pages carry `rel="me"`
+  themselves, so one could verify itself.
+- The mark stands beside the host and path, the host in its plain ASCII form, so
+  `github.com/someone` never reads as `github.com`.
+- A 2xx HTML page without the link, a 404 or a 410 loses the mark at once. Any other answer,
+  or none, keeps it for 30 days since the last success.
+- **Handles.** The website keeps linking to the old address after a rename or deletion, so
+  the next owner of that handle would inherit the mark. A handle that ever had a verified
+  link is retired when it is given up: only the same account may take it again. Renaming
+  clears every mark and checks again.
 
 ## Where it shows
 
@@ -103,14 +134,19 @@ just works. It shows picture, name, handle, the first 150 characters of the bio,
 verified link (else the first link, else the place) and Follow.
 
 **Avatar.** `Avatar.svelte` shows the picture when there is one. The local author in every
-item gets `avatar: string | null`, the picture's version. `GET /users/:handle/avatar.jpg`
+item gets `avatar: string | null`, the picture's version (both builders: `projector.ts`
+`projectLocal` and `logical/local.ts` `buildDto`). `GET /users/:handle/avatar.jpg`
 serves it, passed on by web as `/u/:handle/avatar.jpg?v=<version>`, with a day of caching
 and `nosniff`. Pictures are greyscale by CSS, as MASTER.md asks of every photograph.
+
+**Live pages.** Saving a profile does not reload open timelines, as a rename does; the new
+picture shows on the next load.
 
 **Follow** posts to `/u/:handle?/follow` or `?/unfollow`, so it works from the page and the
 card, with or without JavaScript. Not shown to yourself or to guests.
 
-**Links out** carry `rel="me nofollow noopener"`; a verified one drops `nofollow`.
+**Links out** carry `rel="me nofollow noopener"`, verified or not: a mark shows who, not
+whether they are worth following.
 
 ## Microformats
 
@@ -125,11 +161,12 @@ card, with or without JavaScript. Not shown to yourself or to guests.
 
 ## Approval and moderation
 
-- `/u/:handle`, its card and its picture use `getPublicUser`: someone waiting, or banned and
-  deleted, answers 404.
+- The card and the picture use `getPublicUser`: someone waiting, or deleted, answers 404.
+  The page keeps `resolvePublicUser`, so a waiting person still sees their own.
+- An approved guest keeps the page they have today, without profile fields.
 - The review page shows a waiting person's picture (inline), bio and links as plain text,
-  not clickable. Approving refuses if the profile changed since the page was shown, like
-  names and posts today.
+  not clickable. Approving refuses if the profile's `updated_at` changed since the page was
+  shown, like names and posts today.
 - Admin → Users → person gets "Remove profile": it empties the profile and leaves the
   account.
 
@@ -142,13 +179,16 @@ card, with or without JavaScript. Not shown to yourself or to guests.
 
 - Import, from saved copies of real pages: rmendes.net, aaronparecki.com (address, birthday
   and phone left out), tantek.com (several cards), john.philpin.com and manton.org (none),
-  and hostile ones: huge, nested, private address, scripts in every field.
-- Verified: link back, none, other handle, redirect to another host, unreachable for 1 and
-  31 days, handle changed.
+  and hostile ones: private address, scripts in every field.
+- Page reading: the two shapes above at 2 MB end at the limit while core still answers other
+  requests; the next page is read normally.
+- Verified: link back, none, other handle, each kind of redirect, own instance, unreachable
+  for 1 and 31 days, handle changed during a check, a retired handle asked for by someone
+  else and by its former owner.
 - Picture: stored size and format, no EXIF, refused kinds, version changes with the picture.
-- Visibility: waiting, deleted and guest answer 404 on page, card and picture; the review
+- Visibility: waiting and deleted people answer 404 to others on page, card and picture; the review
   page shows them; approving a changed profile is refused.
-- Microformats: RSC's own import reads an RSC profile page back to the same values.
+- Microformats: RSC's own import reads an RSC profile page back to the same values, line breaks in the bio aside.
 - Hover card: link without JavaScript, keyboard, Escape, failed fetch.
 - After deploy: import rmendes.net for `rmdes` on rsc.rmendes.net (the operator presses the
   button and adds the `rel="me"` link).
