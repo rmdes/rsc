@@ -108,6 +108,8 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   hidden. Only on the same site (`www.` or not, `http` or `https`) and by the same author.
   Otherwise the old response is removed and the new page is decided on its own: a stranger
   could else redirect a hidden response to Jane's reply and have hers arrive hidden.
+  A hidden response never leaves its address: it stays on record there without its text, and
+  the new page starts hidden too. Otherwise undoing the redirect would bring it back.
 - A refused address, another file type or a page too large: dropped at once. Unreachable or
   too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped; at once if the
   post is gone or the site has been blocked since. A response
@@ -149,8 +151,8 @@ Decided on arrival and stored as `waiting`, `shown` or `hidden`. The first that 
   days, in the hourly housekeeping.
 - For counting, hosts are grouped by their last two labels, so subdomains cannot multiply.
 
-Accepted limit: on a host shared by many people, one of them can pose as another. Blocking
-that site is the remedy.
+Accepted limit: on a host shared by many people, one of them can pose as another, and so can
+also have another's reply there arrive hidden. Blocking that site, or Show, is the remedy.
 
 ### On the post page
 
