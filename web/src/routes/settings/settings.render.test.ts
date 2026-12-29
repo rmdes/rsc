@@ -109,3 +109,9 @@ test('hostile text from a page stays text', () => {
 	expect(body).not.toContain('<script>')
 	expect(body).not.toContain('<img src=x')
 })
+
+test('says that a ticked "Remove picture" wins over the address', () => {
+	const hint = (form: unknown) => /id="settings-pictureUrl-hint">([^]*?)<\/p>/.exec(html({}, form))?.[1];
+	expect(hint({ error: 'no', values })).toContain('Saving removes your picture');
+	expect(hint({ error: 'no', values: { ...values, removePicture: false } })).not.toContain('Saving removes');
+});

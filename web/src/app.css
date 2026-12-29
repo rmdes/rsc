@@ -903,6 +903,12 @@ textarea {
 	font-size: 1.125rem;
 }
 
+/* A name without spaces must not make a phone scroll sideways. */
+.post .byline-name strong,
+.post .handle {
+	overflow-wrap: anywhere;
+}
+
 .post .handle {
 	color: var(--color-secondary);
 	font-size: 0.8125rem;

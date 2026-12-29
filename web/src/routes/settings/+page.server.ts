@@ -101,7 +101,7 @@ async function runImport(event: Event, form: FormData) {
 				pictureUrl: draft.pictureUrl ?? typedPicture,
 				removePicture: draft.pictureUrl ? false : values.removePicture,
 				website: '',
-				tried: website,
+				tried: '', // the box is empty now: whatever is in it later was newly typed
 				importedPicture: draft.pictureUrl ?? ''
 			}
 		}

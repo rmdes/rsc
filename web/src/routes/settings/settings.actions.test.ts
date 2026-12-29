@@ -81,7 +81,7 @@ test('import: sends the address, stores nothing, and fills the form; what the pa
 	expect(calls(fetch)).toEqual([{ call: 'POST /me/profile/import', body: { url: 'ann.example' } }])
 	expect(out).toEqual({
 		draft: { from: 'ann.example', found: 'card', preview: 'data:image/jpeg;base64,AAAA' },
-		values: { displayName: 'Ann of the Web', bio: 'From my page', role: 'Baker', pronouns: 'she/her', place: 'Bruges', links: 'https://ann.example/\nhttps://b.example/ann\nhttps://c.example/', pictureUrl: 'https://ann.example/p.jpg', removePicture: false, website: '', tried: 'ann.example', importedPicture: 'https://ann.example/p.jpg' }
+		values: { displayName: 'Ann of the Web', bio: 'From my page', role: 'Baker', pronouns: 'she/her', place: 'Bruges', links: 'https://ann.example/\nhttps://b.example/ann\nhttps://c.example/', pictureUrl: 'https://ann.example/p.jpg', removePicture: false, website: '', tried: '', importedPicture: 'https://ann.example/p.jpg' }
 	})
 })
 

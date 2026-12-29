@@ -116,9 +116,11 @@
 							<label for="settings-pictureUrl">Picture address</label>
 							<input id="settings-pictureUrl" name="pictureUrl" inputmode="url" autocapitalize="none" spellcheck="false" value={values.pictureUrl} aria-invalid={invalid('pictureUrl')} aria-describedby={described('pictureUrl', true)} />
 							<p class="field-hint" id="settings-pictureUrl-hint">
-								{#if draft?.preview}
-									The picture shown is the one at this address. If you change the address, Save takes that one.
-								{:else if values.pictureUrl.trim() && !values.removePicture}
+								{#if values.removePicture}
+									"Remove picture" is ticked. Saving removes your picture, whatever the address.
+								{:else if draft?.preview}
+									The picture shown is the one at this address. If you change the address, Save takes that one. Empty it to keep the picture you have.
+								{:else if values.pictureUrl.trim()}
 									Not shown yet: when you save, the picture at this address replaces the one shown here.
 								{:else}
 									An https address. When you save, it replaces the picture shown here. Leave empty to keep that one.
