@@ -2,7 +2,7 @@
 import type { Context, Hono } from 'hono'
 import { formLimit } from '../api/app.ts'
 import { fixedWindow } from '../fixed-window.ts'
-import { countingHost, siteOf, webUrl } from './rules.ts'
+import { clientKey, countingHost, siteOf, webUrl } from './rules.ts'
 import type { WebmentionStore } from './store.ts'
 
 export interface WebmentionRouteDeps { store: WebmentionStore; publicUrl: string | null; wake: () => void }
@@ -26,7 +26,7 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
   app.post('/webmention', formLimit, async (c) => {
     if (publicUrl === null) return say(c, 404, 'not found')
     // Never no allowance: web's /api/v1 proxy reaches this path too and names no client.
-    const client = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
+    const client = clientKey(c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
     const tooMany = (): Response => say(c, 429, 'Too many webmentions from you. Try again in an hour.')
     if (!clients.take(client)) return tooMany()
 

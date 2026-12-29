@@ -139,6 +139,18 @@ export class WebmentionStore {
       // responses are not shown then, and the sender's next webmention reads the page again.
       if (!post) return
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
+      // The address of a response now leads to another page that links here: the response
+      // moves there, so that it does not show twice and a hidden one stays hidden.
+      if (source !== read.page) {
+        const moved = this.raw.prepare(`SELECT id FROM webmentions WHERE post_id = ? AND page = ?`).pluck().get(postId, source) as string | undefined
+        if (moved !== undefined) {
+          if (this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND page = ?`).get(postId, read.page)) {
+            this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(moved)
+          } else {
+            this.raw.prepare(`UPDATE webmentions SET page = ?, site = ? WHERE id = ?`).run(read.page, read.site, moved)
+          }
+        }
+      }
       const had = this.raw.prepare(
         `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, state, decided_by_admin AS byAdmin
          FROM webmentions WHERE post_id = ? AND page = ?`,

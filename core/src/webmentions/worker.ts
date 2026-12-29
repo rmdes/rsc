@@ -38,18 +38,28 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     let read
     try {
       read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`)
-    } catch {
-      return true // too large, or it stalls the thread: it would do so again
+    } catch (err) {
+      // It would be so again. Anything else may pass.
+      if (/too large|took too long/.test(message(err))) return true
+      throw err
     }
     if (!read) return removed(job)
     store.apply({ postId: job.postId, source: job.url, read: { ...read, site }, now: at() })
     return true
   }
 
+  // Not once the post is gone, unless there is a response to keep up to date, or once the
+  // site has been blocked.
+  function worthRetrying({ postId, url }: Job): boolean {
+    const post = store.acceptingPost(postId)
+    return (post !== undefined || store.hasResponse(postId, url)) && !store.blocksSite(post?.ownerId ?? '', siteOf(url))
+  }
+
   async function read(job: Job): Promise<void> {
     const answer = await fetchPage(job.url)
     if (answer.kind === 'unreachable') {
-      store.retryJob(job, answer.why, at())
+      if (worthRetrying(job)) store.retryJob(job, answer.why, at())
+      else store.finishJob(job)
       return
     }
     const settled = answer.kind === 'gone' ? removed(job) : answer.kind !== 'page' || await take(job, answer)

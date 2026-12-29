@@ -74,7 +74,7 @@ test('each thing wrong with a request is a 400 with its own sentence', async () 
     [JANE, ''], [JANE, 'mailto:ann@x.test'], [JANE, `${s.target}?${'a'.repeat(2048)}`], [JANE, s.target.replace('//', '//u@')],
     [s.target, s.target], [`${PUB}/other`, s.target], ['https://rsc.test./other', s.target],
     [JANE, 'https://other.test/post/x'], [JANE, `${PUB}/u/ann`], [JANE, `${s.target}/x`], [JANE, `${PUB}/post/`],
-    [JANE, `${PUB}/post/nothing`],
+    [JANE, `${PUB}/post/nothing`], [`https://${'a.'.repeat(127)}test/x`, s.target],
   ]
   const said = new Set<string>()
   for (const [source, target] of cases) {
@@ -147,6 +147,24 @@ test('requests without a client address share one allowance', async () => {
   expect((await s.send(JANE, s.target, {})).status).toBe(429)
   expect((await s.send(JANE, s.target, { 'x-forwarded-for': 'unknown' })).status).toBe(429)
   expect((await s.send(JANE)).status).toBe(202)
+})
+
+// True when `second` finds the allowance `first` used up.
+async function shared(first: string, second: string) {
+  const s = await setup()
+  for (let i = 0; i < 120; i++) await s.send('not an address', s.target, { 'x-forwarded-for': first })
+  return (await s.send(JANE, s.target, { 'x-forwarded-for': second })).status === 429
+}
+
+test.each([
+  ['two addresses of one /64', '2001:db8:0:1::1', '2001:0DB8:0000:0001:ffff:ffff:ffff:ffff', true],
+  ['two /64s', '2001:db8:0:1::1', '2001:db8:0:2::1', false],
+  ['the mapped form and IPv4', '::ffff:192.0.2.9', '192.0.2.9', true],
+  ['two mapped addresses', '::ffff:192.0.2.9', '::ffff:192.0.2.10', false],
+  ['two zone names', 'fe80::1%eth0', 'fe80::2%eth1', true],
+  ['junk and other junk', 'nonsense', 'other nonsense', true],
+])('the allowance of %s', async (_n, first, second, same) => {
+  expect(await shared(first, second)).toBe(same)
 })
 
 test('a browser gets a sentence, everything else JSON', async () => {
@@ -280,6 +298,46 @@ test('an unreachable page is tried again on the schedule, then given up; what is
   expect(await s.w.runDue()).toBe(1)
   expect(s.jobs()).toEqual([])
   expect(s.rows()).toMatchObject([{ content: 'yes' }])
+})
+
+test.each([
+  ['the post is gone', (s: Awaited<ReturnType<typeof setup>>) => s.store.deleteLocalPost({ postId: s.post, actor: { kind: 'author' }, now: T })],
+  ['the site has been blocked', (s: Awaited<ReturnType<typeof setup>>) => s.rule('jane.example', s.user.id)],
+])('an unreachable page is not tried again when %s', async (_n, happen) => {
+  const s = await setup()
+  s.pages.set(JANE, { kind: 'unreachable', why: 'no answer' })
+  s.queue(JANE)
+  happen(s)
+  await s.w.runDue()
+  expect(s.jobs()).toEqual([])
+})
+
+test('an unreachable page with a response is tried again while its owner is not visible', async () => {
+  const s = await setup()
+  s.pages.set(JANE, s.reply(JANE))
+  await s.deliver(JANE)
+  s.raw.prepare(`UPDATE users SET approved_at = NULL`).run()
+  s.pages.set(JANE, { kind: 'unreachable', why: 'no answer' })
+  await s.deliver(JANE)
+  expect(s.jobs()).toMatchObject([{ attempts: 1 }])
+})
+
+test('a page too large to read is dropped', async () => {
+  const s = await setup()
+  s.pages.set(JANE, { kind: 'page', url: JANE, html: 'x'.repeat(2 * 1024 * 1024 + 1) })
+  await s.deliver(JANE)
+  expect(s.jobs()).toEqual([])
+})
+
+test('a page the thread fails to read for another reason is tried again, and logged', async () => {
+  const s = await setup()
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  s.pages.set(JANE, s.reply(JANE))
+  s.queue(JANE)
+  await s.worker({ readPageResponse: async () => { throw new Error('web page could not be read') } }).runDue()
+  expect(s.jobs()).toMatchObject([{ attempts: 1 }])
+  expect(log).toHaveBeenCalledWith('webmention job failed:', 'web page could not be read')
+  log.mockRestore()
 })
 
 test('a page that stalls the thread is dropped', async () => {

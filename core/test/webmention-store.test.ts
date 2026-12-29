@@ -104,6 +104,47 @@ test('one page is one response, whatever address it was sent by; the first one s
   expect(s.rows()).toHaveLength(2) // the same page may answer another post
 })
 
+test('a page that moved takes its response along, with its state and decision', async () => {
+  const s = await setup()
+  const old = 'http://a.example/re'
+  s.apply({ page: old })
+  s.raw.prepare(`UPDATE webmentions SET state = 'shown', decided_by_admin = 1`).run()
+  const id = () => s.raw.prepare(`SELECT id FROM webmentions`).pluck().all()
+  const before = id()
+  s.apply({}, later(MIN), old)
+  expect(s.rows()).toMatchObject([{ source: old, page: PAGE, state: 'shown', byAdmin: 1, changedAt: T }])
+  expect(id()).toEqual(before)
+  s.apply({ page: 'https://b.example/re', site: 'b.example', content: '<p>two</p>' }, later(2 * MIN), PAGE)
+  expect(s.rows()).toMatchObject([{ page: 'https://b.example/re', site: 'b.example', content: '<p>two</p>', state: 'waiting' }])
+})
+
+test('a hidden response stays hidden after its page moved', async () => {
+  const s = await setup()
+  const old = 'http://a.example/re'
+  s.rule(s.ann.id, 'allow', 'site', 'a.example')
+  s.apply({ page: old })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
+  s.apply({ content: '<p>two</p>' }, later(MIN), old)
+  expect(s.rows()).toMatchObject([{ page: PAGE, state: 'hidden', content: '<p>two</p>' }])
+})
+
+test('when the new page already has a response, the old one goes', async () => {
+  const s = await setup()
+  const old = 'http://a.example/re'
+  s.apply({ page: old })
+  s.apply()
+  s.apply({}, later(MIN), old)
+  expect(s.rows()).toMatchObject([{ source: PAGE, page: PAGE }])
+})
+
+test('a stranger\'s redirect to a reply changes nothing of it', async () => {
+  const s = await setup()
+  s.apply()
+  const was = s.rows()
+  s.apply({}, later(MIN), 'https://stranger.example/r')
+  expect(s.rows()).toEqual(was)
+})
+
 test('changed text is decided again and ends an admin decision; unchanged text changes nothing', async () => {
   const s = await setup()
   s.rule(s.ann.id, 'allow', 'site', 'a.example')
@@ -212,7 +253,9 @@ test('two emptied rows whose addresses lead to each other end the chain', async 
   const s = await setup()
   const P = `${PAGE}/p`, Q = `${PAGE}/q`
   s.apply({ page: Q }, T, P)
-  s.apply({ page: P }, T, Q)
+  s.apply({ page: P }, T, `${PAGE}/x`)
+  // apply() would move the first row instead, so the pair is made by hand.
+  s.raw.prepare(`UPDATE webmentions SET source = ? WHERE page = ?`).run(Q, P)
   s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
   expect(s.wm.removed({ postId: s.post, source: P })).toBe(Q)
   expect(s.wm.removed({ postId: s.post, source: Q })).toBeNull()

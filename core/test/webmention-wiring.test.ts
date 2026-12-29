@@ -1,13 +1,17 @@
 // server.ts itself: an argument nobody passes there fails silently.
 import { test, expect, vi, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createSqliteRepository } from '../src/storage/sqlite.ts'
 
-const seen = vi.hoisted(() => ({ sweep: vi.fn(), started: vi.fn(), app: null as null | ((req: Request) => unknown) }))
+const seen = vi.hoisted(() => ({ sweep: vi.fn(), started: vi.fn(), woken: vi.fn(async () => 0), app: null as null | ((req: Request) => unknown) }))
 vi.mock('@hono/node-server', () => ({ serve: (o: { fetch: (req: Request) => unknown }) => { seen.app = o.fetch; return { close() {} } } }))
 vi.mock('../src/housekeeping.ts', async (real) => ({
   ...await real<typeof import('../src/housekeeping.ts')>(),
   sweepHousekeeping: seen.sweep.mockResolvedValue({ anonSwept: 0, unverifiedSwept: 0, deadSourcesSwept: 0 }),
 }))
-vi.mock('../src/webmentions/worker.ts', () => ({ createWebmentionWorker: () => ({ start: seen.started, runDue: async () => 0, stop: async () => {} }) }))
+vi.mock('../src/webmentions/worker.ts', () => ({ createWebmentionWorker: () => ({ start: seen.started, runDue: seen.woken, stop: async () => {} }) }))
 
 async function boot(env: Record<string, string>) {
   vi.resetModules()
@@ -29,4 +33,26 @@ test.each([['without', '', 404, 0], ['with', 'https://rsc.test', 400, 1]])('%s a
   expect(seen.sweep).toHaveBeenCalled()
   expect(seen.sweep.mock.calls[0][3]).toBeInstanceOf(WebmentionStore)
   expect(seen.started).toHaveBeenCalledTimes(workers)
+})
+
+test('a queued webmention wakes the worker', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wm-'))
+  try {
+    const db = join(dir, 'rsc.db')
+    const { raw } = await createSqliteRepository(db)
+    const T = '2026-12-29T00:00:00.000Z'
+    raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at, approved_at) VALUES ('ann', 'local', 'ann', 'Ann', ?, ?)`).run(T, T)
+    raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at) VALUES ('p1', 'ann', 'local', 'p1', 'hi', ?, ?)`).run(T, T)
+    raw.close()
+    await boot({ RSC_DB: db, RSC_PUBLIC_URL: 'https://rsc.test' })
+    const res = await seen.app!(new Request('http://core/webmention', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'source=https%3A%2F%2Fjane.example%2Fa&target=https%3A%2F%2Frsc.test%2Fpost%2Fp1',
+    })) as Response
+    expect(res.status).toBe(202)
+    expect(seen.woken).toHaveBeenCalledTimes(1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

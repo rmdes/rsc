@@ -26,7 +26,22 @@ export function webUrl(v: unknown): URL | null {
   if (typeof v !== 'string' || !URL.canParse(v)) return null
   const u = new URL(v)
   u.hash = ''
-  return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password && u.href.length <= 2048 ? u : null
+  return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password && u.href.length <= 2048 && u.hostname.length <= 253 ? u : null
+}
+
+// Who a limit counts. One IPv6 connection has a whole /64 of addresses. What is no address
+// shares one allowance.
+export function clientKey(v: string): string {
+  const address = v.split('%')[0] // a zone name is the sender's to choose
+  const version = isIP(address)
+  if (version !== 6) return version ? address : 'unknown'
+  // The URL parser writes every spelling one way: hex groups, one run of zeros as "::".
+  const [head, tail] = new URL(`http://[${address}]`).hostname.slice(1, -1).split('::')
+  const left = head ? head.split(':') : []
+  const right = tail ? tail.split(':') : []
+  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right]
+  if (groups.slice(0, 6).join(':') !== '0:0:0:0:0:ffff') return groups.slice(0, 4).join(':')
+  return groups.slice(6).flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]).join('.') // IPv4 mapped
 }
 
 // "a.example." is "a.example": the dot must not get anyone past a block.

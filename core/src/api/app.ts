@@ -795,7 +795,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   if (deps.webmentions) mountWebmentionRoutes(app, deps.webmentions)
 
-  app.post('/hub', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
+  app.post('/hub', formLimit, async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)
     const parsed = await c.req.parseBody()
     const form = Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string')) as Record<string, string>
@@ -803,7 +803,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json(result.error ? { error: result.error } : { ok: true }, result.status)
   })
 
-  app.post('/rsscloud/pleaseNotify', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
+  app.post('/rsscloud/pleaseNotify', formLimit, async (c) => {
     if (!deps.pushApi?.rsscloud) return c.json({ error: 'not found' }, 404)
     const parsed = await c.req.parseBody()
     const form = Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string')) as Record<string, string>
