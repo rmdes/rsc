@@ -437,7 +437,7 @@ test('the 601st in an hour waits for the next', async () => {
   expect(await s.after(HOUR)).toHaveLength(1)
 })
 
-test('the endpoint\'s host has the same limit: the 61st waits, and gives back its other places', async () => {
+test('the endpoint\'s host has the same limit: the 61st waits, and its page has used its places', async () => {
   const s = await setup()
   const id = s.post('x')
   await s.after(30 * SEC)
@@ -447,7 +447,78 @@ test('the endpoint\'s host has the same limit: the 61st waits, and gives back it
   await s.after(0)
   expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ attempts: 0, told: 0, next: new Date(start + HOUR).toISOString() }])
   s.queueSend(41, (i) => `https://h.b${i}.test${i}x/`, id)
-  expect(await s.after(0)).toHaveLength(40) // 60 + 40 of the member's 100
+  expect(await s.after(0)).toHaveLength(39) // 61 + 39 of the member's 100
+})
+
+// Pages of others that name this endpoint. wm.example has its 60 for the hour after this.
+async function fullReceiver(s: S): Promise<string> {
+  s.notify.mockImplementation(async (_s, target, mayPost) => (mayPost(target, 'https://wm.example/in') ? 'sent' : 'stopped'))
+  const his = s.post('his', null, { author: await s.person('bob') })
+  await s.after(30 * SEC)
+  s.queueSend(60, (i) => `https://x${i}.wm.example/`, his)
+  expect(await s.after(0)).toHaveLength(60)
+  return his
+}
+
+test.each([
+  ['60 of one host', 60, (i: number) => `https://h${i}.a.example/`],
+  ['100 of one member', 100, (i: number) => `https://x.h${i}.test${i}/`],
+])('while the endpoint\'s host is full, no more pages are fetched than any hour allows: %s', async (_n, most, url) => {
+  const s = await setup()
+  const id = s.post('mine')
+  await fullReceiver(s)
+  s.queueSend(300, url, id)
+  expect(await s.after(0)).toHaveLength(most)
+  expect(await s.after(HOUR - 1)).toEqual([])
+  expect(s.jobs('send').filter((j) => j.postId === id).every((j) => j.state === 'pending' && j.attempts === 0 && !j.told)).toBe(true)
+  expect(await s.after(1)).toHaveLength(most)
+})
+
+test('a page refused in a later hour frees no place in that hour', async () => {
+  const s = await setup()
+  const id = s.post('mine'), other = s.post('other', null, { author: await s.person('carol') })
+  await s.after(30 * SEC)
+  let go = () => {}
+  s.notify.mockImplementationOnce(async (_s, target, mayPost) => {
+    await new Promise<void>((done) => { go = done })
+    return mayPost(target, 'https://wm.example/in') ? 'sent' : 'stopped'
+  })
+  s.queueSend(1, () => 'https://slow.a.example/', id)
+  const running = s.w.runDue()
+  s.clock.at += HOUR
+  await fullReceiver(s)
+  s.notify.mockImplementation(async (_s, target, mayPost) => (mayPost(target, target) ? 'sent' : 'stopped'))
+  s.queueSend(60, (i) => `https://h${i}.a.example/`, other)
+  expect((await s.after(0)).filter((t) => t.includes('a.example'))).toHaveLength(60)
+  go()
+  await running
+  expect(s.jobs('send').find((j) => j.url === 'https://slow.a.example/')).toMatchObject({ state: 'pending', attempts: 0 })
+  s.queueSend(1, () => 'https://late.a.example/', other)
+  expect(await s.after(0)).toEqual([])
+})
+
+test.each<[string, (s: S, id: string) => void, boolean, boolean]>([
+  ['deleted', (s, id) => s.remove(id), false, false],
+  ['deleted, to a page that was told', (s, id) => s.remove(id), true, true],
+  ['no longer visible', (s) => { s.raw.prepare(`UPDATE users SET approved_at = NULL`).run() }, false, false],
+  ['blocked, the page in the post', (s) => s.rule('site', 'a.example'), false, false],
+  ['blocked, the page it led to', (s) => s.rule('site', 'final.example', s.ann.id), true, false],
+])('what happens during the fetch counts: %s', async (_n, happen, toldBefore, allowed) => {
+  const s = await setup()
+  const id = s.post(A)
+  if (toldBefore) {
+    await s.after(30 * SEC)
+    s.edit(id, `${A} edited`)
+  }
+  let answer: boolean | undefined
+  s.notify.mockImplementationOnce(async (_s, _t, mayPost) => {
+    happen(s, id)
+    answer = mayPost('https://final.example/', 'https://final.example/wm')
+    return answer ? 'sent' : 'stopped'
+  })
+  await s.after(30 * SEC)
+  expect(answer).toBe(allowed)
+  expect(s.jobs('send')).toMatchObject([{ state: 'done', told: toldBefore ? 1 : 0 }])
 })
 
 test('many changed posts in a row let other work in between', async () => {

@@ -4,7 +4,7 @@ import { setImmediate as breathe } from 'node:timers/promises'
 import { renderMarkdown } from '@rsc/render/src/render.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
 import { unreadable, type readPageResponse as ReadPageResponse } from '../domain/read-page.ts'
-import { fixedWindow, type FixedWindow } from '../fixed-window.ts'
+import { fixedWindow } from '../fixed-window.ts'
 import { countingHost, siteOf, webUrl } from './rules.ts'
 import { linksIn, type Notify } from './send.ts'
 import type { Job, WebmentionStore } from './store.ts'
@@ -102,35 +102,42 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
   }
 
   async function send(job: Job): Promise<void> {
-    const post = store.outgoing(job.postId)
-    // A deletion reaches whoever was told, also when blocked since, and nobody else.
-    const refused = (page: string): boolean => (post?.content == null ? !job.told : store.blocksTarget(post.authorId, page))
-    if (!post || refused(job.url)) {
+    // Read afresh each time: much can happen while a page is fetched. A deletion reaches
+    // whoever was told, also when blocked since, and nobody else.
+    const telling = (page: string): ReturnType<typeof store.outgoing> => {
+      const post = store.outgoing(job.postId)
+      const refused = post?.content == null ? !job.told : store.blocksTarget(post.authorId, job.url) || store.blocksTarget(post.authorId, page)
+      return refused ? undefined : post
+    }
+    const post = telling(job.url)
+    if (!post) {
       store.finishJob(job)
       return breathe()
     }
 
-    // A place in every limit, or in none and the time to ask again.
+    // A place in every limit, or in none and the time to ask again. Only here is a place
+    // given back: once the page has been fetched, its places are used.
+    const host = countingHost(siteOf(job.url))
     const taken: (() => void)[] = []
     let until: string | undefined
-    const take = (limit: FixedWindow, key: string): boolean => {
-      if (limit.take(key)) {
-        taken.push(() => limit.release(key))
-        return true
+    for (const [limit, key] of [[hosts, host], [members, post.authorId ?? ''], [all, '']] as const) {
+      if (!limit.take(key)) {
+        until = new Date(limit.endsAt()).toISOString()
+        for (const giveBack of taken) giveBack()
+        break
       }
-      until = new Date(limit.endsAt()).toISOString()
-      for (const giveBack of taken) giveBack()
-      return false
+      taken.push(() => limit.release(key))
     }
-    const host = countingHost(siteOf(job.url))
-    const result = take(hosts, host) && take(members, post.authorId ?? '') && take(all, '')
-      ? await notify(post.source, job.url, (page, endpoint) => {
-          if (refused(page)) return false
-          // Pages of many sites may name the same endpoint.
-          const receiver = countingHost(siteOf(endpoint))
-          return (receiver === host || take(hosts, receiver)) && store.markTold(job)
-        })
-      : 'stopped'
+    const result = until ? 'stopped' : await notify(post.source, job.url, (page, endpoint) => {
+      if (!telling(page)) return false
+      // Pages of many sites may name the same endpoint.
+      const receiver = countingHost(siteOf(endpoint))
+      if (receiver !== host && !hosts.take(receiver)) {
+        until = new Date(hosts.endsAt()).toISOString()
+        return false
+      }
+      return store.markTold(job)
+    })
     if (until) {
       store.postpone(job, until)
       await breathe() // thousands may have to be put off in a row
