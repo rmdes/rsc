@@ -28,6 +28,7 @@ export async function sweepHousekeeping(
   repo: Pick<Repository, 'sweepAnonymousUsers' | 'sweepUnverifiedUsers' | 'sweepDeadSources' | 'purgeExpiredSubscriptions'>,
   config: Config,
   logical?: AccountDeleter,
+  webmentions?: { sweep(now: string): number },
 ): Promise<{ anonSwept: number; unverifiedSwept: number; deadSourcesSwept: number }> {
   const { swept } = repo.sweepAnonymousUsers(config.anonTtlDays, logical)
   // F-3: anonymous first, so a row that is both (guests are emailVerified = 0)
@@ -37,6 +38,8 @@ export async function sweepHousekeeping(
   // strands its per-user-feed source in the first place. Running dead sources
   // last lets the same pass clean up what the sweep above just orphaned.
   const { swept: deadSourcesSwept } = repo.sweepDeadSources()
-  await repo.purgeExpiredSubscriptions(new Date().toISOString())
+  const now = new Date().toISOString()
+  await repo.purgeExpiredSubscriptions(now)
+  webmentions?.sweep(now)
   return { anonSwept: swept, unverifiedSwept, deadSourcesSwept }
 }

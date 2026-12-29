@@ -805,6 +805,69 @@ export const MIGRATIONS: string[][] = [
     // next owner would inherit the mark. No FK: it outlives the account.
     `CREATE TABLE IF NOT EXISTS retired_handles (handle TEXT PRIMARY KEY, user_id TEXT NOT NULL, retired_at TEXT NOT NULL)`,
   ],
+  // Migration 30 (2026-12-29, spec webmentions). Apart from feed governance and bans.
+  [
+    `CREATE TABLE IF NOT EXISTS webmentions (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      page TEXT NOT NULL,
+      site TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('reply', 'repost', 'like', 'bookmark', 'mention')),
+      author_name TEXT NOT NULL,
+      author_url TEXT NOT NULL,
+      content TEXT NOT NULL,
+      published_at TEXT NOT NULL,
+      changed_at TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('waiting', 'shown', 'hidden')),
+      decided_by_admin INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (post_id, page)
+    )`,
+    `CREATE INDEX IF NOT EXISTS webmentions_state_idx ON webmentions(state, changed_at)`,
+    `CREATE TABLE IF NOT EXISTS webmention_rules (
+      id INTEGER PRIMARY KEY,
+      owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      action TEXT NOT NULL CHECK (action IN ('allow', 'block')),
+      covers TEXT NOT NULL CHECK (covers IN ('person', 'site')),
+      site TEXT NOT NULL,
+      author_url TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    // One rule per subject and owner; a new one replaces the old. NULLs are distinct in
+    // a UNIQUE constraint, and the admin's owner is NULL.
+    `CREATE UNIQUE INDEX IF NOT EXISTS webmention_rules_idx ON webmention_rules(ifnull(owner_id, ''), covers, site, author_url)`,
+    `CREATE TABLE IF NOT EXISTS webmention_jobs (
+      id INTEGER PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('read', 'expand', 'send')),
+      post_id TEXT NOT NULL,
+      url TEXT NOT NULL,
+      target TEXT,
+      state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'done', 'failed')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at TEXT NOT NULL,
+      error TEXT,
+      UNIQUE (kind, post_id, url)
+    )`,
+    `CREATE INDEX IF NOT EXISTS webmention_jobs_due_idx ON webmention_jobs(state, next_attempt_at)`,
+    `CREATE TABLE IF NOT EXISTS webmention_audit (
+      id INTEGER PRIMARY KEY,
+      actor_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      about TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    // Tables, not columns on users and held_posts: ADD COLUMN fails when run a second time.
+    `CREATE TABLE IF NOT EXISTS webmention_modes (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      mode TEXT NOT NULL CHECK (mode IN ('accept', 'hold', 'off'))
+    )`,
+    // A waiting post that answers a response. No foreign key to the response, like
+    // in_reply_to_id: approval checks that it is still shown.
+    `CREATE TABLE IF NOT EXISTS held_answers (
+      held_post_id TEXT PRIMARY KEY REFERENCES held_posts(id) ON DELETE CASCADE,
+      webmention_id TEXT NOT NULL
+    )`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

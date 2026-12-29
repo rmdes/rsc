@@ -1,0 +1,203 @@
+// The webmention tables. Nothing here touches items, feeds or feed governance.
+import type Database from 'better-sqlite3'
+import { randomUUID } from 'node:crypto'
+import { personVisibleSql } from '../storage/person-visible.ts'
+import { authorKey, countingHost, decide, siteOf, type Kind, type Mode, type Rule } from './rules.ts'
+
+export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
+export interface StoredResponse extends ReadResponse { id: string; postId: string; source: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
+// claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
+export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; target: string | null; attempts: number; claim: string }
+export type Owner = string | null // a member's id, or null for the admin
+
+const HOUR = 3_600_000
+const RETRY_AFTER = [HOUR / 4, HOUR, 4 * HOUR, 12 * HOUR, 24 * HOUR]
+const MAX_READS = 1000
+const MAX_READS_PER_SITE = 50
+const MAX_WAITING = 200
+const MAX_WAITING_PER_SITE = 10
+const KEEP_WAITING_MS = 30 * 24 * HOUR
+
+export class WebmentionStore {
+  private raw: Database.Database
+
+  constructor(raw: Database.Database) {
+    this.raw = raw
+  }
+
+  private setting(key: string): string | undefined {
+    return this.raw.prepare(`SELECT value FROM instance_settings WHERE key = ?`).pluck().get(key) as string | undefined
+  }
+
+  siteOn(): boolean {
+    return this.setting('webmentions') !== 'off'
+  }
+
+  modeFor(userId: string): Mode {
+    if (!this.siteOn()) return 'off'
+    const own = this.raw.prepare(`SELECT mode FROM webmention_modes WHERE user_id = ?`).pluck().get(userId) as Mode | undefined
+    return own ?? (this.setting('webmentions_default') as Mode | undefined) ?? 'accept'
+  }
+
+  // A post that federates, by a person others may see.
+  acceptingPost(postId: string): { ownerId: string; mode: Mode } | undefined {
+    const ownerId = this.raw.prepare(
+      `SELECT p.author_id FROM posts p JOIN users u ON u.id = p.author_id
+       WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND ${personVisibleSql('u')}`,
+    ).pluck().get(postId) as string | undefined
+    return ownerId === undefined ? undefined : { ownerId, mode: this.modeFor(ownerId) }
+  }
+
+  hasResponse(postId: string, address: string): boolean {
+    return this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND (source = ? OR page = ?)`).get(postId, address, address) !== undefined
+  }
+
+  rulesFor(ownerId: string): Rule[] {
+    const rows = this.raw.prepare(
+      `SELECT owner_id IS NULL AS byAdmin, action, covers, site, author_url AS authorUrl
+       FROM webmention_rules WHERE owner_id IS NULL OR owner_id = ? ORDER BY id`,
+    ).all(ownerId) as (Omit<Rule, 'byAdmin'> & { byAdmin: number })[]
+    return rows.map((r) => ({ ...r, byAdmin: r.byAdmin === 1 }))
+  }
+
+  // The same pair again replaces its job. When too many wait, the oldest retry goes.
+  queueRead(input: { postId: string; source: string; target: string; now: string }): 'queued' | 'full' {
+    const { postId, source, target, now } = input
+    return this.raw.transaction(() => {
+      const had = this.raw.prepare(
+        `SELECT attempts, next_attempt_at AS next FROM webmention_jobs WHERE kind = 'read' AND post_id = ? AND url = ?`,
+      ).get(postId, source) as { attempts: number; next: string } | undefined
+      if (!had) {
+        // ponytail: counts the hosts here, over at most 1,000 rows; a site column if the limit grows.
+        const waiting = this.raw.prepare(`SELECT id, url, attempts FROM webmention_jobs WHERE kind = 'read' AND state = 'pending' ORDER BY id`)
+          .all() as { id: number; url: string; attempts: number }[]
+        const host = countingHost(siteOf(source))
+        const same = waiting.filter((j) => countingHost(siteOf(j.url)) === host)
+        const crowd = same.length >= MAX_READS_PER_SITE ? same : waiting.length >= MAX_READS ? waiting : null
+        if (crowd) {
+          const retry = crowd.find((j) => j.attempts > 0)
+          if (!retry) return 'full'
+          this.raw.prepare(`DELETE FROM webmention_jobs WHERE id = ?`).run(retry.id)
+        }
+      }
+      // A first try not yet due later than now may be running: its claim must change
+      // even within the same millisecond.
+      const at = had && had.attempts === 0 && had.next >= now ? new Date(Date.parse(had.next) + 1).toISOString() : now
+      this.raw.prepare(
+        `INSERT INTO webmention_jobs (kind, post_id, url, target, next_attempt_at) VALUES ('read', ?, ?, ?, ?)
+         ON CONFLICT (kind, post_id, url) DO UPDATE SET target = excluded.target, state = 'pending', attempts = 0,
+           next_attempt_at = excluded.next_attempt_at, error = NULL`,
+      ).run(postId, source, target, at)
+      return 'queued'
+    }).immediate()
+  }
+
+  // except: the jobs being worked on now.
+  dueJobs(now: string, limit: number, except: ReadonlySet<number>): Job[] {
+    return this.raw.prepare(
+      `SELECT id, kind, post_id AS postId, url, target, attempts, next_attempt_at AS claim FROM webmention_jobs
+       WHERE state = 'pending' AND next_attempt_at <= ? AND id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY next_attempt_at, id LIMIT ?`,
+    ).all(now, JSON.stringify([...except]), limit) as Job[]
+  }
+
+  // A sent notice stays: it is the list of those told.
+  finishJob(job: Job): void {
+    const sql = job.kind === 'send' ? `UPDATE webmention_jobs SET state = 'done', error = NULL` : `DELETE FROM webmention_jobs`
+    this.raw.prepare(`${sql} WHERE id = ? AND next_attempt_at = ?`).run(job.id, job.claim)
+  }
+
+  retryJob(job: Job, error: string, now: string): boolean {
+    const wait = RETRY_AFTER[job.attempts]
+    if (wait !== undefined) {
+      this.raw.prepare(`UPDATE webmention_jobs SET attempts = attempts + 1, next_attempt_at = ?, error = ? WHERE id = ? AND next_attempt_at = ?`)
+        .run(new Date(Date.parse(now) + wait).toISOString(), error, job.id, job.claim)
+      return true
+    }
+    const given = job.kind === 'send'
+      ? this.raw.prepare(`UPDATE webmention_jobs SET state = 'failed', error = ? WHERE id = ? AND next_attempt_at = ?`).run(error, job.id, job.claim)
+      : this.raw.prepare(`DELETE FROM webmention_jobs WHERE id = ? AND next_attempt_at = ?`).run(job.id, job.claim)
+    return given.changes === 0 // re-queued meanwhile: nothing was given up
+  }
+
+  postpone(job: Job, until: string): void {
+    this.raw.prepare(`UPDATE webmention_jobs SET next_attempt_at = ? WHERE id = ? AND next_attempt_at = ?`).run(until, job.id, job.claim)
+  }
+
+  // What a page said. One page is one response to a post; the first address that led to
+  // it stays. Mode and rules are read inside, so a block made during the fetch counts.
+  apply(input: { postId: string; source: string; read: ReadResponse; now: string }): void {
+    const { postId, source, read, now } = input
+    this.raw.transaction(() => {
+      const post = this.acceptingPost(postId)
+      if (!post) return
+      const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
+      const had = this.raw.prepare(
+        `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, state, decided_by_admin AS byAdmin
+         FROM webmentions WHERE post_id = ? AND page = ?`,
+      ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'state'> & { byAdmin: number }) | undefined
+      if (!had) {
+        if (post.mode === 'off' || decision === 'drop') return
+        if (decision === 'waiting' && !this.roomToWait(post.ownerId, read.site)) return
+        this.raw.prepare(
+          `INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(randomUUID(), postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, decision)
+        return
+      }
+      // Not the date: a page without one gets the time it was read.
+      const changed = had.kind !== read.kind || had.content !== read.content || had.authorName !== read.authorName || had.authorUrl !== read.authorUrl
+      const state = had.state === 'hidden' || decision === 'drop' ? 'hidden' : changed ? decision : had.state
+      if (!changed && state === had.state) return
+      this.raw.prepare(
+        `UPDATE webmentions SET kind = ?, author_name = ?, author_url = ?, content = ?, published_at = ?, changed_at = ?, state = ?, decided_by_admin = ?
+         WHERE id = ?`,
+      ).run(read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, state, state === 'hidden' ? had.byAdmin : 0, had.id)
+    }).immediate()
+  }
+
+  // false: this site has its share. A full list loses the oldest of whoever has the most.
+  private roomToWait(ownerId: string, site: string): boolean {
+    const waiting = this.raw.prepare(
+      `SELECT w.id, w.site FROM webmentions w JOIN posts p ON p.id = w.post_id
+       WHERE w.state = 'waiting' AND p.author_id = ? ORDER BY w.changed_at, w.rowid`,
+    ).all(ownerId) as { id: string; site: string }[]
+    const counts = new Map<string, number>()
+    for (const w of waiting) counts.set(countingHost(w.site), (counts.get(countingHost(w.site)) ?? 0) + 1)
+    if ((counts.get(countingHost(site)) ?? 0) >= MAX_WAITING_PER_SITE) return false
+    if (waiting.length >= MAX_WAITING) {
+      const most = Math.max(...counts.values())
+      const oldest = waiting.find((w) => counts.get(countingHost(w.site)) === most)!
+      this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(oldest.id)
+    }
+    return true
+  }
+
+  // The page is gone or no longer links here. Only the page itself can take its response
+  // away; if `source` only led to another one, that page is returned, to be read.
+  // A hidden response stays without its text, so sending again cannot bring it back.
+  removed(input: { postId: string; source: string }): string | null {
+    const { postId, source } = input
+    return this.raw.transaction(() => {
+      this.raw.prepare(`DELETE FROM webmentions WHERE post_id = ? AND page = ? AND state <> 'hidden'`).run(postId, source)
+      // A new changed_at: an action on the text that was there is stale now.
+      this.raw.prepare(`UPDATE webmentions SET content = '', changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE post_id = ? AND page = ? AND content <> ''`)
+        .run(postId, source)
+      const led = this.raw.prepare(`SELECT page FROM webmentions WHERE post_id = ? AND source = ? AND page <> source ORDER BY changed_at DESC`)
+        .pluck().get(postId, source) as string | undefined
+      return led ?? null
+    }).immediate()
+  }
+
+  // Hourly: what waited too long, and the jobs of posts that are gone, once their last
+  // notice is out.
+  sweep(now: string): number {
+    const { changes } = this.raw.prepare(`DELETE FROM webmentions WHERE state = 'waiting' AND changed_at < ?`)
+      .run(new Date(Date.parse(now) - KEEP_WAITING_MS).toISOString())
+    this.raw.prepare(
+      `DELETE FROM webmention_jobs WHERE post_id NOT IN (SELECT id FROM posts)
+         AND post_id NOT IN (SELECT post_id FROM webmention_jobs WHERE state = 'pending')`,
+    ).run()
+    return changes
+  }
+}

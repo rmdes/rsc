@@ -31,9 +31,10 @@ export function bannableDomain(email: string): string | null {
   return LARGE_PROVIDER.test(domain) ? null : domain
 }
 
+export const hostUnder = (host: string, parent: string): boolean => host === parent || host.endsWith(`.${parent}`)
+
 export function banMatches(kind: BanKind, value: string, email: string): boolean {
   if (kind === 'email') return normalizeEmail(email) === value
   const domain = gmailName(split(email.trim().toLowerCase())[1])
-  const banned = gmailName(value)
-  return domain === banned || domain.endsWith(`.${banned}`)
+  return hostUnder(domain, gmailName(value))
 }
