@@ -34,7 +34,7 @@ export async function getFollowing(f: typeof fetch, handle: string): Promise<Tim
 
 // null ⇒ the handle does not resolve (core 404) — the caller renders not-found;
 // any other non-ok still throws (a core problem, not a missing user).
-export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; kind: 'local' | 'remote' } | null> {
+export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; kind: 'local' | 'remote'; displayName?: string; profile?: OwnProfile } | null> {
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/stats`)
 	if (res.status === 404) return null
 	if (!res.ok) throw new Error(await errorMessage(res, `stats ${res.status}`))
@@ -47,12 +47,12 @@ export async function addFollow(f: typeof fetch, target: string): Promise<void> 
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ handle: target })
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `addFollow ${res.status}`))
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `addFollow ${res.status}`)), { status: res.status })
 }
 
 export async function removeFollow(f: typeof fetch, target: string): Promise<void> {
 	const res = await f(`${base()}/me/follows/${encodeURIComponent(target)}`, { method: 'DELETE' })
-	if (!res.ok) throw new Error(await errorMessage(res, `removeFollow ${res.status}`))
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `removeFollow ${res.status}`)), { status: res.status })
 }
 
 export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string }): Promise<{ held: boolean }> {

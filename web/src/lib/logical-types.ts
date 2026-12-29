@@ -9,7 +9,7 @@ import type { TimelineEntry } from './types.ts'
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
 export type SelectedAuthor =
-	| { kind: 'local'; id: string; handle: string; displayName: string }
+	| { kind: 'local'; id: string; handle: string; displayName: string; avatar?: string | null }
 	| {
 			kind: 'remote_publisher'
 			id: string
@@ -35,6 +35,7 @@ export type LogicalItemDto = {
 	content: string | null
 	contentMarkdown: string | null
 	permalink: string | null
+	inReplyToRef?: string | null
 	sourceLink: string | null
 	replyContext: ReplyContextDto | null
 	enclosures: EnclosureDto[]
@@ -206,7 +207,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 	const resolved = dto.parentResolutionState === 'resolved'
 	const author: TimelineEntry['author'] =
 		a.kind === 'local'
-			? { id: a.id, handle: a.handle, displayName: a.displayName, kind: 'local' }
+			? { id: a.id, handle: a.handle, displayName: a.displayName, kind: 'local', avatar: a.avatar ?? null }
 			: { id: a.id, handle: '', displayName: a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl, feedType: null }
 	return {
 		id: dto.id,
@@ -221,6 +222,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		author,
 		inReplyTo: dto.replyContext?.url ?? null,
 		inReplyToPostId: resolved ? dto.parentLogicalItemId : null,
+		inReplyToRef: dto.inReplyToRef ?? null,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
 		replyContextSnippet: dto.replyContext?.snippet ?? null,
 		threadRootId: dto.threadRootId,

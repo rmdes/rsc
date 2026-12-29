@@ -8,9 +8,11 @@ export interface TimelineEntry {
 	url: string | null
 	publishedAt: string
 	source: 'local' | 'remote'
-	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; feedType?: 'person' | 'webfeed' | 'instance' | null }
+	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; feedType?: 'person' | 'webfeed' | 'instance' | null; avatar?: string | null } // avatar: the picture's version, null without one
 	inReplyTo?: string | null
 	inReplyToPostId?: string | null
+	// The parent's own address or guid, also when the parent is known here.
+	inReplyToRef?: string | null
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null
@@ -90,7 +92,7 @@ export interface PageMeta {
 	noindex?: true
 }
 
-// A member's own profile (core/src/domain/profile.ts), as the settings page edits it.
+// What a member says about themselves (core/src/domain/profile.ts); '' and [] mean empty.
 export interface OwnProfile {
 	bio: string
 	role: string

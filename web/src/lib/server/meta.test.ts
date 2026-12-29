@@ -39,3 +39,10 @@ test('people and publishers', () => {
 		title: '@ann — River', ogTitle: 'Ann', description: 'Posts by Ann on River', type: 'profile', alt: 'Ann'
 	})
 })
+
+test('the bio describes a person, on one line and cut to 200', () => {
+	const describe = (bio?: string) => nameMeta({ title: '@ann', name: 'Ann', line: '@ann', path: '/u/ann', bio }, 'River').description
+	expect(describe('Bakes bread.\nWrites.')).toBe('Bakes bread. Writes.')
+	expect([...describe('é '.repeat(250))!].length).toBeLessThanOrEqual(200)
+	expect(describe('')).toBe('Posts by Ann on River')
+})

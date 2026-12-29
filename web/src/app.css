@@ -352,24 +352,6 @@ a {
 		align-items: center;
 		min-height: 44px;
 	}
-	.lens h1 {
-		font-size: 2.125rem;
-	}
-	.lens > *:not(.page-head):not(.lens-stats) {
-		padding-inline: var(--space-md);
-	}
-	.page-head {
-		padding: var(--space-md) var(--space-md) var(--space-3);
-	}
-	.lens-stats > div {
-		padding: var(--space-3) var(--space-md);
-	}
-	.lens-stats .n {
-		font-size: 1.375rem;
-	}
-	.lens-stats .k {
-		font-size: 0.625rem;
-	}
 	.stat-grid {
 		grid-template-columns: repeat(2, 1fr);
 	}
@@ -1148,6 +1130,28 @@ textarea {
 	margin-top: var(--space-xs);
 }
 
+/* After the rules it changes: at equal weight the later one wins. */
+@media (max-width: 767px) {
+	.lens h1 {
+		font-size: 2.125rem;
+	}
+	.lens > *:not(.page-head):not(.lens-stats) {
+		padding-inline: var(--space-md);
+	}
+	.page-head {
+		padding: var(--space-md) var(--space-md) var(--space-3);
+	}
+	.lens-stats > div {
+		padding: var(--space-3) var(--space-md);
+	}
+	.lens-stats .n {
+		font-size: 1.375rem;
+	}
+	.lens-stats .k {
+		font-size: 0.625rem;
+	}
+}
+
 /* /post/[id]/history — read-only revision list, oldest to newest, current
    version last. A ruled list rather than boxed cards: these are versions of
    one post, not separate posts. */
@@ -1496,10 +1500,8 @@ textarea {
 	cursor: pointer;
 }
 
-/* Letter avatar (MASTER.md → Avatar): the initial of the author's display
-   name, unrounded per --radius: 0. Feeds carry no avatar images today, so the
-   letter is the avatar; this is the slot a real .grayscale image grows into
-   when feeds start carrying one. */
+/* Avatar (MASTER.md → Avatar): the author's picture or the initial of their display
+   name, the same box for both, so nothing moves when a picture arrives. */
 
 .avatar {
 	display: inline-flex;
@@ -1516,6 +1518,16 @@ textarea {
 	font-weight: var(--font-heading-weight);
 	letter-spacing: normal;
 	flex: none;
+}
+
+img.avatar {
+	object-fit: cover;
+	align-self: center;
+}
+
+/* Groups avatar, name and handle for microformats; the byline lays them out. */
+.byline-author {
+	display: contents;
 }
 
 /* Author-lens conversation folds: a date-keyed ruled sub-list under the top

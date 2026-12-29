@@ -9,7 +9,8 @@
 	// reads (not TimelineEntry) so callers like the history page — which only
 	// have a version's content/contentHtml, not a full TimelineEntry — can
 	// route through the same one chokepoint.
-	let { post }: { post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
+	// `mf` marks the text as the microformats content of the post around it.
+	let { post, mf = false }: { mf?: boolean; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
 
 	// MASTER.md "text first, enclosures second": native elements only, an
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
@@ -35,7 +36,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="body" onclick={toggleClamp} use:markClipped>
+<div class="body" class:e-content={mf} onclick={toggleClamp} use:markClipped>
 	<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
 	{#if post.contentHtml !== undefined}
 		{@html post.contentHtml}

@@ -301,14 +301,18 @@ deleted along with the tint.
 Archivo 800 at 19px, `max-width: 44ch`, full-strength ink rather than muted.
 
 **Avatar.** Present in every post's byline: a small (1.75rem), `--radius: 0`
-letter-square carrying the initial of the author's display name (or
-`sourceName` for an aggregate lens) — `rss.chat`'s original `populateAvatar`
-fallback. Feeds carry no avatar images today, so the letter *is* the avatar;
-`Avatar.svelte` stays a plain letter-span until a real image URL turns up, at
-which point it grows an `<img>` branch reusing the `.grayscale` filter already
-applied to enclosure images in `PostBody`. A separate, larger profile-style
-avatar for the author-lens page header is still just a roadmap idea, not
-built — don't confuse it with this per-post scanning aid.
+square. Members with a picture show it, through `.grayscale`; everybody else,
+remote authors included, shows the initial of their display name on
+`--color-muted`. Both are the same box, so a picture arriving late moves
+nothing. It is decoration beside a name: empty `alt`, or `aria-hidden`.
+
+**Profile header** (`ProfileHeader.svelte`, `/u/:handle`). The picture, or the
+letter tile at the same size, is a square of 84px to 152px by viewport width.
+Beside it: the name as `h1` (28px to 42px), the handle in secondary, then job
+title, pronouns and place on one line, separated by middle dots. Under both:
+the bio at 66ch with its line breaks kept, the links as host and path with
+**verified** beside those that link back, and the actions. Follow is a filled
+button; Following and Feed are outlined in ink. Empty fields leave no gap.
 
 **Nested replies.** The 1px indent rule stays (`.replies`'s `border-left`).
 Reply rows are whitespace-separated from each other the same way top-level

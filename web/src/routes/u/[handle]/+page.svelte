@@ -1,18 +1,17 @@
 <script lang="ts">
-	import type { PageData } from './$types'
+	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
 	import Avatar from '#lib/Avatar.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
-	import FeedIcon from '#lib/FeedIcon.svelte'
+	import ProfileHeader from '#lib/ProfileHeader.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { fetchThread } from '#lib/wedge.ts'
+	import { fetchThread, replyTarget } from '#lib/wedge.ts'
 
-	let { data }: { data: PageData } = $props()
-	const kind = $derived(data.timeline[0]?.author.kind ?? null)
+	let { data, form }: { data: PageData; form: ActionData } = $props()
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
 	const posts = $derived(data.timeline)
@@ -59,21 +58,22 @@
 
 <svelte:head>
 	<title>{data.meta?.title ?? `@${data.handle} — ${data.site.name}`}</title>
-	<!-- Readers pick the FIRST alternate link: on an author page that is the
-	     author's feed (remote profiles proxy-redirect to their canonical one);
-	     the layout's firehose link follows as the site-wide fallback. -->
+	<!-- The only feed link here: the layout leaves out the site's own on this page. -->
 	<link rel="alternate" type="application/rss+xml" title="@{data.handle}" href="/u/{data.handle}/feed.xml" />
 </svelte:head>
 
-<div class="lens">
-	<header class="page-head">
-		<span class="kicker">Author lens {#if kind}· {kind}{/if}</span>
-		<h1>@{data.handle}</h1>
-		<p class="subnav">
-			<a href="/u/{data.handle}/following">Following &amp; followers</a>
-			{#if data.timeline[0]}<FeedIcon author={data.timeline[0].author} />{/if}
-		</p>
-	</header>
+<!-- One h-feed whose author is the header's h-card: feed readers, core's discoverFeed
+     among them, look for posts in the page's only top-level item. -->
+<div class="lens h-feed">
+	<ProfileHeader
+		handle={data.handle}
+		displayName={data.displayName}
+		profile={data.stats?.profile}
+		picture={data.picture}
+		following={data.following}
+		error={form?.error}
+		hasFeeds={!(data.isOwner && data.me?.isWaiting)}
+	/>
 
 	{#if data.stats && data.stats.kind === 'local'}
 		<!-- Remote/aggregate authors are gated out entirely, not just the posts
@@ -94,15 +94,19 @@
 
 	<ul class="timeline">
 		{#each groups as { top: post, others } (post.threadRootId ?? post.id)}
-			<li class="post" class:remote={post.source === 'remote'} class:stacked={others.length > 0}>
+			{@const answers = replyTarget(post, posts)}
+			<li class="post h-entry" class:remote={post.source === 'remote'} class:stacked={others.length > 0}>
 				<!-- the date permalink lives top-right like every byline, not in the action row -->
 				<div class="byline">
 					<Avatar author={post.author} />
-					<a class="permalink" id="by-{post.id}" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-					<EditedMarker {post} />
+					<!-- the page names the author once, above; readers want it on every post -->
+					<a class="p-author h-card" href="/u/{post.author.handle}" hidden>{post.author.displayName}</a>
+					<a class="permalink u-url" id="by-{post.id}" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published /></a>
+					<EditedMarker {post} mf />
 				</div>
-				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
-				<PostBody {post} />
+				{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
+				{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+				<PostBody {post} mf />
 				{#if post.replyCount}
 					<ReplyToggle
 						count={post.replyCount}
