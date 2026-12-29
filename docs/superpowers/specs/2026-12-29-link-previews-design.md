@@ -1,6 +1,6 @@
 # Link previews and page titles — design
 
-**Status:** rev 2 (code review folded in), awaiting operator review · **Date:** 2026-12-29
+**Status:** rev 2, approved · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/VFfx3DhMtSUCbAE4XUrrFM (style "Post with a signal")
 
 ## Problem
@@ -106,6 +106,8 @@ sanitized HTML. `https` only.
 - `readCappedBody` returns text; its byte-counting half becomes a shared function.
 - Accepted by its first bytes: JPEG, PNG, WebP, GIF. Under 5 KB is treated as an icon and
   skipped. Known ceiling: file size only approximates picture size.
+- Takumi leaves out a picture it cannot read without reporting an error, so a 4×4 test
+  drawing decides first whether the photo is usable.
 - Any failure draws the card without the photo, kept for 10 minutes so it is tried again.
 - The photo is drawn into the card and not stored separately.
 
