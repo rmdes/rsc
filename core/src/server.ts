@@ -36,7 +36,7 @@ const bus = createEventBus()
 // BEFORE this process serves any request; a failed activation rejects that promise
 // and fails startup.
 const db = createDatabaseContext(repo.raw)
-const logicalStore = createLogicalStore(db)
+const logicalStore = createLogicalStore(db, { publicUrl: config.publicUrl })
 const acquisition = createAcquisition({ db, getSetting: (key) => repo.getSetting(key) })
 const runtime = createLogicalRuntime({
   db,

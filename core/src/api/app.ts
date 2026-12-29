@@ -361,7 +361,6 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
-    if (content === post.content) return c.json({ post }, 200) // no-op: no phantom revision
     const entry = await service.editLocalPost(post, content, me)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
@@ -792,7 +791,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ peers })
   })
 
-  mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl })
+  mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
 
   app.post('/hub', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

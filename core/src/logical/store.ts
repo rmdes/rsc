@@ -36,6 +36,7 @@ import { isTombstoned, unblockTombstone } from './tombstones.ts'
 import type { UnblockCommandInput, UnblockResult } from './tombstones.ts'
 import { deriveRoot as adminDeriveRoot } from './roots.ts'
 import { mutualPeople, peoplePublic, type ListedPerson, type PeerPerson } from './peers.ts'
+import { editableText, findPeople, type NamedPerson } from './mentions.ts'
 
 // Bounded transactional reads/writes over the logical-v2 schema (plan File map,
 // VP6: the concrete factory is exported and TS infers its type — no LogicalStore
@@ -58,6 +59,8 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   journalCursor(): string
   peoplePublic(): ListedPerson[]
   mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
+  editableText(input: Parameters<typeof editableText>[1]): string | undefined
+  findPeople(input: Parameters<typeof findPeople>[1]): NamedPerson[] | undefined
 }
 
 function makeReadTx(tx: ReadTx): ReadSeam {
@@ -87,6 +90,8 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     journalCursor: () => snapshotJournalCursor(tx),
     peoplePublic: () => peoplePublic(tx),
     mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
+    editableText: (input) => editableText(tx, input),
+    findPeople: (input) => findPeople(tx, input),
   }
 }
 
@@ -378,7 +383,7 @@ function schedulableSourceWhere(tx: ReadTx): { sql: string; params: string[] } {
 // so local storage, logical metadata, and journal effects commit atomically (spec
 // §2.6). service.ts routes v2-on local mutations here; later tasks widen the store
 // with acquisition/reconciliation write methods.
-export function createLogicalStore(db: DatabaseContext) {
+export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { publicUrl?: string | null } = {}) {
   return {
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx)))
@@ -393,8 +398,8 @@ export function createLogicalStore(db: DatabaseContext) {
     replyTargetVisible(id: string): boolean {
       return db.read((tx) => itemOrdinaryVisible(tx, id))
     },
-    editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): LogicalItemDto {
-      return db.write((tx) => editLocalPost({ tx, ...input }))
+    editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): ReturnType<typeof editLocalPost> {
+      return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
       db.write((tx) => deleteLocalPost({ tx, ...input }))
