@@ -426,7 +426,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
-  recordIncomingMentions(tx, { itemId, deliveryId, sourceUrl: batchKey, content: mat.content, normalized: norm, publicUrl: a.publicUrl, now })
+  recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, contentMarkdown: norm.contentMarkdown, publicUrl: a.publicUrl, now })
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }

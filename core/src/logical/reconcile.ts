@@ -420,7 +420,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   }
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = ? WHERE id = ?`).run(outcome, claim.jobId)
   // On every pass, not only when the text changed: the verified copy may have written it.
-  recordIncomingMentions(tx, { itemId: targetId, deliveryId: v.delivery_id, sourceUrl: source.canonical_url, content: material.content, normalized, publicUrl, now })
+  recordIncomingMentions(tx, { itemId: targetId, sourceUrl: source.canonical_url, content: material.content, contentMarkdown: normalized.contentMarkdown, publicUrl, now })
   return { kind: outcome, logicalItemId: targetId }
 }
 
@@ -428,22 +428,25 @@ function sameHost(a: string, b: string | null): boolean {
   return b !== null && URL.canParse(a) && URL.canParse(b) && new URL(a).host === new URL(b).host
 }
 
-// Who an incoming post mentions (spec 2026-12-29-mentions, §4). The copy that is shown
-// decides, so a relay's shortened one cannot take a mention away; only a site connected both
-// ways adds any, and only by its own posts. A removal counts from any feed of the post's
-// host, as above. Never for a post from here that came back.
-export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; deliveryId: string; sourceUrl: string; content: string | null; normalized: { permalink: string | null; contentMarkdown?: string | null }; publicUrl: string | null; now: string }): void {
+// Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
+// author's site, whichever copy is shown: display may prefer another site's copy, say an
+// excerpt, which must neither add one nor take one away. The site is told by the item's own
+// permalink, not by the one in this copy, which its sender can change at any time. A post
+// from here that came back, or one whose content is gone, has no site to ask.
+export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; contentMarkdown: string | null | undefined; publicUrl: string | null; now: string }): void {
   safely(tx, 'recording mentions', undefined, () => {
-    const { itemId, publicUrl, now } = a
-    const shown = tx.prepare(`SELECT selected_delivery_id FROM logical_items_v2 WHERE id = ? AND origin = 'remote' AND structural_tombstone = 0`).pluck().get(itemId)
-    if (shown === undefined) return
-    const own = sameHost(a.sourceUrl, a.normalized.permalink)
-    const removed = own && isRemovalNotice(a.content)
-    if (shown !== a.deliveryId && !removed) return
-    const mayAdd = own && !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, a.sourceUrl))
+    const { itemId, sourceUrl, publicUrl, now } = a
+    const permalink = tx.prepare(
+      `SELECT k.key FROM logical_identity_keys_v2 k JOIN logical_items_v2 i ON i.id = k.logical_item_id
+       WHERE k.logical_item_id = ? AND k.kind = 'permalink' AND i.origin = 'remote'`,
+    ).pluck().get(itemId) as string | undefined
+    if (!permalink || !sameHost(sourceUrl, permalink)) return
+    const removed = isRemovalNotice(a.content)
+    const mayAdd = !removed && mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
+      && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
     // Most posts end here, before their text is rendered.
     if (!mayAdd && !tx.prepare(`SELECT 1 FROM mentions WHERE logical_item_id = ? AND gone = 0 LIMIT 1`).get(itemId)) return
-    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.normalized.contentMarkdown, source: 'remote' })
+    const html = removed ? '' : renderPostHtml({ content: a.content ?? '', contentMarkdown: a.contentMarkdown, source: 'remote' })
     recordMentions(tx, { itemId, html, authorId: null, mayAdd, publicUrl, now })
   })
 }

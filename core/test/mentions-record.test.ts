@@ -280,8 +280,63 @@ test('a relay adds nothing to another site\'s post and takes nothing away', asyn
 
   await poll(b, a, AUTHOR)
   expect(mentioned(b)).toEqual(['paul'])
-  await poll(b, a, FIREHOSE, { host: 'relay.test', change: (feed) => htmlOnly(feed).replaceAll(`${HERE}/u/paul`, 'https://short.test/') })
+  await poll(b, a, FIREHOSE, { host: 'relay.test', change: excerpt })
   expect(mentioned(b)).toEqual(['paul'])
+})
+
+const excerpt: Change = (feed) => htmlOnly(feed).replaceAll(`${HERE}/u/`, 'https://short.test/')
+
+test.each([true, false])('an excerpt on a third site is the copy shown, arriving first: %s', async (first) => {
+  const { a, b } = await connected()
+  const { id } = await write(a, `hi ${to('paul')}`)
+  const planet = () => poll(b, a, AUTHOR, { host: 'planet.test', change: excerpt })
+  if (first) await planet()
+  expect(rows(b)).toEqual([])
+  await poll(b, a, FIREHOSE)
+  if (!first) await planet()
+  expect(shownFrom(b)).toEqual([`planet.test${AUTHOR}`])
+  expect(rows(b)).toEqual([{ id: 'paul', gone: 0 }])
+  await edit(a, id, `hi again ${to('paul')} ${to('mira')}`)
+  await planet()
+  expect(mentioned(b)).toEqual(['paul'])
+  await poll(b, a, AUTHOR)
+  expect(shownFrom(b)).toEqual([`planet.test${AUTHOR}`])
+  expect(mentioned(b)).toEqual(['mira', 'paul'])
+})
+
+test.each([FIREHOSE, AUTHOR])('an edit that drops the name takes it away through %s alone', async (path) => {
+  const { a, b } = await connected()
+  const { id } = await write(a, `hi ${to('paul')}`)
+  await poll(b, a, FIREHOSE)
+  await poll(b, a, AUTHOR)
+  await edit(a, id, 'hi')
+  await poll(b, a, path)
+  expect(rows(b)).toEqual([{ id: 'paul', gone: 1 }])
+})
+
+test('a site cannot make another site\'s post its own by changing the address in its copy', async () => {
+  const { a, b } = await connected()
+  b.repo.raw.prepare(`INSERT INTO peer_sites (origin, mutual_at) VALUES ('https://evil.test', ?)`).run(clock())
+  source(b, `evil.test${FIREHOSE}`)
+  b.repo.raw.prepare(`INSERT INTO federation_relationships_v2 (source_id, status, created_at, updated_at) VALUES (?, 'approved', ?, ?)`).run(`evil.test${FIREHOSE}`, AT, AT)
+  const { id } = await write(a, `hi ${to('paul')}`)
+  await poll(b, a, FIREHOSE)
+  const copy = (link: string, text: string) => poll(b, a, FIREHOSE, {
+    host: 'evil.test', change: () => `<rss version="2.0"><channel><title>E</title><item><guid isPermaLink="false">g1</guid><link>${link}</link><description>${text}</description></item></channel></rss>`,
+  })
+  await copy(`https://a.test/post/${id}`, 'x')
+  await copy('https://evil.test/post/1', `&lt;a href="${HERE}/u/mira"&gt;m&lt;/a&gt;`)
+  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2`).pluck().get()).toBe(1)
+  expect(rows(b)).toEqual([{ id: 'paul', gone: 0 }])
+})
+
+test('nothing new from an author held back by the administrator, though the site is connected', async () => {
+  const { a, b } = await connected()
+  await write(a, `hi ${to('paul')}`)
+  await fetchFeed(b, a, AUTHOR)
+  b.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'quarantined' WHERE id = ?`).run(`a.test${AUTHOR}`)
+  drain(b)
+  expect(rows(b)).toEqual([])
 })
 
 test('our own post coming back changes nothing about it', async () => {
@@ -289,7 +344,7 @@ test('our own post coming back changes nothing about it', async () => {
   await write(b, 'hi @paul', 'mira')
   const before = rows(b)
   await poll(a, b, FIREHOSE, { host: 'b.test' })
-  await poll(b, b, FIREHOSE, { change: (feed) => htmlOnly(feed).replaceAll(`${HERE}/u/paul`, 'https://short.test/') })
+  await poll(b, b, FIREHOSE, { change: excerpt })
   expect(before).toEqual([{ id: 'paul', gone: 0 }])
   expect(rows(b)).toEqual(before)
 })
