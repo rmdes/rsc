@@ -157,7 +157,46 @@ test('a hidden response stays hidden after its page moved', async () => {
   s.apply({ page: old })
   s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
   s.apply({ content: '<p>two</p>' }, later(MIN), old)
-  expect(s.rows()).toMatchObject([{ page: PAGE, state: 'hidden', content: '<p>two</p>' }])
+  expect(s.rows()).toMatchObject([{ page: old, state: 'hidden', content: '' }, { page: PAGE, state: 'hidden', content: '<p>two</p>' }])
+})
+
+test.each([['a member', 0], ['an admin', 1]])('a response hidden by %s cannot be revived by redirecting its page away and back', async (_n, byAdmin) => {
+  const s = await setup()
+  const B = 'https://a.example/b', C = 'https://a.example/c'
+  s.rule(s.ann.id, 'allow', 'site', 'a.example')
+  s.apply({ page: B })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = ?`).run(byAdmin)
+  s.apply({ page: C }, later(MIN), B)
+  expect(s.rows()).toMatchObject([{ page: B, state: 'hidden', content: '', byAdmin }, { source: B, page: C, state: 'hidden', content: '<p>one</p>', byAdmin }])
+  s.apply({ page: B }, later(2 * MIN)) // restored, and sent again
+  expect(s.rows()).toMatchObject([{ page: B, state: 'hidden', content: '<p>one</p>', byAdmin }, { page: C, state: 'hidden' }])
+  // removed() still comes to an end.
+  expect(s.wm.removed({ postId: s.post, source: B })).toBe(C)
+  expect(s.wm.removed({ postId: s.post, source: C })).toBeNull()
+  expect(s.wm.removed({ postId: s.post, source: B })).toBeNull()
+})
+
+test.each([['a member', 0], ['an admin', 1]])('a response hidden by %s stays on record when its page leads to one already there', async (_n, byAdmin) => {
+  const s = await setup()
+  const B = 'https://a.example/b', C = 'https://a.example/c'
+  s.rule(s.ann.id, 'allow', 'site', 'a.example')
+  s.apply({ page: C })
+  s.apply({ page: B })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden', decided_by_admin = ? WHERE page = ?`).run(byAdmin, B)
+  s.apply({ page: C }, later(MIN), B)
+  expect(s.rows()).toMatchObject([{ page: C, state: 'shown', byAdmin: 0 }, { page: B, state: 'hidden', content: '', byAdmin }])
+  s.apply({ page: B }, later(2 * MIN))
+  expect(s.rows()).toMatchObject([{ page: C, state: 'shown' }, { page: B, state: 'hidden', byAdmin }])
+})
+
+test('a hidden response\'s new page is put on record also while webmentions are off', async () => {
+  const s = await setup()
+  const B = 'https://a.example/b'
+  s.apply({ page: B })
+  s.raw.prepare(`UPDATE webmentions SET state = 'hidden'`).run()
+  await s.setting('webmentions', 'off')
+  s.apply({}, later(MIN), B)
+  expect(s.rows()).toMatchObject([{ page: B, state: 'hidden' }, { page: PAGE, state: 'hidden' }])
 })
 
 test('when the new page already has a response, the old one goes', async () => {

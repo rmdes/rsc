@@ -140,18 +140,20 @@ export class WebmentionStore {
       if (!post) return
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
       // The address of a response now leads to another page that links here.
-      if (source !== read.page) this.move(postId, source, read)
+      const hidden = source === read.page ? undefined : this.move(postId, source, read)
       const had = this.raw.prepare(
         `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, state, decided_by_admin AS byAdmin
          FROM webmentions WHERE post_id = ? AND page = ?`,
       ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'state'> & { byAdmin: number }) | undefined
       if (!had) {
-        if (post.mode === 'off' || decision === 'drop') return
-        if (decision === 'waiting' && !this.roomToWait(post.ownerId, read.site)) return
+        // A hidden response's new page goes on record whatever the mode and rules say.
+        if (!hidden && (post.mode === 'off' || decision === 'drop')) return
+        const state = hidden ? 'hidden' : decision
+        if (state === 'waiting' && !this.roomToWait(post.ownerId, read.site)) return
         this.raw.prepare(
-          `INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(randomUUID(), postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, decision)
+          `INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state, decided_by_admin)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(randomUUID(), postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, state, hidden?.byAdmin ?? 0)
         return
       }
       // Not the date: a page without one gets the time it was read.
@@ -165,16 +167,21 @@ export class WebmentionStore {
     }).immediate()
   }
 
-  // Within its site and author the response moves along, so that it does not show twice
-  // and a hidden one stays hidden. Otherwise it counts as removed: a stranger could else
-  // redirect a hidden response to someone's reply and have that arrive hidden.
-  private move(postId: string, from: string, to: ReadResponse): void {
-    const old = this.raw.prepare(`SELECT id, site, author_url AS authorUrl FROM webmentions WHERE post_id = ? AND page = ?`)
-      .get(postId, from) as { id: string; site: string; authorUrl: string } | undefined
+  // Within its site and author the response moves along, so that it does not show twice.
+  // Otherwise it counts as removed: a stranger could else redirect a hidden response to
+  // someone's reply and have that arrive hidden. A hidden one never leaves its address,
+  // or undoing the redirect would bring it back; returned is how its new page starts.
+  private move(postId: string, from: string, to: ReadResponse): { byAdmin: number } | undefined {
+    const old = this.raw.prepare(`SELECT id, site, author_url AS authorUrl, state, decided_by_admin AS byAdmin FROM webmentions WHERE post_id = ? AND page = ?`)
+      .get(postId, from) as { id: string; site: string; authorUrl: string; state: string; byAdmin: number } | undefined
     if (!old) return
     const bare = (site: string): string => site.replace(/^www\./, '')
-    if (bare(old.site) !== bare(to.site) || authorKey(old.authorUrl) !== authorKey(to.authorUrl)) this.drop(postId, from)
-    else if (this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND page = ?`).get(postId, to.page)) {
+    const same = bare(old.site) === bare(to.site) && authorKey(old.authorUrl) === authorKey(to.authorUrl)
+    if (!same || old.state === 'hidden') {
+      this.drop(postId, from)
+      return same ? { byAdmin: old.byAdmin } : undefined
+    }
+    if (this.raw.prepare(`SELECT 1 FROM webmentions WHERE post_id = ? AND page = ?`).get(postId, to.page)) {
       this.raw.prepare(`DELETE FROM webmentions WHERE id = ?`).run(old.id)
     } else this.raw.prepare(`UPDATE webmentions SET page = ?, site = ? WHERE id = ?`).run(to.page, to.site, old.id)
   }

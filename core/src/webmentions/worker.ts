@@ -40,7 +40,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`)
     } catch (err) {
       // It would be so again. Anything else may pass.
-      if (/too large|took too long/.test(message(err))) return true
+      if (/too large|took too long/.test(message(err)) || (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY') return true
       throw err
     }
     if (!read) return removed(job)

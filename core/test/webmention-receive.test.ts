@@ -329,6 +329,15 @@ test('a page too large to read is dropped', async () => {
   expect(s.jobs()).toEqual([])
 })
 
+test('a page that uses up the thread\'s memory is dropped', async () => {
+  const s = await setup()
+  s.pages.set(JANE, s.reply(JANE))
+  s.queue(JANE)
+  const full = Object.assign(new Error('Worker terminated due to reaching memory limit'), { code: 'ERR_WORKER_OUT_OF_MEMORY' })
+  await s.worker({ readPageResponse: async () => { throw full } }).runDue()
+  expect(s.jobs()).toEqual([])
+})
+
 test('a page the thread fails to read for another reason is tried again, and logged', async () => {
   const s = await setup()
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
