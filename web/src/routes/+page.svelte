@@ -6,6 +6,7 @@
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
+	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
@@ -231,7 +232,7 @@
 						{#if post.publisherId}
 							<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
 						{:else if post.author.handle}
-							<a class="handle" id="by-{post.id}" href="/u/{post.author.handle}">@{post.author.handle}</a>
+							<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
 						{/if}
 					</div>
 					{#if post.title}<h2 class="title">{post.title}</h2>{/if}

@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms'
 	import Avatar from './Avatar.svelte'
 	import VerifiedMark from './VerifiedMark.svelte'
+	import { isWeb, linkText } from './link'
 
 	// The top of /u/:handle, and the h-card other sites read it by. `picture` stands in for
 	// the public one on your own page; `following` null means no button.
@@ -25,13 +26,7 @@
 	} = $props()
 
 	const src = $derived(picture ?? (profile?.avatar ? `/u/${encodeURIComponent(handle)}/avatar.jpg?v=${encodeURIComponent(profile.avatar)}` : null))
-	// Host and path, the host in its ASCII form, so a look-alike shows. Web addresses only.
-	const links = $derived(
-		(profile?.links ?? []).flatMap((l) => {
-			const u = URL.canParse(l.url) ? new URL(l.url) : null
-			return u && /^https?:$/.test(u.protocol) ? [{ ...l, shown: u.host + (u.pathname === '/' ? '' : u.pathname) }] : []
-		})
-	)
+	const links = $derived((profile?.links ?? []).filter((l) => isWeb(l.url)))
 	const facts = $derived(
 		(
 			[
@@ -65,7 +60,7 @@
 	{#if links.length}
 		<ul class="links">
 			{#each links as link (link.url)}
-				<li><a class="u-url" href={link.url} rel="me nofollow noopener">{link.shown}</a>{#if link.verified}<VerifiedMark />{/if}</li>
+				<li><a class="u-url" href={link.url} rel="me nofollow noopener">{linkText(link.url)}</a>{#if link.verified}<VerifiedMark />{/if}</li>
 			{/each}
 		</ul>
 	{/if}

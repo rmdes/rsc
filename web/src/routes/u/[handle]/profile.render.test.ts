@@ -7,6 +7,7 @@ import { readProfile } from '../../../../../core/src/domain/hcard.ts'
 import { discoverFeed } from '../../../../../core/src/domain/discovery.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
 
 const { default: Page } = await import('./+page.svelte')
 

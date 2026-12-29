@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { TimelineEntry } from './types'
 	import { childrenOf, replyTarget } from './wedge'
+	import PersonName from './PersonName.svelte'
 	import PostBody from './PostBody.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
@@ -50,7 +51,7 @@
 						<!-- v2 remote publisher: /p, not /u (which stays local-account only) -->
 						<a class="handle" class:u-url={mf} id="rt-by-{reply.id}" href="/p/{encodeURIComponent(reply.publisherId)}">{reply.author.displayName}</a>
 					{:else if reply.author.handle}
-						<a class="handle" class:u-url={mf} id="rt-by-{reply.id}" href="/u/{reply.author.handle}">@{reply.author.handle}</a>
+						<PersonName class={['handle', mf && 'u-url']} id="rt-by-{reply.id}" handle={reply.author.handle} />
 					{/if}
 				</span>
 				<a class="permalink" class:u-url={mf} href="/post/{reply.id}"><RelativeTime datetime={reply.publishedAt} published={mf} /></a>

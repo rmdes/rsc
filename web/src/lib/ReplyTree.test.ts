@@ -1,7 +1,10 @@
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import ReplyTree from './ReplyTree.svelte'
 import { logicalToEntry, placeholderToEntry, type LogicalItemDto, type SelectedAuthor } from './logical-types.ts'
+
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+const { default: ReplyTree } = await import('./ReplyTree.svelte')
 
 // A resolved reply whose author is <over> — logicalToEntry gives it
 // inReplyToPostId='root', so ReplyTree(parentId='root') renders it as a child.

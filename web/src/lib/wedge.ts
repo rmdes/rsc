@@ -1,11 +1,10 @@
 import type { TimelineEntry } from './types'
+import { isWeb } from './link'
 
 // Direct children of a post within a flat thread (resolved parent ids only).
 export function childrenOf(thread: TimelineEntry[], parentId: string): TimelineEntry[] {
 	return thread.filter((e) => e.inReplyToPostId === parentId)
 }
-
-const isWeb = (v: string | null | undefined): v is string => !!v && URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)
 
 // The address a reply answers, for u-in-reply-to: a remote parent's own, a local parent's
 // here, else what the reply itself names. Null rather than a bare guid.

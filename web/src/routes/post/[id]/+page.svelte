@@ -3,6 +3,7 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
+	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
@@ -95,7 +96,7 @@
 						{#if root.publisherId}
 							<a class="handle" class:u-url={isRoot} href="/p/{encodeURIComponent(root.publisherId)}">{root.author.displayName}</a>
 						{:else if root.author.handle}
-							<a class="handle" class:u-url={isRoot} href="/u/{root.author.handle}">@{root.author.handle}</a>
+							<PersonName class={['handle', isRoot && 'u-url']} handle={root.author.handle} />
 						{/if}
 					</span>
 					<span class="kind">{root.source}</span>

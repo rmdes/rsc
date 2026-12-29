@@ -2,6 +2,7 @@
 	import type { PageData, ActionData } from './$types'
 	import Avatar from '#lib/Avatar.svelte'
 	import VerifiedMark from '#lib/VerifiedMark.svelte'
+	import { linkText } from '#lib/link.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -23,12 +24,6 @@
 		theForm?.requestSubmit(theForm.querySelector<HTMLButtonElement>(`button[formaction="?/${action}"]`))
 	}
 
-	// Host and path, the host in its ASCII form, so a look-alike shows.
-	function shown(link: string): string {
-		if (!URL.canParse(link)) return link
-		const u = new URL(link)
-		return u.host + (u.pathname === '/' ? '' : u.pathname)
-	}
 	const described = (field: string, hint: boolean) =>
 		[hint && `settings-${field}-hint`, form?.field === field && `settings-${field}-error`].filter(Boolean).join(' ') || undefined
 	const invalid = (field: string) => (form?.field === field ? 'true' : undefined)
@@ -160,7 +155,7 @@
 				{#if data.profile?.links.length}
 					<ul class="links" aria-label="Saved links">
 						{#each data.profile.links as link (link.url)}
-							<li>{shown(link.url)} {#if link.verified}<VerifiedMark />{/if}</li>
+							<li>{linkText(link.url)} {#if link.verified}<VerifiedMark />{/if}</li>
 						{/each}
 					</ul>
 				{/if}

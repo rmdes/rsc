@@ -7,6 +7,7 @@ import { mf2 } from 'microformats-parser'
 // $app/env, the reply form → $app/forms). Test-only stubs, not deps.
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
 
 const { default: Page } = await import('./+page.svelte')
 

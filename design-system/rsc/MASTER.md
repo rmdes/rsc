@@ -181,8 +181,8 @@ Structure is drawn, not implied by whitespace:
   (section-level 2px rules, table rows, following-list rows, thread nesting)
   keeps its rule unchanged.
 
-Elevation exists only for things that genuinely float — the composer overlay and
-the slash/emoji popups.
+Elevation exists only for things that genuinely float — the composer overlay, the
+slash/emoji popups and the card on a name.
 
 | Level | Light | Dark |
 |---|---|---|
@@ -313,6 +313,12 @@ title, pronouns and place on one line, separated by middle dots. Under both:
 the bio at 66ch with its line breaks kept, the links as host and path with
 **verified** beside those that link back, and the actions. Follow is a filled
 button; Following and Feed are outlined in ink. Empty fields leave no gap.
+
+**Card on a name** (`PersonName.svelte`). Opens under a member's name on hover,
+keyboard focus or tap; without JavaScript the name is only a link. 380px at most,
+2px ink border, ground colour, `--shadow-lg`. A 64px picture beside name and
+handle, the start of the bio, then a 1px rule over one link with its mark (else the
+place) and Follow. The host of the link is never cut short.
 
 **Nested replies.** The 1px indent rule stays (`.replies`'s `border-left`).
 Reply rows are whitespace-separated from each other the same way top-level
