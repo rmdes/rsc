@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { ReadTx, WriteTx } from './database.ts'
 import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 import { checkCommand, storeCommand } from '../domain/source-repository.ts'
-import { projectItem } from './projector.ts'
+import { ownCopySql, projectItem } from './projector.ts'
+import { findCurrentDeliveryVersion, resetObservationJob } from './acquisition.ts'
 import { applySelectionHints } from './reconcile.ts'
 import { deleteLogicalNode, convertToStructuralTombstone, hasChildEdge, sweepStructuralTombstones } from './threading.ts'
 import type { ProjectionViewer } from './types.ts'
@@ -103,6 +104,8 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; now
   for (const r of tx.prepare(`SELECT DISTINCT publisher_id AS id FROM publisher_claims_v2 WHERE source_id = ?`).all(sourceId) as { id: string }[]) candidatePublishers.add(r.id)
   for (const r of tx.prepare(`SELECT DISTINCT publisher_id AS id FROM publisher_names_v2 WHERE source_id = ?`).all(sourceId) as { id: string }[]) candidatePublishers.add(r.id)
 
+  const own = new Set([...affected].filter((id) => hasOwnCopy(tx, id)))
+
   // ---- delete the source's evidence, children before parents (FK order) ---
   const runs = `(SELECT id FROM acquisition_runs_v2 WHERE source_id = @s)`
   const dels = `(SELECT id FROM deliveries_v2 WHERE source_id = @s)`
@@ -144,7 +147,7 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; now
     tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE id = ? AND origin = 'local' LIMIT 1`).get(id) !== undefined
   const unsupported = new Set<string>()
   for (const id of affected) {
-    if (hasDelivery(id) || isLocal(id)) applySelectionHints(tx, id, '') // reselect; a local item simply drops back to having no delivery
+    if (isLocal(id) || (hasDelivery(id) && !startOver(tx, id, own, now))) applySelectionHints(tx, id, '') // reselect; a local item simply drops back to having no delivery
     else unsupported.add(id)
   }
   // delete unsupported leaves to a fixpoint; a surviving descendant edge blocks a
@@ -181,6 +184,42 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; now
   // ---- delete the source row (aliases/subscriptions/federation/audit cascade)
   tx.prepare(`DELETE FROM remote_sources_v2 WHERE id = ?`).run(sourceId)
   return { ordinaryAffected }
+}
+
+// Whether delivery `d` is the last copy of the item's own site while another source has one
+// too. Such a copy is kept: without it a stranger's would take the post's place.
+const LAST_OWN_COPY_SQL = `(EXISTS (SELECT 1 FROM logical_identity_keys_v2 k1 JOIN deliveries_v2 d1 ON d1.id = k1.key WHERE k1.kind = 'delivery' AND k1.logical_item_id = li.id AND d1.source_id <> d.source_id)
+  AND ${ownCopySql('d', 's', 'li')}
+  AND NOT EXISTS (SELECT 1 FROM logical_identity_keys_v2 k2 JOIN deliveries_v2 d2 ON d2.id = k2.key JOIN remote_sources_v2 s2 ON s2.id = d2.source_id
+    WHERE k2.kind = 'delivery' AND k2.logical_item_id = li.id AND d2.source_id <> d.source_id AND s2.governance = 'allowed' AND ${ownCopySql('d2', 's2', 'li')}))`
+
+export function holdsLastOwnCopy(tx: ReadTx, sourceId: string): boolean {
+  return tx.prepare(
+    `SELECT 1 FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id
+     JOIN logical_identity_keys_v2 k ON k.kind = 'delivery' AND k.key = d.id JOIN logical_items_v2 li ON li.id = k.logical_item_id
+     WHERE d.source_id = ? AND li.origin = 'remote' AND ${LAST_OWN_COPY_SQL} LIMIT 1`,
+  ).get(sourceId) !== undefined
+}
+
+// An admin deletes a site: its posts go, with their threads, and no other feed's copy takes
+// their place. Those copies start over, as if the site had never been read here: the next
+// drain makes them posts of their own, with their own date and thread.
+// A hidden post stays as it is, or it would be back in somebody else's words. A copy that
+// waited for approval was never shown, so nothing hangs on it.
+const hasOwnCopy = (tx: ReadTx, id: string): boolean => tx.prepare(
+  `SELECT 1 FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.logical_item_id = li.id AND k.kind = 'delivery'
+   JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id
+   WHERE li.id = ? AND s.governance <> 'quarantined' AND ${ownCopySql('d', 's', 'li')} LIMIT 1`,
+).get(id) !== undefined
+function startOver(tx: WriteTx, id: string, hadOwnCopy: Set<string>, now: string): boolean {
+  if (!hadOwnCopy.has(id) || hasOwnCopy(tx, id)) return false
+  if (tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE id = ? AND hidden_at IS NOT NULL`).get(id)) return false
+  for (const delivery of tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).pluck().all(id) as string[]) {
+    const version = findCurrentDeliveryVersion(tx, delivery)
+    if (version) resetObservationJob(tx, version.id, now)
+  }
+  tx.prepare(`DELETE FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).run(id)
+  return true
 }
 
 // Splits an id list into <=500-element pieces, safely under better-sqlite3's
@@ -234,10 +273,12 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
   const { sourceId, maxCount, maxAgeDays, now } = input
   if (maxCount <= 0 && maxAgeDays <= 0) return { trimmedCount: 0, removedItemIds: [] }
 
+  // ponytail: a post outlives the cap while another source's copy of it is stored here too.
+  // That one is not shown, so it is not trimmed either: a real limit has to trim both.
   const rows = tx.prepare(
     `SELECT li.id AS id, li.selected_delivery_id AS deliveryId, li.timeline_sort_at AS timelineSortAt
-     FROM logical_items_v2 li JOIN deliveries_v2 d ON d.id = li.selected_delivery_id
-     WHERE d.source_id = ? AND li.origin = 'remote'
+     FROM logical_items_v2 li JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
+     WHERE d.source_id = ? AND li.origin = 'remote' AND NOT ${LAST_OWN_COPY_SQL}
      ORDER BY li.timeline_sort_at DESC`,
   ).all(sourceId) as { id: string; deliveryId: string; timelineSortAt: string }[]
 

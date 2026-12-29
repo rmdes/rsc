@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ReadTx, WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
-import { isStructuralTombstone } from './projector.ts'
+import { isStructuralTombstone, ownCopySql } from './projector.ts'
 import type {
   NormalizedReplyReference, ParentResolutionResult,
   NewOrphanWork, OrphanClaim, AdoptOrphansInput, AdoptOrphansResult,
@@ -134,7 +134,7 @@ function buildReference(inReplyTo: string | null, publisherId: string): Normaliz
 }
 
 // The reference a `missing` item is waiting on, recomputed from its first-arrival
-// evidence — the frozen schema stores no reference column, so this mirrors
+// evidence, the post's own site before others — the frozen schema stores no reference column, so this mirrors
 // reconcile.ts's createRemoteItem derivation (its first publisher claim's
 // observation-version normalized inReplyTo + that claim's publisher scope).
 function awaitedReference(tx: ReadTx, itemId: string): NormalizedReplyReference | null {
@@ -142,8 +142,10 @@ function awaitedReference(tx: ReadTx, itemId: string): NormalizedReplyReference 
     `SELECT pc.publisher_id, v.normalized_json
      FROM publisher_claims_v2 pc
      JOIN observation_versions_v2 v ON v.id = pc.observation_version_id
+     JOIN deliveries_v2 d ON d.id = v.delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
+     JOIN logical_items_v2 li ON li.id = pc.logical_item_id
      WHERE pc.logical_item_id = ?
-     ORDER BY v.arrival_at ASC, v.id ASC LIMIT 1`,
+     ORDER BY ${ownCopySql('d', 's', 'li')} DESC, v.arrival_at ASC, v.id ASC LIMIT 1`,
   ).get(itemId) as { publisher_id: string; normalized_json: string } | undefined
   if (!row) return null
   const inReplyTo = (JSON.parse(row.normalized_json) as { inReplyTo: string | null }).inReplyTo
@@ -183,7 +185,7 @@ function proveSubtree(tx: ReadTx, orphanId: string): { maxDepth: number } | null
 // terminally to `ambiguous` with a conflict when cycle/depth/subtree checks fail.
 // Only the direct parent edge changes (spec §4.2); an ambiguous item is never
 // re-selected, so it cannot later adopt automatically.
-function adoptOne(tx: WriteTx, orphanId: string, parentId: string, now: string): 'adopted' | 'ambiguous' {
+export function adoptOne(tx: WriteTx, orphanId: string, parentId: string, now: string): 'adopted' | 'ambiguous' {
   const ambiguate = (kind: string): 'ambiguous' => {
     tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'ambiguous' WHERE id = ?`).run(orphanId)
     tx.prepare(

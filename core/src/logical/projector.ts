@@ -413,15 +413,19 @@ interface EligibleDelivery { deliveryId: string; level: EvidenceLevel; arrival: 
 function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
   const keys = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
   const out: EligibleDelivery[] = []
+  let blocked = false
   for (const { key: deliveryId } of keys) {
     const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
+    if (meta?.governance === 'blocked') blocked = true
     if (!meta || meta.governance !== 'allowed') continue
     const arrival = earliestEligibleVersion(tx, deliveryId)
     if (!arrival) continue
     out.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), arrival, sourceId: meta.source_id })
   }
-  return out
+  return blocked && out.length > 0 && siteBlocked(tx, itemId) ? [] : out
 }
+const siteBlocked = (tx: ReadTx, itemId: string): boolean =>
+  tx.prepare(`SELECT ${SITE_BLOCKED_SQL} FROM logical_items_v2 li WHERE li.id = ?`).pluck().get(itemId) === 1
 
 // Whether delivery `d` of source `s` is the item's own: it comes from the site of the item's
 // permalink, or is the verified copy of its author. The same reading as answersItself
@@ -439,6 +443,16 @@ export function ownCopySql(d: string, s: string, li: string): string {
     OR EXISTS (SELECT 1 FROM publisher_claims_v2 oc JOIN observation_versions_v2 cv ON cv.id = oc.observation_version_id
       WHERE oc.logical_item_id = ${li}.id AND cv.delivery_id = ${d}.id AND oc.evidence_level = 'verified_origin'))`
 }
+
+// Whether the site of the item `li` is blocked: it has a copy here, and none that may be
+// shown. Then nobody else's stands in for it. Blocked only: a feed that waits for approval
+// must not take away what others published before.
+const ownCopyWhere = (cond: string): string =>
+  `EXISTS (SELECT 1 FROM logical_identity_keys_v2 kb JOIN deliveries_v2 db ON db.id = kb.key JOIN remote_sources_v2 sb ON sb.id = db.source_id
+     WHERE kb.kind = 'delivery' AND kb.logical_item_id = li.id AND ${cond} AND ${ownCopySql('db', 'sb', 'li')})`
+const SITE_BLOCKED_SQL = `(${ownCopyWhere(`sb.governance = 'blocked'`)} AND NOT ${ownCopyWhere(
+  `sb.governance = 'allowed' AND EXISTS (SELECT 1 FROM observation_versions_v2 vb JOIN reconciliation_jobs_v2 jb ON jb.observation_version_id = vb.id AND jb.kind = 'observation' WHERE vb.delivery_id = db.id AND jb.status IN ('reconciled', 'conflicted'))`)})`
+
 export function ownDeliveries(tx: ReadTx, itemId: string): Set<string> {
   return new Set(tx.prepare(
     `SELECT d.id FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.logical_item_id = li.id AND k.kind = 'delivery'
@@ -464,7 +478,7 @@ export const SHOWN_DELIVERY_SQL = `(
     JOIN observation_versions_v2 v0 ON v0.delivery_id = d0.id JOIN acquisition_runs_v2 r0 ON r0.id = v0.run_id
     JOIN reconciliation_jobs_v2 j0 ON j0.observation_version_id = v0.id AND j0.kind = 'observation'
   WHERE k0.kind = 'delivery' AND k0.logical_item_id = li.id
-  ORDER BY (s0.governance = 'allowed' AND j0.status IN ('reconciled', 'conflicted')) DESC, ${ownCopySql('d0', 's0', 'li')} DESC, s0.attribution_mode = 'aggregate',
+  ORDER BY (s0.governance = 'allowed' AND j0.status IN ('reconciled', 'conflicted') AND NOT ${SITE_BLOCKED_SQL}) DESC, ${ownCopySql('d0', 's0', 'li')} DESC, s0.attribution_mode = 'aggregate',
     (d0.id IS li.selected_delivery_id) DESC, r0.acquisition_committed_at, v0.run_id, v0.wire_ordinal, v0.id, d0.id LIMIT 1)`
 
 function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
@@ -920,7 +934,7 @@ export function resolvePublisher(tx: ReadTx, publisherId: string): PublicPublish
 // job later regressed while its entry lingers, over-counting a row LIMIT
 // cannot then render (projectRemote drops it), shorting the page.
 // `delivery`: a further condition on that delivery `d` and its source `s`.
-export const remoteVisibleSql = (delivery = '1'): string => `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND (${delivery}) AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
+export const remoteVisibleSql = (delivery = '1'): string => `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND (${delivery}) AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted'))) AND NOT ${SITE_BLOCKED_SQL}`
 const REMOTE_VISIBLE = remoteVisibleSql()
 const REMOTE_SUBSCRIBED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN source_subscriptions_v2 sub ON sub.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND sub.owner_id = ? AND sub.state = 'active')`
 const REMOTE_FEDERATED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN federation_relationships_v2 f ON f.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND f.status = 'approved')`
@@ -950,11 +964,12 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery): LogicalTimeli
     parts.push(`SELECT p.id AS id, p.published_at AS sort_at FROM posts p WHERE ${w}`)
   }
   if (wantsRemote) {
-    let w = `li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}`
+    let w = `li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL}`
     if (river) w += ` AND li.parent_state IN ('none','missing','ambiguous')`
     if (lens.kind === 'personal') { w += ` AND ${REMOTE_SUBSCRIBED}`; params.push(lens.account.id) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
     if (lens.kind === 'publisher') { w += ` AND EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = li.id AND pc.publisher_id = ? AND s2.governance = 'allowed')`; params.push(lens.publisher.id) }
+    w += ` AND ${REMOTE_VISIBLE}` // last: it costs the most, and the lens leaves few rows
     parts.push(`SELECT li.id AS id, li.timeline_sort_at AS sort_at FROM logical_items_v2 li WHERE ${w}`)
   }
 

@@ -8,8 +8,8 @@ import {
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
 import type { RedirectObservation, ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
-import { applyPresentation, applySelectionHints, getOrCreatePublisher, answersItself, isOfItsSite, recordIncomingMentions, removeItems, recordReconciliationFailure } from './reconcile.ts'
-import { projectItem } from './projector.ts'
+import { applyPresentation, applySelectionHints, getOrCreatePublisher, answersItself, isOfItsSite, placeAsItsSite, recordIncomingMentions, removeItems, recordReconciliationFailure } from './reconcile.ts'
+import { ownDeliveries, projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
 import { isTombstoned } from './tombstones.ts'
@@ -367,6 +367,7 @@ function findOrCreateOriginSource(tx: WriteTx, url: string, assertingSourceId: s
 // recompute + the §6 journal effect.
 function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; redirects: RedirectObservation[]; ownAnswer: boolean; publicUrl: string | null; now: string }): void {
   const { itemId, sourceId, publisherId, match, commandId, batchKey, now } = a
+  const strangersOnly = ownDeliveries(tx, itemId).size === 0
   const ev = match.evidence
   const keyKind = match.opaqueId ? 'opaque' : 'permalink'
   const key = match.opaqueId ?? match.normalizedPermalink ?? ev.deliveryId
@@ -458,6 +459,8 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   const existingClaim = tx.prepare(`SELECT id FROM publisher_claims_v2 WHERE logical_item_id = ? AND publisher_id = ? AND observation_version_id = ?`).get(itemId, publisherId, versionId) as { id: string } | undefined
   if (existingClaim) tx.prepare(`UPDATE publisher_claims_v2 SET evidence_level = 'verified_origin' WHERE id = ?`).run(existingClaim.id)
   else tx.prepare(`INSERT INTO publisher_claims_v2 (id, logical_item_id, publisher_id, source_id, observation_version_id, evidence_level, first_seen_at) VALUES (?, ?, ?, ?, ?, 'verified_origin', ?)`).run(randomUUID(), itemId, publisherId, sourceId, versionId, now)
+
+  if (strangersOnly) placeAsItsSite(tx, { itemId, versionId, publisherId, rawEvidence: ev.rawEvidenceJson, inReplyTo: mat.inReplyTo, arrival: now, now })
 
   // ONE system-actor item-audit entry (Task 1's appendItemAudit, synthesized commandId).
   appendItemAudit(tx, { logicalItemId: itemId, commandId, actorId: null, actorKind: 'system', action: 'origin_verified', category: null, note: null, result: { kind: 'verified', sourceId, publisherId, batchKey }, now })

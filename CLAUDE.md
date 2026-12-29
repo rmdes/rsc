@@ -94,6 +94,8 @@ Load-bearing invariants — don't break these without understanding why:
   mentioning people and confirming an author all go through `sameHost`, for the address asked **and** the one that
   answered. Never trust the permalink inside a copy: strangers write it.
   Which copy is shown is decided once, in `ownCopySql` (projector.ts), for JavaScript and SQL.
+  Date and parent follow it (`placeAsItsSite`). The last own copy is never trimmed or cleaned up
+  while another source has the post (`LAST_OWN_COPY_SQL`, tombstones.ts).
   (One exception, explained at `removeItems` in `reconcile.ts`: an item without a permalink key.)
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a
   link, so only its `POST` marks as seen. The number and the list share one query

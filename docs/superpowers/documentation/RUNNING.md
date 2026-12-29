@@ -326,6 +326,15 @@ names that feed. If an address on a site forwards to another site, it does not c
 site, even if it is sent back. An author whose feed is on a different host than their posts, such as a feed service,
 is therefore shown without being verified when their posts arrive through somebody else.
 
+The date of a post and its place in a conversation follow the same rule, also when another
+feed brought the post first. The site's version stays when it is older than the limits you set
+for remote posts, or when its last follower leaves, if another feed has brought the post here
+too; without followers it is not read again, so later changes are missed. If you **block** a site's feed, its posts are not shown in another feed's version either.
+That includes a link blog's entry that points straight to one of those posts; it comes back
+when you allow the feed again. If you **delete** a site's feed, its posts go. Other feeds that
+carried them show their version as a post of their own, without the old answers. A feed that
+waits for approval changes nothing that is already shown.
+
 ## Responses from other sites
 
 Someone can answer a post on their own website. Their site then sends RSC a short notice, a
