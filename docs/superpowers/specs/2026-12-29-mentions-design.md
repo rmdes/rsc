@@ -151,8 +151,9 @@ It runs where text is written:
 
 - `createLocalPost` and `editLocalPost`;
 - `reconcileClaim` and the verified copy in `verification.ts`, which writes the presentation
-  itself. New rows only if the source's host is a **mutual peer** and also owns the item's
-  permalink (`sameHost`). Marking a mention as gone needs no mutual peer.
+  itself. Only a copy from the host that owns the item's permalink counts (`sameHost`),
+  whether it is the one shown or not: a relay's excerpt neither adds nor takes away. New rows
+  only if that host is a **mutual peer**. Marking a mention as gone needs no mutual peer.
 
 A mention never costs a post: linking and recording each run in a savepoint; if one fails it is
 logged and the post is stored without.
