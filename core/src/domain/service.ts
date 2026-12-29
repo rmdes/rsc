@@ -104,6 +104,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return entry
     },
     people: repo.people,
+    profiles: repo.profiles,
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
     // public post is always approved.
@@ -219,8 +220,16 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const { count, posts } = repo.people.recentPosts(id)
       return {
         person, email: repo.people.emailOfPerson(id), postCount: count, posts, held: repo.people.listHeld(id),
-        feedsGone: feeds.gone.length, otherFeeds: feeds.others,
+        profile: repo.profiles.forReview(id), feedsGone: feeds.gone.length, otherFeeds: feeds.others,
       }
+    },
+    // Empties what they say about themselves; the account stays.
+    async removeProfile(id: string): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
+      const user = await repo.getUser(id)
+      if (!user) return { error: 'unknown' }
+      if (user.kind !== 'local') return { error: 'remote' }
+      repo.profiles.clear(id, new Date().toISOString())
+      return { ok: true }
     },
     async removeRemoteFeed(handle: string): Promise<{ ok: true } | { error: 'unknown' | 'local' }> {
       const user = await repo.getUserByHandle(normalizeHandle(handle))

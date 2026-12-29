@@ -1,6 +1,6 @@
 # Profiles, h-cards and the hover card — design
 
-**Status:** rev 2, approved · **Date:** 2026-12-29
+**Status:** rev 2, built · **Date:** 2026-12-29
 **Mock-up:** https://claude.ai/artifact/WebCEYeu8RWC2DGQhGd3To
 
 Step 1 of 3. Step 2 is `@mentions` and people on other sites; step 3 is "For you"
@@ -58,7 +58,7 @@ Migration 29:
 Both reference `users(id) ON DELETE CASCADE`, so every way an account goes away takes the
 profile with it. `updated_at` changes only when the person edits, never by a link check.
 
-- `retired_handles`: `handle` primary key, `user_id` (null once deleted), `retired_at`.
+- `retired_handles`: `handle` primary key, `user_id` (kept after the account is deleted), `retired_at`.
 
 ## Saving and importing
 
@@ -68,8 +68,9 @@ result. An hour allows 30 saves and 10 imports per account and 60 imports in tot
 import counts too (`fixedWindow` without release): it made a request to an address the
 person chose.
 
-The display name stays where it is, in its own form with its own limit of 5 changes an
-hour. Import fills that form as well; each form has its own Save.
+The display name moves into the profile form, so that an import needs one Save. It keeps its
+own route and limit of 5 changes an hour: the profile is saved first, and a refused name is
+reported without losing it. The username keeps its own form.
 
 **Import** takes a website address and returns a draft. It stores nothing.
 
@@ -79,7 +80,9 @@ hour. Import fills that form as well; each form has its own Save.
 - Which h-card: the representative one (its `uid` and `url` are the page; else its `url` is
   one of the page's `rel=me`; else the only one whose `url` is the page), else the only
   h-card on the page. Cards are looked for at every level: in `items`, `children` and
-  properties such as an entry's `author`. None: "No h-card found on that page. You can fill in the form."
+  properties such as an entry's `author`. None: the page's `rel=me` links still
+  fill in the links ("No h-card on that page, but these links"); without those either, "No
+  h-card found on that page. You can fill in the form."
 - Taken: `name`, `photo`, `note`, `pronoun(s)`, `job-title` or `role`, `locality` and
   `country-name` (on the card or inside its `adr`), `url`, and the page's `rel=me` links. White space is collapsed and each
   value cut to its limit. `photo` may be a string or `{ value, alt }`.
@@ -94,7 +97,8 @@ person presses Save. It works without JavaScript.
 keep the present one, `null` removes it. Core fetches it with the guts of the card photo
 loader, split out so that it reports why it failed and takes the minimum size as an option: `https`, 5 MB, 16 megapixels, JPEG/PNG/WebP/GIF, one decode at a
 time, no 5 KB minimum here. It draws it to 256×256. Drawing it anew also drops the
-location data a phone photo carries. If it cannot be fetched, the save is refused with the
+location data a phone photo carries; its orientation is applied first (link preview cards
+too, which draw upright phone photos lying down today). If it cannot be fetched, the save is refused with the
 reason and the form keeps what was typed. The address itself is not stored.
 
 ## Verified links
@@ -153,9 +157,17 @@ whether they are worth following.
 - `/u/:handle`: the header is the page's representative `h-card` (`p-name`, `p-nickname`,
   `u-photo`, `p-note`, `p-job-title`, `p-pronouns`, `p-locality` for the place, `u-url`
   with `u-uid` for the profile, `u-url` and `rel="me"` for links).
-- Posts on `/u/:handle` and `/post/:id` are `h-entry` (`u-url`, `dt-published`,
-  `dt-updated`, `p-name` only when there is a title, `e-content`, `p-author h-card`,
-  `u-in-reply-to`). The profile's posts are in an `h-feed`.
+- Posts on `/u/:handle` are `h-entry` in an `h-feed` (`u-url`, `dt-published`, `dt-updated`,
+  `p-name` only when there is a title, `e-content`, `p-author h-card`, `u-in-reply-to`).
+- `/post/:id` has one top-level `h-entry`: the post that was asked for, also when it is a
+  reply shown under its conversation. A site that receives a webmention reads the first
+  `h-entry` of the page, and must not get the root's author and text. Posts below it are
+  `u-comment h-cite` inside it (`p-author h-card`, `u-url`, `dt-published`, `e-content`).
+  Posts above it and side branches carry no microformats.
+- `u-in-reply-to` is the parent's original address: a remote parent's own link, a local
+  parent's address here, or the address the reply names when the parent is not known.
+  On `/u/:handle` the parent is not loaded: a remote one is named by the address it gave as
+  its id, and has no `u-in-reply-to` when that is no web address.
 - Remote authors on a post page are marked with the name and address RSC shows, nothing
   more.
 
@@ -177,9 +189,11 @@ whether they are worth following.
 
 ## Tests
 
-- Import, from saved copies of real pages: rmendes.net, aaronparecki.com (address, birthday
-  and phone left out), tantek.com (several cards), john.philpin.com and manton.org (none),
-  and hostile ones: private address, scripts in every field.
+- Import, from invented pages built like real ones (the repository is public, and real
+  pages hold addresses and birthdays): a full card, private fields left out, several cards,
+  a card inside an entry, `rel=me` only, nothing, and hostile text in every field. The real
+  rmendes.net, aaronparecki.com, tantek.com, john.philpin.com and manton.org are read by
+  hand before release.
 - Page reading: the two shapes above at 2 MB end at the limit while core still answers other
   requests; the next page is read normally.
 - Verified: link back, none, other handle, each kind of redirect, own instance, unreachable

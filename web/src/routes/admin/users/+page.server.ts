@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { authedFetch, cookieHeader } from '#lib/server/session.ts'
-import { listPeople, getPersonDetail, deletePerson, banPerson } from '#lib/api.ts'
+import { listPeople, getPersonDetail, deletePerson, banPerson, removeProfile } from '#lib/api.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
@@ -40,6 +40,12 @@ export const actions: Actions = {
 		const next = String(form.get('next') ?? '')
 		if (next) params.set('open', next)
 		throw redirect(303, `/admin/users?${params}`)
+	},
+	removeProfile: async (event) => {
+		const form = await event.request.formData()
+		if (form.get('verb') !== 'profile') return fail(400, { error: NO_VERB })
+		try { await removeProfile(fetcher(event), String(form.get('id') ?? '')) } catch (err) { return fail(400, { error: message(err) }) }
+		return { results: [{ name: String(form.get('handle') ?? ''), note: 'profile removed' }] }
 	},
 	bulk: async (event) => {
 		const form = await event.request.formData()

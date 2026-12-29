@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import AdminProfile from '#lib/AdminProfile.svelte'
 	import EnterGuard from '#lib/EnterGuard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { count, here, nextId } from '#lib/admin-types.ts'
@@ -19,6 +20,8 @@
 	<input type="hidden" name="id" value={d?.person.id} />
 	<input type="hidden" name="next" value={nextId(data.list.map((p) => p.id), d?.person.id ?? '')} />
 {/snippet}
+<!-- Beside the button too: the message at the top may be out of sight. -->
+{#snippet refusal()}{#if f?.error}<p class="error">{f.error}</p>{/if}{/snippet}
 {#snippet feedsBox()}
 	{#if d?.feedsGone}<p>{count(d.feedsGone, 'feed')} only they follow will go too.</p>{/if}
 	{#if d?.otherFeeds.length}<label><input type="checkbox" name="feeds" value="1" /> Also delete the {count(d.otherFeeds.length, 'other feed')} they added</label>{/if}
@@ -74,6 +77,19 @@
 			<h2>@{d.person.handle}</h2>
 			<p class="facts">{d.person.displayName} · {d.email ?? 'guest'}{d.email && !d.person.emailVerified ? ' (not verified)' : ''} · joined <RelativeTime datetime={d.person.createdAt} /></p>
 			{#key d.person.id}
+				<AdminProfile profile={d.profile} handle={d.person.handle}>
+					<details class="delete">
+						<summary>Remove profile</summary>
+						<form class="ask" method="POST" action="?/removeProfile{qs}" use:enhance>
+							<EnterGuard />
+							<input type="hidden" name="id" value={d.person.id} />
+							<input type="hidden" name="handle" value="@{d.person.handle}" />
+							<p><strong>Remove what @{d.person.handle} says about themselves?</strong> Picture, bio and links go. The account and its posts stay. This can't be undone.</p>
+							{@render refusal()}
+							<button class="btn-danger" name="verb" value="profile">Remove profile</button>
+						</form>
+					</details>
+				</AdminProfile>
 				<details class="delete">
 					<summary>Delete</summary>
 					<form class="ask" method="POST" action="?/remove{here(data)}" use:enhance>
@@ -81,6 +97,7 @@
 						{@render hidden()}
 						<p><strong>Delete @{d.person.handle} and {count(d.postCount, 'post')}?</strong> This can't be undone.</p>
 						{@render feedsBox()}
+						{@render refusal()}
 						<button class="btn-danger" name="verb" value="delete">Delete user</button>
 					</form>
 				</details>
@@ -94,6 +111,7 @@
 							<p><strong>Delete @{d.person.handle} and stop {d.email} from registering again?</strong> The delete can't be undone.</p>
 							{@render feedsBox()}
 							{#if d.person.banDomain}<label><input type="checkbox" name="domain" value="1" /> Also block everyone at {d.person.banDomain}</label>{/if}
+							{@render refusal()}
 							<button class="btn-danger" name="verb" value="ban">Delete and ban</button>
 						</form>
 					</details>

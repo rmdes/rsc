@@ -4,7 +4,7 @@ import { drawCard, type CardContent } from './draw.ts'
 // short queue, and finished cards kept in memory by content (an edit is a new card; an old
 // one ages out). The text is prepared before the queue, as for a page view.
 const MAX_KEPT = 200
-const MAX_ACTIVE = 4 // photo fetch and drawing together
+export const MAX_ACTIVE = 4 // photo fetch and drawing together
 const MAX_WAITING = 20
 const RETRY_PHOTO_MS = 10 * 60_000
 

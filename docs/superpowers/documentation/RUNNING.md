@@ -240,6 +240,46 @@ Posts in alphabets the bundled fonts lack use that image too.
   app may show the old one until it looks again.
 - To change the default image, edit and run `core/scripts/site-card.ts`.
 
+## Profiles
+
+Registered members can fill in a profile under Settings: picture, bio, job title,
+pronouns, place and up to 10 links. Everything is optional and plain text. Guests only
+have a name. The profile shows on `/u/<handle>`, which is also an h-card that other sites
+can read.
+
+**For members**
+
+- *Import from my website* reads the h-card on that page and fills in the form. Nothing
+  is saved until you press Save. Address, birthday, phone and email are never taken.
+- The picture is an `https` address, not an upload. RSC downloads it once and keeps its
+  own small copy. Changing the picture on your website does not change it here.
+- To get a link marked **verified**, put a link back to your profile on that page:
+  `<a rel="me" href="https://rsc.example.org/u/ann">@ann</a>`. Settings shows the line to
+  copy.
+- After a rename every mark is cleared and the links are checked again. Change the link on
+  your website to the new address.
+
+**For operators**
+
+- There is nothing to configure. Links can only be verified when `RSC_PUBLIC_URL` is set.
+- Pictures over 5 MB or 16 megapixels are refused. JPEG, PNG, WebP and GIF are read.
+- A link is checked when it is saved and about once a week after that. If the page
+  answers without the link back, is gone, or redirects to another page, the mark goes away. If the page cannot be
+  reached, the mark stays for 30 days after the last good check. While someone waits for
+  approval, their links are not checked.
+- One hour allows 30 saves and 10 imports per account, 60 imports in total and 60 link
+  checks in total (20 per member). Checks that do not fit wait for a later hour.
+- Once a link was verified, the handle belongs to that account for good. Nobody else can
+  take it after a rename or after the account is deleted, because the website still links
+  to it. A handle given up before its first successful link check is not reserved.
+  If someone misuses this to hold many names, free them with
+  `DELETE FROM retired_handles WHERE user_id = '…'`.
+- Admin → Review shows the profile of someone who is waiting, as plain text. If the person
+  changes their name or profile, or posts again, after you opened the page, Approve is
+  refused and the page shows what is there now.
+- Admin → Users → a person → *Remove profile* empties the profile. The account, its name
+  and its posts stay, and the person can fill it in again.
+
 ## Identity & sessions
 
 RSC uses [better-auth](https://www.better-auth.com/), mounted in core
@@ -435,6 +475,18 @@ database it cannot handle, with a clear error instead of silent 500s:
   checkout; update your checkout (or delete the dev DB).
 
 From now on, schema upgrades apply automatically at startup.
+
+**Going back to the image before profiles** (database version 28). The older image does
+not start on a version 29 database. Profiles only added tables, so set the number back
+first, with the newer image still running, and then update the app to the older image:
+
+```bash
+cloudron exec --app <app> -- node -e "require('/app/code/node_modules/better-sqlite3')('/app/data/textcaster.db').pragma('user_version = 28')"
+```
+
+Do not restart the newer image in between: it would set the number to 29 again. Profiles
+are kept and come back with the newer image. While the older image runs, handles kept for
+their former owner can be taken.
 
 **Before deploying migration 11** (per-user feeds): verify no duplicate remote
 `feed_url` exists, or the `UNIQUE(feed_url)` index build will fail. On each

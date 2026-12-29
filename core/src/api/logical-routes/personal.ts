@@ -31,6 +31,7 @@ export interface PersonalApiDeps {
   service: Service
   sourceService: SourceService
   limits: WriteLimits // app.ts's own instances: cookie and key writes share one budget
+  onRename?: (userId: string) => void // app.ts: checks the links again for the new handle
 }
 
 // Whitelisted to exactly what apiKeyAuth actually gates somewhere in this
@@ -67,7 +68,7 @@ const SUB_NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 const SUB_IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
 
 export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
-  const { store, auth, users, service, sourceService, limits } = deps
+  const { store, auth, users, service, sourceService, limits, onRename } = deps
   const apiKeyCreateApi = auth.api as unknown as ApiKeyCreation
 
   function accountOf(c: Context): PublicLocalAccount {
@@ -262,6 +263,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
         ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
         ...(displayName !== undefined ? { displayName } : {}),
       })
+      if (user.handle !== c.get('coreUser').handle) onRename?.(user.id)
       return c.json({ user })
     } catch (err) {
       if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)

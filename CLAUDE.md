@@ -80,6 +80,13 @@ Load-bearing invariants — don't break these without understanding why:
   **absolute** string (never `new URL(params.path, base)` — that permits
   `//evil.host`), match on `target.pathname`, and keep the auth proxy confined
   to `/api/auth/`.
+- **Pages from strangers are parsed only in the page thread.** `mf2` blocks for seconds on
+  a hostile page, so nothing outside that thread may load it; use
+  `core/src/domain/read-page.ts`.
+- **Profile text is plain text.** Strangers write bio, job title, pronouns, place and
+  links. Never pass them to `{@html}` or the markdown renderer. Admins see the links as text.
+- **A retired handle stays with its account**, also after a rename or deletion: a website
+  still links to it with `rel="me"`, and the next owner would inherit the verified mark.
 - **Preview tags have one writer, cards one drawing file.**
   `web/src/lib/MetaTags.svelte` writes every `og:`/`twitter:`/`description`/
   `canonical` tag from the `meta` a page's `load` returns (Svelte keeps both

@@ -118,7 +118,7 @@ function buildDto(
     parentResolutionState: edge.state,
     parentLogicalItemId: edge.parentLogicalItemId,
     threadRootId: edge.threadRootId,
-    selectedAuthor: { kind: 'local', id: author.id, handle: author.handle, displayName: author.displayName },
+    selectedAuthor: { kind: 'local', id: author.id, handle: author.handle, displayName: author.displayName, avatar: null }, // callers read only the id
     title: post.title,
     content: post.content,
     contentMarkdown: post.contentMarkdown,

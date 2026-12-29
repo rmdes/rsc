@@ -104,3 +104,9 @@ test('GET 404s a path with a doubled leading slash that would bypass the plain g
 	expect(res.status).toBe(404)
 	expect(fetchMock).not.toHaveBeenCalled()
 })
+
+test('a picture keeps its caching and nosniff headers, nothing else is passed on', async () => {
+	global.fetch = vi.fn(async () => new Response('x', { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff', 'set-cookie': 'a=b', 'x-other': '1' } })) as unknown as typeof fetch
+	const res = await GET({ params: { path: 'users/ann/avatar.jpg' }, url: new URL('http://x/api/v1/users/ann/avatar.jpg'), request: new Request('http://x/') } as never)
+	expect(Object.fromEntries(res.headers)).toEqual({ 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+})

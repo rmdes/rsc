@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { OwnerFollowingView, TimelineEntry } from './types.ts'
+import type { OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 
 async function errorMessage(res: Response, fallback: string): Promise<string> {
@@ -34,7 +34,7 @@ export async function getFollowing(f: typeof fetch, handle: string): Promise<Tim
 
 // null ⇒ the handle does not resolve (core 404) — the caller renders not-found;
 // any other non-ok still throws (a core problem, not a missing user).
-export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; kind: 'local' | 'remote' } | null> {
+export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; kind: 'local' | 'remote'; displayName?: string; profile?: OwnProfile } | null> {
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/stats`)
 	if (res.status === 404) return null
 	if (!res.ok) throw new Error(await errorMessage(res, `stats ${res.status}`))
@@ -47,12 +47,12 @@ export async function addFollow(f: typeof fetch, target: string): Promise<void> 
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ handle: target })
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `addFollow ${res.status}`))
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `addFollow ${res.status}`)), { status: res.status })
 }
 
 export async function removeFollow(f: typeof fetch, target: string): Promise<void> {
 	const res = await f(`${base()}/me/follows/${encodeURIComponent(target)}`, { method: 'DELETE' })
-	if (!res.ok) throw new Error(await errorMessage(res, `removeFollow ${res.status}`))
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `removeFollow ${res.status}`)), { status: res.status })
 }
 
 export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string }): Promise<{ held: boolean }> {
@@ -152,6 +152,7 @@ export interface PersonDetail {
 	postCount: number
 	posts: { id: string; content: string; createdAt: string }[]
 	held: HeldPost[]
+	profile: ReviewProfile
 	feedsGone: number
 	otherFeeds: { id: string; name: string; followers: number }[]
 }
@@ -429,8 +430,10 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 // --- approval, review, bans ----------------------------------------------------
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
-export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[] }
-export interface SeenPerson { id: string; handle: string; displayName: string; postIds: string[] }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[]; profile: ReviewProfile }
+// links and picture (a data: URI) as the person gave them; nobody has looked at them yet.
+export interface ReviewProfile { bio: string; role: string; pronouns: string; place: string; links: string[]; picture: string | null; updatedAt: string | null }
+export interface SeenPerson { id: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null }
 export interface BanResult { removedSignUps: number; stillActive: string[] }
 export interface Ban { kind: 'email' | 'domain'; value: string; createdAt: string }
 
@@ -439,7 +442,10 @@ async function call<T>(f: typeof fetch, method: string, path: string, body?: unk
 		method,
 		...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `${method} ${path} failed (${res.status})`))
+	if (!res.ok) {
+		const { field } = ((await res.clone().json().catch(() => null)) ?? {}) as { field?: unknown }
+		throw Object.assign(new Error(await errorMessage(res, `${method} ${path} failed (${res.status})`)), { status: res.status, field })
+	}
 	return (await res.json()) as T
 }
 
@@ -462,8 +468,15 @@ export const listPeople = (f: typeof fetch, o: { q?: string | null; cursor?: str
 }
 export const getPersonDetail = (f: typeof fetch, id: string) => call<PersonDetail>(f, 'GET', `/admin/people/${encodeURIComponent(id)}`)
 export const deletePerson = (f: typeof fetch, id: string, feeds = false) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}${feeds ? '?feeds=1' : ''}`)
+export const removeProfile = (f: typeof fetch, id: string) => call(f, 'DELETE', `/admin/people/${encodeURIComponent(id)}/profile`)
 export const banPerson = (f: typeof fetch, id: string, domain: boolean, feeds = false) => call<BanResult>(f, 'POST', `/admin/people/${encodeURIComponent(id)}/ban`, { domain, feeds })
 export const deleteWaitingGuests = (f: typeof fetch) => call<{ deleted: number }>(f, 'DELETE', '/admin/review/guests')
 export const getBans = async (f: typeof fetch) => (await call<{ bans: Ban[] }>(f, 'GET', '/admin/bans')).bans
 export const addBan = (f: typeof fetch, kind: string, value: string) => call<BanResult>(f, 'POST', '/admin/bans', { kind, value })
 export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f, 'DELETE', '/admin/bans', { kind, value })
+
+// --- a member's own profile ------------------------------------------------------
+
+export const getOwnProfile = (f: typeof fetch) => call<{ profile: OwnProfile; picture: string | null }>(f, 'GET', '/me/profile')
+export const saveOwnProfile = (f: typeof fetch, input: ProfileInput) => call<{ profile: OwnProfile }>(f, 'PUT', '/me/profile', input)
+export const importProfile = (f: typeof fetch, url: string) => call<{ draft: ProfileDraft; found: 'card' | 'links' }>(f, 'POST', '/me/profile/import', { url })

@@ -74,20 +74,20 @@ alongside it (section below). Remaining follow-ups + adjacent deferrals:
 scope) and `specs/2026-12-29-webmentions-design.md`. Kept as history.
 
 RSC today **consumes** microformats (feed discovery ingests h-feed/h-entry/
-h-card; reply-context h-cite shipped) but **emits zero mf2** (`grep h-entry|h-feed|
-h-card|rel=me web/src` = empty) and speaks none of the IndieWeb protocols. "The
+h-card; reply-context h-cite shipped) and, since 2026-12-29, emits them (A and B below),
+but speaks none of the IndieWeb protocols. "The
 IndieWeb layer" is therefore a **publish/interop gap** and a *suite* of independent
 sub-projects — captured here as one milestone theme so the pieces (several already
 have their own entries below / in Roadmap stubs) are sequenced, not scattered. Each
-gets its own spec → plan → SDD cycle when picked up. **Not started; roadmap only.**
+gets its own spec → plan → SDD cycle when picked up. **A and B are built; the rest is roadmap only.**
 
-- **A — Emit mf2 ("the page is the feed")** *(foundational)* — mark up our rendered
+- **A — Emit mf2 ("the page is the feed")** *(foundational)* — ✅ built 2026-12-29 — mark up our rendered
   HTML: `.timeline`→h-feed, `.post`→h-entry (`e-content`, `u-url`/`u-uid`,
   `dt-published`), byline→nested **h-card** (`p-name`/`u-url`/`u-photo`), replies→
   `u-in-reply-to`; a **representative h-card per user** at `/u/:handle`; optionally an
   instance-level h-card. Detail: [[The page is the feed]] entry below. Self-dogfoods
   (`discoverFeed` could read our own pages) and **unlocks B/C/G**.
-- **B — rel=me + h-card verification** — users list "also me" URLs; render `rel="me"`
+- **B — rel=me + h-card verification** — ✅ built 2026-12-29 — users list "also me" URLs; render `rel="me"`
   on their h-card (from A); RSC fetches each and checks the *back-link* →
   "confirmed" badge, decoupled from auth. Detail: [[Confirmed elsewhere]] entry below.
   Extends A's h-cards.
@@ -711,7 +711,8 @@ new URL worth linking, which is exactly what `u-syndication` is for.)
 
 ## The page is the feed — emit the microformats2 you already parse  *(Tantek-lens round)*
 
-**Status:** candidate (Tantek-lens — most Tantek-authentic; mf2 is his invention,
+**Status:** ✅ built (2026-12-29) for `/u/:handle` and `/post/:id`; the home page has no
+microformats. Spec: `specs/2026-12-29-profiles-design.md`. Was: candidate (Tantek-lens — most Tantek-authentic; mf2 is his invention,
 "the page is the data" is his philosophy verbatim).
 
 **Mechanism.** RSC *consumes* mf2 (feed-discovery ingests h-feed pages)
@@ -790,7 +791,8 @@ permanent links and a recyclable namespace; Tantek's answer is keep the URL aliv
 
 ## Confirmed elsewhere — self-verifying representative h-card (bidirectional `rel="me"`, zero login)  *(Tantek-lens round)*
 
-**Status:** candidate (Tantek-lens — rel=me/h-card/XFN are his; clever, but
+**Status:** ✅ built (2026-12-29), with weekly checks. Spec:
+`specs/2026-12-29-profiles-design.md`. Was: candidate (Tantek-lens — rel=me/h-card/XFN are his; clever, but
 nearest the roadmapped IndieAuth's shadow).
 
 **Mechanism.** Give each local user a small "this is also me" URL list (Mastodon,
@@ -1249,7 +1251,8 @@ sub-tracks, each its own spec when picked up:
   trailing chip. This is the concrete, shippable core of the draft, and it is a
   *defect fix* as much as a feature — the stutter is visible on every federated
   card today.
-- **CS-2 — Profile definition → h-card hover.** Promote the byline's identity into
+- **CS-2 — Profile definition → h-card hover.** ✅ Built for local members (2026-12-29,
+  `specs/2026-12-29-profiles-design.md`); people on other sites are still open. Promote the byline's identity into
   a **defined profile object** (name · domain · avatar · canonical URL · claim
   evidence) that the card renders inline and, later, a **hover card** expands.
   Deliberately shaped so IndieWeb **A ("emit mf2")** slots in: the same object is
@@ -1258,6 +1261,7 @@ sub-tracks, each its own spec when picked up:
   hover card can honestly display as verified. **No-JS constraint is load-bearing:**
   a hover card is an enhancement — the profile must be a plain link to
   `/p/:id` (or the person route CS-1 picks) without JS.
+  Open: following from the card does not update the row behind it on the following page until the next load.
 - **CS-3 — Web actions on the card (configurable).** A toggleable action row
   (favorite / bookmark / like) rendered on the card and in the post-detail footer,
   off by default and switchable per instance (and possibly per user). The value of

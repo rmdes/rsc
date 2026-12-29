@@ -125,7 +125,7 @@ transient — back off and retry.
 
 ### Reads that need no key
 
-Alongside the firehose and the feeds, three read endpoints are reachable
+Alongside the firehose and the feeds, five read endpoints are reachable
 anonymously. They return exactly what a logged-out visitor sees — nothing
 personal, nothing from a source under review:
 
@@ -133,12 +133,20 @@ personal, nothing from a source under review:
 GET /api/v1/timeline           # the public timeline
 GET /api/v1/post/:id           # a single item
 GET /api/v1/post/:id/thread    # an item with its ancestors and replies
+GET /api/v1/users/:handle/profile      # what a member says about themselves
+GET /api/v1/users/:handle/avatar.jpg   # their picture
 ```
 
 `/post/:id/thread` covers `/post/:id`: for a visible item it carries the same
 record, and for an item hidden from you it either answers `404` identically or
 returns a neutral placeholder connecting replies you *can* see. Prefer the
 thread endpoint unless you specifically want the single-item shape.
+
+`/users/:handle/profile` answers `{handle, displayName, profile}`. `profile` holds `bio`,
+`role`, `pronouns`, `place`, `links` (`[{url, verified}]`) and `avatar`, the version of the
+picture or `null`. Empty fields are `""` or `[]`. All of it is plain text that a member
+wrote: escape it before you put it in a page. The picture is a 256 × 256 JPEG; without one
+the answer is `404`. Both answer `404` for someone who is unknown or waiting for approval.
 
 These are a **stated contract**, not an accident of the proxy — build against
 them.
@@ -273,6 +281,21 @@ Changing your handle **changes your feed URLs and post permalinks.** Existing
 subscribers follow the old address until they re-resolve. Don't automate this
 on a schedule.
 
+A handle that a website was verified for stays with its account. For anyone else it
+returns `409`.
+
+An API key cannot change the rest of the profile. The settings page uses these routes in
+core, with a signed-in session:
+
+```
+GET  /me/profile           # your profile, and your picture as a data: address
+PUT  /me/profile           # the whole profile; a missing field is refused
+POST /me/profile/import    # {url} → a draft; nothing is saved
+```
+
+In `PUT`, `links` is a list of addresses. `pictureUrl` is an `https` address, `null` to
+remove the picture, or left out to keep it.
+
 ---
 
 ## Admin
@@ -346,6 +369,9 @@ DELETE /admin-api/posts/:id       # admin.moderation:write
 
 Hard removal, same as the cookie-authed admin panel's Remove actions. Not
 recoverable.
+
+The admin pages can also empty a profile and keep the account. That route is
+`DELETE /admin/people/:id/profile` in core. It needs an admin's session, not a key.
 
 ---
 

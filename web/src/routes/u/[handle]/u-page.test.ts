@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { load } from './+page.server.ts'
+import { load, actions } from './+page.server.ts'
 
 // V4 §3.5 — the permanent reserved-handle redirect. /u is local accounts only;
 // a legacy remote handle converted from a single_publisher source is reserved
@@ -102,4 +102,64 @@ test('a lookup failure degrades to the ordinary page instead of a redirect', asy
 	const out = (await call(load, fetch)) as { timeline: unknown[]; coreDown?: boolean }
 	expect(out.coreDown).toBeUndefined()
 	expect(out.timeline).toHaveLength(1)
+})
+
+// --- who is looking, and Follow --------------------------------------------------
+
+const ann = { user: { id: 'a', handle: 'ann', displayName: 'Ann', kind: 'local' }, isAnonymous: false }
+const alice = { ...ann, user: { ...ann.user, handle: 'alice' } }
+const cookies = (...names: string[]) => ({ getAll: () => names.map((name) => ({ name, value: 's' })) })
+function core(over: Record<string, () => Response> = {}) {
+	const profile = { bio: 'Bakes bread.', role: '', pronouns: '', place: '', links: [], avatar: null }
+	const answers: Record<string, () => Response> = {
+		'/users/alice/stats': () => Response.json({ posts: 0, followers: 0, following: 0, kind: 'local', displayName: 'Alice', profile }),
+		'/timeline': river, '/me/profile': () => Response.json({ profile, picture: 'data:image/jpeg;base64,AA==' }),
+		'/me/following': () => Response.json({ localFollows: [{ kind: 'local', id: 'l1', handle: 'alice', displayName: 'Alice' }], sourceSubscriptions: [] }), ...over
+	}
+	return vi.fn(async (u: string, _init?: RequestInit) => (answers[new URL(u).pathname] ?? notReserved)())
+}
+const visit = async (me: unknown, fetch: ReturnType<typeof core>) =>
+	(await load({ fetch, cookies: cookies('rsc.session_token'), params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ me, site: { name: 'RSC', description: '', imageUrl: null } }) } as never)) as Record<string, unknown>
+const asked = (fetch: ReturnType<typeof core>) => fetch.mock.calls.map(([u]) => new URL(u).pathname)
+
+test('a member is told whether they follow; a guest or visitor is not', async () => {
+	expect(await visit(ann, core())).toMatchObject({ following: true, isOwner: false, picture: null, displayName: 'Alice', meta: { description: 'Bakes bread.' } })
+	expect(await visit(ann, core({ '/me/following': () => Response.json({ localFollows: [], sourceSubscriptions: [] }) }))).toMatchObject({ following: false })
+	expect(await visit(ann, core({ '/me/following': () => new Response('', { status: 500 }) }))).toMatchObject({ following: null, displayName: 'Alice' })
+	for (const me of [null, { ...ann, isAnonymous: true }]) {
+		const fetch = core()
+		expect(await visit(me, fetch)).toMatchObject({ following: null })
+		expect(asked(fetch)).not.toContain('/me/following')
+	}
+})
+
+test('your own page is asked for as you, with your own picture', async () => {
+	const fetch = core()
+	expect(await visit(alice, fetch)).toMatchObject({ isOwner: true, following: null, picture: 'data:image/jpeg;base64,AA==' })
+	const [, init] = fetch.mock.calls.find(([u]) => u.includes('/stats'))!
+	expect(new Headers(init?.headers).get('cookie')).toBe('rsc.session_token=s')
+	expect(await visit(alice, core({ '/me/profile': () => new Response('', { status: 500 }) }))).toMatchObject({ picture: null, displayName: 'Alice' })
+})
+
+const press = (fetch: unknown, ...names: string[]) => ({ fetch, cookies: cookies(...names), params: { handle: 'alice' }, url: new URL('http://x/u/alice') }) as never
+
+test('follow and unfollow act on the person of the page', async () => {
+	const fetch = vi.fn(async (_u: string, _init?: RequestInit) => Response.json({ ok: true }))
+	expect(await actions.follow(press(fetch, 'rsc.session_token'))).toEqual({ ok: true })
+	expect(await actions.unfollow(press(fetch, 'rsc.session_token'))).toEqual({ ok: true })
+	expect(fetch.mock.calls.map(([u, i]) => [i?.method, new URL(u).pathname, i?.body])).toEqual([['POST', '/me/follows', '{"handle":"alice"}'], ['DELETE', '/me/follows/alice', undefined]])
+})
+
+test('without a session nothing is sent, and no guest is made', async () => {
+	const fetch = vi.fn()
+	expect(await actions.follow(press(fetch))).toMatchObject({ status: 401 })
+	expect(await actions.unfollow(press(fetch, 'other'))).toMatchObject({ status: 401 })
+	expect(fetch).not.toHaveBeenCalled()
+})
+
+test('a refusal keeps its reason; a core that is down says so', async () => {
+	const answer = (r: () => Promise<Response>) => actions.follow(press(vi.fn(r), 'rsc.session_token'))
+	expect(await answer(async () => Response.json({ error: 'unknown user' }, { status: 404 }))).toMatchObject({ status: 404, data: { error: 'unknown user' } })
+	expect(await answer(async () => Response.json({ error: 'no session' }, { status: 401 }))).toMatchObject({ status: 401, data: { error: 'Log in to follow people.' } })
+	expect(await answer(async () => { throw new Error('ECONNREFUSED') })).toMatchObject({ status: 503, data: { error: "Can't do that right now. Try again shortly." } })
 })

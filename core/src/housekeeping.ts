@@ -1,6 +1,22 @@
 import type { Repository, AccountDeleter } from './domain/repository.ts'
 import type { Config } from './config.ts'
 
+// For hourly work that can take longer than its turn: a run still going is left alone.
+export function onlyOne(name: string, work: () => Promise<unknown>): () => Promise<void> {
+  let running = false
+  return async () => {
+    if (running) return
+    running = true
+    try {
+      await work()
+    } catch (err) {
+      console.error(`${name} failed:`, err instanceof Error ? err.message : err)
+    } finally {
+      running = false
+    }
+  }
+}
+
 // Runs on server.ts's hourly sweepTimer (V4 Task 11 GAP 1): the retired v1 poll
 // cycle (domain/push-in.ts, now deleted) was the ONLY caller of
 // purgeExpiredSubscriptions — it deletes from the OUTBOUND `subscriptions`

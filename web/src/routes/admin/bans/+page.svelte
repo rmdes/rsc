@@ -64,10 +64,6 @@
 {/if}
 
 <style>
-	/* app.css gives every button a display, which beats the hidden attribute. */
-	button[hidden] {
-		display: none;
-	}
 	.action-name {
 		font-weight: 600;
 	}

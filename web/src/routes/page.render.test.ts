@@ -7,7 +7,7 @@ import type { TimelineEntry } from '#lib/types.ts'
 // to resolve). Test-only stubs, not deps — same pattern as thread.render.test.ts.
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
-vi.mock('$app/navigation', () => ({ invalidateAll: () => {} }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
 
 const { default: Page } = await import('./+page.svelte')
 

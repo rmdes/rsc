@@ -7,10 +7,11 @@ import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createApp } from '../src/api/app.ts'
 import type { Cards } from '../src/cards/cards.ts'
+import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp(over: { cards?: Cards } = {}) {
+export async function makeTestApp(over: { cards?: Cards; profiles?: ProfileTools } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)

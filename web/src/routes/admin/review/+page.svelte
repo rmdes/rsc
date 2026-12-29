@@ -1,17 +1,18 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import AdminProfile from '#lib/AdminProfile.svelte'
 	import EnterGuard from '#lib/EnterGuard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
-	type Loose = { error?: string; results?: { name: string; ok: boolean; message: string }[] }
+	type Loose = { error?: string; results?: { id?: string; name: string; ok: boolean; message: string }[] }
 	const outcome = $derived(form as Loose | null)
 	// An action URL replaces the query string, so carry the page and filter along;
 	// otherwise a no-JS submit from page 2 lands on page 1.
 	const here = $derived(`${data.cursor ? `&cursor=${encodeURIComponent(data.cursor)}` : ''}${data.who ? '&who=registered' : ''}`)
 	const seen = (e: PageData['items'][number]) =>
-		JSON.stringify({ id: e.id, handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id) })
+		JSON.stringify({ id: e.id, handle: e.handle, displayName: e.displayName, postIds: e.posts.map((p) => p.id), profileUpdatedAt: e.profile.updatedAt })
 </script>
 
 <svelte:head><title>Admin · Review — RSC</title></svelte:head>
@@ -39,8 +40,10 @@
 	<ul class="people">
 		{#each data.items as e (e.id)}
 			<li>
-				<label class="pick"><input type="checkbox" form="bulk" name="person" value={seen(e)} /> <strong>{e.displayName}</strong> @{e.handle}</label>
+				<!-- A tick is for what was on screen: when that changes, the box is a new, empty one. -->
+				<label class="pick">{#key seen(e)}<input type="checkbox" form="bulk" name="person" value={seen(e)} />{/key} <strong>{e.displayName}</strong> @{e.handle}</label>
 				<p class="field-hint">{e.isGuest ? 'guest' : e.email} · joined <RelativeTime datetime={e.createdAt} /></p>
+				{#if !e.isGuest}<AdminProfile profile={e.profile} handle={e.handle} />{/if}
 				{#each e.posts as p, i (p.id)}
 					<div class="held-post">
 						<!-- Plain text, never markdown: rendering unvetted posts here could block the
@@ -52,6 +55,8 @@
 				{:else}
 					<p class="field-hint">No posts yet.</p>
 				{/each}
+				<!-- Again here: the list at the top may be far out of sight. -->
+				{#each outcome?.results?.filter((r) => r.id === e.id && !r.ok) ?? [] as r (r.id)}<p class="error">{r.message}</p>{/each}
 				<form method="POST" action="?/approve{here}" class="row" use:enhance>
 					<input type="hidden" name="person" value={seen(e)} />
 					<button type="submit" name="verb" value="go" aria-label="Approve @{e.handle}">Approve</button>

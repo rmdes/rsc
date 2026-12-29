@@ -5,6 +5,7 @@
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
 	import Avatar from '#lib/Avatar.svelte'
+	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
@@ -104,7 +105,7 @@
 				<tbody>
 					{#each data.rows ?? [] as row (row.kind === 'local' ? row.handle : row.sourceId)}
 						<tr>
-							<td data-label="Label">{#if row.kind === 'local'}<a href="/u/{row.handle}">@{row.handle}</a>{:else}<a href={row.url} rel="noreferrer">{row.label}</a>{/if}</td>
+							<td data-label="Label">{#if row.kind === 'local'}<PersonName handle={row.handle} />{:else}<a href={row.url} rel="noreferrer">{row.label}</a>{/if}</td>
 							<td data-label="Kind">{row.kind === 'local' ? 'local' : 'source'}</td>
 							<td data-label="State">{row.kind === 'source' && row.pending ? 'awaiting review' : '—'}</td>
 							<td data-label="Action">
@@ -141,7 +142,7 @@
 						{#if post.publisherId}
 							<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
 						{:else if post.author.handle}
-							<a class="handle" id="by-{post.id}" href="/u/{post.author.handle}">@{post.author.handle}</a>
+							<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
 						{/if}
 						<span class="kind">{post.source}</span>
 						<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>

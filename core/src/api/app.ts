@@ -9,10 +9,12 @@ import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mou
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
+import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
+import { UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import type { Cursor, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
@@ -210,9 +212,6 @@ export async function readSite(getSetting: (k: string) => Promise<string | undef
   }
 }
 
-// Control, invisible and direction-changing characters. U+200C (Persian)
-// and U+200D (joined emoji) stay allowed.
-const UNSEEN = /[\x00-\x1F\x7F-\x9F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/
 const SITE_FIELDS = [['siteName', 'site_name', 40], ['siteDescription', 'site_description', 200], ['siteImageUrl', 'site_image_url', 2048]] as const
 
 // { ok: pairs } to persist, or { error } to 400. Absent leaves a setting alone; '' clears it.
@@ -238,7 +237,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
 
 // ponytail: deps.bus kept dead in the type to avoid touching every createApp
 // call site; remove when a call site changes anyway.
-export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards }): Hono {
+export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -249,6 +248,10 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   const app = new Hono()
   const authed = sessionAuth(deps.auth, deps.users, adminEmails)
   const limits = createWriteLimits(service)
+  const isTombstoned = (url: string): boolean => deps.logical.store.isTombstoned(url)
+  const profileTools = deps.profiles ?? createProfileTools({ profiles: service.profiles, isTombstoned, publicUrl: feeds.publicUrl })
+  // Their websites must link to the new address now.
+  const onRename = (userId: string): void => void profileTools.checker.check(userId, service.profiles.get(userId).links.map((l) => l.url))
 
   app.onError((err, c) => {
     if (err instanceof DomainError) return c.json({ error: err.message }, 400)
@@ -309,11 +312,11 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // --- link preview cards (public) ---
   mountCardRoutes(app, {
     store: deps.logical.store, service,
-    cards: deps.cards ?? createCards({ loadPhoto: createPhotoLoader({ isTombstoned: (url) => deps.logical.store.isTombstoned(url) }) }),
+    cards: deps.cards ?? createCards({ loadPhoto: createPhotoLoader({ isTombstoned }) }),
   })
 
   // --- key-authed personal API (phase 2) ---
-  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limits })
+  mountPersonalApiRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, sourceService: sources.service, limits, onRename })
 
   // F-2: without a configured mailer, refuse the routes that would create an
   // unverifiable account (or send mail we cannot send) — up front, so no
@@ -398,6 +401,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
+
+  mountProfileRoutes(app, { service, authed, tools: profileTools, publicUrl: feeds.publicUrl })
 
   // One gate for the whole admin surface — every /admin/* route is admin-only by
   // construction, so a new one can't ship ungated by forgetting the guard. Must
@@ -510,7 +515,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     // author's items live in logical_items_v2, never here), so a remote
     // user's posts count is always 0 regardless of how much they've actually
     // published — the UI gates on this rather than showing a fabricated/known-wrong number.
-    return c.json({ posts, followers, following, kind: user.kind })
+    return c.json({ posts, followers, following, kind: user.kind, displayName: user.displayName, profile: publicProfile(service, user.id) })
   })
 
   app.get('/users/:handle/following.opml', async (c) => {
@@ -745,6 +750,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
         ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
         ...(displayName !== undefined ? { displayName } : {}),
       }, { isAdmin: c.get('isAdmin') })
+      if (user.handle !== c.get('coreUser').handle) onRename(user.id)
       return c.json({ user })
     } catch (err) {
       if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)

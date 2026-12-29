@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { TimelineEntry } from './types'
-	import { childrenOf } from './wedge'
+	import { childrenOf, replyTarget } from './wedge'
+	import PersonName from './PersonName.svelte'
 	import PostBody from './PostBody.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
@@ -13,12 +14,16 @@
 		thread,
 		parentId,
 		openAll = false,
-		highlightId = null
+		highlightId = null,
+		below = false
 	}: {
 		thread: TimelineEntry[]
 		parentId: string
 		openAll?: boolean // conversation page: the whole tree starts unfolded
 		highlightId?: string | null
+		// Under the highlighted post: its comments, in the page's microformats. Only the
+		// highlighted post and what is under it carry any.
+		below?: boolean
 	} = $props()
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
@@ -31,25 +36,31 @@
 			<!-- D11: an unavailable ancestor — a neutral marker, then its subtree -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} />
+				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} {below} />
 			</li>
 		{:else}
-		<li class="post" class:remote={reply.source === 'remote'} class:highlight={reply.id === highlightId}>
+		{@const viewed = reply.id === highlightId}
+		{@const mf = viewed || below}
+		{@const answers = viewed ? replyTarget(reply, thread) : null}
+		<li class={['post', viewed ? 'h-entry' : below && 'u-comment h-cite']} class:remote={reply.source === 'remote'} class:highlight={viewed}>
 			<div class="byline">
-				<Avatar author={reply.author} />
-				<strong>{reply.author.displayName}</strong>
-				{#if reply.publisherId}
-					<!-- v2 remote publisher: /p, not /u (which stays local-account only) -->
-					<a class="handle" id="rt-by-{reply.id}" href="/p/{encodeURIComponent(reply.publisherId)}">{reply.author.displayName}</a>
-				{:else if reply.author.handle}
-					<a class="handle" id="rt-by-{reply.id}" href="/u/{reply.author.handle}">@{reply.author.handle}</a>
-				{/if}
-				<a class="permalink" href="/post/{reply.id}"><RelativeTime datetime={reply.publishedAt} /></a>
-				<EditedMarker post={reply} />
-				{#if reply.id === highlightId}<span class="here">You are here</span>{/if}
+				<span class={['byline-author', mf && 'p-author h-card']}>
+					<Avatar author={reply.author} />
+					<strong class:p-name={mf}>{reply.author.displayName}</strong>
+					{#if reply.publisherId}
+						<!-- v2 remote publisher: /p, not /u (which stays local-account only) -->
+						<a class="handle" class:u-url={mf} id="rt-by-{reply.id}" href="/p/{encodeURIComponent(reply.publisherId)}">{reply.author.displayName}</a>
+					{:else if reply.author.handle}
+						<PersonName class={['handle', mf && 'u-url']} id="rt-by-{reply.id}" handle={reply.author.handle} />
+					{/if}
+				</span>
+				<a class="permalink" class:u-url={mf} href="/post/{reply.id}"><RelativeTime datetime={reply.publishedAt} published={mf} /></a>
+				<EditedMarker post={reply} mf={viewed} />
+				{#if viewed}<span class="here">You are here</span>{/if}
 			</div>
-			{#if reply.title}<h3 class="title">{reply.title}</h3>{/if}
-			<PostBody post={reply} />
+			{#if reply.title}<h3 class="title" class:p-name={viewed}>{reply.title}</h3>{/if}
+			{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+			<PostBody post={reply} {mf} />
 			{#if childrenOf(thread, reply.id).length > 0}
 				<ReplyToggle
 					count={childrenOf(thread, reply.id).length}
@@ -63,7 +74,7 @@
 			<a class="source" href="/post/{reply.id}">Reply</a>
 			{#if reply.source === 'remote' && reply.url}<a class="source" href={reply.url} rel="noreferrer">source</a>{/if}
 			{#if isOpen(reply.id)}
-				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} />
+				<ReplyTree {thread} parentId={reply.id} {openAll} {highlightId} below={mf} />
 			{/if}
 		</li>
 		{/if}

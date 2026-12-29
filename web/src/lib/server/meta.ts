@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cardText, nameCard } from '@rsc/render/src/card-text.ts'
+import { cardText, cut, nameCard } from '@rsc/render/src/card-text.ts'
 import type { PageMeta, TimelineEntry } from '#lib/types.ts'
 
 // A new address for a changed card: apps keep a preview picture for as long as its
@@ -21,12 +21,12 @@ export function postMeta(post: (TimelineEntry & { contentHtml: string }) | undef
 }
 
 // A person or a publisher. `path` is their page; `line` is the small line on the card.
-export function nameMeta(p: { title: string; name: string; line: string; path: string }, siteName: string): PageMeta {
+export function nameMeta(p: { title: string; name: string; line: string; path: string; bio?: string }, siteName: string): PageMeta {
 	const card = nameCard({ name: p.name, line: p.line, siteName })
 	return {
 		title: `${p.title} — ${siteName}`,
 		ogTitle: p.name,
-		description: `Posts by ${p.name} on ${siteName}`,
+		description: p.bio ? cut(p.bio.replace(/\s+/g, ' '), 200) : `Posts by ${p.name} on ${siteName}`,
 		type: 'profile',
 		...(card.drawable ? { image: `${p.path}/card.jpg?v=${version(p.line, card.body, siteName, null)}`, alt: p.name } : {})
 	}

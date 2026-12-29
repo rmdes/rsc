@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { relativeLabel, absoluteLabel, nextDelayMs } from './relative-time.ts'
 
-	let { datetime }: { datetime: string } = $props()
+	// `published` marks it as a post's dt-published, for pages other sites read.
+	let { datetime, published = false }: { datetime: string; published?: boolean } = $props()
 
 	// Derived, not assigned from the effect: a reused instance handed a new
 	// `datetime` recomputes at once instead of waiting out the pending
@@ -35,4 +36,4 @@
 	})
 </script>
 
-<time {datetime} title={absoluteLabel(datetime)}>{label}</time>
+<time class:dt-published={published} {datetime} title={absoluteLabel(datetime)}>{label}</time>

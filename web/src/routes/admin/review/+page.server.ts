@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 const fetcher = (event: RequestEvent) => authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-// Every action takes the people as they were SHOWN (name and post ids), one value per
+// Every action takes the people as they were SHOWN (name, post ids, time of the last profile edit), one value per
 // person, so single and bulk submits are the same form. Sequential: each write takes
 // core's one database lock anyway, and results keep their order.
 async function each(event: RequestEvent, act: (f: typeof fetch, p: SeenPerson, form: FormData) => Promise<string>) {
@@ -22,7 +22,7 @@ async function each(event: RequestEvent, act: (f: typeof fetch, p: SeenPerson, f
 	// Enter on a tick box arrives without a verb (EnterGuard.svelte).
 	if (!form.get('verb')) return fail(400, { error: 'Nothing was done. Press one of the buttons to choose.' })
 	const f = fetcher(event)
-	const results: { name: string; ok: boolean; message: string }[] = []
+	const results: { id: string; name: string; ok: boolean; message: string }[] = []
 	for (const raw of form.getAll('person')) {
 		let p: SeenPerson
 		try {
@@ -31,9 +31,9 @@ async function each(event: RequestEvent, act: (f: typeof fetch, p: SeenPerson, f
 			return fail(400, { error: 'invalid selection' })
 		}
 		try {
-			results.push({ name: `@${p.handle}`, ok: true, message: await act(f, p, form) })
+			results.push({ id: p.id, name: `@${p.handle}`, ok: true, message: await act(f, p, form) })
 		} catch (err) {
-			results.push({ name: `@${p.handle}`, ok: false, message: err instanceof Error ? err.message : 'failed' })
+			results.push({ id: p.id, name: `@${p.handle}`, ok: false, message: err instanceof Error ? err.message : 'failed' })
 		}
 	}
 	return { results }

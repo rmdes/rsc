@@ -3,11 +3,13 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
+	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
+	import { replyTarget } from '#lib/wedge.ts'
 	import { enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
 	import { loadDraft, saveDraft } from '#lib/draft.ts'
@@ -49,6 +51,7 @@
 	// The reading view is the TREE: the root card, then every reply nested
 	// under its parent (same ReplyTree as the timeline's wedge, fully unfolded).
 	const root = $derived(posts.find((p) => p.id === data.rootId))
+	const isRoot = $derived(data.rootId === data.postId)
 
 	// "Replying to" is the way up, one step at a time (rss.chat, 7/10/26):
 	// when the viewed post is a reply, link its parent's page.
@@ -82,22 +85,28 @@
 				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} />
 			</li>
 		{:else if root}
-			<li class="post" class:remote={root.source === 'remote'} class:highlight={root.id === data.postId}>
+			<!-- Another site reads the first h-entry of this page as the page's post, so only
+			     the post that was asked for is one. -->
+			{@const answers = isRoot ? replyTarget(root, posts) : null}
+			<li class={['post', isRoot && 'h-entry']} class:remote={root.source === 'remote'} class:highlight={isRoot}>
 				<div class="byline">
-					<Avatar author={root.author} />
-					<strong>{root.author.displayName}</strong>
-					{#if root.publisherId}
-						<a class="handle" href="/p/{encodeURIComponent(root.publisherId)}">{root.author.displayName}</a>
-					{:else if root.author.handle}
-						<a class="handle" href="/u/{root.author.handle}">@{root.author.handle}</a>
-					{/if}
+					<span class={['byline-author', isRoot && 'p-author h-card']}>
+						<Avatar author={root.author} />
+						<strong class:p-name={isRoot}>{root.author.displayName}</strong>
+						{#if root.publisherId}
+							<a class="handle" class:u-url={isRoot} href="/p/{encodeURIComponent(root.publisherId)}">{root.author.displayName}</a>
+						{:else if root.author.handle}
+							<PersonName class={['handle', isRoot && 'u-url']} handle={root.author.handle} />
+						{/if}
+					</span>
 					<span class="kind">{root.source}</span>
-					<a class="permalink" href="/post/{root.id}"><RelativeTime datetime={root.publishedAt} /></a>
-					<EditedMarker post={root} />
-					{#if root.id === data.postId}<span class="here">You are here</span>{/if}
+					<a class="permalink" class:u-url={isRoot} href="/post/{root.id}"><RelativeTime datetime={root.publishedAt} published={isRoot} /></a>
+					<EditedMarker post={root} mf={isRoot} />
+					{#if isRoot}<span class="here">You are here</span>{/if}
 				</div>
-				{#if root.title}<h2 class="title">{root.title}</h2>{/if}
-				<PostBody post={root} />
+				{#if root.title}<h2 class="title" class:p-name={isRoot}>{root.title}</h2>{/if}
+				{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+				<PostBody post={root} mf={isRoot} />
 				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
 				{#if root.source === 'local' && data.me?.user.id === root.author.id}
 					<a class="edit" href="/post/{root.id}/edit">Edit</a>
@@ -124,7 +133,7 @@
 						<button class="danger-link" type="submit">Remove</button>
 					</form>
 				{/if}
-				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} />
+				<ReplyTree thread={posts} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} />
 			</li>
 		{/if}
 	</ul>

@@ -38,9 +38,11 @@
 <svelte:head>
 	<link rel="icon" href={favicon} />
 	<!-- Feed autodiscovery: a reader given ANY page of this site finds the
-	     all-users firehose. Pages with a more specific feed (author lenses)
-	     add their own link BEFORE this one via their own svelte:head. -->
-	<link rel="alternate" type="application/rss+xml" title="All posts" href="/users/rss.xml" />
+	     all-users firehose. Not on an author's page: readers take the first link, this
+	     head comes before the page's own, and the author's feed is the one meant. -->
+	{#if page.route.id !== '/u/[handle]'}
+		<link rel="alternate" type="application/rss+xml" title="All posts" href="/users/rss.xml" />
+	{/if}
 </svelte:head>
 
 <MetaTags meta={page.data.meta} site={data.site} url={page.url} />
