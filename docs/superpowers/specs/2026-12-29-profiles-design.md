@@ -68,8 +68,9 @@ result. An hour allows 30 saves and 10 imports per account and 60 imports in tot
 import counts too (`fixedWindow` without release): it made a request to an address the
 person chose.
 
-The display name stays where it is, in its own form with its own limit of 5 changes an
-hour. Import fills that form as well; each form has its own Save.
+The display name moves into the profile form, so that an import needs one Save. It keeps its
+own route and limit of 5 changes an hour: the profile is saved first, and a refused name is
+reported without losing it. The username keeps its own form.
 
 **Import** takes a website address and returns a draft. It stores nothing.
 
@@ -96,7 +97,8 @@ person presses Save. It works without JavaScript.
 keep the present one, `null` removes it. Core fetches it with the guts of the card photo
 loader, split out so that it reports why it failed and takes the minimum size as an option: `https`, 5 MB, 16 megapixels, JPEG/PNG/WebP/GIF, one decode at a
 time, no 5 KB minimum here. It draws it to 256×256. Drawing it anew also drops the
-location data a phone photo carries. If it cannot be fetched, the save is refused with the
+location data a phone photo carries; its orientation is applied first (link preview cards
+too, which draw upright phone photos lying down today). If it cannot be fetched, the save is refused with the
 reason and the form keeps what was typed. The address itself is not stored.
 
 ## Verified links
