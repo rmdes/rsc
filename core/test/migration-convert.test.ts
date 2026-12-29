@@ -454,6 +454,7 @@ test('a legacy remote post becomes a logical item with the SAME post id', async 
     { kind: 'delivery', key: delivery.id, logical_item_id: 'p1' },
     { kind: `opaque:publisher:${publisherOf(raw)}`, key: 'g1', logical_item_id: 'p1' },
     { kind: 'permalink', key: 'https://a.test/post/1', logical_item_id: 'p1' },
+    { kind: 'permalink:u1', key: 'https://a.test/post/1', logical_item_id: 'p1' },
   ])
 })
 

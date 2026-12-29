@@ -58,7 +58,7 @@ const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
 // Public IP literal: checkCallbackUrl short-circuits IP-literal hosts before any
 // DNS, so the runtime's production-posture verification runner (default lookupFn)
 // needs no DNS seam — only the global `fetch` it captures.
-const ORIGIN = 'https://93.184.216.34/origin.xml'
+const ORIGIN = 'https://93.184.216.34/users/ann/feed.xml'
 
 const count = (raw: Raw, table: string, where = '', ...args: unknown[]): number =>
   (raw.prepare(`SELECT COUNT(*) AS n FROM ${table} ${where}`).get(...args) as { n: number }).n
@@ -107,7 +107,7 @@ const linkItem = (guid: string, link: string, body = 'd'): string =>
   `<item><guid isPermaLink="false">${guid}</guid><link>${link}</link><title>t</title><description>${body}</description></item>`
 // An aggregate item carrying the per-item origin feed URL (RSS <source url>).
 const sourcedItem = (guid: string, sourceUrl: string, body = 'd'): string =>
-  `<item><guid isPermaLink="false">${guid}</guid><title>t</title><description>${body}</description><source url="${sourceUrl}">Origin Feed</source></item>`
+  `<item><guid isPermaLink="false">${guid}</guid><link>https://93.184.216.34/post/${guid}</link><title>t</title><description>${body}</description><source url="${sourceUrl}">Origin Feed</source></item>`
 
 function fakeFetch(map: Record<string, () => Response>): { fn: typeof fetch; callsFor: (u: string) => number } {
   const byUrl: Record<string, number> = {}
@@ -147,7 +147,7 @@ const ticking = (from: string) => {
 
 // --- read helpers ------------------------------------------------------------
 const itemByLink = (raw: Raw, link: string): string =>
-  (raw.prepare(`SELECT logical_item_id AS id FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key = ?`).get(link) as { id: string }).id
+  (raw.prepare(`SELECT logical_item_id AS id FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND key = ?`).get(link) as { id: string }).id
 const remoteIdForSource = (raw: Raw, sourceId: string): string =>
   (raw.prepare(`SELECT ik.logical_item_id AS id FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key WHERE ik.kind = 'delivery' AND d.source_id = ?`).get(sourceId) as { id: string }).id
 const publisherFor = (raw: Raw, url: string): PublicPublisher => {
@@ -267,7 +267,7 @@ test('moderation: an item hidden from an approved aggregate peer leaves every su
 // stall `POST /admin/sources/:id/refresh`.
 // =============================================================================
 
-const AGG = 'https://agg.test/f'
+const AGG = 'https://93.184.216.34/users/rss.xml'
 // The origin feed contains the same guid → containment holds.
 const originFeed = () => fakeFetch({ [ORIGIN]: () => ok(RSS(`<item><guid isPermaLink="false">g1</guid><title>t</title><description>d</description></item>`)) })
 
@@ -411,11 +411,11 @@ test('moderation: quarantining one approved source leaves Federated while an all
   const admin = await deps.repo.createLocalUser({ handle: 'boss', displayName: 'Boss' })
 
   // ONE item delivered by an approved federated peer AND an ordinary allowed source.
-  seedSource(raw, 's_fed', 'https://fed.test/f')
+  seedSource(raw, 's_fed', 'https://shared.test/users/rss.xml')
   seedFederation(raw, 's_fed')
-  seedSource(raw, 's_open', 'https://open.test/f')
-  await acquire(db, 's_fed', 'https://fed.test/f', RSS(linkItem('g-fed', SHARED)))
-  await acquire(db, 's_open', 'https://open.test/f', RSS(linkItem('g-open', SHARED)))
+  seedSource(raw, 's_open', 'https://shared.test/users/ann/feed.xml')
+  await acquire(db, 's_fed', 'https://shared.test/users/rss.xml', RSS(linkItem('g-fed', SHARED)))
+  await acquire(db, 's_open', 'https://shared.test/users/ann/feed.xml', RSS(linkItem('g-open', SHARED)))
   drain(store)
   const item = itemByLink(raw, SHARED)
   expect(count(raw, 'logical_items_v2', "WHERE origin = 'remote'")).toBe(1) // converged
@@ -451,8 +451,8 @@ test('moderation: quarantining one approved source leaves Federated while an all
 test('purge: a blocked source sharing items with another source and a local item — survivors survive, unsupported items delete, ancestors become structural tombstones across restart', async () => {
   const deps = await fresh()
   const { raw, db, store } = deps
-  const BAD = 'https://bad.test/f'
-  const OK = 'https://ok.test/f'
+  const BAD = 'https://bad.test/users/rss.xml'
+  const OK = 'https://bad.test/users/ann/feed.xml'
   const SHARED = 'https://shared.test/p'
   const ROOT = 'https://bad.test/root'
   const LONE = 'https://bad.test/lone'
@@ -525,7 +525,7 @@ test('purge: a blocked source sharing items with another source and a local item
 test('purge: the tombstone URL and its aliases block direct subscription AND every redirect hop', async () => {
   const deps = await fresh()
   const { raw, db, store } = deps
-  const BAD = 'https://bad.test/f'
+  const BAD = 'https://bad.test/users/rss.xml'
   const ALIAS = 'https://bad.test/alias'
   seedSource(raw, 's_bad', BAD)
   raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, 's_bad', ?)`).run(ALIAS, NOW)

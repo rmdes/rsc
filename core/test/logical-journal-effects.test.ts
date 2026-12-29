@@ -65,9 +65,9 @@ const highWater = (raw: Raw): number => (raw.prepare(`SELECT high_water_seq AS n
 const journalKindsSince = (raw: Raw, id: string, sinceSeq: number): string[] =>
   (raw.prepare(`SELECT kind FROM logical_journal_v2 WHERE sequence > ? AND logical_item_id = ? ORDER BY sequence`).all(sinceSeq, id) as { kind: string }[]).map((r) => r.kind)
 
-const ORIGIN = 'https://origin.test/feed.xml'
+const ORIGIN = 'https://origin.test/users/ann/feed.xml'
 const guidSrcItem = (guid: string, sourceUrl: string): string =>
-  `<item><guid isPermaLink="false">${guid}</guid><title>t</title><description>d</description><source url="${sourceUrl}">O</source></item>`
+  `<item><guid isPermaLink="false">${guid}</guid><link>https://origin.test/post/${guid}</link><title>t</title><description>d</description><source url="${sourceUrl}">O</source></item>`
 function seedAggSource(raw: Raw, id: string, url: string, governance = 'allowed'): void {
   raw.prepare(
     `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
@@ -158,8 +158,8 @@ const ROWS: Row[] = [
     name: 'verification success changing the selected author → one upsert',
     expected: ['upsert'],
     run: async ({ db, raw, store }) => {
-      seedAggSource(raw, 's_agg', 'https://agg.test/f')
-      await acquire(db, 's_agg', 'https://agg.test/f', RSS(guidSrcItem('g1', ORIGIN)))
+      seedAggSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
+      await acquire(db, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidSrcItem('g1', ORIGIN)))
       drain(store) // creates the item + the pending check + the verification job
       const id = remoteId(raw, 's_agg')
       const jobId = verifyJobId(raw)
@@ -172,8 +172,8 @@ const ROWS: Row[] = [
     name: 'verification success changing nothing ordinary → no record',
     expected: [],
     run: async ({ db, raw, store }) => {
-      seedAggSource(raw, 's_agg', 'https://agg.test/f', 'quarantined')
-      await acquire(db, 's_agg', 'https://agg.test/f', RSS(guidSrcItem('g1', ORIGIN)))
+      seedAggSource(raw, 's_agg', 'https://origin.test/users/rss.xml', 'quarantined')
+      await acquire(db, 's_agg', 'https://origin.test/users/rss.xml', RSS(guidSrcItem('g1', ORIGIN)))
       drain(store)
       const id = remoteId(raw, 's_agg')
       const jobId = verifyJobId(raw)

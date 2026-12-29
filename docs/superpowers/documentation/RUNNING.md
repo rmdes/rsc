@@ -279,25 +279,20 @@ number of new ones.
 - Replies from anywhere they show in a conversation appear under *for you*; mentions only from
   this site and from sites connected both ways.
 
-**Whose word counts.** Several feeds can carry the same post. If the site it comes from is read
-here, its text, title and author are shown as that site has them; another feed's version, an
-excerpt or a fuller text, shows only for posts whose own site is not read here. So if you read
-a site's blog feed as well as its podcast feed on another host, a post in both shows as in the
-blog, without the audio. A site whose feed is on another host, such as a feed service, counts
-as not read here: another feed's version may be shown. Only the site
-a post comes from can remove it here or mention people with it. Another site's feed can confirm the author of a post only if the post's own site
-names that feed. If an address on a site forwards to another site, it does not count as that
-site, even if it is sent back. An author whose feed is on a different host than their posts, such as a feed service,
-is therefore shown without being verified when their posts arrive through somebody else.
+**When two entries are one post.** An RSC site publishes a post in two feeds: everybody's
+(`/users/rss.xml`) and the author's. rss.chat does the same. If you read both, you see the post
+once. Every other entry is a post of its own, also when it has the same link: a link blog or a
+Hacker News feed shows its own entry about a page, next to the page's own post if you read that
+site too. So a story can appear once for each feed that has it, and a site read through two of
+its own feeds (its blog and its podcast, say) shows a post in both twice.
 
-The date of a post and its place in a conversation follow the same rule, also when another
-feed brought the post first. The site's version stays when it is older than the limits you set
-for remote posts, or when its last follower leaves, if another feed has brought the post here
-too; without followers it is not read again, so later changes are missed. If you **block** a site's feed, its posts are not shown in another feed's version either.
-That includes a link blog's entry that points straight to one of those posts; it comes back
-when you allow the feed again. If you **delete** a site's feed, its posts go. Other feeds that
-carried them show their version as a post of their own, without the old answers. A feed that
-waits for approval changes nothing that is already shown.
+Nothing in another site's feed can change a post, remove it or mention people with it. If the
+address of a `/users/…` feed starts to forward to another site, the posts that are here stay as
+they were. A reply goes below the post it names if both came by feeds of the same site, or if
+that post came from its link's own site. Otherwise it stands alone, with a link to what it
+answers. An author is marked as verified only if their feed is on the site the post came from.
+
+Posts that were joined before version 32 of the database stay joined.
 
 ## Responses from other sites
 
@@ -562,6 +557,10 @@ database it cannot handle, with a clear error instead of silent 500s:
   checkout; update your checkout (or delete the dev DB).
 
 From now on, schema upgrades apply automatically at startup.
+
+**Going back to the image before "one site, one post"** (database version 31). Do the same as
+below with `user_version = 31`. No post is lost. Entries that arrive while the older image runs
+are joined by its rule, and an entry whose link another one already has can show twice.
 
 **Going back to the image before webmentions** (database version 30). The older image does
 not start on a version 31 database. Webmentions only added tables, so set the number back

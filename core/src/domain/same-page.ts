@@ -17,6 +17,17 @@ export function sameHost(a: string, b: string): boolean {
   return URL.canParse(a) && URL.canParse(b) && samePage(new URL(a).origin, new URL(b).origin)
 }
 
+// The site of an address below /users/. RSC and rss.chat publish a post in two feeds there,
+// everybody's and the author's; only such feeds of one site can carry the same post.
+export function usersSite(url: string): string | null {
+  if (!URL.canParse(url)) return null
+  const u = new URL(url)
+  return u.pathname.startsWith('/users/') ? u.host.replace(/^www\./, '') : null
+}
+// The identity key that joins an entry to a post by its link: per site for those feeds, per
+// feed for any other. Somebody else's entry with the same link is a post of its own.
+export const linkKey = (sourceUrl: string, sourceId: string): string => `permalink:${usersSite(sourceUrl) ?? sourceId}`
+
 // Parsing a long host of other characters takes time that grows with its square and would
 // block the process. RSC sends addresses in this form.
 const SHORT_ASCII = /^[\x21-\x7e]{1,2048}$/

@@ -8,13 +8,13 @@ import {
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
 import type { RedirectObservation, ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
-import { applyPresentation, applySelectionHints, getOrCreatePublisher, answersItself, isOfItsSite, placeAsItsSite, recordIncomingMentions, removeItems, recordReconciliationFailure } from './reconcile.ts'
-import { ownDeliveries, projectItem } from './projector.ts'
+import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordIncomingMentions, removeItem, recordReconciliationFailure } from './reconcile.ts'
+import { projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
 import { isTombstoned } from './tombstones.ts'
 import { isRemovalNotice } from './local.ts'
-import { sameHost } from '../domain/same-page.ts'
+import { linkKey, sameHost } from '../domain/same-page.ts'
 import { approvedInstanceFor } from './membership.ts'
 
 // Bounded origin verification — SCHEDULING + the batched fetch (V3 Task 4, spec
@@ -65,19 +65,8 @@ export function scheduleVerification(
   const url = normalizeVerificationUrl(input.publisherFeedUrl)
   if (!url) return // fails normalization / sync SSRF gate
 
-  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it), with one
-  // exception: whose word it is decides whether the author feed may be joined (mayJoin). When
-  // a relay named the author first and the post's own site says so now, the check passes to
-  // the site, and one that has failed runs again. That happens once for a check.
-  const known = tx.prepare(`SELECT id, state, source_id FROM verification_checks_v2 WHERE logical_item_id = ? AND publisher_feed_url = ?`)
-    .get(logicalItemId, url) as { id: string; state: string; source_id: string } | undefined
-  if (known) {
-    if (known.state === 'verified' || namedByItsSite(tx, logicalItemId, known.source_id) || !namedByItsSite(tx, logicalItemId, sourceId)) return
-    if (known.state === 'pending') {
-      tx.prepare(`UPDATE verification_checks_v2 SET source_id = ? WHERE id = ?`).run(sourceId, known.id)
-      return
-    }
-  }
+  // re-seeing a known (item, URL) pair creates nothing (UNIQUE also enforces it)
+  if (tx.prepare(`SELECT 1 FROM verification_checks_v2 WHERE logical_item_id = ? AND publisher_feed_url = ?`).get(logicalItemId, url)) return
 
   // cap: at most 50 pending checks per publisher URL
   const perPublisher = (tx.prepare(`SELECT COUNT(*) AS n FROM verification_checks_v2 WHERE publisher_feed_url = ? AND state = 'pending'`).get(url) as { n: number }).n
@@ -99,8 +88,7 @@ export function scheduleVerification(
     if (distinctUrls >= VERIFICATION_MAX_NEW_PER_RESPONSE) return
   }
 
-  if (known) tx.prepare(`UPDATE verification_checks_v2 SET source_id = ?, state = 'pending', resolved_at = NULL WHERE id = ?`).run(sourceId, known.id)
-  else tx.prepare(
+  tx.prepare(
     `INSERT INTO verification_checks_v2 (id, logical_item_id, source_id, publisher_feed_url, batch_key, state, created_at, resolved_at)
      VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL)`,
   ).run(randomUUID(), logicalItemId, sourceId, url, url, now)
@@ -276,7 +264,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   let originPublisherId: string | null = null
 
   for (const check of checks) {
-    const match = mayJoin(tx, check.logical_item_id, batchKey, check.source_id, ownAnswer) ? matchContainment(tx, check.logical_item_id, parsedItems) : null
+    const match = mayJoin(tx, check.logical_item_id, batchKey, ownAnswer) ? matchContainment(tx, check.logical_item_id, linkKey(batchKey, ''), parsedItems) : null
     if (!match) {
       tx.prepare(`UPDATE verification_checks_v2 SET state = 'unverified', resolved_at = ? WHERE id = ?`).run(now, check.id)
       continue
@@ -285,7 +273,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
       originSourceId = findOrCreateOriginSource(tx, batchKey, check.source_id, now)
       originPublisherId = getOrCreatePublisher(tx, batchKey, 'feed_anchored', now)
     }
-    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, redirects: outcome.redirects, ownAnswer, publicUrl, now })
+    persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, redirects: outcome.redirects, publicUrl, now })
     tx.prepare(`UPDATE verification_checks_v2 SET state = 'verified', resolved_at = ? WHERE id = ?`).run(now, check.id)
     anyVerified = true
   }
@@ -298,36 +286,18 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = 'reconciled' WHERE id = ?`).run(claim.jobId)
 }
 
-// An author feed is joined only if it is of the post's own site, or if that site named it: a
-// planet may say who wrote what it publishes under its own address. Otherwise any feed could
-// name itself as author of another site's post and show its own text there. Accepted loss: an
-// author feed on a third host (a feed service), named by a planet that links to the original
-// post, looks just the same and is not joined; the planet's copy stays, without a verified
-// author. An item without a permalink key is reached only by the source that names the feed.
-// A feed that answered from another site is no feed of the site it was asked under.
-function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, claimingSourceId: string, ownAnswer: boolean): boolean {
-  const site = ownAnswer ? feedUrl : '' // '' is of no site
-  return isOfItsSite(tx, itemId, site, () => true) || (ownAnswer && namedByItsSite(tx, itemId, claimingSourceId))
-}
-
-// Whether the word of a source on an item is that of the post's own site: by its address,
-// and by where its copy of the item was read last: an earlier reading lends no name.
-function namedByItsSite(tx: WriteTx, itemId: string, sourceId: string): boolean {
-  const sourceUrl = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string
-  if (!isOfItsSite(tx, itemId, sourceUrl)) return false
-  const run = tx.prepare(
-    `SELECT v.last_seen_run_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN observation_versions_v2 v ON v.delivery_id = d.id
-     WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ? ORDER BY v.last_seen_at DESC LIMIT 1`,
-  ).pluck().get(itemId, sourceId) as string | undefined
-  return run !== undefined && answersItself(tx, sourceUrl, run)
+// An author feed is joined only to a post of its own site: one that came by a /users/ feed
+// there. A feed that answered from another site is no feed of the site it was asked under.
+function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, ownAnswer: boolean): boolean {
+  return ownAnswer && tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind = ? AND logical_item_id = ?`).get(linkKey(feedUrl, ''), itemId) !== undefined
 }
 
 // Containment holds ONLY by the two convergence keys (spec §4.2): exact normalized
 // permalink, or resolved (origin) publisher + exact explicit opaque id — never by
 // title/timestamp/similarity. The item's stored identity keys are already the
 // normalized forms the origin feed's normalized_json produces, so compare directly.
-function matchContainment(tx: WriteTx, itemId: string, parsedItems: VerificationFeedItem[]): VerificationFeedItem | null {
-  const permalinks = new Set((tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = ?`).all(itemId) as { key: string }[]).map((r) => r.key))
+function matchContainment(tx: WriteTx, itemId: string, linkKind: string, parsedItems: VerificationFeedItem[]): VerificationFeedItem | null {
+  const permalinks = new Set((tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = ? AND logical_item_id = ?`).all(linkKind, itemId) as { key: string }[]).map((r) => r.key))
   const opaques = new Set((tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE logical_item_id = ? AND kind LIKE 'opaque:%'`).all(itemId) as { key: string }[]).map((r) => r.key))
   for (const p of parsedItems) {
     if (p.normalizedPermalink && permalinks.has(p.normalizedPermalink)) return p
@@ -365,9 +335,8 @@ function findOrCreateOriginSource(tx: WriteTx, url: string, assertingSourceId: s
 // is ordinary-eligible), the delivery identity key + a baseline presentation entry,
 // and a verified_origin publisher claim. Then a system-actor audit + inline hint
 // recompute + the §6 journal effect.
-function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; redirects: RedirectObservation[]; ownAnswer: boolean; publicUrl: string | null; now: string }): void {
+function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: string; publisherId: string; match: VerificationFeedItem; commandId: string; batchKey: string; redirects: RedirectObservation[]; publicUrl: string | null; now: string }): void {
   const { itemId, sourceId, publisherId, match, commandId, batchKey, now } = a
-  const strangersOnly = ownDeliveries(tx, itemId).size === 0
   const ev = match.evidence
   const keyKind = match.opaqueId ? 'opaque' : 'permalink'
   const key = match.opaqueId ?? match.normalizedPermalink ?? ev.deliveryId
@@ -460,8 +429,6 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   if (existingClaim) tx.prepare(`UPDATE publisher_claims_v2 SET evidence_level = 'verified_origin' WHERE id = ?`).run(existingClaim.id)
   else tx.prepare(`INSERT INTO publisher_claims_v2 (id, logical_item_id, publisher_id, source_id, observation_version_id, evidence_level, first_seen_at) VALUES (?, ?, ?, ?, ?, 'verified_origin', ?)`).run(randomUUID(), itemId, publisherId, sourceId, versionId, now)
 
-  if (strangersOnly) placeAsItsSite(tx, { itemId, versionId, publisherId, rawEvidence: ev.rawEvidenceJson, inReplyTo: mat.inReplyTo, arrival: now, now })
-
   // ONE system-actor item-audit entry (Task 1's appendItemAudit, synthesized commandId).
   appendItemAudit(tx, { logicalItemId: itemId, commandId, actorId: null, actorKind: 'system', action: 'origin_verified', category: null, note: null, result: { kind: 'verified', sourceId, publisherId, batchKey }, now })
 
@@ -472,10 +439,9 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
   // its mentions, until the feed is read again. Accepted.
   // Not `now`: that was before the request, and the member may have looked since.
-  if (a.ownAnswer) recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, publicUrl: a.publicUrl, now: new Date().toISOString() })
+  recordIncomingMentions(tx, { itemId, sourceUrl: batchKey, content: mat.content, publicUrl: a.publicUrl, now: new Date().toISOString() })
   // The first thing read of the author's feed can be that the post is gone.
-  const removed = a.ownAnswer && isRemovalNotice(mat.content) ? removeItems(tx, { itemId, versionId, sourceUrl: batchKey, permalink: norm.permalink, now }) : []
-  for (const id of removed) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
+  if (isRemovalNotice(mat.content) && removeItem(tx, itemId, now)) appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: 'presentation' }, now)
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }

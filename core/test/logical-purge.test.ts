@@ -152,9 +152,9 @@ test('every blocking FK edge pointing at a purge-root table is named in the purg
 test('an item still supported by another source reselects and stays visible', async () => {
   const { raw, db, store } = await fresh()
   // Both sources deliver the same permalink → ONE logical item, two deliveries.
-  const id = await makeItem(db, raw, store, 's1', 'https://a.test/f', 'https://shared.test/p')
-  seedSource(raw, 's2', 'https://b.test/f', 'allowed')
-  await acquire(db, 's2', 'https://b.test/f', RSS(linkItem('s2-g', 'https://shared.test/p')))
+  const id = await makeItem(db, raw, store, 's1', 'https://shared.test/users/rss.xml', 'https://shared.test/p')
+  seedSource(raw, 's2', 'https://shared.test/users/ann/feed.xml', 'allowed')
+  await acquire(db, 's2', 'https://shared.test/users/ann/feed.xml', RSS(linkItem('s2-g', 'https://shared.test/p')))
   drain(store)
   expect(count(raw, 'logical_items_v2', 'WHERE origin = ?', 'remote')).toBe(1) // converged
   block(raw, 's1')
@@ -205,7 +205,7 @@ test('a structural tombstone is not a valid reply/adoption target', async () => 
   purge(raw, 's1')
   // the tombstone kept its /root permalink? no — identity keys are stripped, so
   // resolving that permalink finds no owner (never adopts the tombstone).
-  const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'o', reference: { kind: 'permalink', key: 'https://a.test/root', scope: null, raw: 'x' }, logicalItemId: reply }))
+  const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'o', reference: { kind: 'permalink', key: 'https://a.test/root', scope: null, near: 'permalink:s2', raw: 'x' }, logicalItemId: reply }))
   expect(r.state).not.toBe('resolved')
 })
 

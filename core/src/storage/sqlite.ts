@@ -15,6 +15,7 @@ import { SqlitePeople } from './people-sqlite.ts'
 import { SqliteProfiles } from './profiles-sqlite.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
+import { linkKey, sameHost } from '../domain/same-page.ts'
 
 interface UsersTable { id: string; kind: 'local' | 'remote'; handle: string; display_name: string; feed_url: string | null; created_at: string; auth_user_id: string | null; feed_type: FeedType | null }
 interface PostsTable { id: string; author_id: string; source: 'local' | 'remote'; guid: string; title: string | null; content: string; url: string | null; published_at: string; created_at: string; in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null; source_name: string | null; source_feed_url: string | null; content_markdown: string | null; edited_at: string | null; reply_context_author: string | null; reply_context_snippet: string | null; local_only: number }
@@ -885,9 +886,28 @@ export const MIGRATIONS: string[][] = [
       webmention_id TEXT NOT NULL
     )`,
   ],
+  // Migration 32 (2026-12-30, spec one-site-one-post): the keys that entries are joined by.
+  // Posts, texts, dates and threads stay as they are, also of posts joined under the old rule.
+  // As in reconcile.ts, what a feed last read from another site is not its own site's.
+  [
+    `INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id)
+     SELECT DISTINCT link_key(CASE WHEN EXISTS (SELECT 1 FROM redirect_observations_v2 r WHERE r.run_id = d.last_seen_run_id AND NOT same_host(s.canonical_url, r.to_evidence)) THEN '' ELSE s.canonical_url END, s.id), pk.key, pk.logical_item_id
+       FROM logical_identity_keys_v2 pk JOIN logical_items_v2 li ON li.id = pk.logical_item_id AND li.origin = 'remote'
+       JOIN logical_identity_keys_v2 k ON k.kind = 'delivery' AND k.logical_item_id = li.id
+       JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id
+      WHERE pk.kind = 'permalink'`,
+    // An address means the post of its own site; until now the first entry with that link had it.
+    `DELETE FROM logical_identity_keys_v2 WHERE kind = 'permalink'
+       AND logical_item_id IN (SELECT id FROM logical_items_v2 WHERE origin = 'remote')
+       AND NOT EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id
+         WHERE k.kind = 'delivery' AND k.logical_item_id = logical_identity_keys_v2.logical_item_id AND same_host(s.canonical_url, logical_identity_keys_v2.key))`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {
+  // for migration 32
+  sqlite.function('link_key', { deterministic: true }, (url, id) => linkKey(String(url), String(id)))
+  sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {
     throw new Error(`database is newer than this build (version ${version}, this build knows ${MIGRATIONS.length})`)

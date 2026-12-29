@@ -588,7 +588,7 @@ export interface RecordJobFailureInput {
 // --- Threading (plan File map) -------------------------------------------
 
 export type NormalizedReplyReference =
-  | { kind: 'permalink'; key: string; scope: null; raw: string }
+  | { kind: 'permalink'; key: string; scope: null; near: string; raw: string } // near: the linkKey of the feed that says so
   | { kind: 'opaque'; key: string; scope: { kind: 'source' | 'publisher'; id: string } | null; raw: string }
 
 export type ParentResolutionResult =

@@ -85,9 +85,9 @@ test('a feed is deleted from any state, with its posts and followers, and can be
   expect(t.repo.raw.pragma('foreign_key_check')).toEqual([])
 })
 
-test('a post another feed also carries survives, and is not counted', async () => {
+test('a post another feed of its site also carries survives, and is not counted', async () => {
   const { t, adminId, del, detail } = await setup()
-  const [a, b] = [source(t, 'https://a.test/rss.xml'), source(t, 'https://b.test/rss.xml')]
+  const [a, b] = [source(t, 'https://x.test/users/ann/feed.xml'), source(t, 'https://x.test/users/bob/feed.xml')]
   for (const id of [a, b]) { follow(t, adminId, id); await poll(t, id, feedXml(['shared'])) }
   expect((await detail(a)).deletePreview).toMatchObject({ posts: 0 })
   await del(a)
@@ -96,7 +96,7 @@ test('a post another feed also carries survives, and is not counted', async () =
 
 test('repeating a delete replays it; the same id for another delete is refused', async () => {
   const { t, del } = await setup()
-  const [a, b] = [source(t, 'https://a.test/rss.xml'), source(t, 'https://b.test/rss.xml')]
+  const [a, b] = [source(t, 'https://x.test/users/ann/feed.xml'), source(t, 'https://x.test/users/bob/feed.xml')]
   const first = await (await del(a, false, 'once')).json()
   expect(await (await del(a, false, 'once')).json()).toEqual(first)
   expect((await del(b, false, 'once')).status).toBe(409)

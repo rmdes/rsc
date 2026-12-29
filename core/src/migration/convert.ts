@@ -1,3 +1,4 @@
+import { linkKey } from '../domain/same-page.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { normalizeSourceUrl } from '../domain/source-url.ts'
@@ -506,6 +507,7 @@ export function runConversion(tx: WriteTx, input: { manifest: Manifest | null; n
     const permalink = normalizePermalink(post.url)
     insertKey.run('delivery', deliveryId, post.id)
     if (permalink) claimKey('permalink', permalink, post.id, 'permalink_collision')
+    if (permalink) claimKey(linkKey(src.canonicalUrl, post.author_id), permalink, post.id, 'permalink_collision')
     claimKey(`opaque:publisher:${src.publisherId}`, post.guid, post.id, 'guid_collision')
 
     // Per-item attribution. An aggregate is EXPECTED to carry it, and the

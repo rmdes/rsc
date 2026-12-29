@@ -3,16 +3,16 @@ import type { ReadTx, WriteTx } from './database.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput, NormalizedReplyReference } from './types.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
-import { adoptOne, resolveInitialParent, scheduleOrphanWork, sweepStructuralTombstones } from './threading.ts'
+import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
-import { sameHost } from '../domain/same-page.ts'
+import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { normalizePermalink } from './roots.ts'
 import {
-  compareFirstArrival, selectDisplayDelivery, selectAuthor, ownDeliveries,
+  compareFirstArrival, selectDisplayDelivery, selectAuthor,
   normalizePublisherName, presentationFingerprint, nextPresentationEntry, normalizeUtc,
   isStructuralTombstone,
   type EvidenceLevel, type FirstArrival, type DeliveryCandidate, type AuthorCandidate,
@@ -166,7 +166,7 @@ interface VersionRow {
   // ordering (compareFirstArrival elsewhere), but last_seen_at moves forward on
   // every overwrite-in-place — the correct "when was this content last seen"
   // instant for a churn-overwritten version's presentation entry.
-  arrival_at: string; last_seen_at: string; last_seen_run_id: string; wire_ordinal: number; run_id: string
+  last_seen_at: string; last_seen_run_id: string; wire_ordinal: number; run_id: string
   canonical_material: Buffer; raw_evidence_json: string; normalized_json: string
 }
 interface Material { title: string | null; content: string | null; link: string | null; published: string | null; updated: string | null; inReplyTo: string | null; enclosures: unknown[] }
@@ -183,7 +183,18 @@ function claimIdentity(tx: WriteTx, kind: string, key: string, itemId: string, n
   // (spec §4.2): replies routinely reconcile before their parents in
   // newest-first feeds, and without this producer the adoption worker never
   // runs and every such reply stays 'missing' forever.
-  if (inserted && now !== undefined && kind !== 'delivery') scheduleOrphanWork(tx, { aliasKind: kind === 'permalink' ? 'permalink' : 'scoped_opaque', aliasKey: key, candidateHighWater: now, createdAt: now })
+  if (inserted && now !== undefined && kind !== 'delivery') scheduleOrphanWork(tx, { aliasKind: kind.startsWith('permalink') ? 'permalink' : 'scoped_opaque', aliasKey: key, candidateHighWater: now, createdAt: now })
+}
+
+// The post that an address means, for replies and webmentions: the one whose feed is on the
+// address's own site. A site's posts (/users/) go before its other feeds, such as comments.
+function claimAddress(tx: WriteTx, permalink: string, itemId: string, isPost: boolean): void {
+  if (isPost) {
+    tx.prepare(
+      `UPDATE logical_identity_keys_v2 SET logical_item_id = @itemId WHERE kind = 'permalink' AND key = @permalink AND logical_item_id <> @itemId`,
+    ).run({ itemId, permalink })
+  }
+  claimIdentity(tx, 'permalink', permalink, itemId)
 }
 
 function recordConflict(tx: WriteTx, itemId: string | null, versionId: string, kind: string, evidence: unknown, now: string): void {
@@ -234,10 +245,10 @@ function evidenceLevelFor(attributionMode: string): EvidenceLevel {
   return attributionMode === 'aggregate' ? 'aggregate_assertion' : 'bound_single_publisher'
 }
 
-function replyReference(inReplyTo: string | null, publisherId: string): NormalizedReplyReference | null {
+function replyReference(inReplyTo: string | null, publisherId: string, near: string): NormalizedReplyReference | null {
   if (!inReplyTo) return null
   const perma = normalizePermalink(inReplyTo)
-  if (perma) return { kind: 'permalink', key: perma, scope: null, raw: inReplyTo }
+  if (perma) return { kind: 'permalink', key: perma, scope: null, near, raw: inReplyTo }
   return { kind: 'opaque', key: inReplyTo, scope: { kind: 'publisher', id: publisherId }, raw: inReplyTo }
 }
 
@@ -248,7 +259,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   if (claim.kind !== 'observation') throw new ReconcileDataError('reconcileClaim: expected an observation claim')
   const v = tx.prepare(
     `SELECT v.id AS version_id, v.delivery_id, d.source_id, d.key_kind, d.key,
-            v.arrival_at, v.last_seen_at, v.last_seen_run_id, v.wire_ordinal, v.run_id,
+            v.last_seen_at, v.last_seen_run_id, v.wire_ordinal, v.run_id,
             v.canonical_material, v.raw_evidence_json, v.normalized_json
      FROM observation_versions_v2 v
      JOIN deliveries_v2 d ON d.id = v.delivery_id
@@ -277,7 +288,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // ---- convergence (spec §2.5) --------------------------------------------
   let targetId: string
   let outcome: 'reconciled' | 'conflicted' = 'reconciled'
-  let strangersOnly = false // the item was here, without a copy of its own site
+  const ownAnswer = answersItself(tx, source.canonical_url, v.last_seen_run_id)
   const home = identityOwner(tx, 'delivery', v.delivery_id)
   if (home) {
     targetId = home // a later version of an already-homed delivery
@@ -286,8 +297,14 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
     const opaqueGuid = v.key_kind === 'opaque' ? v.key : null
     const opaqueKind = `opaque:publisher:${publisherId}`
 
-    // local-first: a canonical local permalink or deleted marker wins absolutely.
-    if (permalinkKey) {
+    // What another site answered under this address is not this site's.
+    const linkKind = linkKey(ownAnswer ? source.canonical_url : '', v.source_id)
+    const site = usersSite(source.canonical_url)
+    const ofLinksSite = permalinkKey !== null && ownAnswer && sameHost(source.canonical_url, permalinkKey)
+
+    // local-first: our own post coming back from another RSC site, or in a feed of our own.
+    // In any other feed it is somebody's entry about our post.
+    if (permalinkKey && (site !== null || ofLinksSite)) {
       const localId = localPermalinkOwner(tx, permalinkKey)
       if (localId) {
         // The conflict FK references logical_items_v2(id); a local post's bridge
@@ -301,25 +318,24 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
       }
     }
 
-    const byPermalink = permalinkKey ? identityOwner(tx, 'permalink', permalinkKey) : null
+    const byPermalink = permalinkKey ? identityOwner(tx, linkKind, permalinkKey) : null
     const byOpaque = opaqueGuid ? identityOwner(tx, opaqueKind, opaqueGuid) : null
 
     if (byPermalink && byOpaque && byPermalink !== byOpaque) {
       // cross-key disagreement: isolated new item, claims NEITHER disputed key (§2.5)
-      targetId = createRemoteItem(tx, v, normalized, arrival, publisherId, now)
+      targetId = createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
       recordConflict(tx, targetId, v.version_id, 'cross_key_disagreement', { permalink: permalinkKey, opaque: opaqueGuid, byPermalink, byOpaque }, now)
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
       outcome = 'conflicted'
     } else {
       // A valid permalink governs: never fall through to publisher-opaque (§2.5).
       const resolved = permalinkKey ? byPermalink : byOpaque
-      strangersOnly = resolved !== null && ownDeliveries(tx, resolved).size === 0
-      targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, now)
+      targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
       // claim every UNCONTESTED valid identity key atomically (§2.5)
       if (permalinkKey) {
-        if (!byPermalink || byPermalink === targetId) claimIdentity(tx, 'permalink', permalinkKey, targetId, now)
-        else recordConflict(tx, targetId, v.version_id, 'contested_permalink', { permalink: permalinkKey, owner: byPermalink }, now)
+        claimIdentity(tx, linkKind, permalinkKey, targetId, now)
+        if (ofLinksSite) claimAddress(tx, permalinkKey, targetId, site !== null)
       }
       if (opaqueGuid) {
         if (!byOpaque || byOpaque === targetId) claimIdentity(tx, opaqueKind, opaqueGuid, targetId, now)
@@ -394,8 +410,6 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   // tombstone's identity keys are stripped, so convergence creates a fresh item.
   const tombstoned = isStructuralTombstone(tx, targetId)
 
-  if (strangersOnly && ownDeliveries(tx, targetId).has(v.delivery_id)) placeAsItsSite(tx, { itemId: targetId, versionId: v.version_id, publisherId, rawEvidence: v.raw_evidence_json, inReplyTo: normalized.inReplyTo, arrival, now })
-
   // ---- accepted presentation chain (spec §4.4) ----------------------------
   const presentationChanged = applyPresentation(tx, v, material, normalized, arrival, now)
 
@@ -404,16 +418,10 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
 
   // ---- the origin deleted it: drop our copy ------------------------------
   // hidden_at is the one item-level visibility gate, so this covers every surface,
-  // and the upsert journalled below projects as a remove. Honoured from the post's own
-  // site — a relay may not delete someone else's post — for ANY of its feeds, not just
-  // the displayed delivery: that one is often the author's own feed, which 404s once the
-  // account is gone.
-  const ownAnswer = answersItself(tx, source.canonical_url, v.last_seen_run_id)
-  if (ownAnswer && isRemovalNotice(material.content)) {
-    for (const id of removeItems(tx, { itemId: targetId, versionId: v.version_id, sourceUrl: source.canonical_url, permalink: normalized.permalink, now })) {
-      if (id !== targetId) appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
-    }
-  }
+  // and the upsert journalled below projects as a remove. Honoured for ANY feed of the
+  // post, not just the displayed delivery: that one is often the author's own feed, which
+  // 404s once the account is gone.
+  if (isRemovalNotice(material.content)) removeItem(tx, targetId, now)
 
   // ---- journal + job terminalisation --------------------------------------
   // Emit an upsert ONLY when something visible changed (spec §5.1), with a mask
@@ -433,15 +441,14 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
 }
 
 // Whether an address is of the site of the post. Told by the item's own permalink, not by the
-// one in a copy: its sender can join an item by the right address and change it later.
-// `otherwise` answers for an item without that key: the address came later, or another item
-// holds it. No for a post from here that came back, and for one whose content is gone.
-export function isOfItsSite(tx: ReadTx, itemId: string, url: string, otherwise: (() => boolean) = () => false): boolean {
-  const item = tx.prepare(
-    `SELECT (SELECT key FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND logical_item_id = i.id) AS permalink
-     FROM logical_items_v2 i WHERE i.id = ? AND i.origin = 'remote' AND i.structural_tombstone = 0`,
-  ).get(itemId) as { permalink: string | null } | undefined
-  return item !== undefined && (item.permalink === null ? otherwise() : sameHost(url, item.permalink))
+// one in a copy, which can change later. No for a post from here that came back, and for one
+// whose content is gone.
+export function isOfItsSite(tx: ReadTx, itemId: string, url: string): boolean {
+  const permalink = tx.prepare(
+    `SELECT k.key FROM logical_items_v2 i JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.logical_item_id = i.id
+     WHERE i.id = ? AND i.origin = 'remote' AND i.structural_tombstone = 0`,
+  ).pluck().get(itemId) as string | undefined
+  return permalink !== undefined && sameHost(url, permalink)
 }
 
 // Whether what a run read came from the site its source names. An address can send on to
@@ -454,34 +461,19 @@ export function answersItself(tx: ReadTx, sourceUrl: string, runId: string): boo
   return hops.every((hop) => sameHost(sourceUrl, hop))
 }
 
-// A removal notice was read: hides the item, if the copy is of its site, and every item
-// this copy is the verified one of (the author may remove what a planet published under its
-// own address), with their mentions. Returns what is newly hidden. Without a permalink key
-// the address in the copy says whose post it is: such an item is reached only by its own
-// source and by the author feed that source named and verification joined.
-export function removeItems(tx: WriteTx, a: { itemId: string; versionId: string; sourceUrl: string; permalink: string | null; now: string }): string[] {
-  const { itemId, sourceUrl, permalink } = a
-  const ids = new Set(tx.prepare(
-    `SELECT DISTINCT c.logical_item_id FROM publisher_claims_v2 c JOIN logical_items_v2 i ON i.id = c.logical_item_id
-     WHERE c.observation_version_id = ? AND c.evidence_level = 'verified_origin' AND i.origin = 'remote' AND i.structural_tombstone = 0`,
-  ).pluck().all(a.versionId) as string[])
-  if (isOfItsSite(tx, itemId, sourceUrl, () => permalink !== null && sameHost(sourceUrl, permalink))) ids.add(itemId)
-  const hide = tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL`)
-  const forget = tx.prepare(`UPDATE mentions SET gone = 1 WHERE logical_item_id = ? AND gone = 0`)
-  return [...ids].filter((id) => {
-    safely(tx, `taking away the mentions of ${id}`, undefined, () => forget.run(id))
-    return hide.run(a.now, id).changes > 0
-  })
+// A removal notice was read: hides the post and takes its mentions away. Returns whether it
+// was visible until now.
+export function removeItem(tx: WriteTx, itemId: string, now: string): boolean {
+  safely(tx, `taking away the mentions of ${itemId}`, undefined, () => tx.prepare(`UPDATE mentions SET gone = 1 WHERE logical_item_id = ? AND gone = 0`).run(itemId))
+  return tx.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ? AND hidden_at IS NULL AND origin = 'remote' AND structural_tombstone = 0`).run(now, itemId).changes > 0
 }
 
-// Who an incoming post mentions (spec 2026-12-29-mentions, §4). Mentions come from the
-// author's site, whichever copy is shown: display may prefer another site's copy, say an
-// excerpt, which must neither add one nor take one away. Without a permalink key nobody
-// knows whose post an item is, and another item may hold the same post.
+// Who an incoming post mentions (spec 2026-12-29-mentions, §4). Only the site its link is on
+// can mention people with it.
 export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceUrl: string; content: string | null; publicUrl: string | null; now: string }): void {
   const { itemId, sourceUrl, publicUrl, now } = a
   safely(tx, `recording mentions of ${itemId}`, undefined, () => {
-    // removeItems has dealt with a notice; the note in it mentions nobody.
+    // removeItem has dealt with a notice; the note in it mentions nobody.
     if (isRemovalNotice(a.content) || !isOfItsSite(tx, itemId, sourceUrl)) return
     const mayAdd = mutualPeers(tx, publicUrl, now).some((origin) => sameHost(origin, sourceUrl))
       && tx.prepare(`SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'allowed'`).get(sourceUrl) !== undefined
@@ -493,55 +485,24 @@ export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceU
   })
 }
 
-function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, now: string): string {
+function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, near: string, now: string): string {
   const id = randomUUID()
-  // timelineSortAt (spec §3.3) changes once at most: placeAsItsSite.
-  const timelineSortAt = publishedBy(v.raw_evidence_json, arrival) ?? v.arrival_at // a copy that starts over is not new
+  // immutable timelineSortAt (spec §3.3): pub time only when <= durable arrival.
+  // Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
+  // (00bc235) dropped `published` from canonical_material (volatile arrival
+  // substitution churned the fingerprint); raw_evidence_json still carries the
+  // wire's real published date (acquisition.ts: `published: it.rawDate`).
+  const rawPublished = (JSON.parse(v.raw_evidence_json) as { published?: string | null }).published ?? null
+  const pub = normalizeUtc(rawPublished)
+  const timelineSortAt = pub && pub <= arrival ? pub : arrival
   tx.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES (?, 'remote', ?, 'none', NULL, NULL, NULL, ?)`)
     .run(id, timelineSortAt, now)
-  const placing = { itemId: id, versionId: v.version_id, publisherId, inReplyTo: normalized.inReplyTo, now }
-  setParent(tx, placing, parentBy(tx, placing))
+  // initial ancestry from the reply reference (spec §4.1)
+  const reference = replyReference(normalized.inReplyTo, publisherId, near)
+  const parent = resolveInitialParent(tx, { observationVersionId: v.version_id, reference, logicalItemId: id, now })
+  if (parent.state === 'resolved') tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'resolved', parent_logical_item_id = ? WHERE id = ?`).run(parent.parentLogicalItemId, id)
+  else if (parent.state !== 'none') tx.prepare(`UPDATE logical_items_v2 SET parent_state = ? WHERE id = ?`).run(parent.state, id)
   return id
-}
-
-// The time a copy says the post was published, if that is not after it arrived.
-// Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
-// (00bc235) dropped `published` from canonical_material (volatile arrival
-// substitution churned the fingerprint); raw_evidence_json still carries the
-// wire's real published date (acquisition.ts: `published: it.rawDate`).
-function publishedBy(rawEvidence: string, arrival: string): string | null {
-  const pub = normalizeUtc((JSON.parse(rawEvidence) as { published?: string | null }).published ?? null)
-  return pub && pub <= arrival ? pub : null
-}
-
-// Ancestry from a copy's reply reference (spec §4.1).
-type Placing = { itemId: string; versionId: string; publisherId: string; inReplyTo: string | null; now: string }
-const parentBy = (tx: WriteTx, a: Placing) =>
-  resolveInitialParent(tx, { observationVersionId: a.versionId, reference: replyReference(a.inReplyTo, a.publisherId), logicalItemId: a.itemId, now: a.now })
-function setParent(tx: WriteTx, a: Placing, parent: ReturnType<typeof parentBy>): void {
-  if (parent.state === 'resolved') adoptOne(tx, a.itemId, parent.parentLogicalItemId as string, a.now) // answers may hang below it already
-  else tx.prepare(`UPDATE logical_items_v2 SET parent_state = ? WHERE id = ?`).run(parent.state, a.itemId)
-}
-
-// The first copy of the post's own site has joined an item made from somebody else's: date
-// and thread are the site's from now on. Without a date it is the time the post was first
-// seen here, never what the other feed said.
-export function placeAsItsSite(tx: WriteTx, a: Placing & { rawEvidence: string; arrival: string }): void {
-  tx.prepare(`UPDATE logical_items_v2 SET timeline_sort_at = COALESCE(?, created_at) WHERE id = ?`).run(publishedBy(a.rawEvidence, a.arrival), a.itemId)
-  const before = tx.prepare(`SELECT parent_logical_item_id FROM logical_items_v2 WHERE id = ?`).pluck().get(a.itemId) as string | null
-  const parent = parentBy(tx, a)
-  if (before !== null && parent.parentLogicalItemId === before) return
-  tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'none', parent_logical_item_id = NULL WHERE id = ?`).run(a.itemId)
-  setParent(tx, a, parent)
-  if (before !== null) {
-    sweepStructuralTombstones(tx, [before], a.now)
-    // The false parent may have closed a circle for others: they are looked at again.
-    const circles = `FROM logical_conflicts_v2 WHERE kind IN ('cycle', 'adoption_cycle') AND logical_item_id IS NOT NULL AND logical_item_id <> ?`
-    const freed = tx.prepare(`UPDATE logical_items_v2 SET parent_state = 'missing' WHERE parent_state = 'ambiguous' AND id IN (SELECT logical_item_id ${circles})`).run(a.itemId).changes
-    tx.prepare(`DELETE ${circles}`).run(a.itemId) // a real circle is written down again
-    if (freed > 0) scheduleOrphanWork(tx, { aliasKind: 'permalink', aliasKey: a.itemId, candidateHighWater: a.now, createdAt: a.now })
-  }
-  if (before !== null || parent.state === 'resolved') appendJournal(tx, { kind: 'reset', changeMask: 'ancestry' }, a.now) // as when an orphan is adopted
 }
 
 // Returns whether a new presentation entry was written (a visible content change).
@@ -587,19 +548,18 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
   const cur = tx.prepare(`SELECT selected_delivery_id, selected_publisher_id FROM logical_items_v2 WHERE id = ?`).get(itemId) as { selected_delivery_id: string | null; selected_publisher_id: string | null }
   const deliveryIds = (tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]).map((r) => r.key)
 
-  const own = ownDeliveries(tx, itemId)
   const deliveryCands: DeliveryCandidate[] = []
   for (const deliveryId of deliveryIds) {
     const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
     if (!meta || meta.governance !== 'allowed') continue // quarantined/blocked not ordinary-eligible (§3.2)
     const earliest = earliestEligibleVersion(tx, deliveryId, currentVersionId)
     if (!earliest) continue
-    deliveryCands.push({ deliveryId, own: own.has(deliveryId), level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
+    deliveryCands.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
   }
   const selectedDelivery = selectDisplayDelivery(deliveryCands, cur.selected_delivery_id)
 
   const authorRows = tx.prepare(
-    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, c.observation_version_id AS vid, v.delivery_id,
+    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, c.observation_version_id AS vid,
             r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, s.governance, j.status
      FROM publisher_claims_v2 c
      JOIN observation_versions_v2 v ON v.id = c.observation_version_id
@@ -607,10 +567,10 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
      JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
      JOIN remote_sources_v2 s ON s.id = c.source_id
      WHERE c.logical_item_id = ?`,
-  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; vid: string; delivery_id: string; committed_at: string; run_id: string; wire_ordinal: number; governance: string; status: string }[]
+  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; vid: string; committed_at: string; run_id: string; wire_ordinal: number; governance: string; status: string }[]
   const authorCands: AuthorCandidate[] = authorRows
     .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted' || a.vid === currentVersionId))
-    .map((a) => ({ claimId: a.claim_id, own: own.has(a.delivery_id), publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
+    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
   const selectedAuthor = selectAuthor(authorCands, cur.selected_publisher_id)
 
   const selectedPublisher = selectedAuthor ? selectedAuthor.publisherId : null

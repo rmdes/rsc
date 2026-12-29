@@ -306,7 +306,7 @@ test('a relay adds nothing to another site\'s post and takes nothing away', asyn
 
 const excerpt: Change = (feed) => htmlOnly(feed).replaceAll(`${HERE}/u/`, 'https://short.test/')
 
-test.each([true, false])('an excerpt on a third site neither shows nor mentions, arriving first: %s', async (first) => {
+test.each([true, false])('an excerpt on a third site is a post of its own and mentions nobody, arriving first: %s', async (first) => {
   const { a, b } = await connected()
   const { id } = await write(a, `hi ${to('paul')}`)
   const planet = () => poll(b, a, AUTHOR, { host: 'planet.test', change: excerpt })
@@ -314,13 +314,13 @@ test.each([true, false])('an excerpt on a third site neither shows nor mentions,
   expect(rows(b)).toEqual([])
   await poll(b, a, FIREHOSE)
   if (!first) await planet()
-  expect(shownFrom(b)).toEqual([`a.test${FIREHOSE}`])
+  expect(shownFrom(b).sort()).toEqual([`a.test${FIREHOSE}`, `planet.test${AUTHOR}`])
   expect(rows(b)).toEqual([{ id: 'paul', gone: 0 }])
   await edit(a, id, `hi again ${to('paul')} ${to('mira')}`)
   await planet()
   expect(mentioned(b)).toEqual(['paul'])
   await poll(b, a, AUTHOR)
-  expect(shownFrom(b)).toEqual([`a.test${AUTHOR}`])
+  expect(shownFrom(b).sort()).toEqual([`a.test${AUTHOR}`, `planet.test${AUTHOR}`])
   expect(mentioned(b)).toEqual(['mira', 'paul'])
 })
 
@@ -346,7 +346,7 @@ test('a site cannot make another site\'s post its own by changing the address in
   })
   await copy(`https://a.test/post/${id}`, 'x')
   await copy('https://evil.test/post/1', `&lt;a href="${HERE}/u/mira"&gt;m&lt;/a&gt;`)
-  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2`).pluck().get()).toBe(1)
+  expect(b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2`).pluck().get()).toBe(2)
   expect(rows(b)).toEqual([{ id: 'paul', gone: 0 }])
 })
 

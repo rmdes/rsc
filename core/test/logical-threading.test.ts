@@ -47,7 +47,7 @@ function seedObservation(raw: Raw, obsId: string): void {
   ).run(obsId, NOW, NOW)
 }
 
-const permalinkRef = (key: string): NormalizedReplyReference => ({ kind: 'permalink', key, scope: null, raw: key })
+const permalinkRef = (key: string): NormalizedReplyReference => ({ kind: 'permalink', key, scope: null, near: 'permalink:src', raw: key })
 
 async function fresh() {
   const repo = await createSqliteRepository(':memory:')
