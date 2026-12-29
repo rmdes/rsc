@@ -1,6 +1,6 @@
 # Page markup and webmentions — design
 
-**Status:** rev 3, approved by the operator 2026-12-29; built · **Date:** 2026-12-29
+**Status:** rev 3, approved by the operator 2026-12-29; built; rev 4 folds in the final reviews · **Date:** 2026-12-29
 **Part of:** `2026-12-29-indieweb-overall-design.md`, pieces 1–3
 
 ## Problem
@@ -59,18 +59,20 @@ feature is off.
 Checked at once, 400 if not met:
 
 - both `http(s)`, at most 2,048 characters, not the same, no credentials;
-- `source` is not on this site;
+- `source` is not on this site, and its host is a name, not an IP address: an address costs
+  nothing, so each would have a site's share and a block would cover one only;
 - `target` is `<public url>/post/<id>` (query and fragment ignored), a local post that
-  federates (`local_only = 0`), by a visible member who accepts webmentions. When they are
-  off, a `source` that already has a response there is still accepted, so that its removal
-  arrives.
+  federates (`local_only = 0`), by a visible member.
 
 Then 202 and a job for the page and the post. The same pair again replaces its job.
-A blocked site also gets 202 and no job: it does not learn that it is blocked.
+A blocked site also gets 202 and no job: it does not learn that it is blocked. The same when
+webmentions are off, except that a `source` that already has a response there gets its job, so
+that its removal arrives. The answer is the same, or it would tell anyone which responses exist.
 
-Limits, 429 beyond them: per client address 120 an hour, and 60 an hour for one site. They
-count per client, so nobody can use up another site's share. An IPv6 client is its /64, since
-one connection has that many addresses. Hosts are at most 253 characters. At most 1,000 pages wait to be
+Limits, 429 beyond them: per client address 120 an hour, and 60 an hour for one site. An IPv6
+client is its /64, since one connection has that many addresses; one /48 gets 600 an hour in
+total. All clients together get 600 an hour for one site. Ten clients can use that up and so
+keep a site's webmentions out for the hour; it is set high for that reason. Hosts are at most 253 characters. At most 1,000 pages wait to be
 read, 50 of them from one site; when full, the oldest retry makes room, otherwise 503.
 
 ### Reading the page
@@ -108,7 +110,8 @@ In the background, at most four fetches at a time; pages are parsed one by one.
   is removed as above and the new page is decided on its own, like any new address. Nothing is
   carried over. Hide is therefore about one page; against a sender who comes back under new
   addresses there is Block.
-- A refused address, another file type or a page too large: dropped at once. Unreachable or
+- A refused address, a final address that is an IP address, another file type or a page too
+  large: dropped at once. Unreachable or
   too slow: tried again after 15 minutes and 1, 4, 12 and 24 hours, then dropped; at once if the
   post is gone or the site has been blocked since. A response
   already stored stays.
@@ -137,6 +140,11 @@ Decided on arrival and stored as `waiting`, `shown` or `hidden`. The first that 
 - A block also ends what its owner had allowed for the same person or site, so lifting it
   later does not let them straight back in.
 - **Allowing** shows what waits from that sender, except for members who hold everything.
+- **Back to accept:** when a member saves that choice, what waits is decided again and allowed
+  senders are shown. The setting for members who have not chosen does not do this: it would act
+  for people who did not ask.
+- One owner has at most 1,000 rules (409), with hosts of at most 253 characters. A member can
+  act and change rules 300 times an hour (429).
 - **Updates.** Hidden stays hidden. If the sender is now blocked, the response is hidden. If
   the text or author changed, it is decided again and any admin decision on it ends, so an
   approved text cannot be swapped once its sender is no longer allowed. While webmentions are
@@ -165,11 +173,16 @@ as for members' replies: shown replies, oldest first, at most 200; and for the o
   through the one sanitizer like any remote post. They have no page here; "source" leads to
   the original.
 - **Likes, reposts, bookmarks and mentions** are one line under the post, with names as
-  links. Links to senders carry `nofollow noopener`.
-- **Seen by feed too:** a response is left out when its page is the permalink of an item that
-  is in this conversation or that an admin hid. Otherwise a hidden post would come back as a
+  links. If the author's address is on another host than the response, that host is named:
+  "Jane (from shop.example)". Links to senders carry `nofollow noopener`.
+- **Seen by feed too:** a response is left out when its page is the permalink of a visible item
+  below the post it is about or above it, or of any item that an admin hid. Left out of the post
+  page, the lists, the number waiting, the places for waiting ones and what an approval reaches.
+  This is asked at each reading: either copy may come first, and when the feed's goes, the
+  response is back. Otherwise a hidden post would come back as a
   webmention. This is the one place where feed moderation is read. After a feed is purged RSC
-  no longer knows its posts; such a response then waits or shows like any other.
+  no longer knows its posts; such a response then waits or shows like any other. A block hides responses, not what came by
+  feed.
 - Letter tiles instead of the sender's picture.
 - Reply counts on cards and in feeds do not include responses.
 
@@ -189,7 +202,7 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
   transaction, due in 30 seconds, so quick edits go out once. Guest posts never get one.
   Waiting posts are created only when approved, so they need no rule.
 - When due, the targets are the reply address and the links in the rendered text, the first
-  20, plus those told before, at most 100 for one post. For a deleted post, only those told
+  20 addresses in total, plus those told before, at most 100 for one post. For a deleted post, only those told
   before.
 - Skipped: this site; a site or person the author or the admin blocks, also when a redirect
   leads there. Notices of deletion go to blocked sites too, so that they can remove our text,
@@ -198,7 +211,9 @@ from the parent. Peers that follow by feed therefore keep the conversation toget
   `rel="webmention"`, in the thread. The header counts for any file type, so this uses
   `fetchBounded` directly. The target and the endpoint both pass the address guard. The
   endpoint keeps its query; redirects of the POST are not followed.
-- No endpoint: done. 2xx: done. 4xx except 429: failed. Anything else is tried again on the
+- No endpoint: done. So is a linked page that can never be read: 4xx except 429, a refused
+  address, too large, or it stalls the parser. The endpoint: 2xx done; 4xx except 429 or a
+  refused address failed. Anything else, of the page or the endpoint, is tried again on the
   schedule above, then failed.
 - Per hour 100 targets per member, 60 per host and 600 in total; more wait for the next hour.
   The host of the endpoint counts too: pages of many sites may name the same one. A shared
@@ -215,7 +230,8 @@ is a form.
 **Member: `/responses`**, in the account menu with the number waiting. Registered members.
 
 - **Waiting**, **Shown**, **Hidden**. Each response: sender, site, kind, text, the post.
-- Waiting and hidden text is plain and has no links; the address of the page is written out.
+- Waiting and hidden text is plain and has no links; the addresses of the page
+  and the author are written out. Among the shown ones these two are links.
   So are the addresses the text links to and its pictures, as they appear once it is shown.
   Nothing is cut off without a way to read the rest.
 - Waiting: **Approve** (explained once above the list: it shows this and everything else from

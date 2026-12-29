@@ -36,8 +36,9 @@ What to reuse from it, not rebuild:
 - A member's id always comes from the session. Every member query filters on `posts.author_id`.
 - Off without `RSC_PUBLIC_URL`. The endpoint is `<publicUrl>/webmention`, a post is `<publicUrl>/post/<id>`.
 - Addresses: `http(s)`, no credentials, at most 2,048 characters. Author name 100, content 20,000 characters.
-- Arrival per client (an IPv4 address or an IPv6 /64) and hour: 120, and 60 for one site. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days.
-- Sending per hour: 100 per member, 60 per host, 600 in total. 20 links per post, 100 remembered.
+- Arrival per client (an IPv4 address or an IPv6 /64) and hour: 120, and 60 for one site; 600 for an IPv6 /48; 600 for one site over all clients. No source on an IP address. Waiting to be read: 1,000, and 50 for one site. Waiting for approval: 10 per site and member, 200 per member, 30 days; what a feed also brought does not count.
+- 1,000 rules per owner, hosts of at most 253 characters, 300 actions and rule changes per member and hour.
+- Sending per hour: 100 per member, 60 per host, 600 in total. 20 addresses per post, the page answered included; 100 remembered.
 - Retries after 15 minutes, 1, 4, 12 and 24 hours; then given up. Fetch: 10 seconds, at most four at a time.
 - For counting, a host is its last two labels (`countingHost`). Every host goes through `siteOf` first (lower case, no trailing dot): sites, author keys, typed sites, and the check for our own host.
 - A job is finished or retried only if its `next_attempt_at` is still the claimed one; every re-queue changes it. Otherwise news that arrives while the job runs is lost.

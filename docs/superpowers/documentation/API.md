@@ -142,10 +142,10 @@ a mention. Send the same pair again when the page has changed or is gone.
 
 | Status | Meaning |
 |---|---|
-| `202` | Accepted, `{"ok": true}`. It does not say whether the response will be shown: the member decides |
-| `400` | An address is missing or malformed, `source` is on this site, or `target` is not a post here that takes responses |
+| `202` | Accepted, `{"ok": true}`. It does not say whether the page will be read or shown: the member decides, and may take none |
+| `400` | An address is missing or malformed, `source` is on this site or on an IP address, or `target` is not a post here that takes responses |
 | `404` | This instance has no public address and takes none |
-| `429` | More than 120 notices an hour from you, or 60 about pages of one site |
+| `429` | More than 120 notices an hour from you, or 60 about pages of one site; 600 from your IPv6 /48; or 600 about that site from everybody |
 | `503` | Too many pages wait to be read. Try again later |
 
 A post that takes responses names this address in `<link rel="webmention">`.
@@ -174,6 +174,8 @@ PUT    /admin/webmentions/settings   # {on, defaultMode}, either or both
 
 `action` on a response is `approve`, `hide`, `show`, `block-person` or `block-site`.
 `changedAt` is the time from the list. If the response has changed since, the answer is `409`.
+So it is for the 1,001st rule of one owner. A member can make 300 changes an hour, then `429`.
+What also came by feed is in no list.
 
 ---
 
@@ -200,16 +202,20 @@ thread endpoint unless you specifically want the single-item shape.
 
 The thread also holds what other sites answered (see [Webmentions](#webmentions-no-key)):
 
+- `deleted`: `true` for a deleted post, see below.
+- `replyAddress`, on every item: the address it answers, where the original stands, or `null`.
 - `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
   the ids of the members' posts that answer it.
 - `responses.lines`: for each post and kind (`like`, `repost`, `bookmark`, `mention`) the
-  `count` and the newest 20 `senders` (`name`, `url`).
+  `count` and the newest 20 `senders` (`name`, `url`, and `site`, the host of the page, if `url` is
+  on another one).
 - `webmentionEndpoint`: where to send a response to this post, or `null` if it takes none.
 - `answering`: the response this post answers, or `null`.
 
 `content` is HTML from a stranger's page and **not yet cleaned**: sanitize it before you show
-it. A deleted post answers `410`, with the conversation around it if there is one.
+it. A deleted post answers `410` with the same record and `deleted: true`: `nodes` holds the
+conversation around it, or is empty if there is none.
 
 `/users/:handle/profile` answers `{handle, displayName, profile}`. `profile` holds `bio`,
 `role`, `pronouns`, `place`, `links` (`[{url, verified}]`) and `avatar`, the version of the

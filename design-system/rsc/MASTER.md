@@ -336,7 +336,8 @@ members' replies: the letter tile (never the sender's picture), the name, `FROM 
 the label style, the date, then Reply and source in the action row. It is **not clamped**:
 it has no page here on which to read the rest. Members' answers to it hang under it. The
 other kinds are one 13px secondary line each under their post, in the order likes, reposts,
-bookmarks, mentions: "7 likes · Jane, Bob, Cy, Di, Ed and 2 more", five names at most.
+bookmarks, mentions: "7 likes · Jane, Bob, Cy, Di, Ed and 2 more", five names at most. A name whose address is on
+another host than the response names the response's: "Jane (from shop.example)".
 Answering one names it above the composer, "Answering Jane (jane.example)", with a 44px
 Cancel. The host always stands beside the name, since anybody can claim a name.
 
@@ -531,8 +532,8 @@ and feeds are `.table`s.
 One list for both (`ResponseList.svelte`): the tabs Waiting, Shown and Hidden as a nav row
 over a 2px rule, then one ruled row for each response: name in bold with its host beside it,
 the kind, date and post in one hint line, the text, then as plain lists where the text links to
-and its pictures, the page's address, the buttons. Text and addresses are plain; only a shown
-page's address is a link. Nothing is clamped: a long text ends after about 500 characters in
+and its pictures, the page's address, the author's, the buttons. Text and addresses are plain; only a shown
+response's page and author are links. Nothing is clamped: a long text ends after about 500 characters in
 "Show the whole text". What Approve does stands once, above the list. Approve is filled, Hide outlined in
 ink. Both blocks open a `confirm-gate` on a line of its own, with what will happen. Below, as
 rail sections: senders as a `.table`, the choice for new responses, and for admins the latest

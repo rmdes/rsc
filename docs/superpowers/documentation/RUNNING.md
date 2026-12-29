@@ -295,15 +295,18 @@ page of the post it answers.
 
 - A response from a new sender waits. **Approve** shows it, and everything else from that
   sender from then on. **Hide** hides one response; it stays hidden when the page is sent
-  again. **Block** hides everything from a person or a site and drops what they send later.
+  again. **Block** hides every response from a person or a site and drops what they send later.
+  It does not touch what comes by feed: if you follow that site, its posts stay.
+- An answer that also came by feed is shown once, as the feed's post. It does not wait and is in
+  no list, for as long as the feed's post is there.
 - A changed page changes the response. If its sender is no longer allowed, it waits again. When
   the page is gone or no longer links to the post, the response goes too.
 - *New responses* has three choices: accept (new senders wait), hold everything, or off. What
-  is shown stays.
-- Below every post is a form for people whose site cannot send webmentions: they give the
+  is shown stays. Back on accept, what waits from senders you allow is shown at once.
+- Below every post that takes responses is a form for people whose site cannot send webmentions: they give the
   address of their answer.
-- A post you publish or edit goes out about 30 seconds later, to the page it answers and the
-  first 20 links in it. When you delete it, everyone who was told is told again. Posts by
+- A post you publish or edit goes out about 30 seconds later, to at most 20
+  addresses: the page it answers, then the links in it. When you delete it, everyone who was told is told again. Posts by
   guests are never sent.
 
 **For operators**: Admin → Webmentions.
@@ -318,18 +321,27 @@ page of the post it answers.
   block webmentions from that site, or the reverse. One exception: a post you hid does not
   come back as a webmention.
 - Turning the switch off pauses sending as well. What is due goes out when it is on again.
-- The page also shows the last 50 decisions of admins and the sites that could not be told.
+- The page also shows the last 50 decisions of admins and the sites whose webmention address refused or did not answer.
 - **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
   `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
   on `X-Forwarded-For`, or all senders share one limit.
-- Limits for senders: 120 notices an hour from one address, 60 of them about one site, and
-  1,000 pages waiting to be read, 50 from one site. At most 10 responses from one site and 200
-  in all wait for a member, for 30 days. Limits for sending: 60 an hour to one site, 100 for
+- Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 60 of
+  them about one site; 600 from one IPv6 /48; 600 about one site from everybody together. 1,000
+  pages wait to be read, 50 from one site. At most 10 responses from one site and 200 in all wait
+  for a member, for 30 days. A page on an IP address instead of a name is refused.
+- A site is counted by the last two labels of its name, so everybody under a shared ending such
+  as `github.io` shares one allowance of 10 waiting responses. Decide about those that wait, and
+  others can come in.
+- One owner, a member or the admin, can have 1,000 rules. A member can make 300 decisions an hour.
+- A blocked site is told "accepted" like any other, and so is everybody who writes to a member
+  who takes no responses. But the owner of a blocked site can work it out from its own log: RSC
+  never fetches the page.
+- Limits for sending: 60 an hour to one site, 100 for
   one member and 600 in total; the rest goes out later.
 - RSC reads a page of at most 2 MB, for at most 10 seconds, and refuses private addresses. If a
   site cannot be reached, it tries again after 15 minutes and 1, 4, 12 and 24 hours.
-- Core starts with `UV_THREADPOOL_SIZE=12` in both images, so that slow name servers do not
-  hold up the feeds. If you start core yourself, set it too.
+- Core starts with `UV_THREADPOOL_SIZE=8` in both images: four names are looked up at a time
+  instead of two, so that one or two slow name servers do not hold up the feeds. If you start core yourself, set it too.
 
 ## Identity & sessions
 
@@ -713,7 +725,7 @@ feed item as `<source:comments count="N" feedUrl="…"/>`, pointing at:
 | Method | Route | Notes |
 |---|---|---|
 | `GET` | `/post/<id>/comments.xml` | RSS feed of direct replies to `<id>` — the Winer-native "threadwalker" pull side. Always serves regardless of `RSC_PUBLIC_URL`; only the `<source:comments>` advertisement pointing at it requires `RSC_PUBLIC_URL` and is omitted without it. |
-| `GET` | `/post/<id>/thread` | The whole conversation (root + all descendants) as JSON. |
+| `GET` | `/post/<id>/thread` | The whole conversation (root + all descendants) as JSON. `404` if unknown, `410` for a deleted post, with the conversation around it if there is one. |
 | `PATCH` | `/posts/<id>` | Edit your own local post (session auth required, owner + source=`local` gate). No-op on unchanged content; records edit with prior version retained. |
 | `GET` | `/posts/<id>/revisions` | Edit history for `<id>`; returns `{ post, revisions }` (prior versions oldest→newest, then the current post). Public; 404 if unknown. |
 
