@@ -114,8 +114,8 @@ proxy for `/api/v1` already serves the connected sites (`/api/v1/peers`) this wa
 the handle. From now on anyone can read the list of all members with the public part of
 their profile. `RUNNING.md` says so.
 
-**Read:** `core/src/domain/peer-people.ts`, on a timer of its own (61 minutes, `onlyOne`),
-once at start, and when an administrator connects a site. For every peer, one after the
+**Read:** `core/src/domain/peer-people.ts`, on a timer of its own (61 minutes; a
+reading asked for while one runs follows it), once at start, and when an administrator connects a site. For every peer, one after the
 other:
 
 1. `<origin>/api/v1/peers` must list this site's `/users/rss.xml` (compared with `pageKey`).
@@ -123,7 +123,8 @@ other:
 2. `<origin>/api/v1/people` replaces the stored list of that origin in one transaction.
 
 A peer that is this site itself is skipped. Anything else (time-out, 5xx, too large, not
-JSON) keeps what is stored; after 24 hours without a good answer it no longer counts.
+JSON) keeps what is stored; each of the two answers counts for 24 hours. An address is parsed
+only if it is ASCII and at most 2,048 characters long.
 Requests use `fetchBounded` with a 10 second limit, 5 MB, and no redirect to another host.
 
 **Checked before storing.** Each person: handle by the handle rule; bio, place and link through
@@ -211,8 +212,9 @@ first). `IF NOT EXISTS` throughout and new tables only, so going back works as d
   the item.
 - `for_you_seen`: `user_id` → `users` ON DELETE CASCADE, primary key; `seen_at`. Filled for
   all existing local users with the time of the migration (`INSERT OR IGNORE`).
-- `peer_sites`: `origin` primary key; `mutual_at`, the last good answer that listed us, null
-  when not mutual; `people`, the checked list as JSON. It is always replaced whole and read by
+- `peer_sites`: `origin` primary key; `mutual_at`, the last good answer that listed us;
+  `people`, the checked list as JSON, and `people_at`, when it came. No row: not mutual.
+  Two times, because a site that lists us stays mutual while its people cannot be read. It is always replaced whole and read by
   one function. On disk, so that posts arriving right after a restart find their people.
 
 `peer_sites` rows whose origin is no longer a peer are deleted by the timer.
