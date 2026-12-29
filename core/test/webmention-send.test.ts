@@ -696,11 +696,11 @@ test('a private address is never asked: target, endpoint or either behind a redi
   const inside = 'http://inside.test/x'
   const failed = { failed: expect.any(String) }
   const none = sender({})
-  for (const url of [inside, 'http://127.0.0.1/', 'http://localhost/', 'http://[::1]/']) expect(await none.send(SRC, url)).toEqual(failed)
+  for (const url of [inside, 'http://127.0.0.1/', 'http://localhost/', 'http://[::1]/']) expect(await none.send(SRC, url)).toBe('none')
   expect(none.fetchFn).not.toHaveBeenCalled()
 
   const moved = sender({ [A]: () => new Response(null, { status: 302, headers: { location: inside } }) })
-  expect(await moved.send(SRC, A)).toEqual(failed)
+  expect(await moved.send(SRC, A)).toBe('none')
   expect(moved.asked()).toEqual([A])
   for (const page of [html('', { link: `<${inside}>; rel=webmention` }), html(`<a rel="webmention" href="${inside}">x</a>`)]) {
     const t = sender({ [A]: () => page })
@@ -713,11 +713,11 @@ test('a private address is never asked: target, endpoint or either behind a redi
 })
 
 test.each<[string, Parameters<typeof sender>[0], unknown]>([
-  ['a target that is gone', { [A]: () => html('x', {}, 410) }, { failed: 'the page answered with error 410' }],
+  ['a target that is gone', { [A]: () => html('x', {}, 410) }, 'none'],
   ['a target that fails', { [A]: () => html('x', {}, 503) }, { later: 'the page answered with error 503' }],
   ['a target too busy', { [A]: () => html('x', {}, 429) }, { later: 'the page answered with error 429' }],
   ['a target that cannot be reached', { [A]: () => { throw new Error('ECONNRESET') } }, { later: 'ECONNRESET' }],
-  ['a target too large', { [A]: () => html('x'.repeat(2 * 1024 * 1024 + 1)) }, { failed: 'the page is too large' }],
+  ['a target too large', { [A]: () => html('x'.repeat(2 * 1024 * 1024 + 1)) }, 'none'],
   ['an endpoint that does not exist', { [A]: () => html('', { link: '<https://nowhere.test/>; rel=webmention' }) }, { later: 'blocked callback host does not resolve' }],
   ...([[400, 'failed'], [404, 'failed'], [429, 'later'], [500, 'later'], [302, 'later']] as const).map(([status, kind]): [string, Parameters<typeof sender>[0], unknown] => [
     `an endpoint that says ${status}`, { [A]: () => html('', WM), 'https://a.example/wm': () => new Response(null, { status }) }, { [kind]: `the endpoint answered with error ${status}` },
@@ -740,10 +740,10 @@ test.each([['the page', A, {}], ['the endpoint', 'https://a.example/wm', { [A]: 
 })
 
 test.each([
-  ['stalls the parser', new Error('web page took too long to read'), 'failed'],
-  ['uses up its memory', Object.assign(new Error('Worker terminated'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }), 'failed'],
-  ['cannot be read for another reason', new Error('web page could not be read'), 'later'],
-])('a page that %s', async (_n, err, kind) => {
+  ['stalls the parser', new Error('web page took too long to read'), 'none'],
+  ['uses up its memory', Object.assign(new Error('Worker terminated'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }), 'none'],
+  ['cannot be read for another reason', new Error('web page could not be read'), { later: 'web page could not be read' }],
+])('a page that %s', async (_n, err, result) => {
   const t = sender({ [A]: () => html('x') }, { readPageEndpoint: async () => { throw err } })
-  expect(await t.send(SRC, A)).toEqual({ [kind]: err.message })
+  expect(await t.send(SRC, A)).toEqual(result)
 })

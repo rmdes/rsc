@@ -131,7 +131,7 @@ test('reply, approve, answer, edit and delete between two sites that do not foll
   await b.remove(answer)
   await settle()
   expect(a.webmentions.failures(10)).toEqual([])
-  expect(b.webmentions.failures(10)).toEqual([{ postId: answer, target: replyAtA, error: 'the page answered with error 410' }])
+  expect(b.webmentions.failures(10)).toEqual([]) // Ann's page is gone, so it names no address to tell
   // Nobody asked for anything but these pages and the one address.
   expect(new Set(asked)).toEqual(new Set([
     `GET ${postAtB}`, `GET ${answerAtB}`, `GET ${replyAtA}`, 'POST https://a.test/webmention', 'POST https://b.test/webmention',

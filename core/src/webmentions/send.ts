@@ -7,7 +7,8 @@ import { MAX_CHARS, unreadable, type readPageEndpoint as ReadPageEndpoint } from
 import { DeadlineError, fetchBounded, raceDeadline, readCappedBody } from '../logical/acquisition.ts'
 import { siteOf, webUrl } from './rules.ts'
 
-// failed: it would be so again. later: worth another try.
+// none: the page names no endpoint, or can never be read. failed: the endpoint refuses for good.
+// later: worth another try.
 // stopped: the caller's mayPost said no.
 export type SendResult = 'sent' | 'none' | 'stopped' | { failed: string } | { later: string }
 // Asked right before the POST, with the page the target led to and the endpoint it names.
@@ -46,12 +47,10 @@ export function endpointFromLink(header: string | null, page: string): string | 
   return null
 }
 
-const answered = (who: 'page' | 'endpoint', status: number): SendResult => {
-  const why = `the ${who} answered with error ${status}`
-  return status >= 400 && status < 500 && status !== 429 ? { failed: why } : { later: why }
-}
-// Only a name that does not resolve may do so later.
-const refused = (why: string): SendResult => (why.endsWith('does not resolve') ? { later: why } : { failed: why })
+const final = (status: number): boolean => status >= 400 && status < 500 && status !== 429
+const answered = (who: 'page' | 'endpoint', status: number): string => `the ${who} answered with error ${status}`
+// A refused address. Only a name that does not resolve may do so later.
+const mayResolve = (why: string): boolean => why.endsWith('does not resolve')
 
 export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, deadlineMs = 10_000 }: {
   fetchFn?: typeof fetch
@@ -77,20 +76,23 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
       // Not a feed (as in fetch-page.ts), and removed feeds have nothing to do with this.
       isTombstoned: () => false, sourceId: 'webmention', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
     })
-    if (got.kind === 'failure') return { result: got.diagnostic.startsWith('blocked ') ? refused(got.diagnostic) : { later: got.diagnostic } }
+    if (got.kind === 'failure') return { result: got.diagnostic.startsWith('blocked ') && !mayResolve(got.diagnostic) ? 'none' : { later: got.diagnostic } }
     if (got.kind !== 'response') return { result: { later: 'the page gave no answer' } }
     const { res, effectiveUrl: url } = got
     const endpoint = endpointFromLink(res.headers.get('link'), url)
     if (endpoint) return { endpoint, url }
-    if (!res.ok) return { result: answered('page', res.status) }
+    if (!res.ok) return { result: final(res.status) ? 'none' : { later: answered('page', res.status) } }
     if (!/^(text\/html|application\/xhtml\+xml)\s*(;|$)/i.test(res.headers.get('content-type') ?? '')) return { result: 'none' }
     const { body } = await readCappedBody(res)
-    return body === null || body.length > MAX_CHARS ? { result: { failed: 'the page is too large' } } : { html: body, url }
+    return body === null || body.length > MAX_CHARS ? { result: 'none' } : { html: body, url }
   })
 
   const post = (endpoint: string, source: string, target: string, allowed: () => boolean) => request(async (signal): Promise<SendResult> => {
     const guard = await checkFetchHop(endpoint, lookupFn)
-    if (!guard.ok) return refused(`blocked ${guard.reason}`)
+    if (!guard.ok) {
+      const why = `blocked ${guard.reason}`
+      return mayResolve(why) ? { later: why } : { failed: why }
+    }
     signal.throwIfAborted() // the lookup may outlast the deadline
     if (!allowed()) return 'stopped'
     const res = await fetchFn(endpoint, {
@@ -98,7 +100,9 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
       headers: { ...FETCH_HEADERS, accept: '*/*', 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ source, target }).toString(),
     })
-    return res.ok ? 'sent' : answered('endpoint', res.status)
+    if (res.ok) return 'sent'
+    const why = answered('endpoint', res.status)
+    return final(res.status) ? { failed: why } : { later: why }
   })
 
   return async (source, target, mayPost) => {
@@ -110,8 +114,8 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
       if (!endpoint || siteOf(endpoint) === siteOf(source)) return 'none'
       return await post(endpoint, source, target, () => mayPost(page.url, endpoint))
     } catch (err) {
-      const why = err instanceof DeadlineError ? 'no answer in time' : err instanceof Error ? err.message : String(err)
-      return unreadable(err) ? { failed: why } : { later: why }
+      if (unreadable(err)) return 'none' // the page, in the page thread
+      return { later: err instanceof DeadlineError ? 'no answer in time' : err instanceof Error ? err.message : String(err) }
     }
   }
 }
