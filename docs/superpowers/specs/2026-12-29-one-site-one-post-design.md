@@ -1,6 +1,6 @@
 # One site, one post
 
-Status: rev 2 (checked against the code), waiting for approval. Replaces the rule "same permalink, same post"
+Status: rev 3 (posts already merged stay as they are), waiting for approval. Replaces the rule "same permalink, same post"
 (2026-07-22 logical items, §2.5) for posts that arrive by feed.
 
 ## The rule
@@ -22,10 +22,9 @@ What the two live sites had stored on 2026-12-29:
 | --- | --- | --- |
 | all | 2,299 | 1,506 |
 | merged, two feeds of one site: stays | 75 | 19 |
-| merged, anything else: to be split | about 275 | 0 |
+| merged, anything else: stays, but no new ones | about 275 | 0 |
 
-None of the posts to be split has a reply or is hidden. Every verified author is on the site of
-the post.
+Every verified author is on the site of the post.
 
 ## What people see
 
@@ -78,18 +77,13 @@ on the list turns out to be needed, the design is wrong somewhere: stop and look
 
 ## Existing posts
 
-Migration 32, inside the transaction that sets the version, so that it happens fully or not
-at all:
+They stay as they are, also the ones that were merged wrongly: splitting them would move stored
+data to repair old entries that nobody misses. The rule holds for what arrives from now on.
 
-1. Every post that came by feed gets its new key. Plain keys not held by the link's own site
-   go: today a Hacker News entry can hold the address of somebody's page.
-2. In a post with entries of more than one site or feed, the entry from the link's own site
-   keeps the post, its address and its replies; without one, the entry shown today does. The
-   others are taken out and handed to the normal processing again, which makes them posts of
-   their own at the date they were published. They do not jump to the top.
-
-An older version of RSC does not start on the new database, and lowering the version number by
-hand, as RUNNING.md describes, does not undo this. So this deploy makes a backup first.
+Migration 32 only changes the keys that new entries are looked up by, inside the transaction
+that sets the version. Every post that came by feed gets its new key for each feed that has it.
+Plain keys not held by the link's own site go: today a Hacker News entry can hold the address
+of somebody's page. No post, text, date or reply is touched.
 
 ## Tests
 
@@ -99,11 +93,13 @@ hand, as RUNNING.md describes, does not undo this. So this deploy makes a backup
 - The tests in `takeover.test.ts` keep their attacks. What they expect becomes "two posts".
 - An entry about a post written here shows; our own post coming back does not.
 - An address that starts to answer from another site changes no shared post.
-- The migration, on a copy of the live database: counts before and after, no reply moved.
+- The migration, on a copy of the live database: every post, date and
+  parent the same before and after.
 
 ## Accepted
 
 - A blog that is read through two of its own feeds shows a post twice. So does a connected
   site whose `comments.xml` is followed as well.
 - A reply to a post whose feed is on another host than the post is not put under it.
+- Posts merged before this stay merged.
 - A feed that moved to another site no longer updates the posts it shared before.
