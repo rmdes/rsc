@@ -1,10 +1,14 @@
 <script lang="ts">
-	import type { ThreadResponses } from './types'
+	import { LINE_KINDS, type ThreadResponses } from './types'
 	import { isWeb } from './link'
 
 	// Likes, reposts, bookmarks and mentions from other sites, one line for each kind.
 	let { responses, postId }: { responses?: ThreadResponses; postId: string } = $props()
-	const lines = $derived(responses?.lines.filter((l) => l.postId === postId) ?? [])
+	const NAMED = 5
+	const lines = $derived(
+		LINE_KINDS.flatMap((kind) => responses?.lines.filter((l) => l.postId === postId && l.kind === kind) ?? [])
+			.map((l) => ({ ...l, senders: l.senders.slice(0, NAMED) }))
+	)
 </script>
 
 {#if lines.length > 0}

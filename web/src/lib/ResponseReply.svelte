@@ -35,6 +35,10 @@
 </li>
 
 <style>
+	/* It has no page here on which to read the rest. Not its answers: those are posts. */
+	li > :global(.body) {
+		max-height: none;
+	}
 	.who {
 		color: inherit;
 	}

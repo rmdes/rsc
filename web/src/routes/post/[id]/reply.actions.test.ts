@@ -60,10 +60,14 @@ test('a held reply returns to the conversation with the waiting notice', async (
 	await expect(actions.reply(sessionedEvent({ content: 'a reply' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1?held=1' })
 })
 
-test('an answer to a response names it; core\'s refusal is shown', async () => {
+test('an answer to a response names it; a response hidden since is said in plain words, the text kept', async () => {
 	const fetch = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 201 }))
 	await expect(actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/post/post-1' })
 	expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ content: 'a reply', inReplyTo: 'post-1', answers: 'w1' })
 	const refused = vi.fn(async (url: string) => (String(url).endsWith('/me') ? new Response('{}') : new Response('{"error":"unknown response"}', { status: 404 })))
-	expect(await actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, refused) as never)).toMatchObject({ status: 400, data: { error: 'unknown response' } })
+	expect(await actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, refused) as never)).toMatchObject({
+		status: 409, data: { error: 'That response is no longer shown. Send again to reply to the post.', content: 'a reply' }
+	})
+	const busy = vi.fn(async (url: string) => (String(url).endsWith('/me') ? new Response('{}') : new Response('{"error":"slow down"}', { status: 429 })))
+	expect(await actions.reply(sessionedEvent({ content: 'a reply', answers: 'w1' }, busy) as never)).toMatchObject({ status: 400, data: { error: 'slow down', content: 'a reply' } })
 })

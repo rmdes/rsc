@@ -217,21 +217,37 @@ test('a stranger\'s name and addresses stay text', () => {
 	expect(words(body)).toContain('Bo')
 })
 
-test('likes, reposts, bookmarks and mentions are one line each under their post', () => {
+test('likes, reposts, bookmarks and mentions: one line each under their post, in this order, five names at most', () => {
 	const { body, html } = show('mine', { lines: [
-		{ postId: 'mine', kind: 'like', count: 3, senders: senders('Jane', 'Bob') },
+		{ postId: 'below', kind: 'mention', count: 1, senders: senders('Flo') },
+		{ postId: 'mine', kind: 'mention', count: 5, senders: senders('Ab', 'Ac', 'Ad', 'Ae', 'Af') },
+		{ postId: 'mine', kind: 'bookmark', count: 23, senders: senders('Ba', 'Bc', 'Bd', 'Be', 'Bf', 'Unnamed') },
 		{ postId: 'mine', kind: 'repost', count: 1, senders: senders('Cy') },
-		{ postId: 'mine', kind: 'bookmark', count: 2, senders: senders('Di', 'Ed') },
-		{ postId: 'below', kind: 'mention', count: 1, senders: senders('Flo') }
+		{ postId: 'mine', kind: 'like', count: 3, senders: senders('Jane', 'Bob') }
 	] })
 	const text = words(body).replace(/ ,/g, ',')
-	for (const line of ['3 likes · Jane, Bob and 1 more', '1 repost · Cy', '2 bookmarks · Di, Ed', '1 mention · Flo']) expect(text).toContain(line)
+	const at5 = ['3 likes · Jane, Bob and 1 more', '1 repost · Cy', '23 bookmarks · Ba, Bc, Bd, Be, Bf and 18 more', '5 mentions · Ab, Ac, Ad, Ae, Af ', 'below text', '1 mention · Flo'].map((line) => text.indexOf(line))
+	expect(at5).not.toContain(-1)
+	expect(at5).toEqual([...at5].sort((a, b) => a - b))
+	expect(body).not.toContain('Unnamed')
 	expect(body).toMatch(/<a href="https:\/\/jane\.example\/" rel="nofollow noopener">Jane<\/a>/)
-	expect(text.indexOf('1 repost')).toBeLessThan(text.indexOf('below text'))
-	expect(text.indexOf('1 mention')).toBeGreaterThan(text.indexOf('below text'))
-	const items = mf2(html, { baseUrl: at('/post/mine') }).items
-	expect(items).toHaveLength(1)
+	expect(mf2(html, { baseUrl: at('/post/mine') }).items).toHaveLength(1)
 	expect(show('root', { lines: [{ postId: 'root', kind: 'like', count: 1, senders: senders('Jane') }] }).body).toContain('1 like ·')
+})
+
+test('the fold control counts the responses it hides, also when there are only those', () => {
+	const count = (id: string, replies: ThreadReply[]) =>
+		show('root', { replies }).body.match(new RegExp(`aria-describedby="rt-by-${id}".*?<span aria-hidden="true">(\\d+)</span>`, 's'))?.[1]
+	expect(count('below', [])).toBeUndefined()
+	expect(count('below', [response({ postId: 'below' }), response({ id: 'w2', postId: 'below' })])).toBe('2')
+	expect(count('far', [response({ postId: 'far' })])).toBe('2') // one member's, one from elsewhere
+})
+
+test('the typed text is still there after a refusal, also without JavaScript', () => {
+	const data = { postId: 'root', rootId: 'root', thread }
+	const { body } = render(Page, { props: { data, form: { error: 'no', content: 'my <long> text' } } } as never)
+	expect(body).toMatch(/<textarea[^>]*>my &lt;long(>|&gt;) text<\/textarea>/)
+	expect(show('root', { answerTo: response({ postId: 'root' }) }).body).toMatch(/<details[^>]*id="reply"[^>]*\bopen\b/)
 })
 
 test('the form answers a response when asked, else the post', () => {

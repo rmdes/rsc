@@ -1,5 +1,5 @@
-import { test, expect } from 'vitest'
-import { childrenOf, replyTarget, underResponses } from './wedge'
+import { test, expect, vi } from 'vitest'
+import { childrenOf, fetchThread, replyTarget, underResponses } from './wedge'
 import type { ThreadReply, TimelineEntry } from './types'
 
 const entry = (id: string, parent: string | null): TimelineEntry => ({
@@ -35,4 +35,17 @@ test('underResponses: an answer hangs under its response while that is listed, e
 	expect(childrenOf(placed, 'root').map((e) => e.id)).toEqual(['r1'])
 	expect(childrenOf(placed, 'w1').map((e) => e.id)).toEqual(['r2'])
 	expect(childrenOf(underResponses(thread, []), 'root').map((e) => e.id)).toEqual(['r1', 'r2'])
+})
+
+test('fetchThread takes the conversation of a deleted post, but not an empty one or an error', async () => {
+	const answer = (status: number, entries: TimelineEntry[]) => vi.stubGlobal('fetch', async () => Response.json({ thread: entries }, { status }))
+	for (const status of [200, 410]) {
+		answer(status, thread)
+		expect(await fetchThread('root')).toHaveLength(4)
+	}
+	for (const [status, entries] of [[410, []], [404, []], [500, thread]] as const) {
+		answer(status, [...entries])
+		await expect(fetchThread('root')).rejects.toThrow(`thread ${status}`)
+	}
+	vi.unstubAllGlobals()
 })

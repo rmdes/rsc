@@ -330,6 +330,16 @@ alongside the same gap) — it is a denser, date-keyed record list rather than
 the ordinary reply river, and the `.post.stacked::before/::after` peeking card
 edges are deleted (they depended on rounded corners).
 
+**Responses** (`ResponseReply.svelte`, `ResponseLines.svelte`): what other sites sent by
+webmention, on the conversation page only. A reply is a remote row in the tree, after the
+members' replies: the letter tile (never the sender's picture), the name, `FROM HOST` in
+the label style, the date, then Reply and source in the action row. It is **not clamped**:
+it has no page here on which to read the rest. Members' answers to it hang under it. The
+other kinds are one 13px secondary line each under their post, in the order likes, reposts,
+bookmarks, mentions: "7 likes · Jane, Bob, Cy, Di, Ed and 2 more", five names at most.
+Answering one names it above the composer, "Answering Jane (jane.example)", with a 44px
+Cancel. The host always stands beside the name, since anybody can claim a name.
+
 ### Inputs
 
 ```css

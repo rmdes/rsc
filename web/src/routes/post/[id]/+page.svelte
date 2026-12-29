@@ -12,7 +12,9 @@
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { replyTarget } from '#lib/wedge.ts'
+	import { untrack } from 'svelte'
 	import { enhance } from '$app/forms'
+	import { invalidateAll } from '$app/navigation'
 	import type { SubmitFunction } from '$app/forms'
 	import { loadDraft, saveDraft } from '#lib/draft.ts'
 	import { confirmSubmit } from '#lib/confirm.ts'
@@ -23,12 +25,14 @@
 	// Reply draft, keyed per post: navigating away and back resumes the reply.
 	// Cleared only on confirmed submit success.
 	const draftKey = $derived(`reply:${data.postId}`)
-	let content = $state('')
+	// Without JavaScript a refused reply comes back with its text.
+	const refused = () => untrack(() => (form && 'content' in form && typeof form.content === 'string' ? form.content : undefined))
+	let content = $state(refused() ?? '')
 	let replyError = $state('')
 	let restored = $state(false)
 	$effect(() => {
 		const d = loadDraft(draftKey)
-		content = d.content ?? ''
+		content = refused() ?? d.content ?? ''
 		restored = true
 	})
 	$effect(() => {
@@ -38,6 +42,8 @@
 		async ({ result, update }) => {
 			if (result.type === 'failure') {
 				replyError = typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
+				// The response is gone: read the thread anew, which leaves the ordinary form.
+				if (result.status === 409) await invalidateAll()
 			} else if (result.type === 'error') {
 				replyError = 'Something went wrong'
 			} else {
@@ -46,6 +52,11 @@
 			}
 			await update()
 		}
+	// Somebody may have closed it before choosing "Reply" on a response.
+	let replyOpen = $state(true)
+	$effect(() => {
+		if (data.answerTo) replyOpen = true
+	})
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
 	const posts = $derived(data.thread)
@@ -154,12 +165,12 @@
 		{#if data.mustLogInToPost}
 			<p class="auth-note" id="reply">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
 		{:else}
-			<details class="panel" id="reply" open>
+			<details class="panel" id="reply" bind:open={replyOpen}>
 				<summary>Reply</summary>
 				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
 				<form method="POST" action={data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : '?/reply'} class="composer" use:enhance={submitReply}>
 					{#if data.answerTo}
-						<p class="reply-context">Answering {named(data.answerTo)} <a href="/post/{data.postId}#reply">Cancel</a></p>
+						<p class="reply-context">Answering {named(data.answerTo)} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
 						<input type="hidden" name="answers" value={data.answerTo.id} />
 					{/if}
 					<MarkdownComposer placeholder="write a reply" bind:value={content} />
@@ -184,3 +195,13 @@
 		</details>
 	{/if}
 </div>
+
+<style>
+	.cancel {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 44px;
+		min-height: 44px;
+	}
+</style>

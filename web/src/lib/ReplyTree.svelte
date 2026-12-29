@@ -32,7 +32,9 @@
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
 	const kids = $derived(childrenOf(thread, parentId))
-	const fromElsewhere = $derived(responses?.replies.filter((r) => r.postId === parentId) ?? [])
+	const responsesTo = (id: string) => responses?.replies.filter((r) => r.postId === id) ?? []
+	// What unfolding a reply shows, from here and from elsewhere.
+	const hangingFrom = (id: string) => childrenOf(thread, id).length + responsesTo(id).length
 </script>
 
 <ul class="replies">
@@ -66,9 +68,9 @@
 			{#if reply.title}<h3 class="title" class:p-name={viewed}>{reply.title}</h3>{/if}
 			{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 			<PostBody post={reply} {mf} />
-			{#if childrenOf(thread, reply.id).length > 0}
+			{#if hangingFrom(reply.id) > 0}
 				<ReplyToggle
-					count={childrenOf(thread, reply.id).length}
+					count={hangingFrom(reply.id)}
 					href="/post/{reply.id}"
 					expanded={isOpen(reply.id)}
 					busy={false}
@@ -85,7 +87,7 @@
 		</li>
 		{/if}
 	{/each}
-	{#each fromElsewhere as response (response.id)}
+	{#each responsesTo(parentId) as response (response.id)}
 		<ResponseReply {response} mf={below}>
 			{#if childrenOf(thread, response.id).length > 0}
 				<ReplyTree {thread} {responses} parentId={response.id} {openAll} {highlightId} {below} />

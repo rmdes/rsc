@@ -22,6 +22,8 @@ export function underResponses<T extends TimelineEntry>(thread: T[], replies: Th
 
 export async function fetchThread(id: string): Promise<TimelineEntry[]> {
 	const res = await fetch(`/post/${encodeURIComponent(id)}/thread.json`)
-	if (!res.ok) throw new Error(`thread ${res.status}`)
-	return (await res.json()).thread
+	// 410: the post is deleted, but what hangs from it may still be a conversation.
+	const thread = res.ok || res.status === 410 ? (await res.json()).thread : []
+	if (!res.ok && thread.length === 0) throw new Error(`thread ${res.status}`)
+	return thread
 }
