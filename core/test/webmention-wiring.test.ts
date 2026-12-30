@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 
-const seen = vi.hoisted(() => ({ sweep: vi.fn(), started: vi.fn(), woken: vi.fn(async () => 0), app: null as null | ((req: Request) => unknown) }))
+const seen = vi.hoisted(() => ({ sweep: vi.fn(), started: vi.fn(), woken: vi.fn(async () => 0), app: null as null | ((req: Request) => unknown), cards: vi.fn(), cardsStarted: vi.fn() }))
 vi.mock('@hono/node-server', () => ({ serve: (o: { fetch: (req: Request) => unknown }) => { seen.app = o.fetch; return { close() {} } } }))
 vi.mock('../src/housekeeping.ts', async (real) => ({
   ...await real<typeof import('../src/housekeeping.ts')>(),
   sweepHousekeeping: seen.sweep.mockResolvedValue({ anonSwept: 0, unverifiedSwept: 0, deadSourcesSwept: 0 }),
 }))
 vi.mock('../src/webmentions/worker.ts', () => ({ createWebmentionWorker: () => ({ start: seen.started, runDue: seen.woken, stop: async () => {} }) }))
+
+vi.mock('../src/link-cards/worker.ts', () => ({ createLinkCardWorker: (deps: unknown) => { seen.cards(deps); return { start: seen.cardsStarted, runDue: async () => 0, stop: async () => {} } } }))
 
 async function boot(env: Record<string, string>) {
   vi.resetModules()
@@ -54,5 +56,22 @@ test('a queued webmention wakes the worker', async () => {
     expect(seen.woken).toHaveBeenCalledTimes(1)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test.each([['without', ''], ['with', 'https://93.184.216.34']])('%s a public URL the reader of link cards runs, and never asks this site', async (_n, url) => {
+  const ask = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<p>Hi</p>', { headers: { 'content-type': 'text/html' } }))
+  try {
+    await boot({ RSC_PUBLIC_URL: url })
+    expect(seen.cardsStarted).toHaveBeenCalledTimes(1)
+    const [deps] = seen.cards.mock.calls[0] as Parameters<typeof import('../src/link-cards/worker.ts').createLinkCardWorker>
+    expect(deps.publicUrl).toBe(url || null)
+    expect(deps.store.siteOn()).toBe(true)
+    expect(deps.itemOf('nothing')).toBeUndefined()
+    ask.mockClear()
+    expect((await deps.fetchPage('https://93.184.216.34/post/1')).kind).toBe(url ? 'refused' : 'page')
+    expect(ask).toHaveBeenCalledTimes(url ? 0 : 1)
+  } finally {
+    ask.mockRestore()
   }
 })

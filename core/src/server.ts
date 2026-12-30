@@ -23,8 +23,11 @@ import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
-import { createPageFetcher } from './domain/fetch-page.ts'
-import { readPageEndpoint, readPageResponse } from './domain/read-page.ts'
+import { createPhotoFetcher } from './cards/photo.ts'
+import { createPageFetcher, JSON_ANSWER } from './domain/fetch-page.ts'
+import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-page.ts'
+import { createLinkCardWorker } from './link-cards/worker.ts'
+import { siteOf } from './webmentions/rules.ts'
 import { createSender } from './webmentions/send.ts'
 import { WebmentionStore } from './webmentions/store.ts'
 import { createWebmentionWorker } from './webmentions/worker.ts'
@@ -79,6 +82,19 @@ const webmentionWorker = config.publicUrl
       notify: createSender({ readPageEndpoint }),
     })
   : null
+// Never this site either, on no redirect: a feed's author chooses the address.
+const ownSite = config.publicUrl && siteOf(config.publicUrl)
+const outside = { isTombstoned: (url: string): boolean => siteOf(url) === ownSite || logicalStore.isTombstoned(url) }
+const linkCardWorker = createLinkCardWorker({
+  store: repo.linkCards,
+  publicUrl: config.publicUrl,
+  itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })),
+  fetchPage: createPageFetcher(outside),
+  fetchJson: createPageFetcher(outside, JSON_ANSWER),
+  // A place of its own, so that members at a form never wait for it, nor it for them.
+  fetchPicture: createPhotoFetcher(outside, { minBytes: 0, maxOpen: 1 }),
+  readCard: readPageCard,
+})
 const app = createApp({
   service,
   profiles,
@@ -160,12 +176,13 @@ sweepTimer = setTimeout(sweepLoop, 3600_000)
 const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep()), 3660_000)
 
 webmentionWorker?.start()
+linkCardWorker.start()
 
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)
 readPeers()
 const peerTimer = setInterval(readPeers, 3660_000)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

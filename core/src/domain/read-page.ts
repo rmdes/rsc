@@ -14,9 +14,9 @@ let last: Promise<unknown> = Promise.resolve()
 
 export const readPage = (html: string, url: string, opts?: { limitMs?: number }): Promise<Discovered> => inLine('feed', html, url, opts)
 export const readPageProfile = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageProfile> => inLine('profile', html, url, opts)
-// ponytail: webmention pages and reply lookups share the one page queue with feed discovery and
-// profile import; up to four pages and three lookups wait at a time, so a member waits 35 s at
-// worst (a lookup gives up after 20). A second queue if that is ever noticed.
+// ponytail: webmention pages, reply lookups and link cards share the one page queue with feed
+// discovery and profile import; up to four pages, three lookups and one link card wait at a time,
+// so a member waits 40 s at worst (a lookup gives up after 20). A second queue if that is ever noticed.
 export const readPageResponse = (html: string, url: string, post: string, opts?: { limitMs?: number }): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, post)
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
 export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
