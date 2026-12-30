@@ -126,6 +126,13 @@ test.each([
   expect([own.author?.name, by.author?.name]).toEqual(['Jane', 'Jane'])
 })
 
+test('an email or a phone number as plain text is no part of a name or a text', () => {
+  const inside = 'Jane <span class="u-email">jane@x.test</span> <span class="u-tel">555 0100</span>'
+  expect(readCard(`<title>T</title><div class="h-card"><a class="u-url" href="${PAGE}"></a>${inside}</div>`, PAGE).author?.name).toBe('Jane')
+  const r = readCard(entry(`<a class="u-url" href="${PAGE}"></a><span class="p-author h-card">${inside}</span><p class="e-content">Hi <span class="u-email">jane@x.test</span></p>`), PAGE)
+  expect([r.author?.name, r.summary]).toEqual(['Jane', 'Hi'])
+})
+
 test('a wrapper that is only styled as adr or geo keeps its entry', () => {
   expect(readCard(`<div class="geo adr">${entry('<h1 class="p-name">Mine</h1><div class="e-content">Text</div>')}</div>`, PAGE).title).toBe('Mine')
 })

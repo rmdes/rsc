@@ -25,6 +25,8 @@ function isPage(own: string, page: string): boolean {
 
 // What can hold the address of a u- property.
 const ADDRESS_ATTRS = new Set(['href', 'src', 'data', 'value', 'poster'])
+// The addresses a card is made from. No others: u-email and its like must keep their class to be taken out.
+const USED = /^(?:url|u-(?:url|uid|author|photo|featured))$/
 const ITEM = /^(?:h-.*|vcard|hentry)$/
 
 export function readCard(html: string, page: string): PageRead {
@@ -35,12 +37,11 @@ export function readCard(html: string, page: string): PageRead {
   const bookmarks: string[] = [] // the old hentry's own address
   const { base: found, alone } = walk(doc, (e, own) => {
     // An empty address (or a bare "?") is the page itself to the parser, and would make anyone
-    // its owner. It goes, and with it the u- classes, or the element's text would stand in.
+    // its owner. It goes, and with it such a class, or the element's text would stand in.
     e.attrs = e.attrs.filter((a) => (a.name !== 'href' && a.name !== 'src') || !['', '?'].includes(a.value.trim()))
     const classes = attr(e, 'class')?.split(' ') ?? []
     if (!classes.some((c) => ITEM.test(c)) && !e.attrs.some((a) => ADDRESS_ATTRS.has(a.name) && !['', '?'].includes(a.value.trim()))) {
-      // Not u-comment and its like: what they hold is taken out below.
-      for (const a of e.attrs) if (a.name === 'class') a.value = classes.filter((c) => c !== 'url' && (!c.startsWith('u-') || RECEIVED.test(c))).join(' ')
+      for (const a of e.attrs) if (a.name === 'class') a.value = classes.filter((c) => !USED.test(c)).join(' ')
     }
     if (own && attr(e, 'class')?.split(' ').includes('u-url')) marked = true
     if (own && attr(e, 'rel')?.toLowerCase().split(/\s+/).includes('bookmark')) bookmarks.push(attr(e, 'href') ?? '')
