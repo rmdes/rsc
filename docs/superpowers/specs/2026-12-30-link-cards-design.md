@@ -1,6 +1,7 @@
 # Link cards
 
-**Status:** rev 2, design approved by the operator 2026-12-30; rev 2 folds in the review · **Date:** 2026-12-30
+**Status:** built 2026-12-30, migration 34; rev 2, design approved by the operator 2026-12-30; rev 2 folds in the review · **Date:** 2026-12-30
+**Built differently:** the picture fetcher has two places, not one (§2); after going back and forward, cards of posts edited meanwhile are gone (§3)
 **Follows:** `2026-12-30-reply-to-any-page-design.md` (the reader and the card) · **Needs:** nothing else
 
 ## Purpose

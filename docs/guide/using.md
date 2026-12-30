@@ -30,6 +30,17 @@ cannot add feeds.
 
 The site may have renamed them. New posts appear without reloading.
 
+### Link cards
+
+Below a post that points to a web page, RSC can show a card with the picture and first words of that
+page. A short post with a title shows its own page, a post without a title the first page it links to.
+RSC reads the page once, usually within a few minutes, and shows the card when you next load the
+timeline. Not every page gives enough for a card, and posts by guests get none.
+
+- **You do not want to see them:** turn off **Show link cards** under **Settings**.
+- **You do not want one below your own post:** open the post and press **Remove card**. It stays
+  away, also after an edit.
+
 ## Post
 
 Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`

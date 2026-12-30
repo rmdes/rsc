@@ -129,6 +129,30 @@ JPEGs of 256 × 256. What no reply uses, or no longer uses, is
 deleted after about a day. Private addresses are never read. To take a card away, delete the reply
 it stands on.
 
+## Link cards
+
+RSC visits the pages that posts and feeds point to and shows a [card](using.md#link-cards) below the
+post. The authors of feeds decide which addresses that are. Pages on this site and private addresses
+are never read, nor pages for posts that visitors cannot see.
+
+| Limit | |
+|---|---|
+| Pages read in a day, for posts from feeds | 50 for a feed, 400 for all feeds |
+| Pages read in a day, for posts written here | 50 for a member, 100 for the site |
+| Pages read in an hour from one website | 30 |
+| At the same time | 1 |
+
+A post over a daily limit gets no card, and neither does a post that its feed dates more than two days
+back. Eight very busy feeds can use up the 400 of all feeds, and then no other feed gets new cards that
+day. Switch cards off for such a feed.
+
+**One-time links:** a visit can use up a link that works only once, for example to log in, confirm or
+unsubscribe. RSC cannot recognise them. Switch cards off for private feeds that contain such links.
+[How to switch cards off](admin.md#link-cards).
+
+Pictures are kept in the database for 90 days, as JPEGs of 256 × 256. Title and first words stay as long
+as the post.
+
 ## Problems
 
 **There is no HTTPS certificate (Docker).** Look at

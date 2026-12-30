@@ -93,6 +93,9 @@ a new sender once; after that the replies stand in the conversation and can be a
 can overrule members, block a site, or switch it off. Registered members can answer any web page
 by its address, and readers see what is answered in a card above the reply.
 
+**Link cards.** Below a post that points to a web page stand that page's picture and first words.
+Members can turn them off for themselves, admins for the site or a feed.
+
 **Accounts.** Browse and post as an anonymous guest first (you get a
 `@guest-xxxxx` handle on first write); upgrade to a permanent email + password
 account with hard email verification; or sign in passwordlessly with a

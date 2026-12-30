@@ -597,6 +597,15 @@ The page's picture stands at the right, 112px square, 80px at 767 and below. Bot
 query included. The title's class is `.headline`, not `.title`: the lists style `.post .title` as
 the post's own title, at 30ch.
 
+Two more kinds stand **below** the text of a post (`LinkCard.svelte`), in the same block. They carry no
+microformats, and name the host but no author:
+
+- `own`, the post's own page: host, then the summary in ink. No label and no title, since the post has
+  its title. The picture links to the page.
+- `link`, the first page a post links to: the label "Link", host, title, summary, picture.
+
+On the page of your own post, "Remove card" stands under it as a `.danger-link`.
+
 ### Reply to a web page (`/reply`)
 
 A page head, then one column of at most 47.5rem, flush left. First the address: a labelled field

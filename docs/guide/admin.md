@@ -64,6 +64,23 @@ yours too, members of both can mention each other.
 
 Both ask for a reason.
 
+## Link cards
+
+RSC reads the pages that posts and feeds point to, and shows picture and first words below the post.
+You can switch that off:
+
+- **For the site:** **Admin > Settings**, *Show link cards*. Nothing is read or shown any more. When
+  you switch it on again, the cards that were there come back.
+- **For a feed or an instance:** open it under **Admin > Feeds** or **Admin > Instances**, *Link cards*.
+  An instance's switch covers all its authors.
+- **For one post:** choose the post under *Recent posts* of its feed, then **Remove card**. A
+  member's post has the same page at `/admin/items/<id>`, with the id at the end of the post's address.
+  This cannot be undone.
+
+Switch cards off for private feeds, such as a newsletter with your personal links. RSC's visit can use
+up a link that works only once, for example to log in or unsubscribe. See also
+[the limits](operate.md#link-cards).
+
 ## Users
 
 **Admin > Users** finds people by name. You can delete someone, delete and ban them, or remove only

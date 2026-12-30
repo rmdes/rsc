@@ -213,6 +213,8 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
   `null`), and `authorPhoto` and `picture`, `true` if there is one. The pictures are at
   `/page-card/<id>/author.jpg` and `/page-card/<id>/picture.jpg` on the site, outside `/api/v1`.
   The words are a stranger's, as plain text: escape them.
+- `linkCard`, on every item: what RSC read of the page the post points to, or `null`. See
+  [Link cards](#link-cards).
 - `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
   the ids of the members' posts that answer it.
@@ -236,6 +238,44 @@ the answer is `404`. Both answer `404` for someone who is unknown or waiting for
 registered, approved members, by handle, at most 5,000. `bio` is cut to 150 characters.
 `/people/:host/:handle` answers the same fields with `site` and `origin`, or `404`. The text
 from another site is as untrusted as any.
+
+### Link cards
+
+Every item in a timeline, a thread and `/post/:id` has `linkCard`:
+
+| Field | |
+|---|---|
+| `kind` | `own`: the page of the post itself, for a post with a title. `link`: the first page the text links to, for a post without one |
+| `url` | the address that answered, after redirects |
+| `site` | its host |
+| `title` | the page's title or `null`; always `null` for `own`, since the post has it |
+| `summary` | the page's first words, or `null` |
+| `picture` | the version of the picture, or `null` |
+
+The picture is a 256 × 256 JPEG at `/link-card/<post id>/picture.jpg?v=<picture>` on the site, outside
+`/api/v1`. It answers `404` when the post or its card is not shown. Title and summary are a stranger's words,
+as plain text: escape them.
+
+`linkCard` is `null` until the page has been read, and stays so if the page adds nothing to the post,
+cannot be read or is over a limit; for posts by guests and replies to a web page; once the card was
+removed; and while cards are off for the site, the feed or its instance. A picture goes after 90 days, and
+an `own` card without a summary goes with it. A card that arrives sends no event on any stream, and the firehose and
+the feeds carry none. The key's owner may have cards off for themselves: the API still gives them.
+
+The web app switches cards with these routes in core. They need a signed-in session, not a key: a
+registered member, or an admin for `/admin`.
+
+```
+DELETE /posts/:id/link-card          # from your own post, for good
+PUT    /me/link-cards                # {show: true|false}, what you see yourself
+DELETE /admin/items/:id/link-card    # from any post, for good
+PUT    /admin/sources/:id/link-cards # {on: true|false}, a feed or an instance
+PATCH  /admin/settings               # linkCards: true|false, among the other settings
+```
+
+`linkCards` tells the state of each switch: in `/me` the member's, in `/admin/sources/:id` that feed's, in
+`/admin/settings`, `/admin-api/settings` and `/instance/config` the site's. `/admin/sources/:id` also has
+`linkCardsOffBy`: `"instance"` if the feed's own switch is on but that of its instance is off, else `null`.
 
 These are a **stated contract**, not an accident of the proxy — build against
 them.
