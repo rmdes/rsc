@@ -169,12 +169,17 @@ function activatePendingSubscriptions(tx: Db, source: RemoteSourceV2Row): void {
 
 // The feed at an address: one feed is read once here, for everybody who follows it. Also found
 // by the address it permanently forwards to, but only within its site: a stranger's address can
-// forward to a feed, and must not get that feed's followers.
+// forward to a feed, and must not get that feed's followers. And not once a plain feed is not working:
+// its site may have stopped forwarding, and only the other address still works.
 function sourceAt(raw: Database.Database, url: string): RemoteSourceV2Row | undefined {
   const direct = raw.prepare(`SELECT * FROM remote_sources_v2 WHERE canonical_url = ?`).get(url) as RemoteSourceV2Row | undefined
   if (direct) return direct
   const forwards = raw.prepare(`SELECT s.* FROM source_aliases_v2 a JOIN remote_sources_v2 s ON s.id = a.source_id WHERE a.url = ?`).get(url) as RemoteSourceV2Row | undefined
-  return forwards && sameHost(forwards.canonical_url, url) ? forwards : undefined
+  if (!forwards || !sameHost(forwards.canonical_url, url)) return undefined
+  const failing = raw.prepare(
+    `SELECT 1 FROM source_health_v2 WHERE source_id = ? AND consecutive_failures >= 3 AND NOT EXISTS (SELECT 1 FROM federation_relationships_v2 f WHERE f.source_id = source_health_v2.source_id)`,
+  ).get(forwards.id)
+  return failing && forwards.governance === 'allowed' && forwards.attribution_mode === 'single_publisher' ? undefined : forwards
 }
 
 export class SqliteSourceRepository implements SourceRepository {
@@ -481,10 +486,11 @@ export class SqliteSourceRepository implements SourceRepository {
 
   // What people are told about a feed that brings nothing. Health decides whether; the newest
   // failed run says why. Runs cut off by a restart say nothing about the feed.
+  // The + keeps SQLite off the index on status, which nearly every run matches.
   private problemFor(sourceId: string): { problem?: SourceProblem } {
     const newest = this.raw.prepare(
       `SELECT id, outcome FROM acquisition_runs_v2
-       WHERE source_id = ? AND status = 'terminal' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
+       WHERE source_id = ? AND +status = 'terminal' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
     ).get(sourceId) as { id: string; outcome: string } | undefined
     if (newest?.outcome === 'redirect_conflict') {
       const landed = this.raw.prepare(`SELECT json_extract(evidence_json, '$.collidedUrl') FROM acquisition_findings_v2 WHERE run_id = ? AND kind = 'redirect_ownership_conflict'`)
@@ -585,6 +591,7 @@ export class SqliteSourceRepository implements SourceRepository {
             `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
              VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'user_subscription', NULL, 0, ?)`,
           ).run(id, input.canonicalUrl, input.now)
+          raw.prepare(`DELETE FROM source_aliases_v2 WHERE url = ?`).run(input.canonicalUrl) // it is this feed's own address now
           source = { id, canonical_url: input.canonicalUrl, attribution_mode: 'single_publisher', operation: 'enabled', governance: 'allowed', provenance: 'user_subscription', provenance_note: null, admin_retained: 0, overridden: 1, created_at: input.now }
         }
         state = source.governance === 'quarantined' ? 'pending' : 'active'
@@ -682,6 +689,7 @@ export class SqliteSourceRepository implements SourceRepository {
             `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
              VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'opml', NULL, 0, ?)`,
           ).run(id, canonicalUrl, input.now)
+          raw.prepare(`DELETE FROM source_aliases_v2 WHERE url = ?`).run(canonicalUrl) // it is this feed's own address now
           source = { id, canonical_url: canonicalUrl, attribution_mode: 'single_publisher', operation: 'enabled', governance: 'allowed', provenance: 'opml', provenance_note: null, admin_retained: 0, overridden: 1, created_at: input.now }
         }
         const state: 'active' | 'pending' = source.governance === 'quarantined' ? 'pending' : 'active'

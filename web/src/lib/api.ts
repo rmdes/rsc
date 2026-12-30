@@ -415,16 +415,10 @@ export async function revokeApiKey(f: typeof fetch, keyId: string, configId: 'us
 // --- v2 source registry -------------------------------------------------------
 
 export type SubscribeOutcome =
-	| { kind: 'source'; created: boolean }
+	| { kind: 'source'; created: boolean; sourceId?: string }
 	| { kind: 'pending' }
 	| { kind: 'local'; handle: string; created: boolean }
 	| { kind: 'answer'; answer: FeedAnswer }
-
-// A 422: the address is no feed. What core found there instead.
-async function readAnswer(res: Response): Promise<FeedAnswer> {
-	const { reason, status, canForce, choices, more } = (await res.json()) as FeedAnswer
-	return { reason, status, canForce, choices, more }
-}
 
 // v2 subscribe: no `type` (core derives it), a durable `commandId` instead.
 // Replaying an id returns the original result AND its original status, so
@@ -435,7 +429,7 @@ export async function subscribeToSource(f: typeof fetch, input: { url: string; c
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
-	if (res.status === 422) return { kind: 'answer', answer: await readAnswer(res) }
+	if (res.status === 422) return { kind: 'answer', answer: (await res.json()) as FeedAnswer }
 	if (!res.ok) throw new Error(await errorMessage(res, `subscribe ${res.status}`))
 	const body = (await res.json()) as { subscription?: unknown; follow?: { handle: string } }
 	const created = res.status === 201
@@ -443,7 +437,7 @@ export async function subscribeToSource(f: typeof fetch, input: { url: string; c
 	// projection, so there is no governance to read even if we wanted to.
 	if (body.subscription === 'pending') return { kind: 'pending' }
 	if (body.follow) return { kind: 'local', handle: body.follow.handle, created }
-	return { kind: 'source', created }
+	return { kind: 'source', created, sourceId: (body.subscription as { sourceId?: string } | undefined)?.sourceId }
 }
 
 // By stable source id, never by URL or handle.
@@ -459,7 +453,7 @@ export async function unsubscribeSource(f: typeof fetch, sourceId: string, comma
 // Null: it works again.
 export async function findFeedAgain(f: typeof fetch, sourceId: string): Promise<FeedAnswer | null> {
 	const res = await f(`${base()}/me/subscriptions/${encodeURIComponent(sourceId)}/find`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-	if (res.status === 422) return readAnswer(res)
+	if (res.status === 422) return (await res.json()) as FeedAnswer
 	if (!res.ok) throw new Error(await errorMessage(res, `find ${res.status}`))
 	return null
 }

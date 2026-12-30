@@ -425,7 +425,9 @@ export async function fetchBounded(startUrl: string, ctx: FetchCtx): Promise<Fet
     const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
     if (location && REDIRECT_CODES.has(res.status)) {
       if (hop >= BOUNDS.maxRedirects) return { kind: 'failure', category: 'network', diagnostic: 'too many redirects', redirects }
-      const target = new URL(location, current).toString()
+      const next = new URL(location, current)
+      next.hash = '' // never sent, and it would hide a blocked address
+      const target = next.href
       const permanent = res.status === 301 || res.status === 308
       const proven = permanent && chainPermanent
       redirects.push({ ordinal: hop, status: res.status, fromEvidence: current, toEvidence: target, permanentProof: proven })

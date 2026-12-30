@@ -170,3 +170,18 @@ test('find: somebody waiting for approval, and a feed I do not follow, cause no 
   expect((await s.find()).status).toBe(403)
   expect(s.fetchFn).not.toHaveBeenCalled()
 })
+
+test('the reason is looked up among the runs of one feed, not all of them', async () => {
+  const s = await setup()
+  const plans: string[] = []
+  const prepare = s.raw.prepare.bind(s.raw)
+  s.raw.prepare = ((sql: string) => {
+    if (/FROM acquisition_runs_v2\s+WHERE source_id/.test(sql)) plans.push(...(prepare(`EXPLAIN QUERY PLAN ${sql}`).all('x') as { detail: string }[]).map((r) => r.detail).filter((d) => d.includes('acquisition_runs_v2')))
+    return prepare(sql)
+  }) as typeof s.raw.prepare
+  s.run('operational_failure', 'refused', 'HTTP 403')
+  s.health(3, READ)
+  await s.problem()
+  expect(plans).toHaveLength(2)
+  for (const p of plans) expect(p).toContain('acquisition_runs_v2_source')
+})

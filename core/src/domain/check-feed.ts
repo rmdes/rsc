@@ -101,12 +101,11 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
     ({ url, landedOn: url, hops: [], format: null, title, posts: 0, newestAt: null, comments: false, samePosts: false, picked: false, reason: null, status: null })
 
   return async (url) => {
-    const done = new AbortController()
     const end = Date.now() + deadlineMs
     // The signal stops a request; the race also covers a name lookup, which has none.
     const inTime = (address: string): Promise<Failed | Loaded> => {
       const ms = Math.max(0, Math.min(pageMs, end - Date.now()))
-      return raceDeadline(load(address, AbortSignal.any([done.signal, AbortSignal.timeout(ms)])), ms).catch((): Failed => ({ reason: 'timeout', status: null }))
+      return raceDeadline(load(address, AbortSignal.timeout(ms)), ms).catch((): Failed => ({ reason: 'timeout', status: null }))
     }
     try {
       const page = await inTime(url)
@@ -116,7 +115,7 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
       if (self.reason !== 'not_a_feed' || page.body === null) return { kind: 'failed', ...self }
 
       const started = new Date().toISOString()
-      const read: Discovered = await raceDeadline(readPage(page.body, page.landedOn).catch(() => ({ feedUrl: null, feeds: [], hentries: [] })), Math.max(0, end - Date.now()))
+      const read: Discovered = await raceDeadline(readPage(page.body, page.landedOn).catch(() => ({ feeds: [], hentries: [] })), Math.max(0, end - Date.now()))
       const named = read.feeds.filter((f) => f.url !== page.landedOn && f.url !== url)
       const guessing = named.length === 0
       const wanted = guessing ? GUESSES.map((p) => ({ url: new URL(p, page.landedOn).href, title: null })) : named.slice(0, MAX_CHOICES)
@@ -157,8 +156,6 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
       return { kind: 'choices', choices: list.map((l) => l.choice), more: named.length > MAX_CHOICES }
     } catch (err) {
       return { kind: 'failed', reason: err instanceof DeadlineError ? 'timeout' : 'no_answer', status: null }
-    } finally {
-      done.abort()
     }
   }
 }

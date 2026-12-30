@@ -118,8 +118,8 @@ export const actions = {
 		if (!sourceId || urls.length === 0) return fail(400, { error: 'Tick at least one feed.' })
 		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 		const outcomes = await subscribePicked(f, urls, commandId)
-		// One that waits for review brings nothing yet; the old feed's own address was ticked too.
-		if (outcomes.some((o) => !o.error && !o.pending) && !urls.includes(typed)) {
+		// Not if the new one waits for review, or if one of them is the old feed itself.
+		if (outcomes.some((o) => !o.error && !o.pending) && !urls.includes(typed) && !outcomes.some((o) => o.sourceId === sourceId)) {
 			try {
 				await unsubscribeSource(f, sourceId, `${commandId.slice(0, 100)}:old`)
 			} catch (err) {

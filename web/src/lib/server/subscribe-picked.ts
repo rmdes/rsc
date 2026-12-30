@@ -6,7 +6,7 @@ import { reasonText } from '#lib/feed-reasons.ts'
 // also when other boxes were ticked the second time.
 const idFor = (commandId: string, url: string) => `${commandId.slice(0, 100)}:${createHash('sha256').update(url).digest('hex')}`
 
-export interface Outcome { url: string; error: string | null; pending: boolean }
+export interface Outcome { url: string; error: string | null; pending: boolean; sourceId?: string }
 
 // The addresses somebody ticked in FeedChoices.svelte. RSC has just read them, so not again.
 export async function subscribePicked(f: typeof fetch, urls: string[], commandId: string): Promise<Outcome[]> {
@@ -16,7 +16,7 @@ export async function subscribePicked(f: typeof fetch, urls: string[], commandId
 			const r = await subscribeToSource(f, { url, commandId: idFor(commandId, url), check: false })
 			outcomes.push(r.kind === 'answer'
 				? { url, error: reasonText(r.answer.reason, r.answer.status), pending: false }
-				: { url, error: null, pending: r.kind === 'pending' })
+				: { url, error: null, pending: r.kind === 'pending', ...(r.kind === 'source' && { sourceId: r.sourceId }) })
 		} catch (err) {
 			outcomes.push({ url, error: err instanceof Error ? err.message : 'subscribe failed', pending: false })
 		}

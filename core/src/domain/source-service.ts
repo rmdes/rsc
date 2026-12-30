@@ -122,7 +122,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
   const asOwner = (choice: FeedChoice): FeedChoice => ({ ...choice, url: ownerOf(choice)?.canonicalUrl ?? choice.url })
   // A refused choice keeps the address the page wrote: a changed one would show that RSC knows it.
   const refusal = (check: Exclude<FeedCheck, { kind: 'feed' }>): Refusal =>
-    ({ kind: 'checked', check: check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => (c.reason ? c : asOwner(c))) } })
+    ({ kind: 'checked', check: check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => (c.reason ? c : asOwner(c))).filter((c, i, all) => all.findIndex((o) => o.url === c.url) === i) } })
 
   return {
     async subscribeByUrl(owner: User, typed: string, commandId: string, opts: { check?: boolean } = {}): Promise<SubscribeResult> {

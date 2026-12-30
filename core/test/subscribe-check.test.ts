@@ -212,3 +212,37 @@ test('the ops route connects without a request', async () => {
   expect(res.status).toBe(201)
   expect(s.fetchFn).not.toHaveBeenCalled()
 })
+
+const failing = (s: Awaited<ReturnType<typeof setup>>, url: string) =>
+  s.repo.raw.prepare(`INSERT INTO source_health_v2 (source_id, consecutive_failures) VALUES (?, 3)`).run(url)
+
+test('an address a dead feed once forwarded to is followed by itself, unless that feed is blocked or connected', async () => {
+  const s = await setup({ 'https://a.test/new': FEED() })
+  s.source('https://a.test/old', 'allowed', ['https://a.test/new'])
+  expect((await s.subscribe('https://a.test/new')).body.subscription.url).toBe('https://a.test/old') // still forwards
+  failing(s, 'https://a.test/old')
+  expect((await s.subscribe('https://a.test/new')).body.subscription.url).toBe('https://a.test/new')
+  // The old feed no longer owns it: removing and blocking that one must not take this one along.
+  expect(s.repo.raw.prepare('SELECT count(*) FROM source_aliases_v2').pluck().get()).toBe(0)
+  s.source('https://blocked.test/f', 'blocked', ['https://blocked.test/new'])
+  failing(s, 'https://blocked.test/f')
+  s.connected('https://site.test/f')
+  s.repo.raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) VALUES ('https://site.test/new', 'https://site.test/f', '2026')`).run()
+  failing(s, 'https://site.test/f')
+  for (const url of ['https://blocked.test/new', 'https://site.test/new']) expect((await s.subscribe(url)).body).toEqual(UNAVAILABLE)
+})
+
+test('two choices that are one feed here are one choice', async () => {
+  const s = await setup({ 'https://a.test/': PAGE('/f', '/b'), 'https://a.test/f': FEED(), 'https://a.test/b': to('https://a.test/new'), 'https://a.test/new': FEED() })
+  s.source('https://a.test/f', 'allowed', ['https://a.test/new'])
+  expect((await s.subscribe('https://a.test/')).body.choices.map((c: { url: string }) => c.url)).toEqual(['https://a.test/f'])
+})
+
+test('a #fragment does not hide a removed address', async () => {
+  const s = await setup({ 'https://a.test/': PAGE('/f', 'https://removed.test/f#x', '/sent'), 'https://a.test/f': FEED(), 'https://a.test/sent': to('https://removed.test/f#y') })
+  s.fetchFn.mockClear()
+  s.removed('https://removed.test/f')
+  const { choices } = (await s.subscribe('https://a.test/')).body
+  expect(choices.map((c: { reason: string | null }) => c.reason)).toEqual([null, 'unavailable', 'unavailable'])
+  expect(s.asked().filter((u) => u.includes('removed'))).toEqual([])
+})

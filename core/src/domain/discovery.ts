@@ -4,7 +4,6 @@ import { toParsedItem } from './ingest.ts'
 import type { ParsedItem } from './ingest.ts'
 
 export interface Discovered {
-  feedUrl: string | null
   feeds: { url: string; title: string | null }[]
   hentries: ParsedItem[]
 }
@@ -65,14 +64,14 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
   try {
     parsed = mf2(html, { baseUrl: pageUrl })
   } catch {
-    return { feedUrl: null, feeds: [], hentries: [] }
+    return { feeds: [], hentries: [] }
   }
 
   // Autodiscovery: first alternate link whose type is a feed type (rel-urls is
   // populated in document order; hrefs are already absolute against baseUrl).
   const feeds = Object.entries(parsed['rel-urls'])
     .filter(([, info]) => info.rels.includes('alternate') && info.type && FEED_TYPES.has(info.type))
-    .map(([url, info]) => ({ url, title: info.title?.trim() || null }))
+    .map(([url, info]) => ({ url: url.split('#')[0], title: info.title?.trim() || null }))
 
   // h-feed: convert to JF2 (which drops implied p-names — H1) and map entries.
   // A typed single entry is always itself, even when it carries children from nested
@@ -96,5 +95,5 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
       return { ...toParsedItem(e.uid ?? e.url, title, content, e.url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid }
     })
 
-  return { feedUrl: feeds[0]?.url ?? null, feeds, hentries }
+  return { feeds, hentries }
 }

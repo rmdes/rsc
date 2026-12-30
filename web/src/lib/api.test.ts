@@ -180,7 +180,7 @@ test('admin settings wrappers hit GET and PATCH', async () => {
 
 test('subscribeToSource posts url+commandId (no type) and reports source, pending and local outcomes', async () => {
 	const source = vi.fn(async () => new Response(JSON.stringify({ subscription: { sourceId: 's1', url: 'https://ex.com/f.xml', attributionMode: 'single_publisher', subscriptionState: 'active', availability: 'available' } }), { status: 201 }))
-	await expect(subscribeToSource(source as unknown as typeof fetch, { url: 'https://ex.com/f.xml', commandId: 'c1' })).resolves.toEqual({ kind: 'source', created: true })
+	await expect(subscribeToSource(source as unknown as typeof fetch, { url: 'https://ex.com/f.xml', commandId: 'c1' })).resolves.toEqual({ kind: 'source', created: true, sourceId: 's1' })
 	const [, init] = source.mock.calls[0] as unknown as [string, RequestInit]
 	expect(JSON.parse(String(init.body))).toEqual({ url: 'https://ex.com/f.xml', commandId: 'c1' })
 

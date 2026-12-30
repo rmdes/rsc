@@ -260,3 +260,7 @@ test('replace keeps the old feed if the new one failed or waits for review, or t
 	expect((await replace(['https://a.test/new'], () => Response.json({ subscription: 'pending' }, { status: 202 }))).calls).toEqual(['subscribe'])
 	expect((await replace(['https://a.test/new', 'https://a.test/old'], () => Response.json({ subscription: {} }, { status: 201 }))).calls).toEqual(['subscribe', 'subscribe'])
 })
+
+test('replace keeps the feed when the new address turns out to be the same feed', async () => {
+	expect((await replace(['https://a.test/new'], () => Response.json({ subscription: { sourceId: 's1' } }))).calls).toEqual(['subscribe'])
+})
