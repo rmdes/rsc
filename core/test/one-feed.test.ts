@@ -22,7 +22,7 @@ async function setup() {
     await createAcquisition({ db: t.db, now, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml(entries))) as unknown as typeof fetch }).acquireSource(url, { kind: 'scheduled' }, undefined)
     drainReconciliation({ store: t.store, now })
   }
-  const river = () => t.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null, activeSourceIds: [] } })).timeline
+  const river = () => t.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null } })).timeline
   // What the scheduler does: the author's feed that an entry names is read too.
   const verify = async (url: string, entries: Entry[]) => {
     at += 5000
@@ -154,7 +154,7 @@ const part = (h: string): Entry => ({ guid: `${DAY_PAGE}#${h}`, link: `${DAY_PAG
 const answer = (to: string): Entry => ({ guid: `re ${to}`, link: `https://bob.example/${encodeURIComponent(to)}`, text: `re ${to}`, date: '2026-12-07T12:00:00Z', answers: to })
 type S = Awaited<ReturnType<typeof setup>>
 const parentOf = (s: S, to: string) => {
-  const see = (id: string) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!
+  const see = (id: string) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!
   const reply = see(s.raw.prepare(`SELECT k.logical_item_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key WHERE k.kind = 'delivery' AND d.key = ?`).pluck().get(`re ${to}`) as string)
   return reply.parentLogicalItemId ? see(reply.parentLogicalItemId).content : reply.parentResolutionState
 }
@@ -208,7 +208,7 @@ async function answered() {
   s.repo.people.stampApproved(user.id, s.now())
   const author = (await s.repo.getUser(user.id))!
   const replies = ['a', 'b'].map((h) => s.store.createLocalPost({ author, content: 'Indeed', replyToId: s.river().find((i) => i.content === h)!.id, now: s.now(), publicUrl: 'https://rsc.test' }).id)
-  const addresses = () => replies.map((id) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!.replyAddress)
+  const addresses = () => replies.map((id) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!.replyAddress)
   return { ...s, user, addresses }
 }
 const BOTH = [`${DAY_PAGE}#a`, `${DAY_PAGE}#b`]

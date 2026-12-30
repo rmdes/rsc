@@ -48,6 +48,7 @@ test('migration 28 approves exactly the people who have a public post', async ()
   const raw = new Database(file)
   for (const s of MIGRATIONS.slice(0, 27).flat()) raw.exec(s)
   raw.pragma('user_version = 27')
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   for (const id of ['poster', 'sleeper']) person(raw, id)
   person(raw, 'guest-poster', { guest: true }); person(raw, 'guest-idle', { guest: true })
   for (const id of ['poster', 'guest-poster']) {

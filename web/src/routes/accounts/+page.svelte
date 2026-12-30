@@ -35,10 +35,6 @@
 </div>
 
 <style>
-	/* Row-per-account, matching the house .following-list shape (surface card,
-	   border, radius, space-sm/md padding) rather than a table — same reasoning
-	   as /admin/users: this column is a fixed 42rem (.lens), too narrow for
-	   columns to earn their keep. */
 	.accounts {
 		list-style: none;
 		margin: 0;

@@ -35,7 +35,6 @@ const publicRows = (entries: PublicFollowingEntry[]): FollowRow[] =>
 export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies }) => {
 	const handle = params.handle.toLowerCase() // handles are stored lowercase; a mixed-case URL must not demote the owner to visitor mode
 	const before = url.searchParams.get('before') ?? undefined
-	const isFirstPage = !before
 	const { me } = await parent()
 	const isOwner = me?.user.handle === handle
 	// Core hides someone waiting for approval from everybody but themselves.
@@ -43,27 +42,22 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 	try {
 		await leaveOldName(fetch, handle, `/following${url.search}`)
 		// The follows list is fetched in parallel with the river.
-		const followingP = getFollowing(f, handle)
+		const rowsP = isOwner ? getOwnerFollowing(f).then(ownerRows) : getFollowing(f, handle).then(publicRows)
 		// Cold-pod hazard: a throw in the awaits below leaves this rejection
 		// unhandled and kills the process (see the home load).
-		followingP.catch(() => {})
+		rowsP.catch(() => {})
 		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(f, { before, followedBy: handle })
-		const following = await followingP
-		const page = { handle, isOwner, timeline: enrichEntries(timeline), nextCursor, isFirstPage }
-		// Core serves /users/:handle/follows with the public projection — same
-		// path, same in-flight call, different shape depending on ownership.
-		const rows = isOwner
-			? ownerRows(await getOwnerFollowing(f))
-			: publicRows(following as unknown as PublicFollowingEntry[])
 		return {
-			...page,
-			following: [],
-			rows,
+			handle,
+			isOwner,
+			timeline: enrichEntries(timeline),
+			nextCursor,
+			rows: await rowsP,
 			commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }
 		}
 	} catch (e) {
 		if (isRedirect(e)) throw e
-		return { handle, isOwner, timeline: [], nextCursor: null, isFirstPage, following: [], coreDown: true }
+		return { handle, isOwner, timeline: [], nextCursor: null, coreDown: true }
 	}
 }
 
@@ -89,8 +83,6 @@ export const actions = {
 		}
 		return { ok: true }
 	},
-	// v2-only: the markup that renders this form exists only while the flag is
-	// on, and it always carries its own command id — no capability probe needed.
 	unsubscribe: async (event) => {
 		const form = await event.request.formData()
 		const sourceId = String(form.get('sourceId') ?? '').trim()

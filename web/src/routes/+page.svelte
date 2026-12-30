@@ -22,7 +22,7 @@
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
 	import { confirmSubmit } from '#lib/confirm.ts'
-	import { keepEvent, type Lens } from '#lib/lens.ts'
+	import { keepEvent } from '#lib/lens.ts'
 	import { AUDIT_CATEGORIES } from '#lib/logical-types.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -34,21 +34,12 @@
 	const pageIds = $derived(new Set(data.timeline.map((p) => p.id)))
 	const posts = $derived([...live, ...data.timeline].filter((p) => !removed.has(p.id)).map((p) => edited[p.id] ?? p))
 
-	// Public river is lensless; the stream is a firehose, so every other tab
-	// filters incoming SSE events client-side (same pattern as author/thread pages).
-	const lens = $derived.by((): Lens | null => {
-		if (data.tab === 'local') return { kind: 'source', source: 'local' }
-		if (data.tab === 'federated') return { kind: 'feedType', feedType: 'instance' }
-		if (data.tab === 'personal') return { kind: 'followed' }
-		return null
-	})
-
 	// The logical-v2 durable stream (spec §5.7). The proxy translates journal
 	// frames into upsert/remove/reset events carrying render-shape data; the
 	// reducer inserts at immutable order, excludes river replies, and applies the
 	// idempotent replyCounts overlay. Reset discards event-derived state and
 	// refetches SSR — which mints a fresh journalCursor, so the effect re-runs and
-	// reconnects from the new snapshot. Reads of posts/pageIds/lens happen inside
+	// reconnects from the new snapshot. Reads of posts/pageIds/tab happen inside
 	// the async handler, so they are NOT effect dependencies (no reconnect churn).
 	// ponytail: no hidden-tab visibility gate here (one connection per river page);
 	// add it back if many-hidden-tab connection starvation resurfaces under v2.
@@ -57,7 +48,7 @@
 		// none, so the stream stays closed until a reload gets a valid envelope —
 		// avoiding a reset↔refetch loop against a broken core.
 		if (!data.isFirstPage || !data.journalCursor) return
-		const es = new EventSource(`/stream?v2=1&last=${encodeURIComponent(data.journalCursor)}`)
+		const es = new EventSource(`/stream?last=${encodeURIComponent(data.journalCursor)}`)
 		// A barrier reset (governance/moderation/reconciliation changed ordinary
 		// visibility) closes the stream and forces a fresh snapshot. Coalesce a
 		// burst of resets onto ONE cooled-down refetch: otherwise each reset fires
@@ -73,7 +64,8 @@
 					kind === 'upsert'
 						? { kind: 'upsert', entry: d as TimelineEntry, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 						: { kind: 'remove', id: d.id as string, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
-				const keep = ev.kind === 'upsert' ? !lens || keepEvent(ev.entry, lens) : true
+				// The stream carries everything, so each tab keeps only its own.
+				const keep = ev.kind === 'upsert' ? keepEvent(ev.entry, data.tab) : true
 				const r = applyLiveEvent({ live, edited, removed }, ev, { posts, pageIds, keep })
 				live = r.live
 				edited = r.edited
@@ -144,11 +136,7 @@
 			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
 		{:else}
 			<ComposerDialog
-				draftKey="compose"
 				action="?tab={data.tab}&/compose"
-				title="New post"
-				submitLabel="Post"
-				placeholder="what's happening?"
 				pictures={data.me?.pictures}
 			/>
 		{/if}
@@ -239,7 +227,7 @@
 						{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
 						<a class={['permalink', post.source === 'local' && 'u-url']} href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published /></a>
 						<EditedMarker {post} mf />
-						<FeedIcon author={post.author} sourceFeedUrl={post.sourceFeedUrl} />
+						<FeedIcon author={post.author} />
 					</div>
 					<div class="byline-name p-author h-card">
 						<Avatar author={post.author} />

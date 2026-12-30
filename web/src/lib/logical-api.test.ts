@@ -1,7 +1,6 @@
 import { test, expect, vi, describe } from 'vitest'
 import {
 	asLogicalTimeline,
-	asLogicalSingleItem,
 	asLogicalThread,
 	asLogicalHistory,
 	asStreamEvent,
@@ -73,10 +72,6 @@ describe('envelope validators fail closed (carve 2 — never cast to v1)', () =>
 		const e = asLogicalTimeline(env('logical-v2'))
 		expect(e.journalCursor).toBe('jc-1')
 		expect(e.timeline[0].id).toBe('i1')
-	})
-	test('asLogicalSingleItem throws on a missing model, accepts a valid one', () => {
-		expect(() => asLogicalSingleItem({ item: dto(), journalCursor: 'x' })).toThrow(LogicalContractError)
-		expect(asLogicalSingleItem({ model: 'logical-v2', item: dto(), journalCursor: 'x' }).item.id).toBe('i1')
 	})
 	test('asLogicalThread throws on a mismatched model, accepts a valid one', () => {
 		expect(() => asLogicalThread({ model: 'v1', nodes: [] })).toThrow(LogicalContractError)

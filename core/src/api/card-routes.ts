@@ -10,7 +10,7 @@ import type { ProjectionViewer } from '../logical/types.ts'
 // anonymous visitor and drawn only from what that visitor may see; nothing in the
 // request reaches the picture (`?v=` only gives an edited post a new address).
 export function mountCardRoutes(app: Hono, { store, service, cards }: { store: LogicalReader; service: Service; cards: Cards }): void {
-  const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+  const ANON: ProjectionViewer = { localAccountId: null }
   const siteName = async (): Promise<string> => (await service.getSetting('site_name')) || DEFAULT_SITE_NAME
   const notFound = (c: Context) => c.json({ error: 'not found' }, 404)
 

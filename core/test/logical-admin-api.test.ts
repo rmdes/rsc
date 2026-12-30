@@ -1,5 +1,4 @@
 import { test, expect } from 'vitest'
-import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createEventBus } from '../src/domain/bus.ts'
@@ -46,7 +45,7 @@ async function makeApp(fetchMap: Record<string, () => Response | Promise<Respons
   }) as unknown as typeof fetch
   const acquisition = createAcquisition({ db, fetchFn, lookupFn: publicLookup, now: () => NOW })
   const app = createApp({
-    service, bus, token: OPS_TOKEN, auth: makeAuth(repo), users: repo,
+    service, token: OPS_TOKEN, auth: makeAuth(repo), users: repo,
     adminEmails: new Set(['boss@x.test']),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition, refreshWaitMs, now: () => NOW },
@@ -70,7 +69,6 @@ test('a fresh refresh creates a run; a job-bearing run answers 202, a zero-job r
   expect(created.status).toBe(202) // one observation ⇒ a pending job ⇒ not terminal
   const body = await created.json()
   expect(body).toMatchObject({ model: 'logical-v2', disposition: 'created', status: 'processing', sourceId: 's1' })
-  expect(body.statusLocation).toBe(`/admin/acquisition-runs/${body.runId}`)
   expect(body.acquisition.observed).toBe(1)
   expect(body.reconciliation.pending).toBe(1)
 
@@ -165,12 +163,12 @@ test('a manual refresh records durable health so the scheduler skips the source 
   repo.raw.prepare(`INSERT INTO source_subscriptions_v2 (id, owner_id, source_id, state, created_at) VALUES (?, ?, ?, 'active', ?)`)
     .run('sub-s1', owner.id, 's1', NOW)
 
-  expect(store.getHealth('s1')).toBeUndefined()
+  expect(repo.raw.prepare(`SELECT last_poll_at FROM source_health_v2 WHERE source_id = 's1'`).pluck().get()).toBeUndefined()
 
   const created = await (await app.request('/admin/sources/s1/refresh', refresh({ cookie }, 's1', 'c1'))).json()
   expect(created.disposition).toBe('created')
   // the manual poll updates the SAME durable health the scheduler reads (spec §1.3)
-  expect(store.getHealth('s1')?.lastPollAt).toBe(NOW)
+  expect(repo.raw.prepare(`SELECT last_poll_at FROM source_health_v2 WHERE source_id = 's1'`).pluck().get()).toBe(NOW)
 
   // a scheduler tick immediately after must SKIP this source (skip-if-recent now
   // counts the manual poll) — a throwing stub proves it: if health wasn't recorded,
@@ -195,28 +193,19 @@ test('the commandId travels only in the JSON body; a missing/invalid body is a 4
 
 // --- run / history / jobs reads + pagination ---
 
-test('GET run status, source run history, and jobs project the pinned shapes with no push-capability field', async () => {
+test('GET source run history and jobs project the pinned shapes with no push-capability field', async () => {
   const { app, repo } = await makeApp({ 'https://feed.test/a': () => ok(RSS(item('g1'))) })
   const cookie = await registeredSession(app, 'boss@x.test', repo)
   seedSource(repo.raw, 's1', 'https://feed.test/a')
   const created = await (await app.request('/admin/sources/s1/refresh', refresh({ cookie }, 's1', 'c1'))).json()
 
-  const run = await app.request(`/admin/acquisition-runs/${created.runId}`, { headers: { cookie } })
-  expect(run.status).toBe(200)
-  const runJson = await run.json()
-  expect(runJson).toMatchObject({ model: 'logical-v2', runId: created.runId, sourceId: 's1', reason: 'administrator_refresh' })
-  expect(Object.keys(runJson.acquisition).sort()).toEqual(['bodyLimitExceeded', 'candidates', 'itemsTruncated', 'notModified', 'observed', 'omitted', 'retentionFiltered', 'seen', 'skipped', 'unchanged'])
-  expect(Object.keys(runJson.reconciliation).sort()).toEqual(['conflicted', 'failed', 'failedByCategory', 'pending', 'processing', 'reconciled', 'retrying'])
-  expect(Object.keys(runJson.versions).sort()).toEqual(['boundsProfileVersion', 'fingerprintVersion', 'identifierNormalizationVersion', 'parserAdapter', 'parserVersion'])
-  expect(JSON.stringify(runJson)).not.toMatch(/push[_C]apability|push_capability/i)
-
-  expect((await app.request(`/admin/acquisition-runs/${randomUUID()}`, { headers: { cookie } })).status).toBe(404)
-
   const runs = await (await app.request('/admin/sources/s1/runs', { headers: { cookie } })).json()
   expect(runs.model).toBe('logical-v2')
   expect(runs.items).toHaveLength(1)
   expect(runs.items[0].runId).toBe(created.runId)
-  expect(runs.items[0].reason).toBeUndefined() // AdminRunProjection has no reason/versions
+  expect(Object.keys(runs.items[0].acquisition).sort()).toEqual(['bodyLimitExceeded', 'candidates', 'itemsTruncated', 'notModified', 'observed', 'omitted', 'retentionFiltered', 'seen', 'skipped', 'unchanged'])
+  expect(Object.keys(runs.items[0].reconciliation).sort()).toEqual(['conflicted', 'failed', 'failedByCategory', 'pending', 'processing', 'reconciled', 'retrying'])
+  expect(JSON.stringify(runs)).not.toMatch(/push[_C]apability|push_capability/i)
 
   const jobs = await (await app.request(`/admin/acquisition-runs/${created.runId}/jobs`, { headers: { cookie } })).json()
   expect(jobs.model).toBe('logical-v2')
@@ -284,7 +273,6 @@ test('every logical admin route answers [401,403,403,200,401,401] for [none,anon
   ]
   const routes: Record<string, (h: Record<string, string>, actor: string) => Response | Promise<Response>> = {
     refresh: (h, actor) => app.request('/admin/sources/s1/refresh', refresh(h, 's1', `m-${actor}`)),
-    run: (h) => app.request(`/admin/acquisition-runs/${created.runId}`, { headers: h }),
     runs: (h) => app.request('/admin/sources/s1/runs', { headers: h }),
     jobs: (h) => app.request(`/admin/acquisition-runs/${created.runId}/jobs`, { headers: h }),
   }
@@ -304,7 +292,6 @@ test('no logical admin body carries the ops token', async () => {
   seedSource(repo.raw, 's1', 'https://feed.test/a')
   const created = await (await app.request('/admin/sources/s1/refresh', refresh({ cookie }, 's1', 'c1'))).json()
   const responses = await Promise.all([
-    app.request(`/admin/acquisition-runs/${created.runId}`, { headers: { cookie } }),
     app.request('/admin/sources/s1/runs', { headers: { cookie } }),
     app.request(`/admin/acquisition-runs/${created.runId}/jobs`, { headers: { cookie } }),
   ])
@@ -312,7 +299,7 @@ test('no logical admin body carries the ops token', async () => {
   // Guard against a vacuous pass: a 404/401 body trivially lacks the token, so a
   // broken route (or an undefined created.runId in the URL) would keep this test
   // GREEN while checking nothing.
-  expect(responses.map((r) => r.status)).toEqual([200, 200, 200])
+  expect(responses.map((r) => r.status)).toEqual([200, 200])
   for (const body of bodies) for (const secret of [OPS_TOKEN, `Bearer ${OPS_TOKEN}`]) expect(body).not.toContain(secret)
   repo.close()
 })

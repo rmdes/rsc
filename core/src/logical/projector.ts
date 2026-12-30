@@ -814,8 +814,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     // the stored text is what an edit is told by.
     title: mat.material.title && decodeEntities(mat.material.title),
     content: mat.material.content,
-    // convert.ts:553-559 already stores this for every v1-converted item, and
-    // acquisition captures it for post-cutover ones. Textcasting's point: the
+    // Textcasting's point: the
     // writer's markdown is the original, the HTML is derived.
     contentMarkdown: mat.normalized.contentMarkdown ?? null,
     permalink: shownPermalink(mat),
@@ -963,7 +962,7 @@ export function projectLocalActivity(tx: ReadTx, opts: { authorId: string | null
   const rows = (opts.authorId
     ? tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND local_only = 0 AND author_id = ? ORDER BY published_at DESC, id DESC LIMIT ?`).all(opts.authorId, opts.limit)
     : tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND local_only = 0 ORDER BY published_at DESC, id DESC LIMIT ?`).all(opts.limit)) as { id: string }[]
-  const anon: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+  const anon: ProjectionViewer = { localAccountId: null }
   const out: LogicalItemDto[] = []
   for (const r of rows) { const d = projectItem(tx, r.id, anon); if (d) out.push(d) }
   return [...out, ...localRemovals(tx, opts.authorId)]
@@ -1048,7 +1047,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
-    const item = projectItem(tx, r.id, { localAccountId: userId, activeSourceIds: [] })
+    const item = projectItem(tx, r.id, { localAccountId: userId })
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
     entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }

@@ -13,7 +13,7 @@
 //  - the journal cursor codec + appendJournal live in ./journal.ts.
 
 import type { FetchReason } from '../domain/fetch-reason.ts'
-import type { CommandEnvelope, RemoteSource, AuditCategory } from '../domain/types.ts'
+import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 
 // --- Ordinary-read DTOs (spec §3.4) --------------------------------------
 
@@ -203,15 +203,6 @@ export type ReplyCountOverlay = {
   rootConversationReplyCount: number
 }
 
-// --- Activation (spec §7.1) ----------------------------------------------
-
-export interface SourceModelV2Activation {
-  schemaVersion: 1
-  state: 'never_activated' | 'active' | 'reconciliation_required'
-  lastActivatedAt: string | null
-  lastReconciledAt: string | null
-}
-
 // --- Admin projections (spec §6.2-6.3) -----------------------------------
 
 export type AdminFetchProjection = {
@@ -252,14 +243,6 @@ export type AdminReconciliationCounters = {
   failedByCategory: { operationalExhausted: number; invariantOrDataFailure: number }
 }
 
-export type AdminAcquisitionVersions = {
-  parserAdapter: string | null
-  parserVersion: string | null
-  boundsProfileVersion: string
-  identifierNormalizationVersion: string
-  fingerprintVersion: string
-}
-
 export type AdminRunProjection = {
   model: 'logical-v2'
   runId: string
@@ -273,14 +256,6 @@ export type AdminRunProjection = {
 
 export type AdminRefreshResult = AdminRunProjection & {
   disposition: 'created' | 'joined' | 'replayed'
-}
-
-export type AdminAcquisitionRun = AdminRunProjection & {
-  reason: 'scheduled' | 'administrator_refresh'
-  startedAt: string
-  acquisitionCommittedAt: string | null
-  completedAt: string | null
-  versions: AdminAcquisitionVersions
 }
 
 export type AdminReconciliationJobSummary = {
@@ -409,7 +384,6 @@ export interface AdminPage<T> {
 
 export interface ProjectionViewer {
   localAccountId: string | null
-  activeSourceIds: readonly string[]
 }
 
 export interface TimelineQuery {
@@ -429,10 +403,6 @@ export interface ConditionalValidators {
 }
 
 // --- Acquisition claim/commit/fail records (plan File map lines 189-200) ---
-// Fixed here before their first consumer (Task 4). These reference the V1
-// domain types CommandEnvelope/RemoteSource, so Task 2 (which only touched the
-// logical vertical) deferred them; Task 4 is the acquisition writer that adds
-// them. Shapes are transcribed verbatim from the plan — do not re-derive.
 
 export type AcquisitionReason =
   | { kind: 'scheduled' }
@@ -444,22 +414,15 @@ export type AcquisitionReason =
   // ('scheduled') and records `delivery_mechanism = 'push'` (V4 adjudication FC1).
   | { kind: 'push'; document: string | null }
 
-export interface ClaimAcquisitionInput {
-  sourceId: string
-  reason: AcquisitionReason
-  now: string
-}
-
 export type ClaimAcquisitionResult =
-  | { kind: 'claimed'; runId: string; source: RemoteSource; disposition: 'created' | 'joined' | 'replayed' }
-  | { kind: 'unavailable'; reason: 'unknown' | 'paused' | 'blocked' | 'unscheduled' }
+  | { kind: 'claimed'; runId: string; canonicalUrl: string; disposition: 'created' | 'replayed' }
+  | { kind: 'unavailable'; reason: 'unknown' | 'paused' | 'blocked' }
 
 export interface CommitAcquisitionInput {
   failureCategory?: FetchReason // why an operational_failure failed
   runId: string
   sourceId: string
   committedAt: string
-  effectiveUrl: string | null
   validators: ConditionalValidators | null
   redirects: RedirectObservation[]
   // rev 5 (RC1): proven permanent-chain targets (spec §1.6) upserted into
@@ -475,15 +438,6 @@ export interface CommitAcquisitionInput {
   // terminal call sites (loop/ownership_collision/not_modified/body-limit)
   // are untouched and default away via `?? 0`.
   maxAgeDays?: number
-}
-
-export interface FailAcquisitionInput {
-  runId: string
-  sourceId: string
-  now: string
-  outcome: 'operational_failure' | 'cancelled' | 'superseded' | 'policy_rejected'
-  category: AdminFetchProjection['failureCategory']
-  diagnostic: string | null
 }
 
 // Return of commitAcquisition/failAcquisition — the durable run's terminal
@@ -564,22 +518,17 @@ export interface ReconcileClaimInput {
 // --- Bounded origin verification (V3 Task 4, spec §7) ---------------------
 // scheduleVerification writes the check rows + one batch job; the ONE drain
 // runs the bounded batched fetch and hands the parsed response to
-// resolveVerificationBatch (Task 5 fills the outcome handling — it is a stub
-// here). Attempt counts and next-attempt times live ONLY on the job rows.
+// resolveVerificationBatch. Attempt counts and next-attempt times live ONLY on the job rows.
 
 export interface VerificationFeedItem {
   normalizedPermalink: string | null
   opaqueId: string | null
   evidence: NewObservationVersion
 }
-export interface PermanentRedirectProof {
-  fromUrl: string
-  toUrl: string
-}
 export interface ResolveVerificationInput {
   claim: { kind: 'verification'; jobId: string; batchKey: string }
   outcome:
-    | { kind: 'fetched'; parsedItems: VerificationFeedItem[]; publisherRedirect: PermanentRedirectProof | null; redirects: RedirectObservation[] }
+    | { kind: 'fetched'; parsedItems: VerificationFeedItem[]; redirects: RedirectObservation[] }
     | { kind: 'operational_failure'; category: string; diagnostic: string | null }
   now: string
 }
@@ -605,28 +554,3 @@ export type NormalizedReplyReference =
 export type ParentResolutionResult =
   | { state: 'none' | 'missing' | 'ambiguous'; parentLogicalItemId: null }
   | { state: 'resolved'; parentLogicalItemId: string }
-
-// --- Read seam (plan File map, VP6) --------------------------------------
-// The one stub seam later tasks fill in. Task 2 realizes only getActivation and
-// getJournalMetadata (see store.ts). Later tasks widen the store's snapshot
-// callback to the fuller shape.
-
-export interface LogicalReadTx {
-  getActivation(): SourceModelV2Activation
-  getJournalMetadata(): JournalMetadata
-  projectItem(id: string, viewer: ProjectionViewer): LogicalItemDto | undefined
-  projectTimeline(query: TimelineQuery): LogicalTimelineEnvelope
-  projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
-  projectHistory(id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined
-  getRun(id: string): AdminAcquisitionRun | undefined
-  listRuns(sourceId: string, cursor: RunCursor | undefined, limit: number): AdminPage<AdminRunProjection>
-  listJobs(runId: string, cursor: JobCursor | undefined, limit: number): AdminPage<AdminReconciliationJobSummary>
-  listItemAudit(logicalItemId: string, cursor: { createdAt: string; id: string } | undefined, limit: number): AdminPage<ItemAuditEvent>
-  // V3 admin review reads (spec §7.3, Task 8). listSourceItems carries the
-  // source-level conflictCount (a true count across ALL the source's items) that
-  // Task 9's source-detail page reads — AdminSourceAcquisitionSummary never
-  // shipped (V2 Task 5 gap), so it lives on the shipped source→items envelope.
-  getAdminItemDetail(id: string): AdminItemDetail | undefined
-  listSourceItems(sourceId: string, cursor: { timelineSortAt: string; logicalItemId: string } | undefined, limit: number): AdminPage<AdminSourceItemRow> & { conflictCount: number }
-  listTombstones(): TombstoneView[]
-}

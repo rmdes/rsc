@@ -72,7 +72,7 @@ export function deleteSource(tx: WriteTx, input: { sourceId: string; block: bool
     const block = input.block || (t.id !== source.id && t.governance === 'blocked' && source.governance !== 'blocked')
     // Before the removal: it copies the aliases, which go with the source row.
     if (block) writePurgeTombstone(tx, { sourceId: t.id, canonicalUrl: t.canonical_url, category: 'operator_policy', note: null, actorId: input.actorId, now: input.now })
-    removeSourceEvidence(tx, { sourceId: t.id, now: input.now })
+    removeSourceEvidence(tx, { sourceId: t.id })
   }
   return { kind: 'deleted', canonicalUrl: source.canonical_url, blocked: input.block, ...counts }
 }

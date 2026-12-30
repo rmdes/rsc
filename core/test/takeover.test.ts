@@ -12,7 +12,7 @@ import { makeTestApp } from './approval-helper.ts'
 // feeds are written by hand and go through the real fetch, drain and verification.
 
 type Site = Awaited<ReturnType<typeof makeTestApp>>
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 const ANN = 'https://a.test/users/ann/feed.xml'
 const NOTICE = 'This post was removed by its author.'
 const lookupFn = async () => [{ address: '93.184.216.34' }]

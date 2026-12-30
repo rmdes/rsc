@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
-import type { User, PushProtocol } from '../domain/types.ts'
-import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, SourceProblem, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
+import type { PushProtocol } from '../domain/types.ts'
+import type { RemoteSource, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, SourceProblem, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
 import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, LedgerCheck } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
@@ -101,10 +101,6 @@ function rowToRemoteSourceV2(r: RemoteSourceV2Row): RemoteSource {
   }
 }
 
-function rowToSourceSubscriptionV2(r: SourceSubscriptionV2Row): SourceSubscription {
-  return { id: r.id, ownerId: r.owner_id, sourceId: r.source_id, state: r.state, createdAt: r.created_at }
-}
-
 // PublicSourceFollow.displayName is deterministic presentation data, not
 // stored identity (Task 5 brief / design §4): the hostname of the canonical
 // URL, falling back to the complete URL if it doesn't parse.
@@ -140,9 +136,7 @@ type Db = InstanceType<typeof Database>
 // transaction as its effect. result_json is the outcome of THIS command, never
 // the envelope that carries the audit event itself.
 // `command` is structurally the two fields actually read, not the full
-// CommandEnvelope: the V4 legacy conversion (migration/convert.ts) audits under
-// a synthetic command id with NO actor — every existing CommandEnvelope caller
-// still satisfies this shape unchanged.
+// CommandEnvelope.
 export function insertAudit(tx: Db, a: {
   sourceId: string; command: { commandId: string; actorId: string | null }; actorKind: SourceAuditEvent['actorKind']
   action: string; category: AuditCategory | null; note: string | null; result: unknown; now: string
@@ -211,11 +205,6 @@ export class SqliteSourceRepository implements SourceRepository {
       else counts.pendingReview = r.n
     }
     return counts
-  }
-
-  async getSource(id: string): Promise<RemoteSource | undefined> {
-    const row = this.raw.prepare(`SELECT * FROM remote_sources_v2 WHERE id = ?`).get(id) as RemoteSourceV2Row | undefined
-    return row ? rowToRemoteSourceV2(row) : undefined
   }
 
   async listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: SourceFilter, q?: string): Promise<Page<SourceSummary>> {
@@ -319,9 +308,7 @@ export class SqliteSourceRepository implements SourceRepository {
     // action's own audit, plus its instance_cascade summary) — id DESC broke
     // that tie on a random UUID, so which one "latestAudit" picked varied
     // unpredictably run to run. rowid reflects real insertion order, so the
-    // most-recently-inserted row deterministically wins. Single LIMIT-1 read,
-    // no cursor involved — unlike listSourceAudit below, changing this
-    // tie-break doesn't touch any keyset-pagination invariant.
+    // most-recently-inserted row deterministically wins.
     const auditRow = this.raw.prepare(
       `SELECT * FROM source_audit_v2 WHERE source_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(id) as SourceAuditV2Row | undefined
@@ -410,45 +397,6 @@ export class SqliteSourceRepository implements SourceRepository {
        WHERE s.source_id = ? ORDER BY s.created_at ASC, s.rowid ASC LIMIT 3`,
     ).all(sourceId) as { handle: string; displayName: string }[]
     return rows
-  }
-
-  async listSourceSubscriptions(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSubscription>> {
-    const lim = clampLimit(limit)
-    const rows = (cursor
-      ? this.raw.prepare(
-          `SELECT * FROM source_subscriptions_v2 WHERE source_id = ? AND ((created_at < ?) OR (created_at = ? AND id < ?))
-           ORDER BY created_at DESC, id DESC LIMIT ?`,
-        ).all(sourceId, cursor.createdAt, cursor.createdAt, cursor.id, lim + 1)
-      : this.raw.prepare(
-          `SELECT * FROM source_subscriptions_v2 WHERE source_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
-        ).all(sourceId, lim + 1)
-    ) as SourceSubscriptionV2Row[]
-    const { page, nextCursor } = splitPage(rows, lim)
-    return { items: page.map(rowToSourceSubscriptionV2), nextCursor }
-  }
-
-  // m2 (whole-branch review): this listing's ORDER BY tie-break stays `id`,
-  // NOT `rowid` like getSourceDetail's single-row read above — its keyset
-  // pagination WHERE-seeks on `id` (cursor.id), so the ORDER BY and the seek
-  // predicate must use the same column or a same-created_at row can be
-  // skipped or repeated across a page boundary. A full listing showing two
-  // equal-timestamp rows in either relative order loses no data (unlike
-  // picking a single "latest"), so id's arbitrary-but-stable tie-break is
-  // left alone here. ponytail: fold rowid into the cursor if this listing
-  // ever needs a "most recent wins" reading too.
-  async listSourceAudit(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceAuditEvent>> {
-    const lim = clampLimit(limit)
-    const rows = (cursor
-      ? this.raw.prepare(
-          `SELECT * FROM source_audit_v2 WHERE source_id = ? AND ((created_at < ?) OR (created_at = ? AND id < ?))
-           ORDER BY created_at DESC, id DESC LIMIT ?`,
-        ).all(sourceId, cursor.createdAt, cursor.createdAt, cursor.id, lim + 1)
-      : this.raw.prepare(
-          `SELECT * FROM source_audit_v2 WHERE source_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`,
-        ).all(sourceId, lim + 1)
-    ) as SourceAuditV2Row[]
-    const { page, nextCursor } = splitPage(rows, lim)
-    return { items: page.map(rowToSourceAuditV2), nextCursor }
   }
 
   // Task 5 (instance-governed-members): the admin member list/count reads —

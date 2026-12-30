@@ -97,15 +97,6 @@ test('a stale RSC_SOURCE_MODEL_V2 env var does not prevent boot', () => {
   expect(() => loadConfig({ ...process.env, RSC_TOKEN: 'x', RSC_AUTH_SECRET: 'x', RSC_SOURCE_MODEL_V2: 'on' })).not.toThrow()
 })
 
-test('RSC_MIGRATION_MANIFEST defaults null and passes a path straight through, unvalidated', () => {
-  const base = { RSC_TOKEN: 't', RSC_AUTH_SECRET: 's' }
-  expect(loadConfig(base).migrationManifestPath).toBeNull()
-  expect(loadConfig({ ...base, RSC_MIGRATION_MANIFEST: '/data/manifest.json' }).migrationManifestPath).toBe('/data/manifest.json')
-  // presence only — the file is read and validated by preflight, never by config
-  expect(loadConfig({ ...base, RSC_MIGRATION_MANIFEST: 'not-a-file' }).migrationManifestPath).toBe('not-a-file')
-  expect(loadConfig({ ...base, RSC_MIGRATION_MANIFEST: '' }).migrationManifestPath).toBeNull()
-})
-
 test('ingest scheduling knobs apply defaults', () => {
   const c = loadConfig({ RSC_TOKEN: 't', RSC_AUTH_SECRET: 's' })
   expect(c.ingestCycleMinutes).toBe(30)

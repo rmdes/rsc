@@ -272,7 +272,7 @@ test('the feeds and the firehose carry nothing of a card', async () => {
     expect(body).toContain(PAGE)
     expect(body).not.toMatch(/Words of the page|A summary|linkCard|link-card/)
   }
-  const item = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!
+  const item = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!
   expect(item.linkCard).toBeTruthy()
   expect(JSON.stringify(firehoseEntry(item, { publicUrl: null, hubUrl: null, rssCloud: false }))).not.toMatch(/Words of the page|A summary|linkCard/)
 })

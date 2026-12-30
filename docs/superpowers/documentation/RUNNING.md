@@ -818,69 +818,6 @@ feed item as `<source:comments count="N" feedUrl="…"/>`, pointing at:
 | `PATCH` | `/posts/<id>` | Edit your own local post (session auth required, owner + source=`local` gate). No-op on unchanged content; records edit with prior version retained. |
 | `GET` | `/posts/<id>/revisions` | Edit history for `<id>`; returns `{ post, revisions }` (prior versions oldest→newest, then the current post). Public; 404 if unknown. |
 
-## Legacy data conversion
-
-The source-governance model (formerly gated behind `RSC_SOURCE_MODEL_V2`) is
-now the only model — the flag was removed once all live instances were
-converted and soaked (see the environment table above: the variable no longer
-exists). A **fresh** instance has nothing to convert. An **existing pre-v2
-database** is converted automatically, exactly once, in the same pre-listen
-transaction that used to be the manual flag-flip cutover: preflight, then the
-conversion, before core starts accepting traffic — no flag, no manual step
-beyond upgrading the image.
-
-**There is still no downgrade path.** No reverse migration, no
-re-materialization of the legacy shape from converted state. If an instance
-still carries pre-v2 data, take a backup (a Cloudron app backup, or a copy of
-the SQLite file) before upgrading it — that backup is the only way back if the
-automatic conversion surfaces a problem. An aborted conversion (preflight
-failure, crash before commit) leaves the old schema and data intact by
-construction and simply retries on the next boot; a completed conversion is
-final, and moderation tools (re-review, hide, delete) are how post-conversion
-problems get fixed forward from there.
-
-To check a live database for conversion problems **before** upgrading it,
-run the read-only preflight check against it (see `core/src/migration/preflight-cli.ts`
-and `npm run preflight -w core`); it prints one line per finding (unnormalizable
-or colliding feed URLs, manifest problems, handle-reservation collisions) and
-exits non-zero until the data is clean.
-
-### `RSC_MIGRATION_MANIFEST` and the manifest schema
-
-Optional. Without it, every pre-v2 `feed_type = 'instance'` row converts to the
-safe default — `aggregate`, **quarantined**, federation `pending` — and an
-administrator reviews it afterwards through the ordinary quarantine queue.
-Person and webfeed rows never need a manifest.
-
-The manifest pre-approves instance rows, keyed by **exact legacy source id plus
-exact legacy feed URL** (the value in `users.feed_url`, not its normalized
-form). Anything unknown, duplicated, mismatched or malformed aborts preflight:
-
-```json
-{
-  "schemaVersion": 1,
-  "entries": [
-    {
-      "sourceId": "u_7f3c…",
-      "feedUrl": "https://peer.example.com/feed.xml",
-      "attributionMode": "aggregate",
-      "note": "reviewed peer, operator approved 2026-07-24"
-    }
-  ]
-}
-```
-
-| Field | Notes |
-|---|---|
-| `schemaVersion` | Must be `1`. Any other value aborts. |
-| `entries[].sourceId` | Exact `users.id` of a legacy **remote** row with `feed_type = 'instance'`. |
-| `entries[].feedUrl` | Exact `users.feed_url` of that same row. A mismatch aborts. |
-| `entries[].attributionMode` | `single_publisher` or `aggregate`. |
-| `entries[].note` | **Required** — a missing or non-string `note` aborts preflight. Free text, stored as the source's provenance note. |
-
-Approved entries convert to `allowed` + federation `approved`; every unlisted
-instance row still takes the quarantined default.
-
 ## Deployment note
 
 The `/stream` route proxies core's SSE endpoint and needs a streaming-capable

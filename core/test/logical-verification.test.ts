@@ -235,7 +235,7 @@ test('the one async drain dispatches on kind: it reconciles observations AND fet
 // Task 5: outcomes, the verified rung, and publisher aliases
 // =============================================================================
 
-const ANON = { localAccountId: null, activeSourceIds: [] as string[] }
+const ANON = { localAccountId: null }
 
 // A NewObservationVersion as the fetch would produce it (fresh ids, origin material).
 function evidenceFor(opts: { permalink?: string | null; guid?: string | null; content?: string; updated?: string | null }): {
@@ -271,8 +271,8 @@ function seedCheck(raw: Raw, opts: { itemId: string; sourceId: string; batchKey:
   return jobId
 }
 
-const fetched = (parsedItems: ReturnType<typeof evidenceFor>[], publisherRedirect: { fromUrl: string; toUrl: string } | null = null) =>
-  ({ kind: 'fetched' as const, parsedItems, publisherRedirect, redirects: [] })
+const fetched = (parsedItems: ReturnType<typeof evidenceFor>[]) =>
+  ({ kind: 'fetched' as const, parsedItems, redirects: [] })
 
 // ---- outcomes: match, no-match, operational failure -------------------------
 
@@ -469,41 +469,6 @@ test('mint rule: with no approved instance covering the origin, it inherits the 
   const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
   store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })]), now: NOW })
   expect((raw.prepare(`SELECT governance FROM remote_sources_v2 WHERE canonical_url = ?`).get(ORIGIN) as { governance: string }).governance).toBe('quarantined')
-})
-
-// ---- publisher aliases (spec §1.6, §4.3) ------------------------------------
-
-test('a verified direct-origin permanent redirect writes one publisher_feed_aliases_v2 row', async () => {
-  const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
-  const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
-  const to = 'https://origin.test/new-feed.xml'
-  store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })], { fromUrl: ORIGIN, toUrl: to }), now: NOW })
-  const alias = raw.prepare(`SELECT url, publisher_id FROM publisher_feed_aliases_v2`).all() as { url: string; publisher_id: string }[]
-  expect(alias).toHaveLength(1)
-  const originPub = (raw.prepare(`SELECT id FROM remote_publishers_v2 WHERE canonical_feed_url = ?`).get(ORIGIN) as { id: string }).id
-  expect(alias[0]).toMatchObject({ url: to, publisher_id: originPub })
-})
-
-test('a redirect with NO containment match merges no publisher (aggregate redirect never merges)', async () => {
-  const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
-  const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
-  store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g-nope' })], { fromUrl: ORIGIN, toUrl: 'https://origin.test/x' }), now: NOW })
-  expect(count(raw, 'publisher_feed_aliases_v2')).toBe(0)
-})
-
-test('an alias collision records a conflict and merges nothing', async () => {
-  const { raw, store } = await fresh()
-  seedSource(raw, 's_agg', 'https://origin.test/users/rss.xml')
-  const to = 'https://origin.test/new-feed.xml'
-  raw.prepare(`INSERT INTO remote_publishers_v2 (id, canonical_feed_url, identity_level, created_at) VALUES ('p_other', 'https://other.test/f', 'feed_anchored', ?)`).run(NOW)
-  raw.prepare(`INSERT INTO publisher_feed_aliases_v2 (url, publisher_id, created_at) VALUES (?, 'p_other', ?)`).run(to, NOW)
-  const jobId = seedCheck(raw, { itemId: 'li-1', sourceId: 's_agg', batchKey: ORIGIN, guid: 'g1' })
-  store.resolveVerificationBatch({ claim: { kind: 'verification', jobId, batchKey: ORIGIN }, outcome: fetched([evidenceFor({ guid: 'g1' })], { fromUrl: ORIGIN, toUrl: to }), now: NOW })
-  // the alias still points at p_other — nothing merged
-  expect((raw.prepare(`SELECT publisher_id FROM publisher_feed_aliases_v2 WHERE url = ?`).get(to) as { publisher_id: string }).publisher_id).toBe('p_other')
-  expect(count(raw, 'logical_conflicts_v2', "WHERE kind = 'publisher_alias_collision'")).toBe(1)
 })
 
 // ---- convergence on ONE origin delivery + drain resilience ------------------

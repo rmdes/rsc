@@ -130,7 +130,7 @@
 						onclick={(e) => {
 							e.preventDefault()
 							stackOpen[post.id] = !stackOpen[post.id]
-						}}><span class="glyph" aria-hidden="true">▸</span>{stackOpen[post.id] ? 'Hide' : `${others.length} more in this conversation`}</a>
+						}}>{stackOpen[post.id] ? 'Hide' : `${others.length} more in this conversation`}</a>
 				{/if}
 				{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
 					<a class="source" href="/post/{post.id}">Reply</a>
@@ -150,8 +150,8 @@
 					<ul class="replies">
 						{#each others as p (p.id)}
 							<li>
-								<span class="k"><RelativeTime datetime={p.publishedAt} /></span>
-								<div class="folded">
+								<span><RelativeTime datetime={p.publishedAt} /></span>
+								<div>
 									{#if p.title}<h3 class="title">{p.title}</h3>{/if}
 									<PostBody post={p} />
 									<LinkCard post={p} />
@@ -173,8 +173,3 @@
 		<a class="older" href="/u/{data.handle}?before={encodeURIComponent(data.nextCursor)}">Older posts</a>
 	{/if}
 </div>
-
-<style>
-	/* The other posts are grids with a gap; these are not. */
-	.folded > :global(.page-card) { margin-block: var(--space-3); }
-</style>

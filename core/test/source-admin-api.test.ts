@@ -27,7 +27,6 @@ async function makeApp() {
   const service = createService(repo, bus, null, store)
   const app = createApp({
     service,
-    bus,
     token: OPS_TOKEN,
     auth: makeAuth(repo),
     users: repo,
@@ -84,8 +83,6 @@ test('every admin source route answers [401,403,403,200,401,401] for [none,anon,
   const routes: Record<string, (headers: Record<string, string>, actor: string) => Response | Promise<Response>> = {
     list: (headers) => app.request('/admin/sources', { headers }),
     detail: (headers) => app.request(`/admin/sources/${sourceId}`, { headers }),
-    subscriptions: (headers) => app.request(`/admin/sources/${sourceId}/subscriptions`, { headers }),
-    audit: (headers) => app.request(`/admin/sources/${sourceId}/audit`, { headers }),
     mutate: (headers, actor) => app.request(`/admin/sources/${sourceId}/pause`, post(headers, { commandId: `mutate-${actor}` })),
     members: (headers) => app.request(`/admin/sources/${sourceId}/members`, { headers }),
   }
@@ -113,7 +110,7 @@ test('no admin body — success or error — carries a secret, callback token, a
   repo.raw.prepare(`INSERT INTO source_subscriptions_v2 (id, owner_id, source_id, state, created_at) VALUES (?, ?, ?, 'active', ?)`)
     .run(randomUUID(), owner.id, sourceId, '2026-01-01T00:00:00.000Z')
   // …and the v2 lease the admin projection now joins: its token and secret must
-  // survive nowhere in a list, detail, error or audit body either (spec §1.5).
+  // survive nowhere in a list, detail or error body either (spec §1.5).
   insertPushRowV2(repo, sourceId)
   insertPushRowV2(repo, sourceId, { mode: 'rsscloud', state: 'pending', endpoint: 'http://cloud.example:5337/p' })
 
@@ -122,8 +119,6 @@ test('no admin body — success or error — carries a secret, callback token, a
     created.text(),
     textOf(app.request('/admin/sources', { headers: { cookie } })),
     textOf(app.request(`/admin/sources/${sourceId}`, { headers: { cookie } })),
-    textOf(app.request(`/admin/sources/${sourceId}/subscriptions`, { headers: { cookie } })),
-    textOf(app.request(`/admin/sources/${sourceId}/audit`, { headers: { cookie } })),
     textOf(app.request(`/admin/sources/${sourceId}/pause`, post({ cookie }, { commandId: 'red-2' }))),
     textOf(app.request(`/admin/sources/${sourceId}/pause`, post({ cookie }, { commandId: 'red-3' }))), // invalid transition error body
     textOf(app.request(`/admin/sources/${randomUUID()}`, { headers: { cookie } })),
@@ -193,7 +188,7 @@ test('POST /admin/sources establishes federation, replays, and distinguishes reu
   repo.close()
 })
 
-test('the admin reads paginate and project summary/detail/subresources', async () => {
+test('the admin reads paginate and project summary/detail', async () => {
   const { app, repo, cookie } = await adminApp()
   const first = insertSourceRow(repo, { canonicalUrl: 'https://203.0.113.60/f.xml' })
   const second = insertSourceRow(repo, { canonicalUrl: 'https://203.0.113.61/f.xml' })
@@ -218,12 +213,6 @@ test('the admin reads paginate and project summary/detail/subresources', async (
   expect(Object.keys(detailJson).sort()).toEqual(['addedBy', 'deletePreview', 'federationStatus', 'group', 'lastFetchedAt', 'latestAudit', 'linkCards', 'linkCardsOffBy', 'name', 'push', 'pushExpiresAt', 'retention', 'source', 'status', 'subscriptionCounts'])
   expect(detailJson.subscriptionCounts).toEqual({ active: 1, pending: 0, pendingReview: 0 })
   expect((await app.request(`/admin/sources/${randomUUID()}`, { headers: { cookie } })).status).toBe(404)
-
-  const subs = await (await app.request(`/admin/sources/${first}/subscriptions`, { headers: { cookie } })).json()
-  expect(subs.items).toHaveLength(1)
-  expect(subs.items[0].ownerId).toBe(owner.id)
-  const audit = await (await app.request(`/admin/sources/${first}/audit`, { headers: { cookie } })).json()
-  expect(audit).toEqual({ items: [], nextCursor: null })
 
   expect((await app.request('/admin/sources?cursor=@@bogus@@', { headers: { cookie } })).status).toBe(400)
   repo.close()

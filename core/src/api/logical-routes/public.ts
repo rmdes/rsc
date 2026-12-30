@@ -39,8 +39,7 @@ export function mountLogicalHandleRoute(app: Hono, deps: { raw: ReadTx; movedTo:
 // =============================================================================
 // v2 durable SSE transport (spec §5.3-5.5) — Task 10
 // =============================================================================
-// GET /stream. Mounted (by server.ts) only when the flag is on, on a v2-only path
-// with no v1 collision. The journal — never the in-memory bus — is the event
+// GET /stream, mounted by server.ts. The journal — never the in-memory bus — is the event
 // authority (spec §5.4): the bus supplies only coalesced wake-up sequence hints;
 // every frame is projected from the durable journal under CURRENT policy.
 
@@ -150,7 +149,7 @@ export interface PublicFirehoseDeps {
   maxConnectionsPerWindow?: number
 }
 
-const FIREHOSE_ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const FIREHOSE_ANON: ProjectionViewer = { localAccountId: null }
 const FIREHOSE_RESET = JSON.stringify({ model: 'firehose-v1', kind: 'reset' })
 const FIREHOSE_BATCH = 200
 

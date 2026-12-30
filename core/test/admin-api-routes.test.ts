@@ -33,12 +33,12 @@ async function setup(adminEmails: ReadonlySet<string> = new Set(['admin@x.test']
   // the logical store or acquisition engine — a minimal stub (cast past
   // LogicalStore's full interface) avoids standing up createDatabaseContext
   // + createLogicalStore + createAcquisition for a route that never calls
-  // them (smoke.test.ts builds the real ones where a test needs them).
+  // them.
   const logicalStoreStub = { schedulerStats: () => ({ dueNow: 0, lastPollAt: null }) } as never
   const service = createService(repo, bus, null, logicalStoreStub)
   const sourceService = createSourceService(repo, null)
   const app = createApp({
-    service, bus, token: 'ops-token', auth, users: repo, adminEmails,
+    service, token: 'ops-token', auth, users: repo, adminEmails,
     sources: { service: sourceService, repo: repo.sources },
     logical: { store: logicalStoreStub } as never,
   })
@@ -66,7 +66,7 @@ async function setupWithLogicalStore(adminEmails: ReadonlySet<string> = new Set(
   const service = createService(repo, bus, null, store)
   const sourceService = createSourceService(repo, null)
   const app = createApp({
-    service, bus, token: 'ops-token', auth, users: repo, adminEmails,
+    service, token: 'ops-token', auth, users: repo, adminEmails,
     sources: { service: sourceService, repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db: dbContext }) },
   })
@@ -238,7 +238,7 @@ describe('admin.read routes', () => {
     const service = createService(repo, bus, null, logicalStoreStub)
     const sourceService = createSourceService(repo, null)
     const app = createApp({
-      service, bus, token: 'ops-token', auth, users: repo, adminEmails,
+      service, token: 'ops-token', auth, users: repo, adminEmails,
       sources: { service: sourceService, repo: repo.sources },
       logical: { store: logicalStoreStub } as never,
     })

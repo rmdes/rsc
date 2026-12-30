@@ -3,9 +3,7 @@
 	import { PREVIEW_SANITIZE_OPTS } from './preview-sanitize'
 
 	let {
-		name = 'content',
 		placeholder = '',
-		required = true,
 		post,
 		// The ids of what names the field and of an error about it.
 		labelledby,
@@ -14,7 +12,7 @@
 		// One value binds BOTH branches: whatever was typed pre-enhancement seeds
 		// the editor; Carta's own textarea then carries the form semantics.
 		value = $bindable('')
-	}: { name?: string; placeholder?: string; required?: boolean; post?: string; labelledby?: string; describedby?: string; value?: string } = $props()
+	}: { placeholder?: string; post?: string; labelledby?: string; describedby?: string; value?: string } = $props()
 
 	const aria = $derived({ ...(labelledby && { 'aria-labelledby': labelledby }), ...(describedby && { 'aria-describedby': describedby }) })
 
@@ -86,7 +84,7 @@
 
 {#if editor}
 	{@const MarkdownEditor = editor.MarkdownEditor}
-	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name, required, ...aria }} bind:value />
+	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name: 'content', required: true, ...aria }} bind:value />
 {:else}
-	<textarea {name} {placeholder} {required} {...aria} bind:value></textarea>
+	<textarea name="content" {placeholder} required {...aria} bind:value></textarea>
 {/if}

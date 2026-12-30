@@ -6,7 +6,7 @@ import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import {
-  PURGE_INVENTORY, PURGE_ROOT_TABLES, removeSourceEvidence, writePurgeTombstone, deleteObservationVersions,
+  removeSourceEvidence, writePurgeTombstone, deleteObservationVersions,
 } from '../src/logical/tombstones.ts'
 import { resolveInitialParent } from '../src/logical/threading.ts'
 import { purge } from './purge-helper.ts'
@@ -24,7 +24,7 @@ type Raw = InstanceType<typeof Database>
 type Db = ReturnType<typeof createDatabaseContext>
 const NOW = '2026-07-24T00:00:00.000Z'
 const ADMIN = 'admin-1'
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 
 async function fresh() {
   const repo = await createSqliteRepository(':memory:')
@@ -131,6 +131,18 @@ test('one tombstone alias is written per source_aliases_v2 row, copied before th
 })
 
 // ---- Step 1a: the FK-graph inventory RULE -----------------------------------
+// The tables removeSourceEvidence deletes rows from, and every table with a blocking
+// foreign key to one of them: each must be emptied first, or the delete fails.
+const PURGE_ROOT_TABLES = new Set([
+  'remote_sources_v2', 'deliveries_v2', 'observation_versions_v2', 'remote_publishers_v2', 'logical_items_v2',
+])
+const PURGE_INVENTORY = new Set([
+  'acquisition_runs_v2', 'deliveries_v2', 'publisher_claims_v2', 'publisher_names_v2',
+  'source_health_v2', 'source_validators_v2', 'policy_fanout_v2', 'verification_checks_v2',
+  'observation_versions_v2', 'presentation_entries_v2', 'logical_conflicts_v2', 'reconciliation_jobs_v2',
+  'publisher_feed_aliases_v2', 'logical_items_v2',
+  'item_audit_v2', 'logical_identity_keys_v2', 'logical_deleted_local_v2', 'logical_local_origins_v2',
+])
 
 test('every blocking FK edge pointing at a purge-root table is named in the purge inventory', async () => {
   const { raw } = await fresh()
@@ -295,7 +307,7 @@ test('a fault before the ledger write rolls back everything including the tombst
 
   expect(() => db.write((tx) => {
     writePurgeTombstone(tx, { sourceId: 's1', canonicalUrl: 'https://a.test/f', category: 'abuse', note: null, actorId: ADMIN, now: NOW })
-    removeSourceEvidence(tx, { sourceId: 's1', now: NOW })
+    removeSourceEvidence(tx, { sourceId: 's1' })
     throw new Error('fault-before-ledger')
   })).toThrow('fault-before-ledger')
 

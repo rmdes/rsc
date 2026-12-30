@@ -29,7 +29,7 @@ async function v2app(publicUrl: string | null) {
   const service = createService(repo, bus, publicUrl, store)
   const acquisition = createAcquisition({ db, fetchFn: (async () => new Response('', { status: 200 })) as unknown as typeof fetch, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => NOW })
   const app = createApp({
-    service, bus, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
+    service, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, null), repo: repo.sources }, logical: { store, acquisition, now: () => NOW },
   })

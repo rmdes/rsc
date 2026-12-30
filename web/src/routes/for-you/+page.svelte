@@ -91,7 +91,7 @@
 					{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
 					<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
 					<EditedMarker {post} />
-					<FeedIcon author={post.author} sourceFeedUrl={post.sourceFeedUrl} />
+					<FeedIcon author={post.author} />
 				</div>
 				<div class="byline-name">
 					<Avatar author={post.author} />

@@ -4,7 +4,7 @@ import { encodeCursor, clampLimit, type Cursor } from '../domain/source-reposito
 type Db = InstanceType<typeof Database>
 
 // ONE membership definition (spec rev 3 §Decided model), shared verbatim by
-// the cascade, the mint rule, the admin member reads, and the heal.
+// the cascade, the mint rule and the admin member reads.
 // ponytail: http and https on one host do NOT group — split membership.
 export function instancePrefix(canonicalUrl: string): string | null {
   try {
@@ -120,8 +120,7 @@ export function memberRows(raw: Db, instance: { id: string; canonical_url: strin
 
 // F2: admin reads of an id's members are gated on that id being an instance
 // (instanceSql, so a revoked one still lists its authors). Any other id returns an
-// empty page/counts, never a 404 (same posture as the sibling :id/subscriptions and
-// :id/audit reads).
+// empty page/counts, never a 404.
 export function memberRowsPage(raw: Db, instance: { id: string; canonical_url: string }, cursor: Cursor | undefined, limit: number): { rows: RemoteSourceV2Row[]; nextCursor: string | null } {
   if (sourceGroup(raw, instance.id) !== 'instance') return { rows: [], nextCursor: null }
   const prefix = instancePrefix(instance.canonical_url)
@@ -141,26 +140,4 @@ export function memberRowsPage(raw: Db, instance: { id: string; canonical_url: s
   const page = rows.length > lim ? rows.slice(0, lim) : rows
   const nextCursor = rows.length > lim ? encodeCursor({ createdAt: page[lim - 1].created_at, id: page[lim - 1].id }) : null
   return { rows: page, nextCursor }
-}
-
-// PT16/PT17/F5: the migration-19 one-time heal. Self-contained transaction —
-// atomic even if the process dies mid-heal, unlike a heal left to run
-// unwrapped after migrate()'s own per-migration transaction closes.
-export function healMembers(raw: Db): void {
-  raw.transaction(() => {
-    raw.prepare(`UPDATE remote_sources_v2 SET overridden = 0 WHERE provenance = 'origin_verification'`).run()
-    const instances = raw.prepare(
-      `SELECT s.id, s.canonical_url, s.governance FROM remote_sources_v2 s
-       JOIN federation_relationships_v2 f ON f.source_id = s.id AND f.status = 'approved'
-       WHERE s.governance != 'blocked' ORDER BY s.created_at ASC, s.id ASC`,
-    ).all() as { id: string; canonical_url: string; governance: string }[]
-    const healed = new Set<string>()
-    for (const inst of instances) {
-      for (const m of memberRows(raw, { id: inst.id, canonical_url: inst.canonical_url })) {
-        if (healed.has(m.id)) continue // deterministic: earliest instance wins
-        healed.add(m.id)
-        if (m.governance !== inst.governance) raw.prepare(`UPDATE remote_sources_v2 SET governance = ? WHERE id = ?`).run(inst.governance, m.id)
-      }
-    }
-  })()
 }

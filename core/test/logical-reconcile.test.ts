@@ -476,7 +476,7 @@ test('a reply reconciled BEFORE its parent attaches once the parent lands', asyn
   await acquire(db, raw, 's1', 'https://chat.test/f', RSSNS(parent + reply), LATER)
   drain(store, LATER)
   for (;;) {
-    const claim = store.claimOrphanWork(LATER)
+    const claim = store.claimOrphanWork()
     if (!claim) break
     let r
     do { r = store.adoptOrphans({ claim, now: LATER, limit: 50 }) } while (r.remaining)

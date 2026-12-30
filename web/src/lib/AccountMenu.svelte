@@ -5,14 +5,13 @@
 	type Me = {
 		user: { displayName: string; handle: string }
 		isAnonymous: boolean
-		emailVerified?: boolean
 		isAdmin?: boolean
 		isWaiting?: boolean
 		waitingResponses?: number
 	} | null
 
 	let { me, registrationOpen = true }: { me: Me; registrationOpen?: boolean } = $props()
-	const needsAttention = $derived(me != null && (me.isAnonymous || me.emailVerified === false))
+	const needsAttention = $derived(me?.isAnonymous)
 
 	// This layout persists across SvelteKit's client-side navigation, so a
 	// native <details>'s open/closed state otherwise survives a route change —
@@ -44,8 +43,6 @@
 				<div class="nav-menu-list">
 					{#if me.isAnonymous && registrationOpen}
 						<a class="accent" href="/register">Register to keep this account</a>
-					{:else if !me.isAnonymous && me.emailVerified === false}
-						<a class="accent" href="/login">Verify your email — email me a login link</a>
 					{/if}
 					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Your lens</a>{/if}
 					{#if !me.isAnonymous}<a href="/responses">{me.waitingResponses ? `Responses (${me.waitingResponses})` : 'Responses'}</a>{/if}

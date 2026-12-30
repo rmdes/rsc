@@ -62,7 +62,7 @@ test('addFollow requires a local follower and is idempotent', async () => {
   const news = await repo.createRemoteUser({ handle: 'news', displayName: 'News', feedUrl: 'https://ex.com/f.xml' })
   await svc.addFollow(alice, news)
   await svc.addFollow(alice, news) // idempotent
-  expect((await svc.listFollowing(alice.id)).map((u) => u.handle)).toEqual(['news'])
+  expect(repo.raw.prepare('SELECT followed_id FROM follows WHERE follower_id = ?').pluck().all(alice.id)).toEqual([news.id])
   await expect(svc.addFollow(news, alice)).rejects.toBeInstanceOf(DomainError) // remote follower rejected
 })
 
@@ -159,7 +159,7 @@ async function renameApp() {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, null, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo,
+    service, token: 'secret', auth: makeAuth(repo), users: repo,
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })
@@ -174,7 +174,7 @@ test('PATCH /me refuses a reserved handle after the converted source row is remo
   // A converted legacy remote feed: conversion reserves its handle …
   const converted = await repo.createRemoteUser({ handle: 'newsbot', displayName: 'Newsbot', feedUrl: 'https://ex.com/n.xml' })
   reserve(repo, 'newsbot')
-  // … and an admin then hard-removes the row (DELETE /admin/users/:handle).
+  // … and the row is removed later.
   repo.deleteUserCascade(converted.id)
   expect(await repo.getUserByHandle('newsbot')).toBeUndefined() // users.UNIQUE no longer blocks it
   // The reservation has NO foreign keys, so it outlives the source (foundation §12).

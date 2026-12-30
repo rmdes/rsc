@@ -175,7 +175,7 @@
 						{/if}
 						<span class="kind">{post.source}</span>
 						<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-						<FeedIcon author={post.author} sourceFeedUrl={post.sourceFeedUrl} />
+						<FeedIcon author={post.author} />
 					</div>
 					{#if post.title}<h3 class="title">{post.title}</h3>{/if}
 					{#if page}<PageCard url={page} card={post.pageCard} />{/if}

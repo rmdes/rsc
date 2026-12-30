@@ -68,7 +68,6 @@ export async function getLogicalRiverOrEmpty(f: typeof fetch, opts: V2Lens & { b
 export interface V2Thread {
 	rootId: string | null
 	entries: TimelineEntry[] // empty only for a deleted post that nothing hangs from
-	truncated: { depth: boolean; nodes: boolean; cycle: boolean }
 	deleted: boolean
 	responses: ThreadResponses
 	webmentionEndpoint: string | null
@@ -91,7 +90,7 @@ export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2T
 	const entries = env.nodes.map((n) => (n.kind === 'item' ? logicalToEntry(n.item) : placeholderToEntry(n)))
 	const endpoint = env.webmentionEndpoint
 	return {
-		rootId: env.rootId, entries, truncated: env.truncated, deleted,
+		rootId: env.rootId, entries, deleted,
 		responses: threadResponses(env.responses),
 		webmentionEndpoint: typeof endpoint === 'string' && isWeb(endpoint) ? endpoint : null,
 		answering: answeredResponse(env.answering)
@@ -124,19 +123,8 @@ export async function getForYou(f: typeof fetch, before: string | null): Promise
 // console. These are admin-only, same-origin envelopes carrying model:'logical-v2';
 // unlike the ordinary read surfaces above they are NOT rendered through the
 // sanitizer, so they carry no {@html} risk. Types are defined here (server-only)
-// rather than in the pure logical-types twin — no browser bundle imports them, and
-// logical-types.ts is not a Task 12 staged path (frozen).
+// rather than in the pure logical-types twin: no browser bundle imports them.
 
-export interface AdminFetchProjection {
-	outcome: 'pending' | 'not_modified' | 'parsed' | 'completed_truncated' | 'redirect_conflict' | 'operational_failure' | 'cancelled' | 'superseded' | 'policy_rejected'
-	effectiveUrl: string | null
-	httpStatus: number | null
-	failureCategory: string | null
-	diagnostic: string | null
-}
-export interface AdminAcquisitionCounters {
-	candidates: number; seen: number; observed: number; unchanged: number; skipped: number; retentionFiltered: number; omitted: number; itemsTruncated: boolean; bodyLimitExceeded: boolean; notModified: boolean
-}
 export interface AdminReconciliationCounters {
 	reconciled: number; conflicted: number; pending: number; processing: number; retrying: number; failed: number
 	failedByCategory: { operationalExhausted: number; invariantOrDataFailure: number }
@@ -146,13 +134,8 @@ export interface AdminRunProjection {
 	runId: string
 	sourceId: string
 	status: 'terminal' | 'processing'
-	statusLocation: string
-	fetch: AdminFetchProjection
-	acquisition: AdminAcquisitionCounters
+	fetch: { outcome: 'pending' | 'not_modified' | 'parsed' | 'completed_truncated' | 'redirect_conflict' | 'operational_failure' | 'cancelled' | 'superseded' | 'policy_rejected' }
 	reconciliation: AdminReconciliationCounters
-}
-export interface AdminRefreshResult extends AdminRunProjection {
-	disposition: 'created' | 'joined' | 'replayed'
 }
 export interface AdminJobSummary {
 	jobId: string
@@ -169,16 +152,10 @@ export interface AdminPage<T> {
 	nextCursor: string | null
 }
 
-// The refresh outcome, mapped from the four terminal HTTP results (spec §6.2):
-// 200 → terminal (the run reached terminal in the wait window), 202 → polling
-// (still processing — the page offers a poll affordance), 404 → refused (a
+// The refresh outcome (spec §6.2): 200 or 202 → started, 404 → refused (a
 // paused/blocked/unknown source; NEUTRAL — no run and no evidence leaks), 409 →
 // conflict (a reused commandId with a mismatched [command,sourceId,actor]).
-export type RefreshOutcome =
-	| { kind: 'terminal'; run: AdminRefreshResult }
-	| { kind: 'polling'; run: AdminRefreshResult }
-	| { kind: 'refused' }
-	| { kind: 'conflict' }
+export type RefreshOutcome = { kind: 'started' | 'refused' | 'conflict' }
 
 export async function refreshSource(f: typeof fetch, sourceId: string, commandId: string): Promise<RefreshOutcome> {
 	// commandId travels ONLY as the JSON body field (spec §6.2, review rev 1 C4) —
@@ -192,8 +169,7 @@ export async function refreshSource(f: typeof fetch, sourceId: string, commandId
 	if (res.status === 404) return { kind: 'refused' } // neutral refusal — never read the body (no evidence)
 	if (res.status === 409) return { kind: 'conflict' }
 	if (!res.ok) throw new Error(`refresh ${res.status}`)
-	const run = (await res.json()) as AdminRefreshResult
-	return { kind: res.status === 202 ? 'polling' : 'terminal', run }
+	return { kind: 'started' }
 }
 
 export async function listSourceRuns(f: typeof fetch, sourceId: string, before?: string | null): Promise<AdminPage<AdminRunProjection>> {
@@ -230,13 +206,10 @@ export async function listItemAudit(f: typeof fetch, id: string, before?: string
 	return (await res.json()) as AdminPage<ItemAuditEvent>
 }
 
-// conflictCount is a TOP-LEVEL, source-wide count on THIS envelope (a true count
-// across all of the source's logical items, not just this page — Task 8 report).
 export interface SourceItemsPage {
 	model: 'logical-v2'
 	items: AdminSourceItemRow[]
 	nextCursor: string | null
-	conflictCount: number
 }
 export async function listSourceItems(f: typeof fetch, sourceId: string, before?: string | null): Promise<SourceItemsPage> {
 	const q = before ? `?before=${encodeURIComponent(before)}` : ''

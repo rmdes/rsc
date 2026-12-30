@@ -19,7 +19,7 @@ import type {
   ConditionalValidators, RedirectObservation, AcquisitionFinding, AdminAcquisitionCounters,
   AdminFetchProjection, EnclosureDto, NewObservationVersion,
 } from './types.ts'
-import type { CommandEnvelope, RemoteSource } from '../domain/types.ts'
+import type { CommandEnvelope } from '../domain/types.ts'
 
 // Bounded network acquisition (spec §1.4-1.6, §2.1-2.2). Fetches a remote source
 // under strict bounds, follows redirects under the §1.6 proof rules, parses
@@ -119,11 +119,9 @@ export interface Candidate {
 }
 
 export interface ParseResult {
-  adapter: 'rss' | 'atom' | 'jsonfeed' | 'hfeed'
   candidates: Candidate[]
   findings: AcquisitionFinding[]
   candidateCount: number
-  examined: number
   omitted: number
   itemsTruncated: boolean
 }
@@ -201,7 +199,7 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
 // fall back to h-feed (mirroring ingest.ts's feed-first, then-h-feed, then-"no
 // feed found" order); a body that is neither rethrows so acquireSource can
 // terminalize the run instead of crashing the caller.
-async function extractRawItems(doc: string, pageUrl: string, readPages: boolean): Promise<{ adapter: ParseResult['adapter']; items: RawItem[] }> {
+async function extractRawItems(doc: string, pageUrl: string, readPages: boolean): Promise<RawItem[]> {
   const clean = doc.charCodeAt(0) === 0xfeff ? doc.slice(1) : doc
   let parsed
   try {
@@ -209,7 +207,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
   } catch (err) {
     if (!readPages) throw err
     const items = await extractHfeed(clean, pageUrl)
-    if (items.length > 0) return { adapter: 'hfeed', items }
+    if (items.length > 0) return items
     throw err
   }
   if (parsed.format === 'json') {
@@ -224,7 +222,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
       sourceName: str(parsed.feed.title),
       enclosures: (it.attachments ?? []).filter((a) => typeof a.url === 'string').slice(0, BOUNDS.maxEnclosures).map((a) => ({ url: a.url as string, mimeType: str(a.mime_type), title: str(a.title), sizeBytes: typeof a.size_in_bytes === 'number' ? a.size_in_bytes : null, durationSeconds: typeof a.duration_in_seconds === 'number' ? a.duration_in_seconds : null })),
     }))
-    return { adapter: 'jsonfeed', items }
+    return items
   }
   if (parsed.format === 'atom') {
     const items = (parsed.feed.entries ?? []).map((it): RawItem => {
@@ -242,7 +240,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
         enclosures: encs.map((l) => ({ url: l.href as string, mimeType: str(l.type ?? null), title: null, sizeBytes: typeof l.length === 'number' ? l.length : null, durationSeconds: null })),
       }
     })
-    return { adapter: 'atom', items }
+    return items
   }
   if (parsed.format === 'rdf') {
     // RDF/RSS-1.0 items: no guid/enclosure namespace — link + description + dc date.
@@ -257,7 +255,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
       sourceName: str(parsed.feed.title),
       enclosures: [],
     }))
-    return { adapter: 'rss', items }
+    return items
   }
   // RSS (document order).
   const items = (parsed.feed.items ?? []).map((it): RawItem => ({
@@ -276,7 +274,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     sourceFeedUrl: str(it.source?.url ?? null),
     enclosures: described(str(it.description), (it.enclosures ?? []).filter((e) => typeof e.url === 'string').slice(0, BOUNDS.maxEnclosures).map((e) => ({ url: e.url as string, mimeType: str(e.type ?? null), title: null, sizeBytes: typeof e.length === 'number' ? e.length : null, durationSeconds: null }))),
   }))
-  return { adapter: 'rss', items }
+  return items
 }
 
 // An RSS enclosure has no words. A picture that is also in the HTML has them there.
@@ -312,7 +310,7 @@ function canonicalMaterialFor(it: RawItem, keyKind: KeyKind, key: string): Buffe
 }
 
 export async function parseCandidates(doc: string, pageUrl = 'https://source.invalid/', readPages = true): Promise<ParseResult> {
-  const { adapter, items } = await extractRawItems(doc, pageUrl, readPages)
+  const items = await extractRawItems(doc, pageUrl, readPages)
   const candidateCount = items.length
   const examined = Math.min(candidateCount, BOUNDS.maxCandidates)
   const omitted = candidateCount - examined
@@ -358,7 +356,7 @@ export async function parseCandidates(doc: string, pageUrl = 'https://source.inv
     const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null }
     candidates.push({ wireOrdinal: ordinal, keyKind, key, fingerprint, canonicalMaterial, rawEvidenceJson: JSON.stringify(rawEvidence), normalizedJson: JSON.stringify(normalized), enclosures: it.enclosures })
   }
-  return { adapter, candidates, findings, candidateCount, examined, omitted, itemsTruncated: omitted > 0 }
+  return { candidates, findings, candidateCount, omitted, itemsTruncated: omitted > 0 }
 }
 
 // ---- bounded fetch with SSRF-per-hop + redirect proof (spec §1.5-1.6) --------
@@ -534,12 +532,6 @@ function readSourcePolicy(tx: ReadTx, sourceId: string): SourcePolicy | undefine
 
 const ZERO_COUNTERS: AdminAcquisitionCounters = { candidates: 0, seen: 0, observed: 0, unchanged: 0, skipped: 0, omitted: 0, itemsTruncated: false, bodyLimitExceeded: false, notModified: false, retentionFiltered: 0 }
 
-function loadRemoteSource(tx: ReadTx, sourceId: string): RemoteSource | undefined {
-  const r = tx.prepare(`SELECT * FROM remote_sources_v2 WHERE id = ?`).get(sourceId) as Record<string, unknown> | undefined
-  if (!r) return undefined
-  return { id: r.id as string, canonicalUrl: r.canonical_url as string, attributionMode: r.attribution_mode as RemoteSource['attributionMode'], operation: r.operation as RemoteSource['operation'], governance: r.governance as RemoteSource['governance'], provenance: r.provenance as RemoteSource['provenance'], provenanceNote: (r.provenance_note as string | null) ?? null, adminRetained: r.admin_retained === 1, overridden: (r.overridden as number) === 0 ? false : true, createdAt: r.created_at as string }
-}
-
 export function claimAcquisition(tx: WriteTx, input: { sourceId: string; reason: AcquisitionReason; now: string }): ClaimAcquisitionResult {
   const { sourceId, reason, now } = input
   const policy = readSourcePolicy(tx, sourceId)
@@ -547,13 +539,11 @@ export function claimAcquisition(tx: WriteTx, input: { sourceId: string; reason:
   if (policy.governance === 'blocked') return { kind: 'unavailable', reason: 'blocked' }
   if (policy.operation === 'paused') return { kind: 'unavailable', reason: 'paused' }
 
-  const source = loadRemoteSource(tx, sourceId)!
-
   // Administrator command idempotency (V1 ledger contract): a replayed command
   // returns its original run without a second fetch.
   if (reason.kind === 'administrator') {
     const prior = tx.prepare(`SELECT run_id FROM acquisition_commands_v2 WHERE actor_id = ? AND command_id = ?`).get(reason.command.actorId, reason.command.commandId) as { run_id: string | null } | undefined
-    if (prior?.run_id) return { kind: 'claimed', runId: prior.run_id, source, disposition: 'replayed' }
+    if (prior?.run_id) return { kind: 'claimed', runId: prior.run_id, canonicalUrl: policy.canonicalUrl, disposition: 'replayed' }
   }
 
   const runId = randomUUID()
@@ -570,7 +560,7 @@ export function claimAcquisition(tx: WriteTx, input: { sourceId: string; reason:
        VALUES (?, ?, ?, ?, NULL, ?)`,
     ).run(reason.command.actorId, reason.command.commandId, reason.command.requestFingerprint, runId, now)
   }
-  return { kind: 'claimed', runId, source, disposition: 'created' }
+  return { kind: 'claimed', runId, canonicalUrl: policy.canonicalUrl, disposition: 'created' }
 }
 
 // A command arriving while the source is in flight JOINS the active run (spec
@@ -595,8 +585,7 @@ function markTerminal(tx: WriteTx, input: { runId: string; now: string; outcome:
 // construction, not a timeout heuristic. Harmless if left alone (claimAcquisition
 // never checks for an existing 'processing' row before starting a new one — only
 // the in-memory map guards a double-claim) but wrong bookkeeping for any future
-// admin "is this source stuck?" view. Self-contained transaction, same pattern
-// as membership.ts's healMembers.
+// admin "is this source stuck?" view. Self-contained transaction.
 export function healOrphanedRuns(db: DatabaseContext, now: string): number {
   return db.write((tx) => {
     const result = tx.prepare(
@@ -897,8 +886,8 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
   // recheck included). `res` is null for a delivered body — it has no headers, so
   // no Link-header discovery and no conditional validators.
   // Over the size cap with nothing usable in the part that was read.
-  function overCap({ runId, sourceId, effectiveUrl, redirects, committedAt }: { runId: string; sourceId: string; effectiveUrl: string; redirects: RedirectObservation[]; committedAt: string }): AcquisitionRun {
-    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl, validators: null, redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, bodyLimitExceeded: true }, outcome: 'operational_failure', pushCapabilityJson: null }))
+  function overCap({ runId, sourceId, redirects, committedAt }: { runId: string; sourceId: string; redirects: RedirectObservation[]; committedAt: string }): AcquisitionRun {
+    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators: null, redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, bodyLimitExceeded: true }, outcome: 'operational_failure', pushCapabilityJson: null }))
   }
 
   async function commitFromBody(input: { runId: string; sourceId: string; body: string; cut?: boolean; effectiveUrl: string; res: Response | null; redirects: RedirectObservation[]; aliases: string[]; committedAt: string }): Promise<AcquisitionRun> {
@@ -935,7 +924,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     // trim cap. Only this, the ONE real commit site, ever sets maxAgeDays.
     const maxAgeDays = Number((await getSetting('max_remote_item_age_days')) ?? '0')
 
-    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, maxAgeDays }))
+    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, maxAgeDays }))
   }
 
   async function acquireSource(sourceId: string, reason: AcquisitionReason, signal?: AbortSignal): Promise<AcquisitionRun | { kind: 'unavailable'; reason: string }> {
@@ -961,7 +950,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     const runId = claim.runId
     inFlightMap.set(sourceId, runId)
     try {
-      const ctxData = db.read((tx) => readContext(tx, sourceId, claim.source.canonicalUrl))
+      const ctxData = db.read((tx) => readContext(tx, sourceId, claim.canonicalUrl))
 
       // A fat ping delivered the document (V4 §1.4): the fetch is SKIPPED and the
       // delivered body IS the document. Everything after it — bounds profile,
@@ -989,7 +978,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
 
       let result: FetchResult
       try {
-        result = await raceDeadline(fetchBounded(claim.source.canonicalUrl, ctx), deadlineMs)
+        result = await raceDeadline(fetchBounded(claim.canonicalUrl, ctx), deadlineMs)
       } catch (err) {
         return failFetch(err)
       }
@@ -1000,14 +989,14 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
         return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: reasonForFailure(result.diagnostic), diagnostic: result.diagnostic, redirects: result.redirects }))
       }
       if (result.kind === 'loop') {
-        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: null, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_loop', evidenceJson: JSON.stringify({ hops: result.redirects.length }) }], counters: { ...ZERO_COUNTERS }, outcome: 'operational_failure', failureCategory: 'redirects', pushCapabilityJson: null }))
+        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_loop', evidenceJson: JSON.stringify({ hops: result.redirects.length }) }], counters: { ...ZERO_COUNTERS }, outcome: 'operational_failure', failureCategory: 'redirects', pushCapabilityJson: null }))
       }
       if (result.kind === 'ownership_collision') {
-        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: null, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_ownership_conflict', evidenceJson: JSON.stringify({ collidedUrl: result.collidedUrl }) }], counters: { ...ZERO_COUNTERS }, outcome: 'redirect_conflict', pushCapabilityJson: null }))
+        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_ownership_conflict', evidenceJson: JSON.stringify({ collidedUrl: result.collidedUrl }) }], counters: { ...ZERO_COUNTERS }, outcome: 'redirect_conflict', pushCapabilityJson: null }))
       }
       if (result.kind === 'not_modified') {
         // A 304 keeps its validators (spec §1.6) and records notModified.
-        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: result.effectiveUrl, validators: ctxData.validators, redirects: result.redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, notModified: true }, outcome: 'not_modified', pushCapabilityJson: null }))
+        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators: ctxData.validators, redirects: result.redirects, aliases: [], observations: [], findings: [], counters: { ...ZERO_COUNTERS, notModified: true }, outcome: 'not_modified', pushCapabilityJson: null }))
       }
 
       // A parsed response: read the body under the streaming cap. fetchSignal is
@@ -1019,7 +1008,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
         return failFetch(err, result.redirects)
       }
       const { body } = read
-      if (body === null) return overCap({ runId, sourceId, effectiveUrl: result.effectiveUrl, redirects: result.redirects, committedAt })
+      if (body === null) return overCap({ runId, sourceId, redirects: result.redirects, committedAt })
 
       return await commitFromBody({ runId, sourceId, body, cut: read.cut, effectiveUrl: result.effectiveUrl, res: result.res, redirects: result.redirects, aliases: result.provenAliases, committedAt })
     } finally {

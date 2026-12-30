@@ -383,13 +383,12 @@ test('a throwing background drain is contained by the tick and never takes the p
 // the expired-row purge at pass end, and the reduced cadence for a live lease —
 // the retired v1 poll-cycle tail, rebuilt over sources.
 
-function stubPush(opts: { claim?: PushClaim | null; active?: Set<string> } = {}) {
+function stubPush(opts: { claim?: PushClaim | null } = {}) {
   const registered: Array<{ sourceId: string; claim: PushClaim | null }> = []
   const passes: string[] = []
   return {
     registered,
     passes,
-    hasActivePush: (sourceId: string) => opts.active?.has(sourceId) ?? false,
     latestClaim: () => opts.claim ?? null,
     async maybeRegister(sourceId: string, claim: PushClaim | null) { registered.push({ sourceId, claim }) },
     async renewDue() { passes.push('renew') },
@@ -513,14 +512,13 @@ test('the tick-path breather is awaited between per-source acquisitions; the und
   raw.close(); b.raw.close()
 })
 
-test('start/stop/wake are present and stop halts the loop', async () => {
+test('start/stop are present and stop halts the loop', async () => {
   const { raw, store, repo } = await fresh()
   await seedSubscribed(raw, repo, 's1')
   const order: string[] = []
   const sched = createScheduler({ store, acquisition: stubEngine({ order }), config: CONFIG, now: () => NOW, drainVerification: undefined, push: undefined, breather: undefined })
   expect(typeof sched.start).toBe('function')
   expect(typeof sched.stop).toBe('function')
-  expect(typeof sched.wake).toBe('function')
   sched.stop() // idempotent before start
   raw.close()
 })
@@ -641,7 +639,7 @@ test('a throwing source still gets recordHealth — its staleness advances inste
   // The core assertion: without recordHealth in the catch, this stays null
   // forever and 'a-throws' would keep re-winning every future staleness
   // ordering ahead of sources that have never been polled at all.
-  expect(store.getHealth('a-throws')?.lastPollAt).toBe(NOW)
+  expect(raw.prepare(`SELECT last_poll_at FROM source_health_v2 WHERE source_id = 'a-throws'`).pluck().get()).toBe(NOW)
 
   // Seed a source that's genuinely never been polled, then advance past the
   // base interval so 'a-throws' becomes due again too. With a per-tick LIMIT

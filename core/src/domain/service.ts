@@ -2,7 +2,7 @@ import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { Repository } from './repository.ts'
 import type { EventBus } from './bus.ts'
 import { DomainError, HandleTakenError } from './types.ts'
-import type { NewLocalUser, PostWithAuthor, User, Post } from './types.ts'
+import type { PostWithAuthor, User, Post } from './types.ts'
 import type { LogicalStore } from '../logical/store.ts'
 import { PostRemovedError, type RemovalActor } from '../logical/local.ts'
 import type { Cursor } from './source-repository.ts'
@@ -94,11 +94,10 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
 
     async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, answersPage?: string, replyPage?: ReplyPage, pictures?: PictureRef[]): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
-      // v2-on: the command atomically commits the post + logical metadata +
+      // The command atomically commits the post + logical metadata +
       // journal upsert in one write. Read the stored post back (the write API's response shape)
       // (posts stays the content authority), then emit only the after-commit
-      // local-feed push hint. Logical threading owns adoption (Task 7), so the v1
-      // adoptOrphans sweep is not run here.
+      // local-feed push hint.
       const dto = logical.createLocalPost({ author, content, replyToId: replyTo?.id ?? null, now: new Date().toISOString(), publicUrl: publicUrl ?? null, answersPage, replyPage, pictures })
       const stored = await repo.getPost(dto.id)
       const entry: PostWithAuthor = { ...(stored as Post), author }
@@ -160,12 +159,6 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const user = await repo.getUserByHandle(handle)
       return user && repo.people.isVisible(user.id) ? user : undefined
     },
-    getUserByAuthUserId(authUserId: string) {
-      return repo.getUserByAuthUserId(authUserId)
-    },
-    setAuthUserId(userId: string, authUserId: string) {
-      return repo.setAuthUserId(userId, authUserId)
-    },
     async updateUserProfile(userId: string, patch: { handle?: string; displayName?: string }, opts: { isAdmin?: boolean } = {}) {
       const normalized = {
         ...patch,
@@ -184,11 +177,8 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
           if (v !== undefined && v !== cur?.[field] && hasReservedWord(v)) throw new DomainError('that name is reserved')
         }
       }
-      // v2-on: the update and its one Personal reset commit in one atomic write.
+      // The update and its one Personal reset commit in one atomic write.
       return logical.updateUserProfile(userId, normalized)
-    },
-    createLocalUser(u: NewLocalUser) {
-      return repo.createLocalUser(u)
     },
     countFollowers(userId: string) {
       return repo.countFollowers(userId)
@@ -201,7 +191,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       // Instance targets are global (Decision B) and self-follows are meaningless —
       // mint nothing for either.
       if (target.feedType === 'instance' || target.id === follower.id) return false
-      // v2-on: a real new edge commits with one Personal reset.
+      // A real new edge commits with one Personal reset.
       logical.addLocalFollow({ followerId: follower.id, followedId: target.id, now: new Date().toISOString() })
       return true
     },
@@ -212,10 +202,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
         repo.deleteUserCascade(target.id) // orphaned self-serve feed → stop polling. Instances never auto-cleaned.
       }
     },
-    listFollowing(userId: string) {
-      return repo.listFollowing(userId)
-    },
-    instanceStats(v2: boolean) { return repo.instanceStats(v2) },
+    instanceStats() { return repo.instanceStats() },
     listUsers(cursor: Cursor | undefined, limit: number, opts?: { people?: boolean; q?: string }) { return repo.listUsers(cursor, limit, opts) },
     // Everything the admin Users page shows about one person.
     personDetail(id: string) {
@@ -236,18 +223,11 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       repo.profiles.clear(id, new Date().toISOString())
       return { ok: true }
     },
-    async removeRemoteFeed(handle: string): Promise<{ ok: true } | { error: 'unknown' | 'local' }> {
-      const user = await repo.getUserByHandle(normalizeHandle(handle))
-      if (!user) return { error: 'unknown' }
-      if (user.kind !== 'remote') return { error: 'local' }
-      repo.deleteUserCascade(user.id)
-      return { ok: true }
-    },
     async deleteLocalAccount(handle: string, opts: { feeds?: boolean } = {}): Promise<{ ok: true } | { error: 'unknown' | 'remote' }> {
       const user = await repo.getUserByHandle(normalizeHandle(handle))
       if (!user) return { error: 'unknown' }
       if (user.kind !== 'local') return { error: 'remote' }
-      // v2-on: terminal deletion of every post under ONE reset barrier (spec §2.6).
+      // Terminal deletion of every post under ONE reset barrier (spec §2.6).
       const wasPublic = repo.people.isVisible(user.id)
       destroyAccount(user, opts)
       // Peers drop the account's posts too. Never-public people: a ping would hand out their handle.

@@ -33,7 +33,6 @@ async function makeApp(opts: { publicUrl?: string | null } = {}) {
   const service = createService(repo, bus, publicUrl, store)
   const app = createApp({
     service,
-    bus,
     token: 'secret',
     auth: makeAuth(repo),
     users: repo,
@@ -61,18 +60,7 @@ async function subscribe(app: ReturnType<typeof createApp>, cookie: string, body
   return { status: res.status, body: await res.json() }
 }
 
-// --- Step 1: the capability endpoint reports the one surviving model ---
-
-test('GET /capabilities reports the constant v2 shape', async () => {
-  // V1 is retired, so this payload is no longer a flag readout — it is a fixed
-  // wire contract web still reads (app.ts:129-134). sourceModelV2 stays in it.
-  const { app, repo } = await makeApp()
-  expect(await (await app.request('/capabilities')).json()).toEqual({ sourceModelV2: true, model: 'logical-v2', journalCursorVersion: 1, streamProtocolVersion: 1 })
-  expect((await app.request('/admin/sources', { headers: { cookie: await registeredSession(app, 'boss@x.test', repo) } })).status).toBe(200)
-  repo.close()
-})
-
-// --- Step 1 (cont.): the v2 handlers own the shared paths ---
+// --- Step 1: the v2 handlers own the shared paths ---
 
 test('the v2 handlers own every shared path (a v1-shaped body no longer works)', async () => {
   const { app, repo } = await makeApp()

@@ -45,6 +45,7 @@ test('a queued webmention wakes the worker', async () => {
     const T = '2026-12-29T00:00:00.000Z'
     raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at, approved_at) VALUES ('ann', 'local', 'ann', 'Ann', ?, ?)`).run(T, T)
     raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at) VALUES ('p1', 'ann', 'local', 'p1', 'hi', ?, ?)`).run(T, T)
+    raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
     raw.close()
     await boot({ RSC_DB: db, RSC_PUBLIC_URL: 'https://rsc.test' })
     const res = await seen.app!(new Request('http://core/webmention', {

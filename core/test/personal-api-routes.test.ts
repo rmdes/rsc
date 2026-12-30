@@ -413,12 +413,15 @@ test('DELETE /me/posts/:id refuses a remote post (never deletable by any user)',
 // the `api-follows` path (app.ts already claims the bare `/me/follows`
 // method+path pair for its own cookie-authed routes).
 
+const followedBy = (repo: Awaited<ReturnType<typeof freshApp>>['repo'], id: string) =>
+  repo.raw.prepare('SELECT followed_id FROM follows WHERE follower_id = ?').pluck().all(id)
+
 test('POST /me/api-follows follows a target by handle (follows:write)', async () => {
-  const { app, cookie, auth, service, repo } = await freshApp('follower@x.test')
+  const { app, cookie, auth, repo } = await freshApp('follower@x.test')
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) })
   const key = await mintKey(auth, session!.user.id, { follows: ['write'] })
   const me = await ensureCoreUser(repo, session!.user.id)
-  const target = await service.createLocalUser({ handle: 'followee', displayName: 'Followee' })
+  const target = await repo.createLocalUser({ handle: 'followee', displayName: 'Followee' })
 
   const res = await app.request('/me/api-follows', {
     method: 'POST',
@@ -428,8 +431,7 @@ test('POST /me/api-follows follows a target by handle (follows:write)', async ()
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true })
 
-  const following = await service.listFollowing(me.id)
-  expect(following.map((u) => u.id)).toContain(target.id)
+  expect(followedBy(repo, me.id)).toContain(target.id)
 })
 
 test('POST /me/api-follows 404s for an unknown handle', async () => {
@@ -449,14 +451,14 @@ test('DELETE /me/api-follows/:target unfollows a target by handle (follows:write
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) })
   const key = await mintKey(auth, session!.user.id, { follows: ['write'] })
   const me = await ensureCoreUser(repo, session!.user.id)
-  const target = await service.createLocalUser({ handle: 'unfollowee', displayName: 'Unfollowee' })
+  const target = await repo.createLocalUser({ handle: 'unfollowee', displayName: 'Unfollowee' })
   await service.addFollow(me, target)
-  expect((await service.listFollowing(me.id)).map((u) => u.id)).toContain(target.id)
+  expect(followedBy(repo, me.id)).toContain(target.id)
 
   const res = await app.request('/me/api-follows/unfollowee', { method: 'DELETE', headers: { 'x-api-key': key } })
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ ok: true })
-  expect((await service.listFollowing(me.id)).map((u) => u.id)).not.toContain(target.id)
+  expect(followedBy(repo, me.id)).not.toContain(target.id)
 })
 
 test('DELETE /me/api-follows/:target 404s for an unknown handle', async () => {
@@ -683,10 +685,10 @@ test('PATCH /me/api-profile updates handle and displayName together (profile:wri
 })
 
 test('PATCH /me/api-profile 409s on a handle already taken by another user (HandleTakenError)', async () => {
-  const { app, cookie, auth, service } = await freshApp('profile-conflict@x.test')
+  const { app, cookie, auth, repo } = await freshApp('profile-conflict@x.test')
   const session = await auth.api.getSession({ headers: new Headers({ cookie }) })
   const key = await mintKey(auth, session!.user.id, { profile: ['write'] })
-  await service.createLocalUser({ handle: 'taken', displayName: 'Taken' })
+  await repo.createLocalUser({ handle: 'taken', displayName: 'Taken' })
   const res = await app.request('/me/api-profile', {
     method: 'PATCH',
     headers: { 'content-type': 'application/json', 'x-api-key': key },

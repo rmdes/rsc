@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -29,7 +29,7 @@ export async function getPeers(f: typeof fetch): Promise<Peer[]> {
 	return (await res.json()).peers
 }
 
-export async function getFollowing(f: typeof fetch, handle: string): Promise<TimelineEntry['author'][]> {
+export async function getFollowing(f: typeof fetch, handle: string): Promise<PublicFollowingEntry[]> {
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/follows`)
 	if (!res.ok) throw new Error(await errorMessage(res, `following ${res.status}`))
 	return (await res.json()).following
@@ -107,16 +107,12 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 	return (await res.json()).people
 }
 
-// emailVerified is optional and NOT sent by core's /me today (hard verification
-// means an unverified password account can never reach a resolvable session —
-// see auth.ts). Typed here so the identity bar's verify-nudge branch (which
-// can never fire yet) is ready without another core change.
 // forYouNew: up to 100; null for guests, and when core could not count.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null } | null> {
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -328,10 +324,6 @@ export async function patchAdminSettings(
 export interface ApiKeySummary {
 	id: string
 	name: string | null
-	// The CONFIG-WIDE prefix constant (identical on every key in this config,
-	// e.g. "rsc_") — kept for completeness of the real wire shape, but never
-	// the field the UI shows to tell keys apart; that's `start` below.
-	prefix: string | null
 	// The per-key distinguishing fragment ("the starting characters of the
 	// API key... for the users to easily identify" — better-auth's own field
 	// description). This is what the settings page renders per row.
@@ -358,10 +350,8 @@ export async function listAdminApiKeys(f: typeof fetch): Promise<ApiKeySummary[]
 }
 
 export interface CreatedApiKey {
-	id: string
 	key: string // plaintext — the plugin returns this exactly once, on creation
 	name: string | null
-	prefix: string | null
 }
 
 // Core's OWN /me/api-keys route, NOT better-auth's /api/auth/api-key/create —

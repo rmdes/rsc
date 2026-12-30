@@ -19,7 +19,6 @@ export interface Repository {
   readonly sources: Pick<SourceRepository, 'accountFeeds' | 'removeSources'>
   createLocalUser(u: NewLocalUser): Promise<User>
   createRemoteUser(u: NewRemoteUser): Promise<User>
-  updateFeedUrl(userId: string, feedUrl: string): Promise<void>
   getUser(id: string): Promise<User | undefined>
   getUserByHandle(handle: string): Promise<User | undefined>
   getUserByAuthUserId(authUserId: string): Promise<User | undefined>
@@ -30,17 +29,16 @@ export interface Repository {
   setSetting(key: string, value: string): Promise<void>
   deleteUserCascade(id: string): void
   deleteAuthRows(authUserId: string): void
-  instanceStats(v2: boolean): { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
+  instanceStats(): { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
   listUsers(cursor: Cursor | undefined, limit: number, opts?: { people?: boolean; q?: string; id?: string }): Page<ListedUser>
   close(): void
-  listFollowing(followerId: string): Promise<User[]>
   getPost(id: string): Promise<Post | undefined>
   upsertSubscription(s: Subscription): Promise<void>
   deleteSubscription(protocol: PushProtocol, topic: string, callback: string): Promise<void>
   listActiveSubscriptions(topic: string, now: string): Promise<Subscription[]>
   countActiveSubscriptions(filter: { callbackHost?: string; topic?: string }, now: string): Promise<number>
   purgeExpiredSubscriptions(now: string): Promise<void>
-  sweepUnverifiedUsers(ttlDays: number, logical?: AccountDeleter): { swept: number }
-  sweepAnonymousUsers(ttlDays: number, logical?: AccountDeleter): { swept: number }
+  sweepUnverifiedUsers(ttlDays: number, logical: AccountDeleter): { swept: number }
+  sweepAnonymousUsers(ttlDays: number, logical: AccountDeleter): { swept: number }
   sweepDeadSources(): { swept: number }
 }

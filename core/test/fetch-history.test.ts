@@ -65,7 +65,7 @@ test('a post stays exactly as it was when the history around it is cleared', asy
   raw.exec('DELETE FROM reconciliation_jobs_v2') // so only the post itself holds the run
   const newer = [run('s', ago(50), 'parsed'), run('s', ago(40), 'parsed')]
   const id = raw.prepare(`SELECT id FROM logical_items_v2`).pluck().get() as string
-  const show = () => projectItem(raw, id, { localAccountId: null, activeSourceIds: [] })
+  const show = () => projectItem(raw, id, { localAccountId: null })
   const before = show()
   db.write((tx) => pruneFetchHistory(tx, { sourceId: 's', before: ago(7), limit: 100 }))
   expect(left('s')).toEqual([arrival, newer[1]])

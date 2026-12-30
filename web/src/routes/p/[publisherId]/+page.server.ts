@@ -24,6 +24,6 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent }) => {
 	const { publisher } = page.lens
 	const { site } = await parent()
 	const line = new URL(publisher.canonicalFeedUrl).host
-	return { publisher, timeline: enrichEntries(page.entries), nextCursor: page.nextCursor, isFirstPage: !before,
+	return { publisher, timeline: enrichEntries(page.entries), nextCursor: page.nextCursor,
 		meta: nameMeta({ title: publisher.displayName, name: publisher.displayName, line, path: `/p/${encodeURIComponent(params.publisherId)}` }, site.name) }
 }

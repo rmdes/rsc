@@ -94,7 +94,7 @@ test('the users list shows guests, who is waiting, and which domain could be ban
   const t = await makeTestApp()
   const admin = await t.admin(); await t.me(admin)
   await t.me(await t.register('u@spam.test')); await t.me(await t.guest())
-  const { items } = (await (await t.send('GET', '/admin/users', admin)).json()) as { items: { isGuest: boolean; isWaiting: boolean; banDomain: string | null }[] }
+  const { items } = (await (await t.send('GET', '/admin/people', admin)).json()) as { items: { isGuest: boolean; isWaiting: boolean; banDomain: string | null }[] }
   expect(items.map((u) => [u.isGuest, u.isWaiting, u.banDomain])).toEqual([[true, true, null], [false, true, 'spam.test'], [false, false, 'x.test']])
 })
 

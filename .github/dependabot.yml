@@ -4,7 +4,7 @@
 # npm_and_yarn batch). This file adds *version* updates, which do not run
 # without it — that is why only a security PR had appeared.
 #
-# Scope note: the three npm workspaces (core, web, mcp) share ONE root
+# Scope note: the four npm workspaces (core, web, render, mcp) share ONE root
 # lockfile, so a single `directory: /` entry covers all of them. Verified
 # empirically, not assumed: the security batch correctly bumped BOTH
 # core/package.json and web/package.json from the root with no config present.
@@ -16,7 +16,7 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5 # security updates are exempt from this limit
     groups:
-      # One PR for every patch+minor across all three workspaces. This is the
+      # One PR for every patch+minor across all workspaces. This is the
       # whole point of the group: without it a Renovate-sized backlog of
       # single-package PRs rebuilds itself (11 were open before this).
       # Majors are deliberately NOT grouped — each one gets its own PR so it

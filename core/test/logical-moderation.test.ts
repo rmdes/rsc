@@ -13,7 +13,7 @@ import type { LookupFn } from '../src/domain/push-guard.ts'
 
 type Raw = InstanceType<typeof Database>
 const NOW = '2026-07-24T00:00:00.000Z'
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 const ADMIN = 'admin-1'
 
 async function fresh() {
@@ -189,7 +189,7 @@ test('a hidden item is absent from the public, personal, and federated rivers', 
   seedSubscription(raw, 'u1', 's1')
   seedFederation(raw, 's1')
   const account = { id: 'u1', handle: 'alice', displayName: 'alice' }
-  const viewer = { localAccountId: 'u1', activeSourceIds: [] as string[] }
+  const viewer = { localAccountId: 'u1' }
   const lensIds = () => ({
     pub: store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer })).timeline.map((d) => d.id),
     personal: store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'personal', account }, before: null, limit: 50, viewer })).timeline.map((d) => d.id),

@@ -8,24 +8,15 @@
 	import { restoredText, saveDraft } from './draft'
 
 	let {
-		draftKey,
 		action,
-		title,
-		submitLabel,
-		placeholder = '',
 		pictures = null
 	}: {
-		draftKey: string
 		action: string
-		title: string
-		submitLabel: string
-		placeholder?: string
 		pictures?: PictureLimits | null // null: no pictures, as for guests
 	} = $props()
 
-	// Per-instance-unique, SSR/client-consistent — replaces a manually-threaded
-	// idSuffix prop now that the two coexisting instances (desktop rail, mobile
-	// menu panel) each need a non-colliding dialog-title id with no caller input.
+	// Two of these stand on the page (desktop rail, mobile menu panel); each needs
+	// its own dialog-title id.
 	const uid = $props.id()
 
 	let content = $state('')
@@ -43,13 +34,13 @@
 	// so the enhanced branch never renders un-seeded fields.
 	let enhanced = $state(false)
 	$effect(() => {
-		content = restoredText(draftKey, untrack(() => content), undefined)
+		content = restoredText('compose', untrack(() => content), undefined)
 		enhanced = true
 	})
 
 	// Every edit persists; dismissing the dialog can never lose writing.
 	$effect(() => {
-		if (enhanced) saveDraft(draftKey, { content })
+		if (enhanced) saveDraft('compose', { content })
 	})
 
 	// The badge signals resumable WRITING — a remembered handle alone isn't a draft.
@@ -81,7 +72,7 @@
 			dialog?.showModal()
 		}}
 	>
-		{title}{#if hasDraft}<span class="draft-badge">draft</span>{/if}
+		New post{#if hasDraft}<span class="draft-badge">draft</span>{/if}
 	</button>
 	<!-- Click-on-backdrop closes; Esc is the native keyboard equivalent. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -96,26 +87,26 @@
 	>
 		<div class="composer-dialog-body">
 			<header>
-				<h2 id={`composer-dialog-title-${uid}`}>{title}</h2>
+				<h2 id={`composer-dialog-title-${uid}`}>New post</h2>
 				<button type="button" class="dialog-close" aria-label="Close" onclick={() => dialog?.close()}>×</button>
 			</header>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 			<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
 				{#if isOpen}
-					<MarkdownComposer {placeholder} bind:value={content} />
+					<MarkdownComposer placeholder="what's happening?" bind:value={content} />
 				{/if}
 				{#if pictures}<PictureFields limits={pictures} />{/if}
-				<button>{submitLabel}</button>
+				<button>Post</button>
 			</form>
 		</div>
 	</dialog>
 {:else}
 	<details class="panel" open>
-		<summary>{title}</summary>
+		<summary>New post</summary>
 		<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined}>
-			<MarkdownComposer {placeholder} bind:value={content} />
+			<MarkdownComposer placeholder="what's happening?" bind:value={content} />
 			{#if pictures}<PictureFields limits={pictures} />{/if}
-			<button>{submitLabel}</button>
+			<button>Post</button>
 		</form>
 	</details>
 {/if}

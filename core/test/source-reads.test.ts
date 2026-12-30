@@ -127,42 +127,6 @@ test('getSourceDetail reports federationStatus none/status, subscriptionCounts, 
   repo.close()
 })
 
-test('getSource / listSourceSubscriptions / listSourceAudit: undefined on unknown id, stable cursor pagination', async () => {
-  const repo = await createSqliteRepository(':memory:')
-  const raw = repo.raw
-  expect(await repo.sources.getSource('missing')).toBeUndefined()
-
-  const ownerA = await repo.createLocalUser({ handle: 'bob', displayName: 'Bob' })
-  const ownerB = await repo.createLocalUser({ handle: 'fred', displayName: 'Fred' })
-  const sourceId = randomUUID()
-  insertSource(raw, sourceId)
-  expect((await repo.sources.getSource(sourceId))!.id).toBe(sourceId)
-
-  const subA = randomUUID()
-  const subB = randomUUID()
-  insertSubscription(raw, subA, ownerA.id, sourceId, 'active')
-  insertSubscription(raw, subB, ownerB.id, sourceId, 'active')
-
-  const subsFirst = await repo.sources.listSourceSubscriptions(sourceId, undefined, 1)
-  const subsSecond = await repo.sources.listSourceSubscriptions(sourceId, decodeCursor(subsFirst.nextCursor!), 1)
-  expect(subsSecond.nextCursor).toBeNull()
-  const subIds = new Set([...subsFirst.items, ...subsSecond.items].map((s) => s.id))
-  expect(subIds).toEqual(new Set([subA, subB]))
-
-  const auditA = randomUUID()
-  const auditB = randomUUID()
-  insertAudit(raw, auditA, sourceId, T)
-  insertAudit(raw, auditB, sourceId, T)
-
-  const auditFirst = await repo.sources.listSourceAudit(sourceId, undefined, 1)
-  const auditSecond = await repo.sources.listSourceAudit(sourceId, decodeCursor(auditFirst.nextCursor!), 1)
-  expect(auditSecond.nextCursor).toBeNull()
-  const auditIds = new Set([...auditFirst.items, ...auditSecond.items].map((a) => a.id))
-  expect(auditIds).toEqual(new Set([auditA, auditB]))
-
-  repo.close()
-})
-
 test('limit is clamped to 1-100', async () => {
   const repo = await createSqliteRepository(':memory:')
   const raw = repo.raw
@@ -284,6 +248,6 @@ test('filter=orphan excludes instance-governed members but keeps real orphans', 
   expect(ids).not.toContain(memberId)
 
   // The member is still a real, listable source — only this ONE list excludes it.
-  expect(await repo.sources.getSource(memberId)).toBeDefined()
+  expect(await repo.sources.getSourceDetail(memberId)).toBeDefined()
   repo.close()
 })

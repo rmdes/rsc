@@ -13,7 +13,7 @@ import type { LookupFn } from '../src/domain/push-guard.ts'
 
 type Raw = InstanceType<typeof Database>
 const NOW = '2026-07-23T00:00:00.000Z'
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 
 async function fresh() {
   const repo = await createSqliteRepository(':memory:')
@@ -127,16 +127,19 @@ test('a remote item projects boolean classification; personal follows subscripti
   expect(typeof anon.classification.federated).toBe('boolean')
   expect(anon.classification).toEqual({ personal: false, federated: false })
   expect(['explicit', 'arrival', null]).toContain(anon.updatedAtProvenance) // membership, not equality
+  // a row from the conversion of a first-version database
+  raw.prepare(`UPDATE presentation_entries_v2 SET provenance = 'legacy_unknown', effective_updated_at = ?`).run(NOW)
+  expect(db.read((tx) => projectItem(tx, id, ANON))).toMatchObject({ updatedAt: NOW, updatedAtProvenance: 'legacy_unknown' })
 
   // a subscriber sees personal:true; still not federated
   seedUser(raw, 'u1', 'alice')
   seedSubscription(raw, 'u1', 's1')
-  const subbed = db.read((tx) => projectItem(tx, id, { localAccountId: 'u1', activeSourceIds: [] }))!
+  const subbed = db.read((tx) => projectItem(tx, id, { localAccountId: 'u1' }))!
   expect(subbed.classification).toEqual({ personal: true, federated: false })
 
   // approve federation → federated:true from any approved source
   seedFederation(raw, 's1')
-  const fed = db.read((tx) => projectItem(tx, id, { localAccountId: 'u1', activeSourceIds: [] }))!
+  const fed = db.read((tx) => projectItem(tx, id, { localAccountId: 'u1' }))!
   expect(fed.classification).toEqual({ personal: true, federated: true })
 })
 
@@ -146,15 +149,15 @@ test('a local item is always federated:false; personal follows own/followed rule
   seedUser(raw, 'u2', 'bob')
   seedPost(raw, { id: 'p1', author: 'u1', url: 'https://rsc.test/post/p1' })
 
-  const own = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u1', activeSourceIds: [] }))!
+  const own = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u1' }))!
   expect(own.origin).toBe('local')
   expect(own.classification).toEqual({ personal: true, federated: false })
 
-  const stranger = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u2', activeSourceIds: [] }))!
+  const stranger = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u2' }))!
   expect(stranger.classification).toEqual({ personal: false, federated: false })
 
   seedFollow(raw, 'u2', 'u1')
-  const follower = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u2', activeSourceIds: [] }))!
+  const follower = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u2' }))!
   expect(follower.classification.personal).toBe(true)
 })
 
@@ -170,7 +173,7 @@ test('a remote echo of a local permalink confers neither Personal nor Federated 
 
   // No second (remote) item was created — the echo was a local_permalink_collision.
   expect((raw.prepare(`SELECT COUNT(*) AS n FROM logical_items_v2 WHERE origin = 'remote'`).get() as { n: number }).n).toBe(0)
-  const dto = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u1', activeSourceIds: [] }))!
+  const dto = db.read((tx) => projectItem(tx, 'p1', { localAccountId: 'u1' }))!
   expect(dto.origin).toBe('local')
   expect(dto.classification.federated).toBe(false) // remote echo never federates a local item
 })
@@ -296,7 +299,7 @@ test('Personal membership comes from current subscriptions; unsubscribing remove
   await acquire(db, 's1', 'https://feed.test/f', RSS(guidItem('g1')))
   drain(store)
   const account = { id: 'u1', handle: 'alice', displayName: 'alice' }
-  const viewer = { localAccountId: 'u1', activeSourceIds: [] }
+  const viewer = { localAccountId: 'u1' }
 
   seedSubscription(raw, 'u1', 's1')
   const on = db.read((tx) => projectTimeline(tx, { lens: { kind: 'personal', account }, before: null, limit: 50, viewer }))
@@ -327,7 +330,7 @@ test('Personal remote membership binds to the SUBJECT, not the viewer (cross-acc
   seedSubscription(raw, 'ub', 's2') // the VIEWER subscribes to a DIFFERENT source
 
   const account = { id: 'ua', handle: 'alice', displayName: 'alice' }
-  const viewer = { localAccountId: 'ub', activeSourceIds: [] }
+  const viewer = { localAccountId: 'ub' }
   const env = db.read((tx) => projectTimeline(tx, { lens: { kind: 'personal', account }, before: null, limit: 50, viewer }))
   const ids = env.timeline.map((d) => d.id)
   expect(ids).toContain('px') // subject's followed local account

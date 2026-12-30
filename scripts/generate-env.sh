@@ -1,22 +1,8 @@
 #!/usr/bin/env bash
-# Generate .env for RSC. Prod (default) fills domain + strong secrets +
-# the Mailpit bcrypt hash; --dev writes a localhost dev .env (weak, push off).
+# Generate the production .env for RSC: domain, strong secrets, and the Mailpit
+# bcrypt hash.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-if [ "${1:-}" = "--dev" ]; then
-	umask 077 # .env holds secrets — owner-only
-	cat > .env <<EOF
-# Dev .env (generated). Not for production.
-RSC_DOMAIN=localhost
-RSC_AUTH_SECRET=$(openssl rand -hex 32)
-RSC_TOKEN=dev-token
-MAILPIT_USER=mail
-MAILPIT_PASSWORD_HASH=
-EOF
-	echo "Wrote dev .env (use with: docker compose up)."
-	exit 0
-fi
 
 # The hash is single-quoted in .env: Compose expands every $ in an unquoted value.
 read -rp "Domain (e.g. rsc.example.com): " DOMAIN

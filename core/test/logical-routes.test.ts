@@ -50,7 +50,7 @@ async function makeApp() {
   const service = createService(repo, bus, null, store)
   const acquisition = createAcquisition({ db, fetchFn: (async () => new Response('', { status: 200 })) as unknown as typeof fetch, lookupFn: publicLookup, now: () => NOW })
   const app = createApp({
-    service, bus, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(['boss@x.test']),
+    service, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(['boss@x.test']),
     feeds: { publicUrl: 'https://rsc.test', hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, null), repo: repo.sources }, logical: { store, acquisition, now: () => NOW },
   })

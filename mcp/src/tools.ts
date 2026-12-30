@@ -2,8 +2,8 @@ import { McpServer } from '@modelcontextprotocol/server'
 import * as z from 'zod/v4'
 
 // The RSC MCP server: config, one fetch helper, rendering, and the three
-// tool registrations. Imports NO transport — src/stdio.ts is the only file
-// that knows how bytes move, and phase 2's HTTP entry will sit beside it.
+// tool registrations. Imports NO transport: that is src/stdio.ts and, for HTTP,
+// web/src/routes/mcp/+server.ts.
 
 // An identity is an instance AND a credential, never one without the other:
 // an API key is instance-scoped, so a key minted on rsc.rmdes.be means

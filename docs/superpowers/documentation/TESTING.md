@@ -20,8 +20,7 @@ script — this is an npm-workspaces monorepo):
   `discovery.test.ts`), threading (`*threading*.test.ts`), federation
   (`federation*.test.ts`, `push*.test.ts`, `push-in.test.ts`), the SQLite
   adapter + migrations + WAL (`sqlite-repository.test.ts`, `migrations.test.ts`,
-  `sqlite-wal.test.ts`), SSE (`sse.test.ts`), OPML, mail, config, the bus, and a
-  `smoke.test.ts`.
+  `sqlite-wal.test.ts`), SSE (`sse.test.ts`), OPML, mail, config, and the bus.
 - **web** (`web/src/**`): form actions (`*.actions.test.ts` for compose /
   addRemote / reply / follow / auth), page + layout loads (`*.load.test.ts`),
   the display-precedence adapter over the XSS gate (`server/render.test.ts`), the cookie-relay

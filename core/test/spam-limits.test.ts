@@ -20,7 +20,7 @@ async function makeApp() {
   const { sent, mailer } = fakeMailer()
   const auth = makeAuth(repo, mailer)
   const app = createApp({
-    service, bus, token: 'secret', auth, users: repo, adminEmails: new Set(['boss@x.test']),
+    service, token: 'secret', auth, users: repo, adminEmails: new Set(['boss@x.test']),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })

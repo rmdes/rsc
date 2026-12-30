@@ -18,7 +18,7 @@ async function makeApp(adminEmails: string[] = ['boss@x.test']) {
   const service = createService(repo, bus, null, store)
   const auth = makeAuth(repo)
   const app = createApp({
-    service, bus, token: 'secret', auth, users: repo, adminEmails: new Set(adminEmails),
+    service, token: 'secret', auth, users: repo, adminEmails: new Set(adminEmails),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })
@@ -51,7 +51,7 @@ test('deleteLocalAccount removes the core user + posts + better-auth rows', asyn
 
   expect(await service.deleteLocalAccount(handle)).toEqual({ ok: true })
   expect(await repo.getUserByHandle(handle)).toBeUndefined()                                    // core user gone
-  expect(repo.instanceStats(false).posts).toBe(0)                                                    // their post cascaded away
+  expect(repo.instanceStats().posts).toBe(0)                                                    // their post cascaded away
   expect(repo.raw.prepare('SELECT id FROM user WHERE id = ?').get(authRow.id)).toBeUndefined()  // better-auth user gone
   expect(repo.raw.prepare('SELECT id FROM session WHERE userId = ?').get(authRow.id)).toBeUndefined()
   expect(repo.raw.prepare('SELECT id FROM account WHERE userId = ?').get(authRow.id)).toBeUndefined()
@@ -64,26 +64,25 @@ test('deleteLocalAccount: unknown → error unknown; a remote feed → error rem
   expect(await service.deleteLocalAccount('feed1')).toEqual({ error: 'remote' })
 })
 
-test('DELETE /admin/users/:handle: deletes even an admin-email account (no guard); 409 remote; 404 unknown', async () => {
+test('DELETE /admin/people/:id: deletes even an admin-email account (no guard); 409 remote; 404 unknown', async () => {
   const { app, repo } = await makeApp(['boss@x.test', 'other@x.test'])
   // 'other@x.test' is ALSO an admin email — register + mint its local account
   const otherCookie = await registeredSession(app, 'other@x.test', repo)
   const other = await (await app.request('/me', { headers: { cookie: otherCookie } })).json()
   // boss (a different admin) deletes other's admin-email account → 200 (no guard), boss's own session untouched
   const admin = await registeredSession(app, 'boss@x.test', repo)
-  expect((await app.request(`/admin/users/${other.user.handle}`, { method: 'DELETE', headers: { cookie: admin } })).status).toBe(200)
+  expect((await app.request(`/admin/people/${other.user.id}`, { method: 'DELETE', headers: { cookie: admin } })).status).toBe(200)
 
-  await repo.createRemoteUser({ handle: 'feed2', displayName: 'F', feedUrl: 'https://e/f.xml' })
-  expect((await app.request('/admin/users/feed2', { method: 'DELETE', headers: { cookie: admin } })).status).toBe(409)
-  expect((await app.request('/admin/users/ghost', { method: 'DELETE', headers: { cookie: admin } })).status).toBe(404)
+  const feed2 = await repo.createRemoteUser({ handle: 'feed2', displayName: 'F', feedUrl: 'https://e/f.xml' })
+  expect((await app.request(`/admin/people/${feed2.id}`, { method: 'DELETE', headers: { cookie: admin } })).status).toBe(409)
+  expect((await app.request('/admin/people/ghost', { method: 'DELETE', headers: { cookie: admin } })).status).toBe(404)
 })
 
-test('DELETE /admin/users/:handle gate: non-admin 403, anon 403, no session 401', async () => {
+test('DELETE /admin/people/:id gate: non-admin 403, anon 403, no session 401', async () => {
   const { app, repo } = await makeApp()
-  await repo.createRemoteUser({ handle: 'x', displayName: 'X', feedUrl: 'https://e/x.xml' })
-  expect((await app.request('/admin/users/x', { method: 'DELETE', headers: { cookie: await registeredSession(app, 'peon@x.test', repo) } })).status).toBe(403)
-  expect((await app.request('/admin/users/x', { method: 'DELETE', headers: { cookie: await anonSession(app) } })).status).toBe(403)
-  expect((await app.request('/admin/users/x', { method: 'DELETE' })).status).toBe(401)
+  expect((await app.request('/admin/people/x', { method: 'DELETE', headers: { cookie: await registeredSession(app, 'peon@x.test', repo) } })).status).toBe(403)
+  expect((await app.request('/admin/people/x', { method: 'DELETE', headers: { cookie: await anonSession(app) } })).status).toBe(403)
+  expect((await app.request('/admin/people/x', { method: 'DELETE' })).status).toBe(401)
 })
 
 test('deletePost destroys the post; a remote or unknown id is refused', async () => {
@@ -171,7 +170,7 @@ test('deleteLocalAccount removes an account whose post was edited (clears post_r
 
   expect(await service.deleteLocalAccount(handle)).toEqual({ ok: true })
   expect(await repo.getUserByHandle(handle)).toBeUndefined()
-  expect(repo.instanceStats(false).posts).toBe(0)
+  expect(repo.instanceStats().posts).toBe(0)
   expect(revisionCount(repo, created.post.id)).toBe(0) // revisions cascaded away
 })
 

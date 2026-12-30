@@ -215,7 +215,7 @@ test('a content change on a delivery with a stale sibling version overwrites the
   // The reader confirms the fresh content is actually what's visible — not
   // just that SOME version somewhere got edited.
   const item = raw.prepare(`SELECT id FROM logical_items_v2`).get() as { id: string }
-  const dto = db.read((tx) => projectItem(tx, item.id, { localAccountId: null, activeSourceIds: [] }))
+  const dto = db.read((tx) => projectItem(tx, item.id, { localAccountId: null }))
   expect(dto?.content).toBe('v2-fresh')
 })
 
@@ -472,7 +472,7 @@ test('polling a changing item repeatedly keeps ONE observation version, ONE pres
   const pe = raw.prepare(`SELECT effective_updated_at FROM presentation_entries_v2`).get() as { effective_updated_at: string | null }
   expect(pe.effective_updated_at).toBe('2026-07-23T00:04:00.000Z')
 
-  const env = db.read((tx) => projectTimeline(tx, { lens: { kind: 'public' }, before: null, limit: 10, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  const env = db.read((tx) => projectTimeline(tx, { lens: { kind: 'public' }, before: null, limit: 10, viewer: { localAccountId: null } }))
   expect(env.timeline).toHaveLength(1) // one logical item throughout — no duplicate/fork
   expect(env.timeline[0].selectedAuthor.displayName).toBe('T')
 })

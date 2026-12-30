@@ -135,7 +135,7 @@ test('the source is the post\'s address, the target what the page shows as repli
   s.clock.at += 30 * SEC
   await s.drain()
   expect(s.notify.mock.calls).toEqual([[`${PUB}/post/${reply}`, 'https://blog.test/p', expect.any(Function)], [`${PUB}/post/${reply}`, A, expect.any(Function)]])
-  const shown = s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null, activeSourceIds: [] }))!.replyAddress
+  const shown = s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null }))!.replyAddress
   expect(s.told()[0]).toBe(shown)
 })
 
@@ -147,7 +147,7 @@ test('a reply to a post whose link has a # names it with the #, as its page does
   s.clock.at += 30 * SEC
   await s.drain()
   expect(s.told()).toEqual(['https://blog.test/day#a1'])
-  expect(s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null, activeSourceIds: [] }))!.replyAddress).toBe('https://blog.test/day#a1')
+  expect(s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null }))!.replyAddress).toBe('https://blog.test/day#a1')
 })
 
 test('an answer tells the page of the response; a reply to a post here tells nobody', async () => {
@@ -241,7 +241,7 @@ test('a post deleted before its first notice tells nobody', async () => {
 
 test.each([
   ['an administrator\'s removal', async (s: S, id: string) => { expect((await s.send('DELETE', `/admin/posts/${id}`, await s.admin(), { category: 'spam' })).status).toBe(200) }],
-  ['account deletion', async (s: S) => { expect((await s.send('DELETE', `/admin/users/${s.ann.handle}`, await s.admin())).status).toBe(200) }],
+  ['account deletion', async (s: S) => { expect((await s.send('DELETE', `/admin/people/${s.ann.id}`, await s.admin())).status).toBe(200) }],
 ])('%s tells those told before', async (_n, happen) => {
   const s = await setup()
   const id = s.post(A)

@@ -42,7 +42,7 @@ async function setup() {
     return typeof got === 'string' ? { kind: 'page', html: got, url } : got
   }
   const fetchPage = vi.fn(answer), fetchJson = vi.fn(answer)
-  const itemOf = vi.fn((id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })))
+  const itemOf = vi.fn((id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null })))
   const readCard = vi.fn(readPageCard)
   const make = () => createLinkCardWorker({ store: cards, publicUrl: PUB, itemOf, fetchPage, fetchJson, readCard, now })
   const w = make()

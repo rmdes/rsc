@@ -68,6 +68,9 @@ cloudron restore --app rsc.example.com --backup <backup id>
 
 Make a backup first. The database is updated when the new version starts.
 
+A database from before August 2026 must be started once with commit `764473e` before upgrading;
+RSC refuses to start otherwise and changes nothing.
+
 ### Docker
 
 ```bash

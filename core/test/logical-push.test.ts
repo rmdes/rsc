@@ -364,19 +364,6 @@ test('purgeExpired deletes expired rows at pass end and keeps live ones', async 
   raw.close()
 })
 
-test('hasActivePush is true only for an active unexpired row', async () => {
-  const { raw, repo, push } = await fresh()
-  await seedSubscribed(raw, repo, 's1')
-  const now = new Date().toISOString()
-  insertRow(raw, { state: 'pending' })
-  expect(push.hasActivePush('s1', now)).toBe(false)
-  raw.prepare(`UPDATE push_subscriptions_v2 SET state = 'active' WHERE source_id = 's1'`).run()
-  expect(push.hasActivePush('s1', now)).toBe(true)
-  raw.prepare(`UPDATE push_subscriptions_v2 SET expires_at = '2020-01-01T00:00:00.000Z' WHERE source_id = 's1'`).run()
-  expect(push.hasActivePush('s1', now)).toBe(false)
-  raw.close()
-})
-
 // --- the store primitives ----------------------------------------------------
 
 test('the store push primitives: filtered find, identity-preserving upsert, delete', async () => {

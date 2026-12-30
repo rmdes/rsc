@@ -328,7 +328,7 @@ export function convertToStructuralTombstone(tx: WriteTx, id: string): void {
 // ITS parent (a chain of tombstones collapses in one pass). A non-tombstone parent,
 // or a tombstone that still has children, stops the walk. Called from the existing
 // descendant-deletion paths in local.ts and from purge itself (tombstones.ts).
-export function sweepStructuralTombstones(tx: WriteTx, parentIds: Array<string | null>, _now: string): void {
+export function sweepStructuralTombstones(tx: WriteTx, parentIds: Array<string | null>): void {
   for (const start of parentIds) {
     let cur: string | null = start
     while (cur) {

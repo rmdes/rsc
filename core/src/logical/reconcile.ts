@@ -23,8 +23,7 @@ import {
 // per-job transaction that converges an observation version into logical identity,
 // publisher evidence, an accepted presentation chain, ancestry, selection hints,
 // and a journal effect (spec §2.4-2.6, §3.2-3.3, §4.4). ONE write transaction per
-// job; reads never depend on the stored hints (spec §3.1). Flag-off isolation is
-// absolute — nothing runs unless the runtime (Task 10) wires it in.
+// job; reads never depend on the stored hints (spec §3.1).
 //
 // ponytail: serial drain, no lease/fence — leases only if reconciliation ever
 // leaves the single Core process (spec §2.3, review rev 1 P6).
@@ -216,7 +215,7 @@ function recordConflict(tx: WriteTx, itemId: string | null, versionId: string, k
 // The §2.4 attribution fix (2026-07-27/28 spec, rev 2): an aggregate source's
 // own URL never gets a real navigable identity — only a genuinely-resolved
 // per-author URL (via origin verification) does.
-export function identityLevelFor(attributionMode: string): 'feed_anchored' | 'source_scoped_fallback' {
+function identityLevelFor(attributionMode: string): 'feed_anchored' | 'source_scoped_fallback' {
   return attributionMode === 'aggregate' ? 'source_scoped_fallback' : 'feed_anchored'
 }
 

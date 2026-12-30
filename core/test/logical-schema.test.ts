@@ -50,8 +50,9 @@ test('the read-path index on logical_identity_keys_v2(logical_item_id) exists an
 test('activation is the inactive singleton and no journal row exists', async () => {
   const repo = await createSqliteRepository(':memory:')
   const store = createLogicalStore(createDatabaseContext(repo.raw))
-  const activation = store.snapshot((tx) => tx.getActivation())
-  expect(activation).toEqual({ schemaVersion: 1, state: 'never_activated', lastActivatedAt: null, lastReconciledAt: null })
+  expect(repo.raw.prepare(`SELECT * FROM logical_activation_v2`).all()).toEqual([
+    { singleton: 1, schema_version: 1, state: 'never_activated', last_activated_at: null, last_reconciled_at: null, converted_at: null, conversion_findings_json: null },
+  ])
   const meta = store.snapshot((tx) => tx.getJournalMetadata())
   expect(meta).toEqual({ highWaterSeq: 0, resetGeneration: 0 })
   const journalRows = (repo.raw.prepare('SELECT COUNT(*) AS n FROM logical_journal_v2').get() as { n: number }).n

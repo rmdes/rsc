@@ -379,9 +379,7 @@ export const LOGICAL_PERF_INDEXES_2: string[] = [
 // — it represents a whole instance, not a person) to source_scoped_fallback,
 // and deletes any handle_reservations_v2 row left pointing at one of those
 // rows (a reservation whose target the projector will now refuse to resolve
-// protects nothing by lingering). Reverses the 2026-07-24 convert.ts
-// adjudication (spec rev 2, maintainer call) — see convert.ts's own updated
-// comment for why. Idempotent: a second run of either statement no-ops.
+// protects nothing by lingering). Idempotent: a second run of either statement no-ops.
 export const AGGREGATE_PUBLISHER_IDENTITY_FIX: string[] = [
   `UPDATE remote_publishers_v2
    SET identity_level = 'source_scoped_fallback'

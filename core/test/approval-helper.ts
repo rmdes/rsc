@@ -44,7 +44,7 @@ export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: Fak
     ? createSourceService(repo, publicUrl, lookupFn, (url) => store.isTombstoned(url), undefined, { check: createFeedChecker({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isRefused }), gate: createCheckGate() })
     : createSourceService(repo, publicUrl)
   const app = createApp({
-    service, bus, token: 'secret', auth, users: repo, adminEmails,
+    service, token: 'secret', auth, users: repo, adminEmails,
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
     sources: { service: sourceService, repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
@@ -78,6 +78,6 @@ export async function feedItem({ repo, db, store }: Pick<Awaited<ReturnType<type
   if (!('outcome' in run) || run.outcome !== 'parsed') throw new Error(`feed not read: ${JSON.stringify(run)}`)
   const { runVerificationBatch } = createVerificationRunner({ db, store, lookupFn, fetchFn })
   await drainReconciliationAsync({ store, now, runVerificationBatch: ({ claim, now }) => runVerificationBatch(claim, now) })
-  const { timeline } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  const { timeline } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null } }))
   return timeline.find((i) => i.permalink === link)!.id
 }

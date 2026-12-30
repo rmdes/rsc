@@ -62,7 +62,7 @@ async function setup() {
   const waiting = () => raw.prepare(`SELECT logical_item_id FROM link_cards WHERE state = 'waiting'`).pluck().all() as string[]
   const count = (table: string) => raw.prepare(`SELECT count(*) FROM ${table}`).pluck().get()
   const remote = () => raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote'`).pluck().all() as string[]
-  const project = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })) as LogicalItemDto | undefined
+  const project = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null })) as LogicalItemDto | undefined
   const card = (id: string) => project(id)?.linkCard
   const site = (v: 'on' | 'off') => t.repo.setSetting('link_cards', v)
   const job = (id: string): CardJob => {
@@ -505,7 +505,7 @@ test('a timeline of 50 posts finds each card by its key', async () => {
   const s = await setup()
   for (let i = 0; i < 50; i++) s.show(s.write(`${PAGE} ${i}`))
   const prepare = vi.spyOn(s.raw, 'prepare')
-  const { timeline } = s.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  const { timeline } = s.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null } }))
   const asked = prepare.mock.calls.map(([sql]) => sql).filter((sql) => /\blink_cards\b/.test(sql.replace(`'link_cards'`, '')))
   prepare.mockRestore()
   expect(timeline.filter((i) => i.linkCard)).toHaveLength(50)
@@ -614,6 +614,7 @@ test('after a time back at version 33: no card of a post deleted or edited then;
   add('deleted', { post: false })
   add('deleted-removed', { post: false, state: 'removed' })
   add('remote', { origin: 'remote', post: false })
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   raw.pragma('user_version = 33')
   raw.close()
   const again = await createSqliteRepository(file)

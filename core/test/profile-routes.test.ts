@@ -304,7 +304,7 @@ test('the author of a post carries the picture; saving a profile makes nobody re
   const { avatar } = (await t.put(t.ann, { ...FULL, pictureUrl: PIC })).body.profile
   expect(rows()).toBe(before)
   expect(await author()).toMatchObject({ avatar })
-  const { frames } = stream.batch({ afterSequence, generation, viewer: { localAccountId: null, activeSourceIds: [] }, limit: 10 })
+  const { frames } = stream.batch({ afterSequence, generation, viewer: { localAccountId: null }, limit: 10 })
   expect(frames).toMatchObject([{ event: { item: { selectedAuthor: { avatar } } } }])
 })
 

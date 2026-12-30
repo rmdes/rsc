@@ -51,7 +51,6 @@ async function makeApp() {
   const rec = recordingService(createSourceService(repo, null))
   const app = createApp({
     service,
-    bus,
     token: OPS_TOKEN,
     auth: makeAuth(repo),
     users: repo,
@@ -187,15 +186,13 @@ test('the ops token reaches no /admin/* route — every one answers 401, never 4
   const admin: Array<[string, RequestInit | undefined]> = [
     ['/admin/sources', undefined],
     [`/admin/sources/${sourceId}`, undefined],
-    [`/admin/sources/${sourceId}/subscriptions`, undefined],
-    [`/admin/sources/${sourceId}/audit`, undefined],
     ['/admin/overview', undefined],
-    ['/admin/users', undefined],
+    ['/admin/people', undefined],
     ['/admin/settings', undefined],
     [`/admin/sources/${sourceId}/block`, post({}, { commandId: 'tok-1', category: 'abuse' })],
     [`/admin/sources/${sourceId}/pause`, post({}, { commandId: 'tok-2' })],
     ['/admin/sources', post({}, fedBody({ commandId: 'tok-3' }))],
-    [`/admin/users/${randomUUID()}`, { method: 'DELETE' }],
+    [`/admin/people/${randomUUID()}`, { method: 'DELETE' }],
   ]
   for (const [path, init] of admin) {
     const res = await app.request(path, { ...(init ?? {}), headers: { ...(init?.headers ?? {}), ...bearer } })
@@ -221,14 +218,13 @@ test('no ops body — success, error or audit — carries the raw token; only th
     textOf(app.request(OPS_PATH, post(bearer, fedBody({ commandId: 'ops-2' })))), // already-exists body
     textOf(app.request(OPS_PATH, post(bearer, fedBody({ url: 'not a url', commandId: 'ops-3' })))), // validation body
     textOf(app.request(OPS_PATH, post({ authorization: 'Bearer nope' }, fedBody({ commandId: 'ops-4' })))), // 401 body
-    // the audit trail the establishment wrote, as an administrator reads it
-    textOf(app.request(`/admin/sources/${sourceId}/audit`, { headers: { cookie } })),
+    // with the audit row the establishment wrote, as an administrator reads it
     textOf(app.request(`/admin/sources/${sourceId}`, { headers: { cookie } })),
   ])
   for (const body of bodies) {
     for (const secret of [`Bearer ${OPS_TOKEN}`, OPS_TOKEN]) expect(body).not.toContain(secret)
   }
-  // The audit body carries the non-secret fingerprint instead.
+  // It carries the non-secret fingerprint instead.
   expect(bodies[5]).toContain(OPS_ACTOR_ID)
   repo.close()
 })

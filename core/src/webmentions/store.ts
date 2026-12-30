@@ -252,7 +252,7 @@ export class WebmentionStore {
     if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, content: null } : undefined
     const post = this.acceptingPost(postId)
     // The projected item, so that the address told is the one the page shows.
-    const item = post && projectItem(this.raw, postId, { localAccountId: null, activeSourceIds: [] })
+    const item = post && projectItem(this.raw, postId, { localAccountId: null })
     return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, content: item.content } : undefined
   }
 

@@ -44,7 +44,6 @@ outside this table.
 | Surface (fields, overlays) | `#EAE9E9` | `#2D2B2B` | `--color-surface` |
 | Foreground (ink) | `#201E1D` | `#F8F4F4` | `--color-foreground` |
 | Primary | `#201E1D` | `#F8F4F4` | `--color-primary` |
-| On Primary | `#F3F2F2` | `#1A1918` | `--color-on-primary` |
 | Secondary (muted text) | `#605D5D` | `#BAB6B6` | `--color-secondary` |
 | Accent (fills, icons, rules, labels) | `#C2410C` | `#EA580C` | `--color-accent` |
 | Accent, body-size text | `#7C2D12` | `#F79A5F` | `--color-accent-text` |
@@ -186,7 +185,6 @@ slash/emoji popups and the card on a name.
 
 | Level | Light | Dark |
 |---|---|---|
-| `--shadow-sm` | `0 1px 2px rgba(45,43,43,.14)` | `0 0 0 1px rgba(248,244,244,.14)` |
 | `--shadow-md` | `0 3px 10px rgba(45,43,43,.16)` | hairline + `0 8px 24px rgba(0,0,0,.55)` |
 | `--shadow-lg` | `0 12px 32px rgba(45,43,43,.22)` | hairline + `0 12px 32px rgba(0,0,0,.6)` |
 
@@ -468,9 +466,8 @@ grid runs edge to edge and the rules do the dividing.
 There is one header row, not two. Identity is no longer a separate strip above
 the nav — it is the `AccountMenu` control, right-aligned in the `.nav` row
 itself, present at every width. Guests see `Log in · Register`; anyone with a
-session sees an `@handle` disclosure that opens identity, a contextual nudge
-when one applies (register-to-keep-this-account for anonymous sessions,
-verify-your-email otherwise), Your lens, Settings, Admin (if applicable), the
+session sees an `@handle` disclosure that opens identity, a nudge to
+register and keep the account (anonymous sessions only), Your lens, Settings, Admin (if applicable), the
 theme toggle, and Log out. This is the one place all of that lives, at any
 width — there is no separate desktop vs. mobile account surface to keep in
 sync.

@@ -83,7 +83,7 @@ test('waiting posts render with a plain delete form, and the flash says who can 
 test('other sites read the timeline as one feed of its posts', () => {
 	const timeline = [
 		post({ title: 'Monday', editedAt: '2026-07-21T00:00:00.000Z', replyCount: 2 }),
-		post({ id: 'p2', source: 'remote', url: 'https://far.example/2', contentHtml: '<p>from far</p>', author: { id: 'f', handle: '', displayName: 'Far', kind: 'remote' }, publisherId: 'pub', sourceFeedUrl: 'https://far.example/feed' }),
+		post({ id: 'p2', source: 'remote', url: 'https://far.example/2', contentHtml: '<p>from far</p>', author: { id: 'f', handle: '', displayName: 'Far', kind: 'remote' }, publisherId: 'pub' }),
 		post({ id: 'p3', contentHtml: '<p>an answer</p>', inReplyTo: 'https://far.example/1', replyAddress: 'https://far.example/1', replyContextAuthor: 'Far' }),
 		post({ id: 'p4', source: 'remote', url: 'javascript:alert(1)', contentHtml: '<p>odd</p>', author: { id: 'o', handle: '', displayName: 'Odd', kind: 'remote' } })
 	]

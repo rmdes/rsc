@@ -31,7 +31,7 @@ const full: OwnProfile = {
 const page = (profile: OwnProfile | undefined, over: Record<string, unknown> = {}) => {
 	const { timeline = [post()], ...rest } = over as { timeline?: TimelineEntry[] }
 	const data = {
-		handle: 'ann', displayName: 'Ann Example', isOwner: false, picture: null, following: null, nextCursor: null, isFirstPage: true,
+		handle: 'ann', displayName: 'Ann Example', isOwner: false, picture: null, following: null, nextCursor: null,
 		stats: { posts: 1, following: 2, followers: 3, kind: 'local', profile }, site: { name: 'RSC', description: '', imageUrl: null },
 		timeline: enrichEntries(timeline), ...rest
 	}

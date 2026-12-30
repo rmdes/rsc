@@ -7,9 +7,6 @@ import { HandleTakenError } from '../domain/types.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, reapSourceIfOrphaned, DEAD_SOURCE_FAILURES } from '../domain/source-repository.ts'
 import { LOGICAL_V2_SCHEMA, LOGICAL_V3_SCHEMA, LOGICAL_V4_SCHEMA, LOGICAL_PERF_INDEXES, LOGICAL_PERF_INDEXES_2, AGGREGATE_PUBLISHER_IDENTITY_FIX, assertHandleUnreserved } from '../logical/schema.ts'
-import { healMembers } from '../logical/membership.ts'
-import { findCurrentDeliveryVersion } from '../logical/acquisition.ts'
-import { deleteObservationVersions } from '../logical/tombstones.ts'
 import { SqliteSourceRepository } from './source-sqlite.ts'
 import { SqlitePeople } from './people-sqlite.ts'
 import { SqliteProfiles } from './profiles-sqlite.ts'
@@ -95,10 +92,6 @@ export class SqliteRepository implements Repository {
   createLocalUser(u: NewLocalUser) { return this.insertUser('local', u.handle, u.displayName, null, u.authUserId ?? null, null) }
   createRemoteUser(u: NewRemoteUser) { return this.insertUser('remote', u.handle, u.displayName, u.feedUrl, null, u.feedType ?? 'webfeed') }
 
-  async updateFeedUrl(userId: string, feedUrl: string) {
-    await this.db.updateTable('users').set({ feed_url: feedUrl }).where('id', '=', userId).execute()
-  }
-
   async getUser(id: string) {
     const r = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst()
     return r ? rowToUser(r) : undefined
@@ -132,17 +125,6 @@ export class SqliteRepository implements Repository {
   }
   async setSetting(key: string, value: string) {
     await this.db.insertInto('instance_settings').values({ key, value }).onConflict((oc) => oc.column('key').doUpdateSet({ value })).execute()
-  }
-  async listFollowing(followerId: string): Promise<User[]> {
-    const rows = await this.db
-      .selectFrom('follows')
-      .innerJoin('users', 'users.id', 'follows.followed_id')
-      .select(['users.id as id', 'users.kind as kind', 'users.handle as handle', 'users.display_name as display_name', 'users.feed_url as feed_url', 'users.created_at as created_at', 'users.auth_user_id as auth_user_id', 'users.feed_type as feed_type'])
-      .where('follows.follower_id', '=', followerId)
-      .orderBy('follows.created_at', 'asc')
-      .orderBy('users.handle', 'asc') // deterministic tiebreak for same-ms follows (P2)
-      .execute()
-    return rows.map(rowToUser)
   }
   async getPost(id: string): Promise<Post | undefined> {
     const r = await this.db.selectFrom('posts').selectAll().where('id', '=', id).executeTakeFirst()
@@ -180,24 +162,16 @@ export class SqliteRepository implements Repository {
   // no DB-level ON DELETE CASCADE. (The v2 tables DO declare ON DELETE CASCADE,
   // which is why the v2 reap below runs explicitly — the cascade removes the
   // subscription rows but cannot evaluate whether the source itself is retained.)
-  // Shared by DELETE /users, removeFollow's orphaned-feed reap, removeRemoteFeed,
-  // deleteLocalAccount's no-`logical`-passed branch, and sweepAnonymousUsers'
-  // fallback (only when no `logical` is passed). post_revisions must go before
+  // Used by removeFollow's orphaned-feed reap. post_revisions must go before
   // posts — its post_id FK is RESTRICT and foreign_keys=ON.
   //
   // UNSAFE for a LOCAL account that has posted under v2: `DELETE FROM posts`
   // below violates logical_local_origins_v2.post_id's ON DELETE RESTRICT,
   // because materializeLocalItem (logical/local.ts) gives every local post a
   // bridge row there (found Task 8b/8c, V1 retirement). Callers with a local
-  // account MUST route through logical.deleteLocalAccount instead when a
-  // `logical` store is available — see sweepAnonymousUsers and
-  // service.deleteLocalAccount for the pattern. The three remaining raw
-  // callers here are safe: removeFollow's reap and removeRemoteFeed only ever
-  // delete `kind: 'remote'` users, and logical_local_origins_v2 is populated
-  // exclusively for local posts, so a remote user's posts (if any exist) never
-  // hold that bridge row; deleteLocalAccount's own call here only runs when no
-  // `logical` store was passed (production always passes one; tests are the
-  // only remaining case this cascade is meant for).
+  // account MUST route through logical.deleteLocalAccount instead. removeFollow
+  // is safe: it only ever deletes `kind: 'remote'` users, and
+  // logical_local_origins_v2 is populated exclusively for local posts.
   deleteUserCascade(id: string): void {
     const raw = this.raw
     raw.transaction(() => {
@@ -233,21 +207,9 @@ export class SqliteRepository implements Repository {
     })()
   }
 
-  // Under v2, remote feeds and remote items live in the v2 tables
-  // (remote_sources_v2, logical_items_v2), not users/posts — a plain union
-  // would double-count a converted DB that still has rows in both. So this
-  // branches on the `v2` argument rather than unioning; production (api/app.ts)
-  // always passes `true` now, and the v1 query (`false`) stays the untouched
-  // original for tests.
-  instanceStats(v2: boolean): { registeredUsers: number; guests: number; remoteFeeds: number; posts: number } {
-    if (!v2) {
-      return this.raw.prepare(
-        `SELECT (SELECT COUNT(*) FROM user WHERE isAnonymous = 0 OR isAnonymous IS NULL) AS registeredUsers,
-                (SELECT COUNT(*) FROM user WHERE isAnonymous = 1) AS guests,
-                (SELECT COUNT(*) FROM users WHERE kind = 'remote') AS remoteFeeds,
-                (SELECT COUNT(*) FROM posts) AS posts`,
-      ).get() as { registeredUsers: number; guests: number; remoteFeeds: number; posts: number }
-    }
+  // Remote feeds and items are counted in the v2 tables only: a converted
+  // database still has the old rows in users/posts.
+  instanceStats(): { registeredUsers: number; guests: number; remoteFeeds: number; posts: number } {
     return this.raw.prepare(
       `SELECT (SELECT COUNT(*) FROM user WHERE isAnonymous = 0 OR isAnonymous IS NULL) AS registeredUsers,
               (SELECT COUNT(*) FROM user WHERE isAnonymous = 1) AS guests,
@@ -346,21 +308,19 @@ export class SqliteRepository implements Repository {
   // cap is ever raised or bypassed, push the cutoff into SQL by normalizing
   // createdAt at write time instead of widening this scan.
   //
-  // `logical` (when passed) routes both branches through
+  // `logical` routes both branches through
   // logical.deleteLocalAccount instead of the raw this.deleteUserCascade:
   // deleteUserCascade's `DELETE FROM posts` violates
   // logical_local_origins_v2.post_id's ON DELETE RESTRICT for any account that
   // has posted under v2, and both branches share ONE raw.transaction() here —
   // a single FK violation rolled back the whole hourly sweep batch (found
   // during Task 8b, V1 retirement). deleteLocalAccount clears each post's v2
-  // origin row per-post first, so it never hits the FK. Falls back to
-  // deleteUserCascade only when no logical store is available (never true in
-  // production since Task 6; kept for tests that omit the store).
+  // origin row per-post first, so it never hits the FK.
   private sweepAuthUsers(
     candidates: { id: string; createdAt: string | number }[],
     orphans: { id: string }[],
     ttlDays: number,
-    logical?: AccountDeleter,
+    logical: AccountDeleter,
   ): { swept: number } {
     const raw = this.raw
     const cutoff = Date.now() - ttlDays * 86400_000
@@ -369,10 +329,7 @@ export class SqliteRepository implements Repository {
     )
     const idle = candidates.filter((a) => new Date(latest.get(a.id) ?? a.createdAt).getTime() < cutoff)
 
-    const deleteAccount = (id: string) => {
-      if (logical) logical.deleteLocalAccount({ accountId: id, actorId: id, now: new Date().toISOString() })
-      else this.deleteUserCascade(id)
-    }
+    const deleteAccount = (id: string) => logical.deleteLocalAccount({ accountId: id, actorId: id, now: new Date().toISOString() })
 
     let swept = 0
     raw.transaction(() => {
@@ -410,7 +367,7 @@ export class SqliteRepository implements Repository {
     return { swept }
   }
 
-  sweepAnonymousUsers(ttlDays: number, logical?: AccountDeleter): { swept: number } {
+  sweepAnonymousUsers(ttlDays: number, logical: AccountDeleter): { swept: number } {
     const raw = this.raw
     const anons = raw.prepare(`SELECT id, createdAt FROM user WHERE isAnonymous = 1`).all() as { id: string; createdAt: string | number }[]
     const orphans = raw
@@ -430,7 +387,7 @@ export class SqliteRepository implements Repository {
   // `COALESCE(isAnonymous, 0) = 0` is load-bearing: anonymous rows are also
   // emailVerified = 0 and are the anon sweep's business. Without it one row
   // would be swept — and counted — twice.
-  sweepUnverifiedUsers(ttlDays: number, logical?: AccountDeleter): { swept: number } {
+  sweepUnverifiedUsers(ttlDays: number, logical: AccountDeleter): { swept: number } {
     const rows = this.raw
       .prepare(`SELECT id, createdAt FROM user WHERE emailVerified = 0 AND COALESCE(isAnonymous, 0) = 0`)
       .all() as { id: string; createdAt: string | number }[]
@@ -440,14 +397,8 @@ export class SqliteRepository implements Repository {
 
 // index N-1 holds the statements that bring the schema to version N.
 //
-// Not every version is pure SQL: migrate() (below) also runs a one-shot
-// imperative heal the first time a database crosses these versions, so read
-// it together with this array before reasoning about what a version did:
-//   19 — ALTER (the `overridden` column) + healMembers()
-//   22 — empty [] marker              + collapseVersionHistory()
-//   23 — empty [] marker              + healStrandedMembers()
-// An empty [] entry is never dead: it exists only to advance user_version so
-// its heal fires exactly once. Append new versions at the TAIL only — a
+// An empty [] entry is never dead: it keeps the numbers of the later ones.
+// Append new versions at the TAIL only — a
 // mid-array insertion renumbers every later version and corrupts user_version
 // on live databases.
 export const MIGRATIONS: string[][] = [
@@ -693,23 +644,8 @@ export const MIGRATIONS: string[][] = [
     `create index "apikey_referenceId_idx" on "apikey" ("referenceId")`,
     `create index "apikey_key_idx" on "apikey" ("key")`,
   ],
-  // 22 — Phase B collapse migration marker (spec 2026-08-05). Pure no-op SQL:
-  // this entry exists ONLY to advance user_version so the migrate() gate below
-  // fires collapseVersionHistory exactly once. The actual work (collapsing
-  // pre-existing multi-version deliveries to one version + one presentation
-  // entry) is imperative TS, not SQL — it calls deleteObservationVersions,
-  // which MIGRATIONS (pure sqlite.exec SQL) cannot do. Same split as
-  // migration #19 / healMembers.
+  // 22 and 23 — once ran repairs written in TypeScript; migrate() now refuses databases that old.
   [],
-  // 23 — instance-member reap recovery heal (spec 2026-08-06 Part 2). Pure
-  // no-op SQL: this entry exists ONLY to advance user_version so the
-  // migrate() gate below fires healStrandedMembers exactly once. The actual
-  // work (resetting verified checks/jobs stranded by the pre-fix reap bug so
-  // the normal verification drain re-mints them, now guard-protected) is
-  // imperative TS, not SQL — same split as migration #19 / healMembers and
-  // migration #22 / collapseVersionHistory. Appended at the TAIL, AFTER
-  // migration #22 — mid-array insertion corrupts user_version on live
-  // databases.
   [],
   // Migration 24 (2026-08-18): guest posts are LOCAL ONLY — a guest account is
   // transient, and once swept its per-user feed 404s forever, stranding peer
@@ -1091,6 +1027,14 @@ export const MIGRATIONS: string[][] = [
   ],
 ]
 
+// Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
+function isFirstVersionDatabase(sqlite: InstanceType<typeof Database>): boolean {
+  return sqlite.prepare(
+    `SELECT 1 FROM logical_activation_v2 WHERE state = 'never_activated' AND converted_at IS NULL
+      AND (EXISTS (SELECT 1 FROM users WHERE kind = 'remote') OR EXISTS (SELECT 1 FROM posts))`,
+  ).get() !== undefined
+}
+
 function migrate(sqlite: InstanceType<typeof Database>): void {
   // for migration 32
   sqlite.function('link_key', { deterministic: true }, (url, id) => linkKey(String(url), String(id)))
@@ -1108,97 +1052,16 @@ function migrate(sqlite: InstanceType<typeof Database>): void {
     // sniff the schema to grandfather them in. Deletion is the designed outcome.
     if (n > 0) throw new Error('pre-migration database — delete it (dev data only) and restart')
   }
+  // Before anything is changed: a later version may be too new for the release named here.
+  if (version > 0 && (version < 23 || isFirstVersionDatabase(sqlite))) {
+    throw new Error('this database is from a version of RSC before August 2026. Start it once with commit 764473e, then upgrade. Nothing was changed.')
+  }
   for (let v = version + 1; v <= MIGRATIONS.length; v++) {
     sqlite.transaction(() => {
       for (const stmt of MIGRATIONS[v - 1]) sqlite.exec(stmt)
       sqlite.pragma(`user_version = ${v}`)
     })()
   }
-  // 19 — instance-governed members: members adopt their instance NOW, once,
-  // the first time this DB crosses migration 19. healMembers wraps its own
-  // transaction — safe even if the process dies mid-heal.
-  if (version < 19) healMembers(sqlite)
-  // 22 — Phase B: collapse every pre-existing multi-version delivery down to
-  // one version + one presentation entry, the first time this DB crosses
-  // migration 22. collapseVersionHistory wraps its own transaction — safe
-  // even if the process dies mid-heal, and idempotent (a re-run finds nothing
-  // left with >1 version).
-  if (version < 22) collapseVersionHistory(sqlite)
-  // 23 — instance-member reap recovery: reset every verification_checks_v2
-  // row stranded 'verified' by the pre-fix reap bug (its minted member
-  // source was deleted) back to 'pending' and re-pend its verification job,
-  // the first time this DB crosses migration 23. healStrandedMembers wraps its
-  // own transaction, so it is ATOMIC (a crash mid-heal rolls back cleanly, no
-  // corruption) and idempotent (a re-run finds nothing stranded). Like
-  // migrations 19/22 it is NOT re-run-guaranteed: user_version commits in its
-  // own txn above, so a crash after that bump but before the heal commit skips
-  // this one-time recovery forever — harmless, since prevention (the reap
-  // guard) is unaffected and members re-mint from new content over time.
-  if (version < 23) healStrandedMembers(sqlite)
-}
-
-// Phase B collapse migration (spec 2026-08-05, plan Task 4; review C-A/C-C/I-B).
-// For every remote delivery still carrying more than one observation_versions_v2
-// row (the pre-Task-1/2 cap era let a changed fingerprint append a sibling
-// instead of overwriting in place), keep exactly the CURRENT-DISPLAY version —
-// the one backing the delivery's top-sequence presentation_entries_v2 row, or,
-// absent a presentation entry (I-B), the newest by arrival_at — and delete every
-// other version of that delivery via the shared deleteObservationVersions
-// cascade (tombstones.ts:205), which also removes their publisher_claims_v2/
-// publisher_names_v2 rows. No byline re-point (review C-C): selectAuthor already
-// prefers the retained current publisher, so the survivor's own claim is a fine
-// byline post-collapse. Local post_revisions/posts are a separate table tree,
-// untouched. Idempotent: a delivery already down to one version never matches
-// the GROUP BY HAVING > 1 below, so a second run is a no-op.
-export function collapseVersionHistory(sqlite: InstanceType<typeof Database>): void {
-  sqlite.transaction(() => {
-    const deliveries = sqlite.prepare(
-      `SELECT delivery_id AS id FROM observation_versions_v2 GROUP BY delivery_id HAVING COUNT(*) > 1`,
-    ).all() as { id: string }[]
-    for (const { id: deliveryId } of deliveries) {
-      const survivor = findCurrentDeliveryVersion(sqlite, deliveryId)
-      if (!survivor) continue // unreachable (the GROUP BY guarantees >=2 rows) — never delete on an absent survivor
-      const others = (sqlite.prepare(
-        `SELECT id FROM observation_versions_v2 WHERE delivery_id = ? AND id != ?`,
-      ).all(deliveryId, survivor.id) as { id: string }[]).map((r) => r.id)
-      deleteObservationVersions(sqlite, others)
-      // At most one presentation_entries_v2 row can remain for this delivery now
-      // (UNIQUE observation_version_id, and every other version's entry was just
-      // deleted with it) — normalize its sequence to 0, matching the one-entry-
-      // per-delivery invariant Task 1 established for the write path.
-      sqlite.prepare(`UPDATE presentation_entries_v2 SET sequence = 0 WHERE delivery_id = ?`).run(deliveryId)
-    }
-  })()
-}
-
-// One-time recovery heal (spec 2026-08-06 Part 2, plan Task 4). The pre-fix
-// reapSource bug deleted an instance-governed member's remote_sources_v2 row
-// whenever its verified_origin claim churned away between polls, leaving
-// verification_checks_v2 stuck 'verified' for a source that no longer
-// exists and its reconciliation_jobs_v2 verification job stuck terminal.
-// Reset both back to their fresh-scheduleVerification shape so the normal
-// verification drain re-mints the member — now guard-protected by Task 1, so
-// it cannot be reaped out from under itself again. A batch key covered by a
-// live remote_sources_v2 row, or by a blocked_source_tombstones_v2 row (a
-// deliberately purged member — never resurrect it), is left untouched.
-export function healStrandedMembers(sqlite: InstanceType<typeof Database>): void {
-  const bks = (sqlite.prepare(`
-    SELECT DISTINCT vc.batch_key AS bk FROM verification_checks_v2 vc
-    WHERE vc.state = 'verified'
-      AND NOT EXISTS (SELECT 1 FROM remote_sources_v2 s WHERE s.canonical_url = vc.batch_key)
-      AND NOT EXISTS (SELECT 1 FROM blocked_source_tombstones_v2 t WHERE t.canonical_url = vc.batch_key)
-  `).all() as { bk: string }[]).map((r) => r.bk)
-  if (bks.length === 0) return
-  const now = new Date().toISOString()
-  const CHUNK = 500
-  const run = sqlite.transaction(() => {
-    for (let i = 0; i < bks.length; i += CHUNK) {
-      const c = bks.slice(i, i + CHUNK); const ph = c.map(() => '?').join(',')
-      sqlite.prepare(`UPDATE verification_checks_v2 SET state='pending', resolved_at=NULL WHERE state='verified' AND batch_key IN (${ph})`).run(...c)
-      sqlite.prepare(`UPDATE reconciliation_jobs_v2 SET status='pending', attempts=0, next_attempt_at=?, failure_category=NULL, diagnostic=NULL WHERE kind='verification' AND verification_batch_key IN (${ph})`).run(now, ...c)
-    }
-  })
-  run()
 }
 
 export async function createSqliteRepository(filename: string): Promise<SqliteRepository> {

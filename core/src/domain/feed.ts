@@ -308,12 +308,6 @@ export function injectReplyCounts(xml: string, items: LogicalItemDto[], ctx: Fee
   return injectSourceComments(xml, items.filter((d) => d.directReplyCount > 0)
     .map((d) => ({ guid: emittedGuid(d), count: d.directReplyCount, feedUrl: commentsFeedUrl(pub, d.id) })))
 }
-// source:account was injected per-item so Dave's old threadwalker could read the
-// author. As of rss.chat issue #14 the walker reads the RSS core <source> element
-// instead, and item-level source:account is a spec violation (it's channel-level).
-// Every feed now carries core <source> for attribution (firehose + comments) or a
-// single-author channel (personal feed), so the injector is gone.
-
 // The author's canonical feed URL for a core <source> element: a remote author's
 // own origin feed; a local author's feed on this instance (needs publicUrl).
 function authorSourceUrl(author: { handle: string; feedUrl: string | null }, ctx: FeedContext): string | null {

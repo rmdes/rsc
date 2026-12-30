@@ -16,7 +16,7 @@ async function makeApp(adminEmails: string[] = ['boss@x.test']) {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, null, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo,
+    service, token: 'secret', auth: makeAuth(repo), users: repo,
     adminEmails: new Set(adminEmails), mailEnabled: true,
     feeds: { publicUrl: 'https://x.test', hubUrl: null, rssCloud: true },
     websub: 'self', pushIn: true,
@@ -26,19 +26,16 @@ async function makeApp(adminEmails: string[] = ['boss@x.test']) {
   return { app, repo }
 }
 
-test('instanceStats(false) counts registered/guests/remoteFeeds/posts from the v1 tables', async () => {
+test('instanceStats counts registered people and guests', async () => {
   const { app, repo } = await makeApp()
   await registeredSession(app, 'a@x.test', repo)      // 1 registered local
   await anonSession(app)                               // 1 guest
-  await repo.createRemoteUser({ handle: 'f1', displayName: 'F1', feedUrl: 'https://e/f.xml' })
-  const s = repo.instanceStats(false)
+  const s = repo.instanceStats()
   expect(s.registeredUsers).toBe(1)
   expect(s.guests).toBe(1)
-  expect(s.remoteFeeds).toBe(1)
-  expect(s.posts).toBe(0)
 })
 
-test('instanceStats(true) counts remote_sources_v2 as remoteFeeds and folds v2 remote logical items into posts, without double-counting local logical items', async () => {
+test('instanceStats counts remote_sources_v2 as remoteFeeds and folds v2 remote logical items into posts, without double-counting local logical items', async () => {
   const { repo } = await makeApp()
   const raw = repo.raw
   const NOW = '2026-07-25T00:00:00.000Z'
@@ -59,7 +56,7 @@ test('instanceStats(true) counts remote_sources_v2 as remoteFeeds and folds v2 r
   raw.prepare(
     `INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES ('li-local', 'local', ?, 'none', ?)`,
   ).run(NOW, NOW)
-  const s = repo.instanceStats(true)
+  const s = repo.instanceStats()
   expect(s.remoteFeeds).toBe(1) // only the v2 source, not the v1 remote user
   expect(s.posts).toBe(2) // 1 local posts row + 1 v2 remote logical item; the local logical item is not double-counted
 })

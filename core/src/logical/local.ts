@@ -4,7 +4,7 @@ import type { WriteTx } from './database.ts'
 import type { LogicalItemDto } from './types.ts'
 import type { User, AuditCategory } from '../domain/types.ts'
 import { appendJournal } from './journal.ts'
-import { resolveInitialParent, wouldCycle, sweepStructuralTombstones, scheduleOrphanWork } from './threading.ts'
+import { wouldCycle, sweepStructuralTombstones, scheduleOrphanWork } from './threading.ts'
 import { reapSourceIfOrphaned } from '../domain/source-repository.ts'
 import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
@@ -17,8 +17,6 @@ import { dropCard, queueCard } from '../link-cards/store.ts'
 import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
-
-export { resolveInitialParent }
 
 // Local-origin bridge (spec §2.6). `posts`/`post_revisions` stay the SOLE
 // authority for local content, revisions, and authorship; logical metadata never
@@ -83,35 +81,6 @@ export function materializeLocalPost(tx: WriteTx, postId: string): void {
   if (!cur) return
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
-}
-
-// Materialize a local post AND every local ancestor above it, parent-before-child,
-// so the unconditional parent edge materializeLocalItem writes always has a row to
-// point at. Returns false when the chain leaves the local `posts` table at an id
-// that has NO logical row — a legacy reference to a post that is gone, or a remote
-// post that was not converted: nothing to reference, so the caller's child is left
-// unmaterialized rather than FK-violating. This is the ONE backfill path for a
-// legacy local post (the cutover pass and conversion's ancestry pass both use it),
-// which is what makes it order-independent: an id that already HAS a logical row is
-// satisfied as-is, whether this walk put it there, an earlier one did, or — the
-// cutover case — conversion minted the remote parent before the pass ran.
-//
-// Bounded at 1000 hops — the same bound as the shared deriveRoot (roots.ts,
-// used here, in runtime.ts and in store.ts as adminDeriveRoot). Ordinary
-// commands can never produce a self-edge or cycle (createLocalPost's wouldCycle
-// guard), so this is hand-corruption only; but this walk runs inside the
-// pre-listen activation transaction, so an unhandled RangeError there is a
-// hard startup crash, not an ordinary-path bug — a depth bound, not cycle
-// detection, is what its siblings use and what this needed too.
-export function materializeLocalChain(tx: WriteTx, postId: string, depth = 0): boolean {
-  if (depth >= 1000) return false
-  if (tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE id = ?`).get(postId)) return true
-  const row = tx.prepare(`SELECT in_reply_to_post_id AS parent FROM posts WHERE id = ? AND source = 'local'`).get(postId) as
-    { parent: string | null } | undefined
-  if (!row) return false
-  if (row.parent && !materializeLocalChain(tx, row.parent, depth + 1)) return false
-  materializeLocalPost(tx, postId)
-  return true
 }
 
 function buildDto(
@@ -308,7 +277,7 @@ export function deleteLocalPost(input: { tx: WriteTx; postId: string; actor: Rem
   // remote structural tombstone (spec §5.3 descendant-deletion sweep hook).
   const parent = (loadPost(tx, postId)?.in_reply_to_post_id) ?? null
   terminallyDelete(tx, postId, actor, now)
-  sweepStructuralTombstones(tx, [parent], now)
+  sweepStructuralTombstones(tx, [parent])
   appendJournal(tx, { kind: 'remove', logicalItemId: postId, changeMask: 'presentation' }, now)
 }
 

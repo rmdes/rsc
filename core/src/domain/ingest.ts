@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto'
 import { parseFeed as parseFeedDocument } from 'feedsmith'
 
-// `uid` is ADDITIVE and read by NOTHING in v1 ingest — `guid` (the folded
-// `uid ?? url ?? fallbackGuid`) is unchanged, so the flag-off path and the
-// existing `posts` rows are byte-identical. Only discoverFeed sets it (the raw
-// h-feed u-uid) and only the v2 acquisition h-feed adapter reads it, to key an
+// Only discoverFeed sets `uid` (the raw h-feed u-uid; `guid` is the folded
+// `uid ?? url ?? fallbackGuid`) and only the acquisition h-feed adapter reads it, to key an
 // edited uid-bearing entry as opaque:<uid> instead of forking on a url change.
 export interface ParsedItem { guid: string; title: string | null; content: string; url: string | null; publishedAt: string; inReplyTo: string | null; sourceName: string | null; sourceFeedUrl: string | null; contentMarkdown: string | null; updatedAt: string | null; replyContextAuthor: string | null; replyContextSnippet: string | null; uid?: string | null }
 

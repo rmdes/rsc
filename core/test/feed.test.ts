@@ -23,7 +23,7 @@ import type { LookupFn } from '../src/domain/push-guard.ts'
 import { makeAuth } from './auth-helper.ts'
 
 const NOW = '2026-07-23T00:00:00.000Z'
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 // checkCallbackUrl runs real DNS and the sandbox has no network, so every
 // acquisition resolves through an injected public address (same convention as
 // logical-projector/logical-feeds).
@@ -55,7 +55,7 @@ async function acquireFeed(
   // delivers the reply before its parent, so adoption is what threads it.
   drainReconciliation({ store: ctx.store, now: () => NOW })
   for (;;) {
-    const claim = ctx.store.claimOrphanWork(NOW)
+    const claim = ctx.store.claimOrphanWork()
     if (!claim) break
     let res
     do { res = ctx.store.adoptOrphans({ claim, now: NOW, limit: 100 }) } while (res.remaining)
@@ -73,7 +73,7 @@ async function makeApp(feeds?: FeedContext) {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, publicUrl, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo, feeds,
+    service, token: 'secret', auth: makeAuth(repo), users: repo, feeds,
     sources: { service: createSourceService(repo, publicUrl), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })
@@ -708,7 +708,7 @@ test('comments feed: a remote reply with stored contentMarkdown emits source:mar
       + `<description>&lt;p&gt;rendered html&lt;/p&gt;</description><source:inReplyTo>${root.url}</source:inReplyTo></item>`
       + `</channel></rss>`,
   })
-  // Simulate what convert.ts:553-559 stores for a v1-converted item.
+  // An item converted from a first-version database was stored like this.
   const row = repo.raw.prepare(`SELECT id, normalized_json FROM observation_versions_v2 LIMIT 1`).get() as { id: string; normalized_json: string }
   const norm = JSON.parse(row.normalized_json)
   norm.contentMarkdown = 'rendered **markdown**'

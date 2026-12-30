@@ -24,7 +24,7 @@ async function setup() {
   }
   const see = async (id: string) => (await a.app.request(`/pictures/${id}`)).status
   const ids = () => raw.prepare('SELECT id FROM post_pictures ORDER BY id').pluck().all()
-  const shown = (id: string) => a.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!.enclosures
+  const shown = (id: string) => a.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!.enclosures
   return { ...a, raw, upload, member, post, see, ids, shown }
 }
 
@@ -87,7 +87,7 @@ test('another RSC site shows the picture once, with its description', async () =
     await createAcquisition({ db: peer.db, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(body)) as unknown as typeof fetch }).acquireSource(feed, { kind: 'scheduled' }, undefined)
   }
   drainReconciliation({ store: peer.store, now: () => new Date().toISOString() })
-  const { timeline } = peer.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 9, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  const { timeline } = peer.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 9, viewer: { localAccountId: null } }))
   const of = (md: boolean) => timeline.find((i) => (i.contentMarkdown !== null) === md)!.enclosures
   expect(of(true)).toMatchObject([{ url, title: 'Two "hills" & sky' }])
   expect(of(false)).toEqual([])
@@ -136,11 +136,11 @@ test('an edit takes pictures out, adds some and changes words; without a list no
   const edit = async (body: object) => (await s.send('PATCH', `/posts/${id}`, ann.cookie, { content: 'hi', ...body })).status
   expect(await edit({ content: 'hi there' })).toBe(200)
   expect(s.shown(id).map((e) => e.title)).toEqual(['a', 'b'])
-  const before = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!.updatedAt
+  const before = s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!.updatedAt
   await new Promise((r) => setTimeout(r, 3))
   expect(await edit({ content: 'hi there', pictures: [{ id: c, alt: 'c' }, { id: b, alt: 'new' }] })).toBe(200)
   expect(s.shown(id).map((e) => e.title)).toEqual(['c', 'new'])
-  expect(s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!.updatedAt).not.toBe(before)
+  expect(s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!.updatedAt).not.toBe(before)
   expect(s.ids()).toEqual([b, c].sort())
   expect(await s.see(a)).toBe(404)
   const bob = await s.member('bob')
@@ -217,7 +217,7 @@ test('an enclosure stays unless the picture itself is in the text', async () => 
   s.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://pod.test/f', 'single_publisher', 'enabled', 'allowed', 'user_subscription', '2026')`).run()
   await createAcquisition({ db: s.db, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml)) as unknown as typeof fetch }).acquireSource('f', { kind: 'scheduled' }, undefined)
   drainReconciliation({ store: s.store, now: () => new Date().toISOString() })
-  const { timeline } = s.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 9, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  const { timeline } = s.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 9, viewer: { localAccountId: null } }))
   expect(Object.fromEntries(timeline.map((i) => [i.originGuid, i.enclosures.length]))).toEqual({ 'https://pod.test/1': 1, 'https://pod.test/2': 1, 'https://pod.test/3': 0 })
 })
 

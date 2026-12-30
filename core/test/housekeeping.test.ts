@@ -26,7 +26,7 @@ test('sweepHousekeeping purges expired outbound subscriptions', async () => {
   const epoch = '1970-01-01T00:00:00.000Z'
   const beforeCount = await repo.countActiveSubscriptions({}, epoch)
   expect(beforeCount).toBe(2)
-  await sweepHousekeeping(repo, config)
+  await sweepHousekeeping(repo, config, createLogicalStore(createDatabaseContext(repo.raw)))
   const afterCount = await repo.countActiveSubscriptions({}, epoch)
   expect(afterCount).toBe(1) // sub-expired was actually deleted by purgeExpiredSubscriptions
 })
@@ -81,7 +81,7 @@ test('sweepHousekeeping reclaims a never-verified account past the TTL', async (
   const config = loadConfig(unverifiedEnv)
   insertAuthUser(repo, 'stale-signup', { verified: false, anonymous: false, ageDays: 8 })
 
-  const { unverifiedSwept } = await sweepHousekeeping(repo, config)
+  const { unverifiedSwept } = await sweepHousekeeping(repo, config, createLogicalStore(createDatabaseContext(repo.raw)))
   expect(unverifiedSwept).toBe(1)
   expect(repo.raw.prepare(`SELECT id FROM user WHERE id = ?`).get('stale-signup')).toBeUndefined()
 })
@@ -95,7 +95,7 @@ test('sweepHousekeeping spares verified, recent, and anonymous rows', async () =
   // otherwise one row would be swept (and counted) twice.
   insertAuthUser(repo, 'anon-old', { verified: false, anonymous: true, ageDays: 30 })
 
-  const { anonSwept, unverifiedSwept } = await sweepHousekeeping(repo, config)
+  const { anonSwept, unverifiedSwept } = await sweepHousekeeping(repo, config, createLogicalStore(createDatabaseContext(repo.raw)))
   expect(unverifiedSwept).toBe(0)
   expect(anonSwept).toBe(1)
   expect(repo.raw.prepare(`SELECT id FROM user WHERE id = ?`).get('verified-old')).toBeDefined()
@@ -175,7 +175,7 @@ test('the hourly sweep actually runs the dead-source sweep', async () => {
      VALUES ('dead', '2026-01-02T00:00:00.000Z', NULL, '2026-01-02T00:00:00.000Z', 40)`,
   ).run()
 
-  const { deadSourcesSwept } = await sweepHousekeeping(repo, config)
+  const { deadSourcesSwept } = await sweepHousekeeping(repo, config, createLogicalStore(createDatabaseContext(repo.raw)))
   expect(deadSourcesSwept).toBe(1)
   expect(raw.prepare(`SELECT 1 FROM remote_sources_v2 WHERE id = 'dead'`).get()).toBeUndefined()
 })

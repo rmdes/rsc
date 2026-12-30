@@ -79,7 +79,7 @@ export function appendItemAudit(tx: WriteTx, event: AppendItemAuditInput): ItemA
 // read-time projector re-derives the SAME hints — reusing projectItem to decide
 // visibility is both the required shared-comparator path and lazier than rewriting
 // identical hint columns.
-const ANON_VIEWER: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON_VIEWER: ProjectionViewer = { localAccountId: null }
 
 interface ItemStateRow { origin: 'local' | 'remote'; hidden_at: string | null }
 

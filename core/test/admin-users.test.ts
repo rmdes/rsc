@@ -17,7 +17,7 @@ async function makeApp(adminEmails: string[] = ['boss@x.test']) {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, null, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo, adminEmails: new Set(adminEmails),
+    service, token: 'secret', auth: makeAuth(repo), users: repo, adminEmails: new Set(adminEmails),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })
@@ -60,33 +60,33 @@ test('listUsers: paginates stably — limit=1 returns exactly 1 item + nextCurso
   expect(handles).toEqual(new Set(['feedA', 'feedB']))
 })
 
-test('GET /admin/users: admin 200 with the list; non-admin 403; anon 403; no session 401', async () => {
+test('GET /admin/people: admin 200 with the list; non-admin 403; anon 403; no session 401', async () => {
   const { app, repo } = await makeApp()
-  await repo.createRemoteUser({ handle: 'shown', displayName: 'Shown', feedUrl: 'https://e/s.xml' })
+  await repo.createLocalUser({ handle: 'shown', displayName: 'Shown' })
   const admin = await registeredSession(app, 'boss@x.test', repo)
-  const ok = await app.request('/admin/users', { headers: { cookie: admin } })
+  const ok = await app.request('/admin/people', { headers: { cookie: admin } })
   expect(ok.status).toBe(200)
   expect((await ok.json()).items.some((u: { handle: string }) => u.handle === 'shown')).toBe(true)
-  expect((await app.request('/admin/users', { headers: { cookie: await registeredSession(app, 'peon@x.test', repo) } })).status).toBe(403)
-  expect((await app.request('/admin/users', { headers: { cookie: await anonSession(app) } })).status).toBe(403)
-  expect((await app.request('/admin/users')).status).toBe(401)
+  expect((await app.request('/admin/people', { headers: { cookie: await registeredSession(app, 'peon@x.test', repo) } })).status).toBe(403)
+  expect((await app.request('/admin/people', { headers: { cookie: await anonSession(app) } })).status).toBe(403)
+  expect((await app.request('/admin/people')).status).toBe(401)
 })
 
-test('GET /admin/users?cursor=&limit= paginates over HTTP with no dupes/gaps, exercising pageArgs\' real query-string decode', async () => {
+test('GET /admin/people?cursor=&limit= paginates over HTTP with no dupes/gaps, exercising pageArgs\' real query-string decode', async () => {
   const { app, repo } = await makeApp()
-  await repo.createRemoteUser({ handle: 'feedA', displayName: 'A', feedUrl: 'https://e/a.xml' })
-  await repo.createRemoteUser({ handle: 'feedB', displayName: 'B', feedUrl: 'https://e/b.xml' })
+  await repo.createLocalUser({ handle: 'feedA', displayName: 'A' })
+  await repo.createLocalUser({ handle: 'feedB', displayName: 'B' })
   const admin = await registeredSession(app, 'boss@x.test', repo)
   // Authenticating the admin session itself mints the admin's OWN local users
   // row (sessionAuth's ensureCoreUser runs on every protected request, not
   // just /me) — so the list holds 3 rows total, not just the 2 explicit ones.
-  const total = (await (await app.request('/admin/users?limit=100', { headers: { cookie: admin } })).json()).items.length
+  const total = (await (await app.request('/admin/people?limit=100', { headers: { cookie: admin } })).json()).items.length
 
-  const page1 = await (await app.request(`/admin/users?limit=${total - 1}`, { headers: { cookie: admin } })).json()
+  const page1 = await (await app.request(`/admin/people?limit=${total - 1}`, { headers: { cookie: admin } })).json()
   expect(page1.items).toHaveLength(total - 1)
   expect(page1.nextCursor).not.toBeNull()
 
-  const page2 = await (await app.request(`/admin/users?limit=${total - 1}&cursor=${encodeURIComponent(page1.nextCursor)}`, { headers: { cookie: admin } })).json()
+  const page2 = await (await app.request(`/admin/people?limit=${total - 1}&cursor=${encodeURIComponent(page1.nextCursor)}`, { headers: { cookie: admin } })).json()
   expect(page2.items).toHaveLength(1)
   expect(page2.nextCursor).toBeNull()
 

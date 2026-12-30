@@ -35,7 +35,6 @@ async function makeApp() {
   const service = createService(repo, bus, null, store)
   const app = createApp({
     service,
-    bus,
     token: 'ops-token',
     auth: makeAuth(repo),
     users: repo,
@@ -132,21 +131,18 @@ async function runV2ControlPlaneFlow(app: Awaited<ReturnType<typeof makeApp>>['a
   expect((await ordinary('/me/following', { headers: { cookie: member } })).body.sourceSubscriptions).toEqual([])
   expect((await adminGet(`/admin/sources/${sourceId}`)).status).toBe(200)
 
-  // 9. The audit trail. Read back through the admin API and re-ordered by the
+  // 9. The audit trail, re-ordered by the
   //    command ids the flow issued, NOT by the listing order: audit rows written
   //    inside the same millisecond tie on created_at and break the tie on a
   //    random uuid, which would make a positional assertion flaky.
-  const audit = await adminGet(`/admin/sources/${sourceId}/audit`)
-  const byCommand = new Map((audit.body.items as Array<{ commandId: string; action: string }>).map((e) => [e.commandId, e.action]))
-  expect(audit.body.items).toHaveLength(5) // every replay above wrote nothing
+  const audit = repo.raw.prepare(`SELECT command_id AS commandId, action FROM source_audit_v2 WHERE source_id = ?`).all(sourceId) as Array<{ commandId: string; action: string }>
+  const byCommand = new Map(audit.map((e) => [e.commandId, e.action]))
+  expect(audit).toHaveLength(5) // every replay above wrote nothing
   return { auditActions: ['gov-1', 'gov-2', 'gov-3', 'gov-4', 'fed-1'].map((id) => String(byCommand.get(id))), ordinaryBodies }
 }
 
 test('the v2 control plane runs end to end and leaks no administrative field', async () => {
   const { app, repo } = await makeApp()
-  // V2 supersession (spec §5.6): the only shape /capabilities now reports.
-  expect(await (await app.request('/capabilities')).json()).toEqual({ sourceModelV2: true, model: 'logical-v2', journalCursorVersion: 1, streamProtocolVersion: 1 })
-
   const flow = await runV2ControlPlaneFlow(app, repo)
 
   // The plan's Task 10 sketch spells the last one 'federation_establish'; the

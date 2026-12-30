@@ -259,6 +259,7 @@ test('an account from before the upgrade starts with nothing new', async () => {
   const until = MIGRATIONS.findIndex((m) => m.some((s) => s.includes('for_you_seen')))
   for (const s of MIGRATIONS.slice(0, until).flat()) raw.exec(s)
   raw.pragma(`user_version = ${until}`)
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   person(raw, 'paul'); person(raw, 'ann')
   const post = raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at, in_reply_to_post_id) VALUES (?, ?, 'local', ?, 'x', ?, ?, ?)`)
   post.run('mine', 'paul', 'g1', AT, AT, null)

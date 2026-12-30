@@ -2,26 +2,20 @@
 	import type { TimelineEntry } from './types'
 
 	// Ported from rss.chat theme 0.5.323-0.5.328 (live, 7/16/26): a feed icon
-	// after the byline linking to the author's feed. Items from aggregate feeds
-	// (RSS <source>) link their PER-ITEM source feed — the item's real author —
-	// else remote authors link their canonical feed, locals our proxied RSS.
-	let {
-		author,
-		sourceFeedUrl = null
-	}: { author: TimelineEntry['author']; sourceFeedUrl?: string | null } =
-		$props()
+	// after the byline linking to the author's feed: remote
+	// authors link their canonical feed, locals our proxied RSS.
+	let { author }: { author: TimelineEntry['author'] } = $props()
 	// Scheme guard (defense in depth): every write path is http(s)-only already,
 	// but a javascript: URL here would be click-to-XSS if that ever slips.
 	const safe = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : null)
 	// A non-navigable v2 remote publisher has no feed URL and an empty handle — the
 	// /u//feed.xml fallback would be a dead link, so it yields none and no icon renders.
 	const href = $derived(
-		safe(sourceFeedUrl) ??
-			(author.kind === 'remote' && safe(author.feedUrl)
-				? author.feedUrl
-				: author.handle
-					? `/u/${author.handle}/feed.xml`
-					: null)
+		author.kind === 'remote' && safe(author.feedUrl)
+			? author.feedUrl
+			: author.handle
+				? `/u/${author.handle}/feed.xml`
+				: null
 	)
 	const label = $derived(`${author.displayName}'s feed`)
 </script>

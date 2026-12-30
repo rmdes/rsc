@@ -37,7 +37,7 @@ test('POST /posts accepts a reply whose target is a v2 logical item, and the rep
     now: () => NOW,
   })
   const app = createApp({
-    service, bus, token: 't0k3n', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
+    service, token: 't0k3n', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: eng, now: () => NOW },
   })
@@ -81,7 +81,7 @@ test('a removed post is no longer a valid reply target', async () => {
   const bus = createEventBus()
   const service = createService(repo, bus, null, store)
   const app = createApp({
-    service, bus, token: 't0k3n', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
+    service, token: 't0k3n', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db, lookupFn: publicLookup, now: () => NOW }) },
   })

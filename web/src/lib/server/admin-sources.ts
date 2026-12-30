@@ -34,7 +34,7 @@ export async function loadSources(e: Ctx, page: SourcePage) {
 	const authors = detail?.group === 'instance' ? (await read<{ items: AdminSource[]; nextCursor: string | null }>(f, `/admin/sources/${id}/members?limit=100`)) : null
 	return {
 		page, q, cursor, list: list.items, nextCursor: list.nextCursor,
-		blocked: blocked.map((b) => ({ id: b.id, url: b.canonicalUrl, createdAt: b.createdAt })),
+		blocked: blocked.map((b) => ({ id: b.id, url: b.canonicalUrl })),
 		missing: open !== null && detail === null,
 		detail,
 		posts: (items?.items ?? []).slice(0, 20).map((i) => ({ id: i.logicalItemId, at: i.timelineSortAt, text: i.title || plaintext(i.excerpt).slice(0, 120) || '(no text)' })),

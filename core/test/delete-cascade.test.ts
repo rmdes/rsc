@@ -11,10 +11,10 @@ test('deleteUserCascade removes a remote user and its posts', async () => {
      VALUES ('p1', ?, 'remote', 'g1', NULL, 'hi', 'https://ex.com/post/1', '2026-07-18T00:00:00Z', '2026-07-18T00:00:00Z')`,
   ).run(u.id)
   expect(await repo.getUserByHandle('peer')).toBeTruthy()
-  expect(repo.instanceStats(false).posts).toBe(1) // the seed landed
+  expect(repo.instanceStats().posts).toBe(1) // the seed landed
 
   repo.deleteUserCascade(u.id)
 
   expect(await repo.getUserByHandle('peer')).toBeUndefined()
-  expect(repo.instanceStats(false).posts).toBe(0)
+  expect(repo.instanceStats().posts).toBe(0)
 })

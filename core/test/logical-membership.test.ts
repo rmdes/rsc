@@ -6,9 +6,8 @@ import {
 } from '../src/logical/membership.ts'
 
 // Task 2 — the ONE membership predicate (byte-prefix range over canonical_url,
-// spec rev 3 §Decided model) shared by the cascade, the mint rule, the admin
-// member reads, and the migration heal. healMembers itself is exercised in
-// Task 3's migration test, not here.
+// spec rev 3 §Decided model) shared by the cascade, the mint rule and the admin
+// member reads.
 
 type Raw = InstanceType<typeof Database>
 const NOW = '2026-07-24T00:00:00.000Z'

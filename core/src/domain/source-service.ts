@@ -105,10 +105,7 @@ export function createSourcePlane(
 // single ledger-backed transactions on the repository — this layer never
 // touches the database directly.
 // `isTombstoned` (V3 Task 7) resolves a URL against blocked_source_tombstones_v2
-// + tombstone_aliases_v2 (the logical store's read-through query). It is optional
-// so the V1 source plane keeps working with v2 off and existing callers unchanged;
-// omitted (or with empty tombstone tables) it never fires, so the OFF path is
-// byte-identical. A tombstoned URL resolves to the SAME generic unavailable result
+// + tombstone_aliases_v2 (the logical store's read-through query). A tombstoned URL resolves to the SAME generic unavailable result
 // an SSRF/invalid URL returns — no oracle distinguishes the two (spec §5.1).
 // `onConnected` is told after a site was connected, by whichever route; it must not throw.
 export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void, tools?: FeedCheckTools): SourceService {

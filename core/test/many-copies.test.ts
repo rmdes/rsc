@@ -24,7 +24,7 @@ test('many entries under one link: the work for one of them prepares no statemen
   }
   const item = (): number => {
     const id = prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'delivery' LIMIT 1`).pluck().get() as string
-    return count(() => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })))
+    return count(() => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null })))
   }
 
   await read(10)
@@ -57,7 +57,7 @@ test('many replies to pages RSC does not have: one look at them for a whole feed
     const prepare = raw.prepare.bind(raw)
     let looks = 0, prepared = 0
     raw.prepare = ((sql: string) => { prepared++; return prepare(sql) }) as typeof raw.prepare
-    for (let claim; (claim = t.store.claimOrphanWork(now()));) {
+    for (let claim; (claim = t.store.claimOrphanWork());) {
       looks++
       while (t.store.adoptOrphans({ claim, now: now(), limit: 100 }).remaining) { /* the next batch */ }
     }

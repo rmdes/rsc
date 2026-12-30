@@ -82,7 +82,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     if (before === 'invalid') return c.json({ error: 'invalid cursor' }, 400)
     const limit = clampLimit(c.req.query('limit'))
     const account = accountOf(c)
-    const viewer: ProjectionViewer = { localAccountId: account.id, activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: account.id }
     const result = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'personal', account }, before, limit, viewer }))
     return c.json(result)
   })
@@ -92,7 +92,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     if (before === 'invalid') return c.json({ error: 'invalid cursor' }, 400)
     const limit = clampLimit(c.req.query('limit'))
     const account = accountOf(c)
-    const viewer: ProjectionViewer = { localAccountId: account.id, activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: account.id }
     const result = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'local_author', account }, before, limit, viewer }))
     return c.json(result)
   })

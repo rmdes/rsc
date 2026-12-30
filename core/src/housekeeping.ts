@@ -17,17 +17,14 @@ export function onlyOne(name: string, work: () => Promise<unknown>): () => Promi
   }
 }
 
-// Runs on server.ts's hourly sweepTimer (V4 Task 11 GAP 1): the retired v1 poll
-// cycle (domain/push-in.ts, now deleted) was the ONLY caller of
-// purgeExpiredSubscriptions — it deletes from the OUTBOUND `subscriptions`
-// table (peers who follow OUR feeds via WebSub/rssCloud). The v2 scheduler
-// purges a DIFFERENT table (push_subscriptions_v2, inbound leases) — see
-// logical/scheduler.ts — so this call has no v2 equivalent and must be wired
-// in explicitly, or the outbound table grows unbounded forever.
+// Runs on server.ts's hourly sweepTimer. purgeExpiredSubscriptions deletes from the
+// OUTBOUND `subscriptions` table (peers who follow OUR feeds via WebSub/rssCloud).
+// The scheduler purges a DIFFERENT table (push_subscriptions_v2, inbound leases), so
+// without this call the outbound table grows unbounded forever.
 export async function sweepHousekeeping(
   repo: Pick<Repository, 'sweepAnonymousUsers' | 'sweepUnverifiedUsers' | 'sweepDeadSources' | 'purgeExpiredSubscriptions'>,
   config: Config,
-  logical?: AccountDeleter,
+  logical: AccountDeleter,
   webmentions?: { sweep(now: string): number },
   pageCards?: { sweep(now: string): number },
   pictures?: { sweep(now: string): number },

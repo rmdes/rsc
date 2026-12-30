@@ -95,9 +95,8 @@
 		overflow-wrap: anywhere;
 	}
 
-	/* A key row is name + metadata stacked above its own revoke form — same
-	   "card is a column, not a two-column row" shape as admin/feeds' source
-	   rows, needed here because .following-list li is otherwise a flex row
+	/* A key row is name + metadata stacked above its own revoke form,
+	   needed here because .following-list li is otherwise a flex row
 	   with no room for a form beneath the label. */
 	.following-list li {
 		flex-direction: column;

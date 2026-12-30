@@ -9,7 +9,7 @@ import { createScheduler } from '../src/logical/scheduler.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { createEventBus } from '../src/domain/bus.ts'
 import { createService } from '../src/domain/service.ts'
-import { createLogicalRuntime, activateLogicalV2, markReconciliationRequiredIfActive } from '../src/logical/runtime.ts'
+import { createLogicalRuntime, activateLogicalV2 } from '../src/logical/runtime.ts'
 import type { LogicalRuntime } from '../src/logical/runtime.ts'
 import type { AcquisitionEngine } from '../src/logical/acquisition.ts'
 import type { LookupFn } from '../src/domain/push-guard.ts'
@@ -92,20 +92,10 @@ function seedJob(raw: Raw, input: { sourceId: string; deliveryKey: { kind: strin
   return { jobId }
 }
 
-const ANON = { localAccountId: null, activeSourceIds: [] as string[] }
+const ANON = { localAccountId: null }
 const stubEngine: AcquisitionEngine = { acquireSource: async () => ({ kind: 'unavailable', reason: 'unscheduled' }), inFlight: () => false }
-const mkRuntime = (deps: Awaited<ReturnType<typeof fresh>>, acquisition: AcquisitionEngine = stubEngine, order?: string[], getSetting?: (key: string) => Promise<string | undefined>): LogicalRuntime =>
-  createLogicalRuntime({ db: deps.db, store: deps.store, acquisition, config: TEST_CONFIG, now: () => NOW, ...(order ? { trace: (p: string) => order.push(p) } : {}), ...(getSetting ? { getSetting } : {}) })
-
-// ============================================================================
-// Cross-model isolation — v2 DISABLED (§7.4): v2 tables inert, legacy byte-identical
-// ============================================================================
-
-test('disabled: the reconciliation marker is a no-op on a never-activated instance (no write)', async () => {
-  const deps = await fresh()
-  expect(markReconciliationRequiredIfActive(deps.db)).toBe(false)
-  expect(deps.store.snapshot((tx) => tx.getActivation()).state).toBe('never_activated')
-})
+const mkRuntime = (deps: Awaited<ReturnType<typeof fresh>>, acquisition: AcquisitionEngine = stubEngine, getSetting?: (key: string) => Promise<string | undefined>): LogicalRuntime =>
+  createLogicalRuntime({ db: deps.db, store: deps.store, acquisition, config: TEST_CONFIG, now: () => NOW, ...(getSetting ? { getSetting } : {}) })
 
 // ============================================================================
 // Cross-model isolation — v2 ENABLED (§7.4)
@@ -113,13 +103,10 @@ test('disabled: the reconciliation marker is a no-op on a never-activated instan
 
 test('enabled: capability is unavailable until activation commits (activate strictly precedes listen)', async () => {
   const deps = await fresh()
-  expect(deps.store.snapshot((tx) => tx.getActivation()).state).toBe('never_activated') // no capability before activation
-  const order: string[] = []
-  const runtime = mkRuntime(deps, stubEngine, order)
-  await runtime.ready
-  order.push('listen') // server.ts accepts traffic (→ reports capability) only after ready
-  expect(order).toEqual(['journal', 'projector', 'scheduler', 'reconcile', 'orphan', 'activate', 'heal-orphaned-runs', 'listen'])
-  expect(deps.store.snapshot((tx) => tx.getActivation()).state).toBe('active')
+  expect(deps.raw.prepare(`SELECT state FROM logical_activation_v2`).pluck().get()).toBe('never_activated') // no capability before activation
+  const runtime = mkRuntime(deps)
+  await runtime.ready // server.ts listens only after this
+  expect(deps.raw.prepare(`SELECT state FROM logical_activation_v2`).pluck().get()).toBe('active')
   await runtime.stop()
 })
 
@@ -142,12 +129,12 @@ test('enabled: legacy remote posts in `posts` are NOT dual-read into the v2 time
 test('first activation creates generation 1 + one reset and goes active', async () => {
   const deps = await fresh()
   const runtime = mkRuntime(deps); await runtime.ready; await runtime.stop()
-  expect(deps.store.snapshot((tx) => tx.getActivation())).toMatchObject({ state: 'active', lastActivatedAt: NOW })
+  expect(deps.raw.prepare(`SELECT state, last_activated_at FROM logical_activation_v2`).get()).toEqual({ state: 'active', last_activated_at: NOW })
   expect(deps.store.snapshot((tx) => tx.getJournalMetadata()).resetGeneration).toBe(1)
   expect(count(deps.raw, 'logical_journal_v2', "WHERE kind = 'reset'")).toBe(1)
 })
 
-test('continuous restart preserves the generation and appends no reset; a disabled interval then reactivates with one barrier reset', async () => {
+test('continuous restart preserves the generation and appends no reset', async () => {
   const deps = await fresh()
   const rt1 = mkRuntime(deps); await rt1.ready; await rt1.stop()
   const journalRows = count(deps.raw, 'logical_journal_v2')
@@ -156,14 +143,6 @@ test('continuous restart preserves the generation and appends no reset; a disabl
   const rt2 = mkRuntime(deps); await rt2.ready; await rt2.stop()
   expect(count(deps.raw, 'logical_journal_v2')).toBe(journalRows)
   expect(deps.store.snapshot((tx) => tx.getJournalMetadata()).resetGeneration).toBe(1)
-
-  // a disabled process marks reconciliation_required; re-enabling reactivates
-  expect(markReconciliationRequiredIfActive(deps.db)).toBe(true)
-  expect(deps.store.snapshot((tx) => tx.getActivation()).state).toBe('reconciliation_required')
-  const rt3 = mkRuntime(deps); await rt3.ready; await rt3.stop()
-  expect(deps.store.snapshot((tx) => tx.getActivation())).toMatchObject({ state: 'active', lastReconciledAt: NOW })
-  expect(deps.store.snapshot((tx) => tx.getJournalMetadata()).resetGeneration).toBe(1) // PRESERVED
-  expect(count(deps.raw, 'logical_journal_v2', "WHERE kind = 'reset'")).toBe(2) // activation reset + reactivation barrier
 })
 
 // ============================================================================
@@ -230,7 +209,7 @@ test('acquireSource (through the runtime wrapper) trims a source to its configur
   const existingItemId = (deps.raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote'`).get() as { id: string }).id
 
   const engine = createAcquisition({ db: deps.db, fetchFn: fakeFetch({ 'https://feed.test/s1': () => ok(RSS(linkItem('https://blog.test/new'))) }), lookupFn: publicLookup, now: () => NOW })
-  const runtime = mkRuntime(deps, engine, undefined, (key) => deps.repo.getSetting(key))
+  const runtime = mkRuntime(deps, engine, (key) => deps.repo.getSetting(key))
   await runtime.ready
   // captured AFTER activation's own one-time barrier reset, so the assertion
   // below isolates what the trim itself appends.

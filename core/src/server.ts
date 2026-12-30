@@ -23,7 +23,6 @@ import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
-import { createPhotoFetcher } from './cards/photo.ts'
 import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
 import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-page.ts'
 import { createLinkCardWorker } from './link-cards/worker.ts'
@@ -88,7 +87,7 @@ const outside = { isTombstoned: (url: string): boolean => siteOf(url) === ownSit
 const linkCardWorker = createLinkCardWorker({
   store: repo.linkCards,
   publicUrl: config.publicUrl,
-  itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })),
+  itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null })),
   fetchPage: createPageFetcher(outside, HTML_BEGINNING),
   fetchJson: createPageFetcher(outside, JSON_ANSWER),
   readCard: readPageCard,
@@ -97,7 +96,6 @@ const app = createApp({
   service,
   profiles,
   webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
-  bus,
   token: config.token,
   adminEmails: config.adminEmails,
   auth,
@@ -137,7 +135,7 @@ mountLogicalStreamRoute(app, {
   resolveViewer: async (c) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     const u = session ? await repo.getUserByAuthUserId(session.user.id) : null
-    return { localAccountId: u ? u.id : null, activeSourceIds: [] }
+    return { localAccountId: u ? u.id : null }
   },
 })
 mountPublicFirehoseRoute(app, { source: runtime.streamSource, bus, feeds })

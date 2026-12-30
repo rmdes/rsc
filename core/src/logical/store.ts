@@ -1,7 +1,7 @@
 import type { DatabaseContext, ReadTx } from './database.ts'
 import type {
-  LogicalReadTx, SourceModelV2Activation, LogicalItemDto,
-  AdminAcquisitionRun, AdminRunProjection, AdminReconciliationJobSummary, AdminPage,
+  LogicalItemDto, JournalMetadata,
+  AdminRunProjection, AdminReconciliationJobSummary, AdminPage,
   RunCursor, JobCursor, AdminFetchProjection, AdminReconciliationCounters, AdminAcquisitionCounters,
   ItemAuditEvent,
 } from './types.ts'
@@ -14,7 +14,7 @@ import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
-import { BOUNDS, answeredAt } from './acquisition.ts'
+import { answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
@@ -43,15 +43,11 @@ import { editableText, findPeople, type NamedPerson } from './mentions.ts'
 
 // Bounded transactional reads/writes over the logical-v2 schema (plan File map,
 // VP6: the concrete factory is exported and TS infers its type — no LogicalStore
-// interface). Task 2 realizes only the read seam's activation + journal-metadata
-// reads; later tasks widen both the snapshot callback shape and the store's
-// write methods (reconcileClaim, purgeSource, …).
+// interface).
 
-// The subset of LogicalReadTx implemented so far, plus the Task 8 ordinary-read
-// projection seam (projectItem/projectTimeline/projectThread/projectHistory) and
-// the two lens resolvers the routes call inside the same snapshot. Later tasks
-// broaden this further.
-type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
+// What a snapshot callback can read.
+type ReadSeam = {
+  getJournalMetadata(): JournalMetadata
   projectItem(id: string, viewer: ProjectionViewer): LogicalItemDto | undefined
   projectTimeline(query: TimelineQuery): LogicalTimelineEnvelope
   projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
@@ -70,18 +66,6 @@ type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
 
 function makeReadTx(tx: ReadTx): ReadSeam {
   return {
-    getActivation(): SourceModelV2Activation {
-      const row = tx.prepare(
-        `SELECT schema_version, state, last_activated_at, last_reconciled_at
-         FROM logical_activation_v2 WHERE singleton = 1`,
-      ).get() as { schema_version: 1; state: SourceModelV2Activation['state']; last_activated_at: string | null; last_reconciled_at: string | null }
-      return {
-        schemaVersion: row.schema_version,
-        state: row.state,
-        lastActivatedAt: row.last_activated_at,
-        lastReconciledAt: row.last_reconciled_at,
-      }
-    },
     getJournalMetadata: () => getJournalMetadata(tx),
     projectItem: (id, viewer) => projectItem(tx, id, viewer),
     projectTimeline: (query) => projectTimeline(tx, query),
@@ -103,8 +87,7 @@ function makeReadTx(tx: ReadTx): ReadSeam {
 }
 
 // --- v2 inbound push rows (V4 Task 2, spec §1.2) -----------------------------
-// The same idiom as the legacy repo methods (core/src/domain/repository.ts:51-55)
-// over push_subscriptions_v2, keyed by source instead of user. Two states only.
+// push_subscriptions_v2, keyed by source. Two states only.
 const PUSH_COLUMNS = `id, source_id, mode, endpoint, topic, callback_token, secret, state, expires_at, created_at`
 
 interface PushRow {
@@ -125,12 +108,10 @@ function toPushRowV2(r: PushRow): PushRowV2 {
 // the final effective URL, HTTP status, or parser adapter/version — Task 4's
 // schema has no columns for them. So the projection derives effectiveUrl from the
 // run's redirect evidence (else the source's canonical URL), maps not_modified to
-// 304, and sources the versioned constants from BOUNDS. parserAdapter/parserVersion
-// are per-run and unpersisted, hence null.
+// 304.
 // ponytail: derive effectiveUrl/httpStatus from what the run persists; add run
 // columns only if an operator needs the exact final status of a parsed poll.
 
-const IDENTIFIER_NORMALIZATION_VERSION = 'v1'
 const RUN_COLUMNS = `id, source_id, reason, status, started_at, acquisition_committed_at, completed_at, outcome, counters_json, failure_category, diagnostic`
 
 interface RunRow {
@@ -193,23 +174,6 @@ function runProjection(tx: ReadTx, row: RunRow): AdminRunProjection {
   }
 }
 
-function acquisitionRun(tx: ReadTx, row: RunRow): AdminAcquisitionRun {
-  return {
-    ...runProjection(tx, row),
-    reason: row.reason,
-    startedAt: row.started_at,
-    acquisitionCommittedAt: row.acquisition_committed_at,
-    completedAt: row.completed_at,
-    versions: {
-      parserAdapter: null,
-      parserVersion: null,
-      boundsProfileVersion: BOUNDS.boundsProfileVersion,
-      identifierNormalizationVersion: IDENTIFIER_NORMALIZATION_VERSION,
-      fingerprintVersion: String(BOUNDS.fingerprintVersion),
-    },
-  }
-}
-
 const JOB_COLUMNS = `id, created_at, status, attempts, next_attempt_at, failure_category, diagnostic`
 interface JobRow {
   id: string
@@ -235,7 +199,7 @@ export type RefreshLedgerCheck =
 // truncated, never HTML-rendered here.
 const ADMIN_SECTION_CAP = 100
 const ADMIN_RAW_EVIDENCE_CAP = 4096
-const ADMIN_ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ADMIN_ANON: ProjectionViewer = { localAccountId: null }
 
 function boundText(s: string, cap: number): string {
   return s.length > cap ? s.slice(0, cap) : s
@@ -381,8 +345,7 @@ function schedulableSourceWhere(tx: ReadTx): { sql: string; params: string[] } {
 
 // The local-mutation write seam (Task 3): each command runs inside ONE db.write()
 // so local storage, logical metadata, and journal effects commit atomically (spec
-// §2.6). service.ts routes v2-on local mutations here; later tasks widen the store
-// with acquisition/reconciliation write methods.
+// §2.6). service.ts routes local mutations here.
 export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { publicUrl?: string | null } = {}) {
   return {
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
@@ -420,7 +383,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     },
 
     // --- V1 membership/profile bridge (Task 9, spec §3.7) -----------------
-    // When v2 is on, service.ts routes local-account follow/unfollow and profile
+    // service.ts routes local-account follow/unfollow and profile
     // edits here so the domain mutation and its single Personal-membership reset
     // commit in one atomic write. A reset is appended only when a row actually
     // changes (an idempotent re-follow/unfollow appends nothing); a profile edit
@@ -442,8 +405,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // Mirrors SqliteRepository.updateUserProfile (the SHARED reservation guard +
     // RETURNING + HandleTakenError on a UNIQUE collision), plus the reset.
     // Column-named UPDATE; the caller has already normalized handle/displayName.
-    // This is the rename service.ts takes whenever v2 is on — i.e. the only state
-    // in which handle_reservations_v2 is non-empty — so the guard MUST run here;
+    // This is the rename service.ts takes, so the guard MUST run here;
     // it runs inside this write, so check and rename are one transaction.
     updateUserProfile(userId: string, patch: { handle?: string; displayName?: string }): User {
       return db.write((tx) => {
@@ -495,13 +457,11 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // The verification enqueue (verification.ts scheduleVerification) is called
     // directly from reconcile.ts inside V2 reconciliation's aggregate-claim
     // transaction. deferVerification lets the SYNC drain un-claim a verification
-    // job (async fetch belongs to the async drain). resolveVerificationBatch is the
-    // Task-5 outcome-handling stub — Task 4 performs the fetch and hands the parsed
-    // response here; today a no-op.
+    // job (async fetch belongs to the async drain).
     deferVerification(jobId: string, now: string): void {
       db.write((tx) => deferVerification(tx, jobId, now))
     },
-    // Task 5 outcome handling: ONE db.write() resolves the fetched/failed batch —
+    // Outcome handling: ONE db.write() resolves the fetched/failed batch —
     // per-check verified/unverified, verified direct-origin evidence, the audit,
     // hint recompute, journal effect, and publisher aliases all commit atomically.
     resolveVerificationBatch(input: ResolveVerificationInput): void {
@@ -513,7 +473,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // write, atomically with the alias mint that triggers it (spec §4.2); claim +
     // adopt run the continuous worker (driven by Task 10's runtime), each its own
     // transaction.
-    claimOrphanWork(_now: string): OrphanClaim | null {
+    claimOrphanWork(): OrphanClaim | null {
       return db.write((tx) => claimOrphanWork(tx))
     },
     adoptOrphans(input: AdoptOrphansInput): AdoptOrphansResult {
@@ -521,12 +481,6 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     },
 
     // --- admin acquisition reads (Task 5) ---------------------------------
-    getRun(runId: string): AdminAcquisitionRun | undefined {
-      return db.read((tx) => {
-        const row = tx.prepare(`SELECT ${RUN_COLUMNS} FROM acquisition_runs_v2 WHERE id = ?`).get(runId) as RunRow | undefined
-        return row ? acquisitionRun(tx, row) : undefined
-      })
-    },
     getRunProjection(runId: string): AdminRunProjection | undefined {
       return db.read((tx) => {
         const row = tx.prepare(`SELECT ${RUN_COLUMNS} FROM acquisition_runs_v2 WHERE id = ?`).get(runId) as RunRow | undefined
@@ -721,12 +675,6 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
         return rows.map((r) => r.id)
       })
     },
-    getHealth(sourceId: string): { lastPollAt: string | null } | undefined {
-      return db.read((tx) => {
-        const r = tx.prepare(`SELECT last_poll_at FROM source_health_v2 WHERE source_id = ?`).get(sourceId) as { last_poll_at: string | null } | undefined
-        return r ? { lastPollAt: r.last_poll_at } : undefined
-      })
-    },
     // Durable per-source health (spec §1.3): success/304/truncation/committed
     // conflict reset the failure count; operational failures increment it;
     // cancellation/supersession/policy rejection only bump the poll timestamp.
@@ -781,9 +729,6 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // per-tick fetch/parse/commit work at O(batchSize), not the ordering.
     listDueSources(input: { now: string; pollSeconds: number; pushPollFactor: number; limit: number }): { id: string; canonicalUrl: string }[] {
       return db.read((tx) => {
-        const nowMs = Date.parse(input.now)
-        const baseCutoff = new Date(nowMs - input.pollSeconds * 1000).toISOString()
-        const pushCutoff = new Date(nowMs - input.pollSeconds * 1000 * input.pushPollFactor).toISOString()
         const sched = schedulableSourceWhere(tx)
         const rows = tx.prepare(
           `SELECT s.id AS id, s.canonical_url AS canonical_url FROM remote_sources_v2 s

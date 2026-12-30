@@ -7,7 +7,7 @@ import {
   insertRedirects, overwriteObservationVersion, resetObservationJob, findCurrentDeliveryVersion,
   type FetchCtx, type FetchResult,
 } from './acquisition.ts'
-import type { RedirectObservation, ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, PermanentRedirectProof, ProjectionViewer } from './types.ts'
+import type { RedirectObservation, ResolveVerificationInput, VerificationFeedItem, NewObservationVersion, ProjectionViewer } from './types.ts'
 import { applyPresentation, applySelectionHints, getOrCreatePublisher, recordIncomingMentions, removeItem, recordReconciliationFailure } from './reconcile.ts'
 import { projectItem } from './projector.ts'
 import { appendJournal } from './journal.ts'
@@ -23,9 +23,7 @@ import { approvedInstanceFor } from './membership.ts'
 // §7). A valid publisher (origin feed) URL first seen in an aggregate claim
 // enqueues one check per (logical item, URL) and one batch job on V2's ONE
 // reconciliation drain; the drain runs a single bounded fetch per URL and hands
-// the parsed response to resolveVerificationBatch. OUTCOME handling (containment
-// match, the verified rung, publisher aliases) is Task 5 — resolveVerificationBatch
-// is a no-op stub here. Attempt counts and next-attempt times live ONLY on the
+// the parsed response to resolveVerificationBatch. Attempt counts and next-attempt times live ONLY on the
 // job rows; the check row carries state + timestamps only.
 
 // Bounds (spec §7.1, plan-adjustable). Each is pinned by a boundary test.
@@ -159,8 +157,8 @@ export function createVerificationRunner(deps: VerificationRunnerDeps): {
       outcome = await fetchAndParse(batchKey, fetchFn, deps.lookupFn, now, isTombstonedHop)
       if (outcome.kind === 'fetched') cache.set(batchKey, { fetchedAt: Date.parse(now), outcome })
     }
-    // Hand off to Task 5's outcome handler (stub today — it terminalizes the job,
-    // evaluates containment for every pending check, and persists verified evidence).
+    // Terminalizes the job, evaluates containment for every pending check, and
+    // persists verified evidence.
     deps.store.resolveVerificationBatch({ claim, outcome, now })
   }
 
@@ -198,9 +196,9 @@ async function fetchAndParse(url: string, fetchFn: typeof fetch, lookupFn: Looku
     return { kind: 'operational_failure', category: 'feed_parse', diagnostic: err instanceof Error ? err.message : 'parse failed' }
   }
 
-  // Map parsed candidates to the two convergence keys Task 5 matches on (exact
+  // Map parsed candidates to the two convergence keys resolveVerificationBatch matches on (exact
   // normalized permalink, or exact explicit opaque id). Evidence carries the
-  // canonical material; Task 5 persists a direct-origin delivery under a
+  // canonical material; it persists a direct-origin delivery under a
   // find-or-created source on a match.
   const parsedItems: VerificationFeedItem[] = parsed.candidates.map((c) => {
     const n = JSON.parse(c.normalizedJson) as { permalink: string | null }
@@ -211,12 +209,7 @@ async function fetchAndParse(url: string, fetchFn: typeof fetch, lookupFn: Looku
     }
     return { normalizedPermalink: n.permalink ?? null, opaqueId: c.keyKind === 'opaque' ? c.key : null, evidence }
   })
-  // A proven permanent redirect of the publisher's own feed (spec §1.6) may
-  // establish a publisher-feed alias in Task 5.
-  const publisherRedirect = result.provenAliases.length > 0
-    ? { fromUrl: url, toUrl: result.provenAliases[result.provenAliases.length - 1] }
-    : null
-  return { kind: 'fetched', parsedItems, publisherRedirect, redirects: result.redirects }
+  return { kind: 'fetched', parsedItems, redirects: result.redirects }
 }
 
 // ---- outcome handling (V3 Task 5, spec §4.2-4.3) ----------------------------
@@ -235,12 +228,8 @@ async function fetchAndParse(url: string, fetchFn: typeof fetch, lookupFn: Looku
 // No fetch is triggered on the check's own behalf. An operational failure
 // rides the SHARED drain backoff and exhausts to `unverified` at eight attempts.
 
-const ANON_VIEWER: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON_VIEWER: ProjectionViewer = { localAccountId: null }
 // A valid empty AdminAcquisitionCounters JSON for the synthetic verification run.
-// Exported (Task 6 review, narrow exception to "no live-path edits" — same
-// exception taken in Task 0 for the canary): migration/convert.ts's synthetic
-// run row needs the identical shape and shares this definition instead of a
-// byte-copy, so the two can never drift apart.
 export const EMPTY_COUNTERS = JSON.stringify({ candidates: 0, seen: 0, observed: 0, unchanged: 0, skipped: 0, omitted: 0, itemsTruncated: false, bodyLimitExceeded: false, notModified: false, retentionFiltered: 0 })
 
 export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerificationInput, publicUrl: string | null = null): void {
@@ -261,7 +250,6 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
   const ownAnswer = outcome.redirects.every((hop) => sameHost(batchKey, hop.toEvidence))
 
   const checks = tx.prepare(`SELECT id, logical_item_id, source_id FROM verification_checks_v2 WHERE batch_key = ? AND state IN ('pending', 'unverified')`).all(batchKey) as { id: string; logical_item_id: string; source_id: string }[]
-  let anyVerified = false
   let originSourceId: string | null = null
   let originPublisherId: string | null = null
 
@@ -277,13 +265,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
     }
     persistVerifiedDelivery(tx, { itemId: check.logical_item_id, sourceId: originSourceId, publisherId: originPublisherId!, match, commandId: `verify:${claim.jobId}:${check.id}`, batchKey, redirects: outcome.redirects, publicUrl, now })
     tx.prepare(`UPDATE verification_checks_v2 SET state = 'verified', resolved_at = ? WHERE id = ?`).run(now, check.id)
-    anyVerified = true
   }
-
-  // A proven permanent redirect of the publisher's OWN feed (spec §1.6) may
-  // establish a publisher-feed alias — only when a verified direct origin was
-  // actually established (an aggregate redirect never merges publishers).
-  if (anyVerified && outcome.publisherRedirect) writePublisherFeedAlias(tx, outcome.publisherRedirect, originPublisherId!, now)
 
   tx.prepare(`UPDATE reconciliation_jobs_v2 SET status = 'reconciled' WHERE id = ?`).run(claim.jobId)
 }
@@ -447,20 +429,4 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   if ((sel.deliveryChanged || sel.publisherChanged) && projectItem(tx, itemId, ANON_VIEWER) !== undefined) {
     appendJournal(tx, { kind: 'upsert', logicalItemId: itemId, changeMask: sel.deliveryChanged ? 'presentation' : 'author' }, now)
   }
-}
-
-// A verified direct-origin permanent-chain proof establishes URL → origin publisher
-// (spec §1.6/§4.3). A URL already mapped to a DIFFERENT publisher is a collision:
-// record a conflict and merge nothing.
-function writePublisherFeedAlias(tx: WriteTx, redirect: PermanentRedirectProof, publisherId: string, now: string): void {
-  const url = redirect.toUrl
-  const existing = tx.prepare(`SELECT publisher_id FROM publisher_feed_aliases_v2 WHERE url = ?`).get(url) as { publisher_id: string } | undefined
-  if (existing) {
-    if (existing.publisher_id !== publisherId) {
-      tx.prepare(`INSERT INTO logical_conflicts_v2 (id, logical_item_id, observation_version_id, kind, evidence_json, created_at) VALUES (?, NULL, NULL, 'publisher_alias_collision', ?, ?)`)
-        .run(randomUUID(), JSON.stringify({ url, existing: existing.publisher_id, attempted: publisherId }), now)
-    }
-    return
-  }
-  tx.prepare(`INSERT INTO publisher_feed_aliases_v2 (url, publisher_id, created_at) VALUES (?, ?, ?)`).run(url, publisherId, now)
 }

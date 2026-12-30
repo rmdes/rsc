@@ -12,9 +12,7 @@ export type SchedulerStore = Pick<LogicalStore, 'recordHealth' | 'countSchedulab
 // acquisition is refused while one is active. Health is durable and updated after
 // every completed poll (manual refresh updates the same health through the route).
 // Startup runs the same loop with no separate overdue catch-up burst.
-// ponytail: single-lane poll + skip-if-recent; add backoff/slots only when a real
-// feed misbehaves or the feed count grows (the consecutive-failure counter is
-// already durable, so backoff needs no schema change).
+// The backoff of a failing feed is in the store (FAILURE_BACKOFF_MAX_SHIFT).
 
 // An event-loop "breather": one awaited macrotask yield, inserted BETWEEN
 // per-source acquisitions so pending HTTP callbacks interleave with a poll burst.
@@ -72,7 +70,6 @@ const SUCCESS_OUTCOMES = new Set(['parsed', 'completed_truncated', 'not_modified
 export interface LogicalScheduler {
   start(): void
   stop(): void
-  wake(): void
   // One deterministic pass over the due sources (bounded-concurrent, not
   // serial); returns the count polled.
   // The loop and tests share it. Exposed so tests need no wall-clock timers.
@@ -188,9 +185,6 @@ export function createScheduler(deps: SchedulerDeps): LogicalScheduler {
     stop() {
       stopped = true
       if (timer) { clearTimeout(timer); timer = null }
-    },
-    wake() {
-      if (!stopped && !busy) void tick()
     },
     pollDue,
   }

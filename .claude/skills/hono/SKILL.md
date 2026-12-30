@@ -133,7 +133,7 @@ app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw))
 
 **Testing** — Web-standard, no server (`core/test/*.test.ts`):
 ```ts
-const app = createApp({ service, bus, token: 'secret', auth, users: repo, feeds })
+const app = createApp({ service, token: 'secret', auth, users: repo, feeds })
 const res = await app.request('/posts', { method: 'POST', headers: auth, body: JSON.stringify({ content: 'x' }) })
 expect(res.status).toBe(201)
 ```

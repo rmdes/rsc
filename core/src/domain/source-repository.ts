@@ -6,7 +6,7 @@ import type { FeedCheck } from './check-feed.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { approvedInstanceFor } from '../logical/membership.ts'
 import { encodeCursor as encodeTupleCursor, decodeCursor as decodeTupleCursor } from './cursor.ts'
-import type { CommandEnvelope, RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceDetail, OwnerSourceFollow, PublicLocalFollow, OwnerFollowingView, PublicFollowingEntry, AttributionMode, AuditCategory, FederationRelationship, FederationStatus, SourceGovernance, SourceOperation, SourceTransitionResult } from './types.ts'
+import type { CommandEnvelope, RemoteSource, Page, SourceSummary, SourceDetail, OwnerSourceFollow, PublicLocalFollow, OwnerFollowingView, PublicFollowingEntry, AttributionMode, AuditCategory, FederationRelationship, FederationStatus, SourceGovernance, SourceOperation, SourceTransitionResult } from './types.ts'
 
 // Plain assignment instead of a parameter property everywhere in this file:
 // Node's native type stripping can't erase parameter properties (core/CLAUDE.md).
@@ -102,19 +102,16 @@ export const CATEGORY_OPTIONAL_ACTIONS: ReadonlySet<SourceTransitionAction> = ne
 export type SourceFilter = 'instance' | 'feed' | 'governance' | 'orphan'
 
 export interface SourceRepository {
-  getSource(id: string): Promise<RemoteSource | undefined>
   listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: SourceFilter, q?: string): Promise<Page<SourceSummary>>
   // The "Connected instances" widget's read (bug fix, 2026-07): approved
   // federation instances, not legacy markdown-post authorship — the retired
   // listTextcastingPeers, which this now wholly supersedes.
   listApprovedFederationSources(): Promise<{ canonicalUrl: string }[]>
   getSourceDetail(id: string): Promise<SourceDetail | undefined>
-  listSourceSubscriptions(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSubscription>>
-  listSourceAudit(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceAuditEvent>>
   // Task 5 (instance-governed-members): admin reads of an instance's members —
   // gated on the target CURRENTLY holding an approved federation relationship
-  // (Task 2's memberRowsPage, F2) — same empty-not-404 posture as
-  // the :id/subscriptions and :id/audit siblings above for a non-instance id.
+  // (Task 2's memberRowsPage, F2) — a non-instance id gets an empty
+  // page, not 404.
   listSourceMembers(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSummary>>
   // The source that owns an address, by its own or by one it moved to within its site.
   sourceAt(url: string): { id: string; canonicalUrl: string; subscribable: boolean } | null
@@ -310,7 +307,7 @@ export function reapSource(tx: Db, sourceId: string, now: string = new Date().to
   // Evidence-aware cleanup: remove the source's evidence under the shared step-4
   // rules and delete the source row. NO block tombstone; ONE reset iff an ordinary
   // item was affected (a zero-effect cleanup appends nothing).
-  const { ordinaryAffected } = removeSourceEvidence(tx, { sourceId, now })
+  const { ordinaryAffected } = removeSourceEvidence(tx, { sourceId })
   if (ordinaryAffected) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, now)
   return { kind: 'reaped' }
 }

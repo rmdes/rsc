@@ -23,10 +23,8 @@ export const load: PageServerLoad = async ({ fetch, params, url, cookies }) => {
 		sourceId: params.sourceId,
 		runs: runsPage.items,
 		nextCursor: runsPage.nextCursor,
-		before,
 		selectedRun,
 		jobs: jobsPage?.items ?? null,
-		jobsNextCursor: jobsPage?.nextCursor ?? null,
-		jobsBefore
+		jobsNextCursor: jobsPage?.nextCursor ?? null
 	}
 }

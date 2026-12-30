@@ -22,7 +22,7 @@ async function instance(publicUrl: string | null) {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, publicUrl, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo,
+    service, token: 'secret', auth: makeAuth(repo), users: repo,
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, publicUrl), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },

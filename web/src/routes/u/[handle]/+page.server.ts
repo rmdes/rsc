@@ -9,7 +9,6 @@ import { addFollow, getHandleStats, getOwnerFollowing, getOwnProfile, removeFoll
 
 export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies }) => {
 	const before = url.searchParams.get('before') ?? undefined
-	const isFirstPage = !before
 	// Kept across the try so a river failure after stats succeeds still renders
 	// the coreDown page WITH its stats (same as before).
 	const { site, me } = await parent()
@@ -42,13 +41,13 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		const handle = account?.handle ?? params.handle
 		const displayName = stats.displayName ?? account?.displayName ?? null
 		const path = `/u/${encodeURIComponent(handle)}`
-		return { handle, displayName, isOwner, picture, following, timeline: enrichEntries(timeline), nextCursor, isFirstPage, stats,
+		return { handle, displayName, isOwner, picture, following, timeline: enrichEntries(timeline), nextCursor, stats,
 			meta: { ...nameMeta({ title: `@${handle}`, name: displayName ?? `@${handle}`, line: `@${handle}`, path, bio: stats.profile?.bio }, site.name), canonical: url.origin + path } }
 	} catch (e) {
 		// A redirect or a 404 is control flow, not a core failure — never swallow
 		// them into the coreDown fallback below.
 		if (isRedirect(e) || isHttpError(e)) throw e
-		return { handle: params.handle, displayName: stats?.displayName ?? null, isOwner, picture: null, following: null, timeline: [], nextCursor: null, isFirstPage, coreDown: true, stats }
+		return { handle: params.handle, displayName: stats?.displayName ?? null, isOwner, picture: null, following: null, timeline: [], nextCursor: null, coreDown: true, stats }
 	}
 }
 

@@ -54,7 +54,7 @@ type Db = ReturnType<typeof createDatabaseContext>
 const NOW = '2026-07-24T00:00:00.000Z'
 const LATER = '2026-07-24T00:00:01.000Z'
 const ADMIN = 'admin-1'
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 // Public IP literal: checkCallbackUrl short-circuits IP-literal hosts before any
 // DNS, so the runtime's production-posture verification runner (default lookupFn)
 // needs no DNS seam — only the global `fetch` it captures.
@@ -170,7 +170,7 @@ const replayKinds = (db: Db, store: Store, id: string): string[] => {
 function makeApp(deps: Deps) {
   return createApp({
     service: createService(deps.repo, createEventBus(), null, deps.store),
-    bus: createEventBus(), token: 'ops-token', auth: makeAuth(deps.repo), users: deps.repo,
+    token: 'ops-token', auth: makeAuth(deps.repo), users: deps.repo,
     adminEmails: new Set(['boss@x.test']),
     sources: { service: createSourceService(deps.repo, null), repo: deps.repo.sources },
     logical: { store: deps.store, acquisition: stubEngine, now: () => NOW },
@@ -201,7 +201,7 @@ test('moderation: an item hidden from an approved aggregate peer leaves every su
   setParent(raw, child, parent) // a visible descendant of the item about to be hidden
 
   const account = { id: u1.id, handle: 'alice', displayName: 'Alice' }
-  const viewer: ProjectionViewer = { localAccountId: u1.id, activeSourceIds: [] }
+  const viewer: ProjectionViewer = { localAccountId: u1.id }
   const pub = publisherFor(raw, FEED)
   const surfaces = () => ({
     public: lensIds(store, { kind: 'public' }).includes(parent),
@@ -243,7 +243,7 @@ test('moderation: an item hidden from an approved aggregate peer leaves every su
   expect(surfaces().item).toBe(false)
   // restart: a fresh runtime over the same database (continuous-v2 restart)
   const rt = mkRuntime(deps); await rt.ready; await rt.stop()
-  expect(store.snapshot((tx) => tx.getActivation()).state).toBe('active')
+  expect(deps.raw.prepare(`SELECT state FROM logical_activation_v2`).pluck().get()).toBe('active')
   expect(surfaces()).toEqual({ public: false, personal: false, federated: false, profile: false, item: false })
   // replay after the restart: still nothing but removes
   expect(replayKinds(db, store, parent).every((k) => k === 'remove')).toBe(true)
@@ -301,7 +301,7 @@ test('startup: `ready` completes with NO network I/O, leaving verification to th
     vi.unstubAllGlobals()
   }
   expect(checkState(deps.raw, item)).toBe('pending')
-  expect(deps.store.snapshot((tx) => tx.getActivation()).state).toBe('active') // …and activation still happened
+  expect(deps.raw.prepare(`SELECT state FROM logical_activation_v2`).pluck().get()).toBe('active') // …and activation still happened
   deps.repo.close()
 })
 
@@ -586,31 +586,5 @@ test('purge: the structural-tombstone assertions repeat through last-subscriptio
   const thread = store.snapshot((tx) => tx.projectThread(reply, ANON))!
   expect(thread.nodes.find((n) => (n.kind === 'placeholder' ? n.logicalItemId : n.item.id) === root))
     .toMatchObject({ kind: 'placeholder', placeholderKind: 'unavailable' })
-  deps.repo.close()
-})
-
-// =============================================================================
-// SCENARIO 3 (spec §11) — cross-model isolation.
-// =============================================================================
-
-const V3_ROUTES = [
-  '/admin/items/li-1/hide',
-  '/admin/items/li-1/restore',
-  '/admin/sources/s1/purge',
-  '/admin/tombstones/t1/unblock',
-]
-const postJson = (cookie: string, body: unknown) =>
-  ({ method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) })
-
-// GONE: 'isolation OFF: no V3 route exists…'. The V1 retirement removes the
-// flag-off composition it asserted; the V3 routes are unconditional now.
-
-test('isolation ON: the capability payload is EXACTLY V2\'s enabled shape — V3 adds no field', async () => {
-  const deps = await fresh()
-  const app = makeApp(deps)
-  // Exact equality, not a subset: V3 ships no capability field and leaves the
-  // ordinary contract (model + the two frozen versions) untouched.
-  expect(await (await app.request('/capabilities')).json())
-    .toEqual({ sourceModelV2: true, model: 'logical-v2', journalCursorVersion: 1, streamProtocolVersion: 1 })
   deps.repo.close()
 })

@@ -20,7 +20,7 @@ import type { ProjectionViewer } from '../src/logical/types.ts'
 // tell peers, and a peer drops its copy.
 
 type Raw = InstanceType<typeof Database>
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 const MOD = { kind: 'administrator' as const, category: 'spam' as const, note: null }
 
 async function instance(publicUrl: string) {
@@ -30,7 +30,7 @@ async function instance(publicUrl: string) {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, publicUrl, store)
   const app = createApp({
-    service, bus, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
+    service, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
@@ -217,6 +217,18 @@ test('a post whose address came only with a later copy can still be removed by i
   expect(b.river()).toEqual([])
 })
 
+// So it is in a database converted from the first version of RSC.
+test('a post is removed by its site, also when another item holds the permalink key', async () => {
+  const b = await instance('https://b.test')
+  await receive(b, 'c.test/feed.xml', item('hello', 'https://c.test/1'))
+  const [own] = b.river()
+  await receive(b, 'd.test/feed.xml', item('other', 'https://d.test/1'))
+  const other = b.river().find((id) => id !== own)
+  expect(b.raw.prepare(`UPDATE logical_identity_keys_v2 SET logical_item_id = ? WHERE kind = 'permalink' AND key = 'https://c.test/1'`).run(other).changes).toBe(1)
+  await receive(b, 'c.test/feed.xml', item(NOTICE, 'https://c.test/1'))
+  expect(b.river()).toEqual([other])
+})
+
 test('a peer that never saw the post does not show its announcement', async () => {
   const a = await instance('https://a.test')
   const b = await instance('https://b.test')
@@ -239,6 +251,7 @@ test('migration 27 destroys posts the old scheme left behind as notices, and hid
   const raw = new Database(file)
   for (const stmt of MIGRATIONS.slice(0, 26).flat()) raw.exec(stmt)
   raw.pragma('user_version = 26')
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   raw.pragma('foreign_keys = ON')
   const T = '2026-12-20T00:00:00.000Z'
   raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('u1', 'local', 'spammer', 'Spammer', ?)`).run(T)

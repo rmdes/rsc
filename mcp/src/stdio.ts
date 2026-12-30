@@ -1,6 +1,5 @@
-// The stdio entry — the ONLY file that knows how bytes move. Phase 2's HTTP
-// transport (createMcpHandler, in a SvelteKit route) will sit beside this
-// against the same buildServer, not replace it.
+// The stdio entry. The HTTP one is web/src/routes/mcp/+server.ts, against the
+// same buildServer.
 //
 // stdout belongs to the JSON-RPC stream: never console.log here, and never
 // anywhere it imports. Diagnostics go to stderr.

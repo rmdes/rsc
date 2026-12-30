@@ -4,20 +4,11 @@ import { createDatabaseContext } from '../src/logical/database.ts'
 import { activateLogicalV2 } from '../src/logical/runtime.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 
-// Regression guard for V4 Task 11/13 (§H, retiring most of migration/convert.ts):
-// runtime.ts's convertLegacy is NOT dead code — it runs unconditionally on the
-// never_activated branch, which is the path a brand-new install's very first
-// boot takes (zero legacy rows to convert, but the machinery still runs). This
-// test must stay green through the migration-machinery retirement.
 test('a brand-new database activates v2 on first boot and serves a post', async () => {
   const repo = await createSqliteRepository(':memory:')
   const db = createDatabaseContext(repo.raw)
   const now = new Date().toISOString()
 
-  // Simulates server.ts's boot sequence for a fresh install: never_activated,
-  // zero legacy rows, no manifest — activateLogicalV2 must run convertLegacy
-  // (loadManifest/runPreflight/runConversion) trivially over zero rows, then
-  // activate.
   activateLogicalV2(db, now)
 
   const activation = db.read((tx) =>

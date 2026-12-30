@@ -12,7 +12,6 @@ const expectNoAdminFields = (payloads: unknown[]) => {
 	for (const p of payloads) for (const key of ADMIN_ONLY) expect(JSON.stringify(p)).not.toContain(key)
 }
 
-const isCap = (u: unknown) => String(u).includes('/capabilities')
 const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
 const me = { user: { id: 'me1', handle: 'alice', displayName: 'Alice', kind: 'local' as const }, isAnonymous: false }
 
@@ -104,8 +103,6 @@ test('all three pages switch together: subscribe, owner projection, unsubscribe,
 	const adminData = (await admin.load(adminEvent(fetch) as never)) as { list: Array<{ source: { id: string } }> }
 	expect(adminData.list.map((r) => r.source.id)).toEqual(['s1'])
 	expect(urlsOf(fetch).some((u) => u.includes('/admin/feeds'))).toBe(false)
-	// No page probes /capabilities any more — v2 is the only model, unconditionally.
-	expect(urlsOf(fetch).filter(isCap)).toHaveLength(0)
 
 	// Ordinary payloads only — the admin console legitimately carries these.
 	expectNoAdminFields([homeData, ownerData, visitorData])

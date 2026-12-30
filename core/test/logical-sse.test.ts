@@ -10,7 +10,7 @@ import { mountLogicalStreamRoute } from '../src/api/logical-routes.ts'
 import { appendJournal, encodeJournalCursor } from '../src/logical/journal.ts'
 
 const NOW = '2026-07-24T00:00:00.000Z'
-const ANON = { localAccountId: null, activeSourceIds: [] as string[] }
+const ANON = { localAccountId: null }
 
 async function setup() {
   const repo = await createSqliteRepository(':memory:')

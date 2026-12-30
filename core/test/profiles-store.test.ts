@@ -176,6 +176,7 @@ test('migration 29 leaves the people and posts of a version 28 database as they 
   const raw = new Database(file)
   for (const s of MIGRATIONS.slice(0, 28).flat()) raw.exec(s)
   raw.pragma('user_version = 28')
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   person(raw, 'ann'); person(raw, 'bob')
   raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at, local_only) VALUES ('p1', 'ann', 'local', 'g1', 'x', ?, ?, 0)`).run(T, T)
   raw.prepare(`INSERT INTO held_posts (id, author_id, content, created_at) VALUES ('h1', 'bob', 'y', ?)`).run(T)

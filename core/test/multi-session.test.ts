@@ -39,7 +39,7 @@ async function makeApp() {
   const store = createLogicalStore(db)
   const service = createService(repo, bus, null, store)
   const app = createApp({
-    service, bus, token: 'secret', auth, users: repo,
+    service, token: 'secret', auth, users: repo,
     sources: { service: createSourceService(repo, null), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
   })

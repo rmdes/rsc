@@ -413,7 +413,6 @@ test('a 304 not-modified records notModified with zero candidates and zero jobs'
 test('candidates carry a zero-based wire ordinal in RSS document order', async () => {
   const doc = RSS(Array.from({ length: 5 }, (_, i) => rssItem(`g${i}`)).join(''))
   const parsed = await parseCandidates(doc)
-  expect(parsed.adapter).toBe('rss')
   expect(parsed.candidates.map((c) => c.wireOrdinal)).toEqual([0, 1, 2, 3, 4])
   expect(parsed.candidates.map((c) => c.key)).toEqual(['g0', 'g1', 'g2', 'g3', 'g4'])
 })
@@ -423,7 +422,6 @@ test('h-feed candidates use document order with zero-based ordinals (spec §1.5)
     `<article class="h-entry"><a class="u-url" href="https://blog.test/${n}">l</a><h1 class="p-name">Title ${n}</h1><div class="e-content">body ${n}</div><time class="dt-published">2026-01-0${n}</time></article>`
   const html = `<html><body><div class="h-feed">${entry(1)}${entry(2)}${entry(3)}</div></body></html>`
   const parsed = await parseCandidates(html, 'https://blog.test/')
-  expect(parsed.adapter).toBe('hfeed')
   expect(parsed.candidates.map((c) => c.wireOrdinal)).toEqual([0, 1, 2])
   expect(parsed.candidates.map((c) => c.key)).toEqual(['https://blog.test/1', 'https://blog.test/2', 'https://blog.test/3'])
   expect(parsed.candidates.map((c) => c.keyKind)).toEqual(['permalink', 'permalink', 'permalink'])
@@ -433,7 +431,6 @@ test('JSON Feed candidates use array order', async () => {
   const items = Array.from({ length: 3 }, (_, i) => `{"id":"j${i}","content_text":"c"}`).join(',')
   const doc = `{"version":"https://jsonfeed.org/version/1.1","title":"T","items":[${items}]}`
   const parsed = await parseCandidates(doc)
-  expect(parsed.adapter).toBe('jsonfeed')
   expect(parsed.candidates.map((c) => c.key)).toEqual(['j0', 'j1', 'j2'])
 })
 
@@ -441,7 +438,6 @@ test('only the first 1,000 candidates are examined; the 1001st is omitted even i
   const items = Array.from({ length: 1001 }, (_, i) => rssItem(`g${i}`)).join('')
   const parsed = await parseCandidates(RSS(items))
   expect(parsed.candidateCount).toBe(1001)
-  expect(parsed.examined).toBe(1000)
   expect(parsed.omitted).toBe(1)
   expect(parsed.itemsTruncated).toBe(true)
   expect(parsed.candidates.at(-1)?.wireOrdinal).toBe(999) // ordinal 1000 never appears

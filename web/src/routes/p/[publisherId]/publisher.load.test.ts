@@ -23,7 +23,6 @@ test('an empty descriptor (valid publisher lens, no items) still renders', async
 		publisher: { id: string; displayName: string }
 		timeline: unknown[]
 		nextCursor: string | null
-		isFirstPage: boolean
 		meta: unknown
 	}
 	expect(out.meta).toMatchObject({ title: 'Pub One — RSC', description: 'Posts by Pub One on RSC' })
@@ -31,7 +30,6 @@ test('an empty descriptor (valid publisher lens, no items) still renders', async
 	expect(out.publisher.displayName).toBe('Pub One')
 	expect(out.timeline).toEqual([])
 	expect(out.nextCursor).toBeNull()
-	expect(out.isFirstPage).toBe(true)
 })
 
 test.each([

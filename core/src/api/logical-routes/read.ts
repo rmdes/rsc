@@ -63,7 +63,7 @@ function parseLensSpec(c: Context): LensSpec | 'invalid' {
 
 export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   const { store, auth, users, service, feeds, webmentions } = deps
-  const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+  const ANON: ProjectionViewer = { localAccountId: null }
   const NOT_FOUND = { error: 'not found' }
 
   // Optional viewer: the authenticated account when a session is present, else
@@ -82,7 +82,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const before = decodeBeforeCursor(c)
     if (before === 'invalid') return c.json({ error: 'invalid cursor' }, 400)
     const limit = clampLimit(c.req.query('limit'))
-    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c), activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
     const result = store.snapshot((tx) => {
       let lens: TimelineLens
       if (spec.kind === 'personal' || spec.kind === 'local_author') {
@@ -104,7 +104,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
 
   // --- GET /post/:id — deliberate v2-only single-item route (spec §3.4) ----
   app.get('/post/:id', async (c) => {
-    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c), activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
     const env = store.snapshot((tx) => {
       const item = tx.projectItem(c.req.param('id') ?? '', viewer)
       return item ? { model: 'logical-v2' as const, item, journalCursor: tx.journalCursor() } : null
@@ -140,7 +140,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
 
   // --- GET /post/:id/thread (spec §4.3) ------------------------------------
   app.get('/post/:id/thread', async (c) => {
-    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c), activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
     const env = store.snapshot((tx) => tx.projectThread(c.req.param('id') ?? '', viewer))
     if (!env) return c.json(NOT_FOUND, 404)
     return c.json({ ...env, ...responsesTo(env) }, env.deleted ? 410 : 200)
@@ -148,7 +148,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
 
   // --- GET /posts/:id/revisions — history (spec §4.5) ----------------------
   app.get('/posts/:id/revisions', async (c) => {
-    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c), activeSourceIds: [] }
+    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
     const env = store.snapshot((tx) => tx.projectHistory(c.req.param('id') ?? '', viewer))
     if (!env) return c.json(NOT_FOUND, 404)
     return c.json(env)

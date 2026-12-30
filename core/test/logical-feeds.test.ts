@@ -51,7 +51,7 @@ async function makeApp(feeds: FeedContext = { publicUrl: 'https://rsc.test', hub
   const service = createService(repo, bus, null, store)
   const acquisition = createAcquisition({ db, fetchFn: (async () => new Response('', { status: 200 })) as unknown as typeof fetch, lookupFn: publicLookup, now: () => NOW })
   const app = createApp({
-    service, bus, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
+    service, token: 'ops', auth: makeAuth(repo), users: repo, adminEmails: new Set(),
     feeds,
     sources: { service: createSourceService(repo, null), repo: repo.sources }, logical: { store, acquisition, now: () => NOW },
   })
@@ -317,7 +317,7 @@ test('parity pin: every pulled outbound format, byte for byte', async () => {
   expect(remoteComments).toMatchSnapshot('remote parent comments.xml')
 
   const feeds = { publicUrl: 'https://rsc.test', hubUrl: null, rssCloud: false }
-  const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+  const ANON: ProjectionViewer = { localAccountId: null }
   const items = [
     ...store.snapshot((tx) => tx.projectLocalActivity({ authorId: null, limit: 50 })),
     ...remoteIds.map((id) => store.snapshot((tx) => tx.projectItem(id, ANON))!),

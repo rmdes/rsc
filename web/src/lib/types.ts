@@ -8,7 +8,7 @@ export interface TimelineEntry {
 	url: string | null
 	publishedAt: string
 	source: 'local' | 'remote'
-	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; feedType?: 'person' | 'webfeed' | 'instance' | null; avatar?: string | null } // avatar: the picture's version, null without one
+	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; avatar?: string | null } // avatar: the picture's version, null without one
 	inReplyTo?: string | null
 	inReplyToPostId?: string | null
 	// The parent's own address or guid, also when the parent is known here.
@@ -23,9 +23,7 @@ export interface TimelineEntry {
 	replyContextSnippet?: string | null
 	threadRootId?: string | null
 	replyCount?: number
-	sourceFeedUrl?: string | null
 	editedAt?: string | null
-	rootReplyCount?: number
 	// Set for a navigable remote publisher, so bylines link /p/:id instead of /u (which stays local-account only).
 	publisherId?: string
 	// The server-computed tab membership (spec §3.4) — the live lens (keepEvent)

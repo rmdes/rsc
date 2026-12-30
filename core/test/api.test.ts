@@ -14,7 +14,7 @@ import { makeAuth, anonSession } from './auth-helper.ts'
 //    is source-admin-api.test.ts:62 + source-ops-api.test.ts's bearer matrix
 //    (which also inherited the equal-length wrong-token case); malformed-JSON
 //    400 and bad-URL 400 are source-ops-api.test.ts:125; the taken-handle 409
-//    is repository-contract.ts:69.
+//    is in sqlite-repository.test.ts.
 //  - 'reply-context is nulled on a resolved reply, kept on an orphan', which
 //    drove the deleted ingestItems. Its subject — replyContext on a remote
 //    reply, resolved vs asserted-external — is logical-projector.test.ts's D4
@@ -31,7 +31,7 @@ async function makeApp() {
   const bus = createEventBus()
   const { store, sources, logical } = v2deps(repo)
   const service = createService(repo, bus, null, store)
-  return createApp({ service, bus, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical })
+  return createApp({ service, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical })
 }
 
 test('POST /posts requires a session', async () => {
@@ -136,7 +136,7 @@ test('fat-ping route enforces the 5MB body cap before delivery', async () => {
   const bus = createEventBus()
   const { store, sources, logical } = v2deps(repo)
   const service = createService(repo, bus, null, store)
-  const app = createApp({ service, bus, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical, pushInApi: { websubVerify: async () => ({ status: 404, body: '' }), websubDeliver: deliver } })
+  const app = createApp({ service, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical, pushInApi: { websubVerify: async () => ({ status: 404, body: '' }), websubDeliver: deliver } })
   // content-length pre-check path
   const lying = await app.request('/websub/callback/tok', { method: 'POST', headers: { 'content-length': String(10 * 1024 * 1024) }, body: 'small' })
   expect(lying.status).toBe(413)
@@ -159,7 +159,7 @@ test('rsscloud notify route enforces the 64KB form body cap', async () => {
   const bus = createEventBus()
   const { store, sources, logical } = v2deps(repo)
   const service = createService(repo, bus, null, store)
-  const app = createApp({ service, bus, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical, pushInApi: { websubVerify: async () => ({ status: 404, body: '' }), websubDeliver: async () => 202, rsscloudPing: ping } })
+  const app = createApp({ service, token: 'secret', auth: makeAuth(repo), users: repo, sources, logical, pushInApi: { websubVerify: async () => ({ status: 404, body: '' }), websubDeliver: async () => 202, rsscloudPing: ping } })
   const big = new URLSearchParams({ url: 'x'.repeat(64 * 1024 + 1) })
   const res = await app.request('/rsscloud/notify', { method: 'POST', body: big })
   expect(res.status).toBe(413)

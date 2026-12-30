@@ -85,7 +85,6 @@ export interface PushRowV2 {
 // What the poll pass needs (scheduler.ts's dep). The scheduler never sees the
 // callbacks below.
 export interface PushLifecycle {
-  hasActivePush(sourceId: string, now: string): boolean
   latestClaim(sourceId: string): PushClaim | null
   maybeRegister(sourceId: string, claim: PushClaim | null): Promise<void>
   renewDue(): Promise<void>
@@ -215,10 +214,6 @@ export function createLogicalPush(deps: {
   }
 
   return {
-    hasActivePush(sourceId: string, now: string): boolean {
-      return store.findPushRow({ sourceId }, { unexpiredAt: now, state: 'active' }) !== undefined
-    },
-
     // Spec §1.1: registration acts only on the LATEST successful run's claim.
     // "Successful" = the run parsed a document, so a later 304 (which saw none)
     // cannot erase the claim, while a later parse supersedes it — an older run's

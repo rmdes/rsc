@@ -24,7 +24,7 @@ export interface LogicalRouteDeps {
 
 // What the write/ops routes call on the store — the mount's own view of it.
 export type OpsStore = Pick<LogicalStore,
-  'checkAcquisitionCommand' | 'getAdminItemDetail' | 'getRun' | 'getRunProjection'
+  'checkAcquisitionCommand' | 'getAdminItemDetail' | 'getRunProjection'
   | 'hideItem' | 'ledgerRefusal' | 'listItemAudit' | 'listJobs' | 'listRuns'
   | 'listSourceItems' | 'listTombstones' | 'recordHealth'
   | 'restoreItem' | 'unblockTombstone'>
@@ -174,12 +174,6 @@ export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'stor
     return c.json(result, terminal ? 200 : 202)
   })
 
-  app.get('/admin/acquisition-runs/:runId', (c) => {
-    const run = store.getRun(c.req.param('runId') ?? '')
-    if (!run) return c.json({ model: MODEL, error: 'unknown run' }, 404)
-    return c.json(run)
-  })
-
   app.get('/admin/sources/:sourceId/runs', (c) => {
     const page = parsePage(c, 'run')
     if (page instanceof Response) return page
@@ -195,9 +189,7 @@ export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'stor
   // --- V3 review mutations (spec §7.3, §1.1, §5.2) ------------------------
   // Each composes jsonWrite positionally, takes {commandId, category, note?} in the
   // JSON body, folds the pinned fingerprint (notes excluded, category included),
-  // and maps the store result's kind to the fixed 200/404/409 bodies. Registered
-  // before app.ts's /admin/sources/:id/:action transition matrix so `.../purge`
-  // matches here, not the matrix (like /refresh above).
+  // and maps the store result's kind to the fixed 200/404/409 bodies.
   app.post('/admin/items/:logicalItemId/hide', jsonWrite, async (c) => {
     const logicalItemId = c.req.param('logicalItemId') ?? ''
     const b = await readModBody(c)

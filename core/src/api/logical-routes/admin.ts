@@ -113,9 +113,9 @@ export function mountAdminApiRoutes(app: Hono, deps: AdminApiDeps): void {
   })
 
   // --- admin.read routes (phase 4 Task 3b) --------------------------------
-  // Key-authed twins of app.ts's cookie-authed GET /admin/sources, /admin/users,
+  // Key-authed twins of app.ts's cookie-authed GET /admin/sources,
   // /admin/overview, /admin/settings — same validation, same response shapes,
-  // transcribed from those exact handlers. Only the auth middleware differs
+  // transcribed from those exact handlers — and the list of all accounts. Only the auth middleware differs
   // (apiKeyAuthAdmin's per-request admin re-verification vs sessionAuth +
   // requireAdmin's session check).
   const { adminEmails, service, sourceRepo, sourceService, logicalStore, feeds, websubMode, pushInEnabled, mailEnabled, pollSeconds } = deps
@@ -138,7 +138,7 @@ export function mountAdminApiRoutes(app: Hono, deps: AdminApiDeps): void {
   })
 
   app.get('/admin-api/overview', readAdmin, (c) => c.json({
-    counts: service.instanceStats(true),
+    counts: service.instanceStats(),
     federation: { websub: websubMode, rssCloud: feeds.rssCloud, pushIn: pushInEnabled, publicUrl: feeds.publicUrl },
     mailEnabled,
     adminEmails: [...adminEmails],
@@ -221,10 +221,8 @@ export function mountAdminApiRoutes(app: Hono, deps: AdminApiDeps): void {
     establishFederation(c, c.get('coreUser').id, 'administrator', sourceService))
 
   // --- admin.moderation write routes (phase 4 Task 5) ---------------------
-  // Key-authed twins of app.ts's cookie-authed DELETE /admin/users/:handle
-  // and DELETE /admin/posts/:id — same service calls, same response-shape
-  // branches, transcribed from those exact handlers. Only the auth
-  // middleware differs (apiKeyAuthAdmin vs sessionAuth + requireAdmin).
+  // Deleting an account, and the key-authed twin of app.ts's cookie-authed
+  // DELETE /admin/posts/:id — same service call, same response-shape branches.
   const writeAdminModeration = apiKeyAuthAdmin(auth, users, adminEmails, { 'admin.moderation': ['write'] })
 
   app.delete('/admin-api/users/:handle', writeAdminModeration, async (c) => {

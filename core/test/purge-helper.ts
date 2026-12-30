@@ -10,7 +10,7 @@ export function purge(raw: InstanceType<typeof Database>, sourceId: string, opts
   return raw.transaction(() => {
     const canonicalUrl = raw.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string
     const tombstoneId = writePurgeTombstone(raw, { sourceId, canonicalUrl, category: opts.category ?? 'abuse', note: null, actorId: 'admin-1', now })
-    removeSourceEvidence(raw, { sourceId, now })
+    removeSourceEvidence(raw, { sourceId })
     appendJournal(raw, { kind: 'reset', changeMask: 'barrier' }, now)
     return tombstoneId
   })()

@@ -14,7 +14,6 @@
 	--color-surface: light-dark(#eae9e9, #2d2b2b);
 	--color-foreground: light-dark(#201e1d, #f8f4f4);
 	--color-primary: light-dark(#201e1d, #f8f4f4);
-	--color-on-primary: light-dark(#f3f2f2, #1a1918);
 
 	/* neutral-700 on light, neutral-400 on dark — one ramp, same visual weight */
 	--color-secondary: light-dark(#605d5d, #bab6b6);
@@ -56,7 +55,6 @@
 	/* Light elevation is an ink-tinted shadow; dark elevation is a hairline edge
 	   plus ambient darkness (see the blocks below — light-dark() can't carry a
 	   shadow list, its arguments are comma-separated too). */
-	--shadow-sm: 0 1px 2px rgba(45, 43, 43, 0.14);
 	--shadow-md: 0 3px 10px rgba(45, 43, 43, 0.16);
 	--shadow-lg: 0 12px 32px rgba(45, 43, 43, 0.22);
 
@@ -70,7 +68,6 @@
    directions. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) {
-		--shadow-sm: 0 0 0 1px rgba(248, 244, 244, 0.14);
 		--shadow-md: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 8px 24px rgba(0, 0, 0, 0.55);
 		--shadow-lg: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 12px 32px rgba(0, 0, 0, 0.6);
 	}
@@ -78,7 +75,6 @@
 
 :root[data-theme='dark'] {
 	color-scheme: dark;
-	--shadow-sm: 0 0 0 1px rgba(248, 244, 244, 0.14);
 	--shadow-md: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 8px 24px rgba(0, 0, 0, 0.55);
 	--shadow-lg: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 12px 32px rgba(0, 0, 0, 0.6);
 }
@@ -522,7 +518,6 @@ a {
 	border-bottom: 0;
 }
 
-.nav-menu-list a.destructive,
 .nav-menu-list button.destructive {
 	color: var(--color-destructive);
 }
@@ -702,10 +697,9 @@ main > .page-head {
    border, radius and surface: a labelled section under a 2px rule. */
 
 .panel {
-	background: none;
+	/* in the meta rail this keeps the rules of .meta > * away */
 	border: 0;
 	border-top: 2px solid var(--color-divider);
-	border-radius: var(--radius);
 }
 
 .panel > summary {
@@ -744,10 +738,6 @@ form.auth-form {
 .auth-note {
 	color: var(--color-secondary);
 	font-size: 0.8125rem;
-}
-
-.auth-note a {
-	color: var(--color-accent-text);
 }
 
 .field {
@@ -868,9 +858,6 @@ textarea {
 	display: grid;
 	grid-template-columns: 2px minmax(0, 1fr);
 	gap: var(--space-lg);
-	background: none;
-	border: 0;
-	border-radius: var(--radius);
 	padding: var(--space-lg) 0;
 	overflow-wrap: break-word;
 }
@@ -958,10 +945,7 @@ textarea {
 
 /* The kind badge: pill → flush-left uppercase word. */
 .post .kind {
-	border: 0;
-	border-radius: var(--radius);
 	padding: 0;
-	background: none;
 	color: var(--color-foreground);
 }
 
@@ -980,11 +964,8 @@ textarea {
 /* Every other badge in the app takes the same treatment. */
 .badge-kind {
 	display: inline-block;
-	border: 0;
-	border-radius: var(--radius);
 	padding: 0;
 	margin: 0;
-	background: none;
 	font-family: var(--font-heading);
 	font-size: 0.6875rem;
 	font-weight: var(--font-heading-weight);
@@ -1086,12 +1067,8 @@ textarea {
    full width now, with ruled sections rather than a 42rem centred column. */
 
 .lens {
-	max-width: none;
-	margin: 0;
-	padding: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 0;
 }
 
 .lens > *:not(.page-head):not(.lens-stats) {
@@ -1277,10 +1254,7 @@ textarea {
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--space-3);
-	background: none;
-	border: 0;
 	border-bottom: 1px solid var(--color-border);
-	border-radius: var(--radius);
 	padding: var(--space-sm) 0;
 }
 
@@ -1339,10 +1313,7 @@ textarea {
 .timeline-empty {
 	list-style: none;
 	color: var(--color-secondary);
-	background: none;
-	border: 0;
 	border-bottom: 1px solid var(--color-border);
-	border-radius: var(--radius);
 	padding: var(--space-lg) 0;
 	text-align: left;
 }
@@ -1351,10 +1322,7 @@ textarea {
 
 .notice,
 .error {
-	background: none;
-	border: 0;
 	border-left: 2px solid var(--color-destructive);
-	border-radius: var(--radius);
 	padding: var(--space-sm) 0 var(--space-sm) var(--space-3);
 	margin: 0 0 var(--space-md);
 	font-size: 0.875rem;
@@ -1366,13 +1334,8 @@ textarea {
 	border-left-color: var(--color-accent);
 }
 
-.confirm a,
-.notice a {
-	color: var(--color-accent-text);
-}
-
 /* The labelled wedge on the author lens ("2 more in this conversation") — a
-   flush-left accent label, not a pill. The ▸ glyph is ornament and goes. */
+   flush-left accent label, not a pill. */
 
 .wedge {
 	display: inline-flex;
@@ -1380,9 +1343,6 @@ textarea {
 	min-height: 44px;
 	padding: 0;
 	margin-right: var(--space-md);
-	background: none;
-	border: 0;
-	border-radius: var(--radius);
 	color: var(--color-accent);
 	font-family: var(--font-heading);
 	font-size: 0.6875rem;
@@ -1395,16 +1355,11 @@ textarea {
 }
 
 .wedge:hover {
-	background: none;
 	color: var(--color-accent-hover);
 }
 
 .wedge.light {
 	color: var(--color-secondary);
-}
-
-.wedge .glyph {
-	display: none;
 }
 
 /* Compact reply count (ReplyToggle). Every behavioural contract is unchanged —
@@ -1422,7 +1377,6 @@ textarea {
 	min-width: 44px;
 	padding: 0;
 	margin-right: var(--space-md);
-	border-radius: var(--radius);
 	color: var(--color-secondary);
 	font-family: var(--font-heading);
 	font-size: 0.6875rem;
@@ -1441,7 +1395,6 @@ textarea {
 }
 
 .reply-toggle:hover {
-	background: none;
 	color: var(--color-accent);
 }
 
@@ -1474,10 +1427,6 @@ textarea {
 	padding: var(--space-3) 0;
 }
 
-.replies .post .byline-name strong {
-	font-size: 1rem;
-}
-
 /* Per-post feed icon (ported from rss.chat): the author's feed, one click,
    ready to paste into a reader. The RSS mark stays the RSS mark — it is a
    recognised logo, not an interface icon. */
@@ -1486,7 +1435,6 @@ textarea {
 	color: var(--color-accent);
 	display: inline-flex;
 	padding: var(--space-xs);
-	border-radius: var(--radius);
 }
 
 .feed-icon svg {
@@ -1537,7 +1485,6 @@ textarea {
 	justify-content: center;
 	width: 1.75rem;
 	height: 1.75rem;
-	border-radius: var(--radius);
 	background: var(--color-muted);
 	color: var(--color-foreground);
 	border: 1px solid var(--color-border);
@@ -1622,13 +1569,11 @@ img.avatar {
 	font-size: 0.9em;
 	background: var(--color-muted);
 	padding: 1px 4px;
-	border-radius: var(--radius);
 }
 
 .post .body pre {
 	background: var(--color-muted);
 	padding: var(--space-3);
-	border-radius: var(--radius);
 	overflow-x: auto;
 }
 
@@ -1680,7 +1625,6 @@ img.avatar {
 .post .body img {
 	max-width: 100%;
 	height: auto;
-	border-radius: var(--radius);
 }
 
 .post .body ul,
@@ -1703,7 +1647,6 @@ img.avatar {
 	padding: 7px;
 	background: var(--color-accent);
 	color: var(--color-on-accent);
-	border-radius: var(--radius);
 }
 
 .feed-widget .feed-badge svg {
@@ -1812,9 +1755,6 @@ img.avatar {
 .stat-card {
 	display: flex;
 	flex-direction: column;
-	background: none;
-	border: 0;
-	border-radius: var(--radius);
 	padding: var(--space-md) var(--space-xl);
 }
 
@@ -1884,8 +1824,6 @@ img.avatar {
 .composer-open .draft-badge {
 	margin-left: auto;
 	padding: 0;
-	border-radius: var(--radius);
-	background: none;
 	color: inherit;
 	opacity: 0.75;
 	font-family: var(--font-heading);
@@ -2157,7 +2095,6 @@ body .carta-emoji {
 	margin: 0;
 	padding: 0;
 	border: 2px solid var(--color-foreground);
-	border-radius: var(--radius);
 	background: var(--color-background);
 	color: var(--color-foreground);
 	box-shadow: var(--shadow-lg);

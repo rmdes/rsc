@@ -8,7 +8,7 @@ import { deleteLogicalNode, convertToStructuralTombstone, hasChildEdge, sweepStr
 import type { ProjectionViewer } from './types.ts'
 
 // Removing a source for good, and structural tombstones (spec §5). removeSourceEvidence
-// deletes a source's evidence in FK order (the inventory below) and converts
+// deletes a source's evidence in FK order and converts
 // descendant-referenced remote ancestors into structural tombstones;
 // writePurgeTombstone keeps the address blocked. The admin's Delete
 // (delete-source.ts) and the automatic cleanup both build on them.
@@ -24,36 +24,7 @@ export type UnblockResult =
   | { kind: 'unblocked'; action: 'unblock'; tombstoneId: string; canonicalUrl: string; category: AuditCategory; note: string | null }
   | { kind: 'unknown' | 'conflict' }
 
-// --- the FK-graph deletion inventory (spec §5.2, plan rev 2 RC2) -------------
-// The purge inventory is DERIVED from the FK graph: every blocking (RESTRICT or
-// NO ACTION) child of a row purge deletes must be deleted first, else the parent
-// DELETE FK-throws. PURGE_ROOT_TABLES are the five tables purge deletes rows from;
-// PURGE_INVENTORY is the exact set of their blocking children — every table
-// removeSourceEvidence/deleteLogicalNode issues a DELETE against. The
-// `logical-purge` walking test asserts PURGE_INVENTORY names EVERY blocking edge
-// pointing at a root table, so a future child table breaks THAT test instead of a
-// production purge.
-export const PURGE_ROOT_TABLES: ReadonlySet<string> = new Set([
-  'remote_sources_v2', 'deliveries_v2', 'observation_versions_v2', 'remote_publishers_v2', 'logical_items_v2',
-])
-export const PURGE_INVENTORY: ReadonlySet<string> = new Set([
-  // children of remote_sources_v2
-  'acquisition_runs_v2', 'deliveries_v2', 'publisher_claims_v2', 'publisher_names_v2',
-  'source_health_v2', 'source_validators_v2', 'policy_fanout_v2', 'verification_checks_v2',
-  // children of deliveries_v2 / observation_versions_v2
-  'observation_versions_v2', 'presentation_entries_v2', 'logical_conflicts_v2', 'reconciliation_jobs_v2',
-  // children of remote_publishers_v2
-  'publisher_feed_aliases_v2',
-  // logical_items_v2 itself: a purged item row is a child of remote_publishers_v2
-  // (selected_publisher_id) and of logical_items_v2 (the parent self-edge); per-item
-  // deletion/conversion handles it (leaves before parents).
-  'logical_items_v2',
-  // children of logical_items_v2 (deleted per node; local-only children never
-  // present on a remote node but named so the inventory is FK-complete)
-  'item_audit_v2', 'logical_identity_keys_v2', 'logical_deleted_local_v2', 'logical_local_origins_v2',
-])
-
-const ANON: ProjectionViewer = { localAccountId: null, activeSourceIds: [] }
+const ANON: ProjectionViewer = { localAccountId: null }
 
 // Write the terminal block+purge tombstone and copy the source's aliases into
 // tombstone_aliases_v2 BEFORE the source-row deletion cascades source_aliases_v2
@@ -81,8 +52,8 @@ export function writePurgeTombstone(
 // federation/audit cascade). Task 7's last-subscription cleanup reuses this
 // VERBATIM (it writes no tombstone and appends the reset conditionally on the
 // returned `ordinaryAffected`). Writes NO journal effect — the caller owns that.
-export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; now: string }): { ordinaryAffected: boolean } {
-  const { sourceId, now } = input
+export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): { ordinaryAffected: boolean } {
+  const { sourceId } = input
 
   // ---- capture the affected set + pre-state BEFORE any deletion -----------
   const affected = new Set<string>()
@@ -166,7 +137,7 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; now
   // remaining unsupported items still have a surviving descendant → tombstone
   for (const id of unsupported) convertToStructuralTombstone(tx, id)
   // sweep any PRE-EXISTING structural tombstone left childless by the deletions
-  sweepStructuralTombstones(tx, deletedParents, now)
+  sweepStructuralTombstones(tx, deletedParents)
 
   // ---- delete fully-unreferenced publishers (spec §5.2 step 4) ------------
   for (const p of candidatePublishers) {
@@ -198,11 +169,9 @@ function chunk<T>(ids: T[], size = IN_CHUNK_SIZE): T[][] {
 
 // Single source of truth for deleting a set of observation versions and every
 // row that FK-references them — children before parent (RESTRICT), chunked under
-// the SQL variable ceiling. Shared by the version-cap eviction (acquisition.ts)
-// and trimSourceToCap below; the full-source purge (removeSourceEvidence) deletes
-// the same set source-scoped and is guarded by the PURGE_INVENTORY walking test.
-// Centralising it means a new FK child of observation_versions_v2 is added in ONE
-// place, not silently missed at one of the three delete sites.
+// the SQL variable ceiling. Used by trimSourceToCap below; the full-source purge
+// (removeSourceEvidence) deletes the same set source-scoped. The walking test in
+// test/logical-purge.test.ts names every blocking child table.
 export function deleteObservationVersions(tx: WriteTx, versionIds: string[]): void {
   for (const ids of chunk(versionIds)) {
     const ph = ids.map(() => '?').join(',')
@@ -322,7 +291,7 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
     }
   }
   for (const id of unsupported) convertToStructuralTombstone(tx, id)
-  sweepStructuralTombstones(tx, deletedParents, now)
+  sweepStructuralTombstones(tx, deletedParents)
 
   return { trimmedCount: excess.size, removedItemIds }
 }

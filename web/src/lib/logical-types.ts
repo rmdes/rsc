@@ -62,7 +62,6 @@ export type TimelineLens =
 	| { kind: 'federated' }
 
 export type LogicalTimelineEnvelope = { model: 'logical-v2'; lens: TimelineLens; timeline: LogicalItemDto[]; nextCursor: string | null; journalCursor: string }
-export type LogicalSingleItemEnvelope = { model: 'logical-v2'; item: LogicalItemDto; journalCursor: string }
 
 export type ThreadNode =
 	| { kind: 'item'; item: LogicalItemDto }
@@ -178,12 +177,6 @@ export function asLogicalTimeline(x: unknown): LogicalTimelineEnvelope {
 	return x as unknown as LogicalTimelineEnvelope
 }
 
-export function asLogicalSingleItem(x: unknown): LogicalSingleItemEnvelope {
-	if (!isV2(x)) throw new LogicalContractError('single-item model')
-	if (!isLogicalItem(x.item) || typeof x.journalCursor !== 'string') throw new LogicalContractError('single-item shape')
-	return x as unknown as LogicalSingleItemEnvelope
-}
-
 export function asLogicalThread(x: unknown): LogicalThreadEnvelope {
 	if (!isV2(x)) throw new LogicalContractError('thread model')
 	if (!Array.isArray(x.nodes)) throw new LogicalContractError('thread shape')
@@ -244,7 +237,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 	const author: TimelineEntry['author'] =
 		a.kind === 'local'
 			? { id: a.id, handle: a.handle, displayName: a.displayName, kind: 'local', avatar: a.avatar ?? null }
-			: { id: a.id, handle: '', displayName: a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl, feedType: null }
+			: { id: a.id, handle: '', displayName: a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl }
 	return {
 		id: dto.id,
 		title: dto.title,
@@ -266,13 +259,12 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		replyContextSnippet: dto.replyContext?.snippet ?? null,
 		threadRootId: dto.threadRootId,
 		replyCount: dto.conversationReplyCount,
-		sourceFeedUrl: a.kind === 'remote_publisher' ? a.canonicalFeedUrl : null,
 		// Phase B: the remote version-history read surface is gone, so the "edited"
 		// affordance (which links to it) is local-only now.
 		editedAt: dto.origin === 'local' ? dto.updatedAt : null,
 		publisherId: a.kind === 'remote_publisher' && a.profileAvailable ? a.id : undefined,
 		// Carried through for the live lens (D2/D3): the federated/personal tabs
-		// filter on this, since a v2 upsert never sets the v1 fields they keyed off.
+		// filter on this.
 		classification: dto.classification,
 		enclosures: dto.enclosures
 	}

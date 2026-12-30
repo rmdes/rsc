@@ -124,10 +124,7 @@
 </form>
 
 <!-- Same "labelled section under a 2px rule" convention settings/+page.svelte
-     uses for its own "More" section (API keys, manage accounts) — /admin/
-     api-keys has no natural row context to link from (unlike admin/sources
-     or admin/items, which hang off admin/feeds' row expansion), so it gets
-     the same standalone-destination treatment here. -->
+     uses for its own "More" section (API keys, manage accounts). -->
 <nav class="settings-more" aria-label="More admin settings">
 	<h3 class="label">More</h3>
 	<ul>

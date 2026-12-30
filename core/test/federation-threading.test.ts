@@ -37,7 +37,7 @@ async function instance(publicUrl: string) {
   // permalink-guid cross-instance loop instead of the url-less shape.
   const service = createService(repo, bus, publicUrl, store)
   const app = createApp({
-    service, bus, token: 'secret', auth: makeAuth(repo), users: repo,
+    service, token: 'secret', auth: makeAuth(repo), users: repo,
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(repo, publicUrl), repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
@@ -64,7 +64,7 @@ async function acquire(to: Instance, url: string, from: Instance): Promise<void>
   await eng.acquireSource(sourceId, { kind: 'scheduled' }, undefined)
   drainReconciliation({ store: to.store, now: () => NOW })
   for (;;) {
-    const claim = to.store.claimOrphanWork(NOW)
+    const claim = to.store.claimOrphanWork()
     if (!claim) break
     let res
     do { res = to.store.adoptOrphans({ claim, now: NOW, limit: 100 }) } while (res.remaining)

@@ -101,6 +101,7 @@ test('migration 30: everybody who is here has seen everything, and it runs again
   const raw = new Database(file)
   for (const s of MIGRATIONS.slice(0, 29).flat()) raw.exec(s)
   raw.pragma('user_version = 29')
+  raw.exec(`UPDATE logical_activation_v2 SET state = 'active', converted_at = '2026-08-01T00:00:00.000Z'`)
   person(raw, 'ann')
   raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('r', 'remote', 'r', 'r', ?)`).run(T)
   raw.close()

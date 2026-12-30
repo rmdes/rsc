@@ -223,7 +223,7 @@ test('the owner reads their own river and follows with the session', async () =>
 	const fetch = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ following: [], localFollows: [], sourceSubscriptions: [] })))
 	await load(sessionedLoad(fetch, 'alice') as never)
 	const cookieOf = (part: string) => new Headers((fetch.mock.calls.find((c) => String(c[0]).includes(part)) as [string, RequestInit])[1]?.headers).get('cookie')
-	expect(cookieOf('/users/alice/follows')).toBe('rsc.session_token=s1')
+	expect(cookieOf('/me/following')).toBe('rsc.session_token=s1')
 	expect(cookieOf('followed_by=alice')).toBe('rsc.session_token=s1')
 })
 

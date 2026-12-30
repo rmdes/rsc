@@ -34,7 +34,6 @@ import { MAY_PASS } from '../domain/fetch-reason.ts'
 import type { AttributionMode, AuditCategory, User } from '../domain/types.ts'
 import type { FeedContext } from '../domain/feed.ts'
 import type { Service } from '../domain/service.ts'
-import type { EventBus } from '../domain/bus.ts'
 import type { Auth } from '../auth.ts'
 
 function isString(v: unknown, min: number, max: number): v is string {
@@ -185,13 +184,6 @@ const rejectOversized = (c: Context) => c.text('payload too large', 413)
 export const jsonWrite = bodyLimit({ maxSize: MAX_JSON_BYTES, onError: rejectOversized })
 export const formLimit = bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized })
 
-// Frozen cross-vertical capability constants (spec §5.6). The journal cursor
-// version is 1 (Task 2's journal.ts encodes version 1); the stream protocol
-// version is 1 (Task 10 owns the SSE transport that consumes it). Exported so
-// Task 10/11 reuse these exact values rather than magic numbers.
-export const JOURNAL_CURSOR_VERSION = 1
-export const STREAM_PROTOCOL_VERSION = 1
-
 // Tab KEYS are hardcoded — core is a separate workspace and cannot import web's
 // TABS; the keys are the contract, the default STRINGS live only in web.
 // Module scope (not inside createApp): readTabOverrides below is the only thing
@@ -257,9 +249,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
   return { ok: pairs }
 }
 
-// ponytail: deps.bus kept dead in the type to avoid touching every createApp
-// call site; remove when a call site changes anyway.
-export function createApp(deps: { service: Service; bus: EventBus; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps }): Hono {
+export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -330,13 +320,6 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     }
     return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), ...(await readSite((k) => service.getSetting(k))), tabs: { labels, subtitles } })
   })
-
-  // Web discovers the source model before it picks an API path. V1 is retired,
-  // so the answer is constant — but `sourceModelV2` stays in the payload: it is
-  // a wire contract web still reads.
-  app.get('/capabilities', (c) => c.json(
-    { sourceModelV2: true, model: 'logical-v2', journalCursorVersion: JOURNAL_CURSOR_VERSION, streamProtocolVersion: STREAM_PROTOCOL_VERSION },
-  ))
 
   // --- ordinary read + feed surface ---
   mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds, webmentions: deps.webmentions })
@@ -658,18 +641,6 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ ...detail, linkCards, linkCardsOffBy })
   })
 
-  app.get('/admin/sources/:id/subscriptions', async (c) => {
-    const args = pageArgs(c)
-    if (args instanceof Response) return args
-    return c.json(await v2repo.listSourceSubscriptions(c.req.param('id') ?? '', args.cursor, args.limit))
-  })
-
-  app.get('/admin/sources/:id/audit', async (c) => {
-    const args = pageArgs(c)
-    if (args instanceof Response) return args
-    return c.json(await v2repo.listSourceAudit(c.req.param('id') ?? '', args.cursor, args.limit))
-  })
-
   // Before the /admin/sources/:id/:action catch-all below,
   // which would answer 'action invalid' for it.
   app.post('/admin/sources/:id/delete', jsonWrite, async (c) => {
@@ -685,8 +656,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ error: 'This author’s posts arrive with their instance. Delete or block the instance instead.' }, 409)
   })
 
-  // Task 5 (instance-governed-members): same empty-not-404 posture as the two
-  // siblings above — a non-instance id (no approved federation relationship)
+  // Task 5 (instance-governed-members): an empty page, not 404 —
+  // a non-instance id (no approved federation relationship)
   // is Task 2's F2 gate, applied inside listSourceMembers.
   app.get('/admin/sources/:id/members', async (c) => {
     const args = pageArgs(c)
@@ -769,18 +740,12 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   })
 
   app.get('/admin/overview', (c) => c.json({
-    counts: service.instanceStats(true),
+    counts: service.instanceStats(),
     federation: { websub: websubMode, rssCloud: feeds.rssCloud, pushIn: pushInEnabled, publicUrl: feeds.publicUrl },
     mailEnabled,
     adminEmails: [...adminEmails],
     scheduler: deps.logical.store.schedulerStats({ now: new Date().toISOString(), pollSeconds }),
   }))
-
-  app.get('/admin/users', (c) => {
-    const args = pageArgs(c)
-    if (args instanceof Response) return args
-    return c.json(service.listUsers(args.cursor, args.limit))
-  })
 
   app.get('/admin/settings', async (c) =>
     c.json({
@@ -844,12 +809,6 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (linkCards !== undefined) await service.setSetting('link_cards', linkCards ? 'on' : 'off')
     for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok, ...siteResult.ok]) await service.setSetting(k, v)
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, linkCards }, 200)
-  })
-
-  app.delete('/admin/users/:handle', async (c) => {
-    const result = await service.deleteLocalAccount(c.req.param('handle') ?? '')
-    if ('error' in result) return c.json({ error: result.error === 'unknown' ? 'unknown user' : 'not a local account' }, result.error === 'unknown' ? 404 : 409)
-    return c.json({ ok: true }, 200)
   })
 
   app.delete('/admin/posts/:id', jsonWrite, async (c) => {
