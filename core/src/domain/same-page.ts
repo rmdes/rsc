@@ -29,6 +29,12 @@ export function usersSite(url: string): string | null {
 // feed for any other. Somebody else's entry with the same link is a post of its own.
 export const linkKey = (sourceUrl: string, sourceId: string): string => `permalink:${usersSite(sourceUrl) ?? sourceId}`
 
+// The key that joins them by guid. A kind of its own: a post can link to another one's guid.
+export const guidKey = (sourceUrl: string): string | null => {
+  const site = usersSite(sourceUrl)
+  return site === null ? null : `guid:${site}`
+}
+
 // Parsing a long host of other characters takes time that grows with its square and would
 // block the process. RSC sends addresses in this form.
 const SHORT_ASCII = /^[\x21-\x7e]{1,2048}$/

@@ -978,7 +978,7 @@ export const MIGRATIONS: string[][] = [
     `CREATE TEMP TABLE joined_in_feed AS
      SELECT * FROM (
        SELECT li.id AS item, d.id AS delivery, d.key AS guid, li.selected_delivery_id AS shown,
-         row_number() OVER (PARTITION BY li.id, d.source_id ORDER BY d.id IS li.selected_delivery_id DESC, d.first_seen_at, d.rowid) AS place,
+         row_number() OVER (PARTITION BY li.id, d.source_id ORDER BY d.id IS li.selected_delivery_id DESC, d.key IS (SELECT key FROM deliveries_v2 WHERE id = li.selected_delivery_id) DESC, d.first_seen_at, d.rowid) AS place,
          count(*) OVER (PARTITION BY li.id, d.source_id) AS entries
        FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.kind = 'delivery' AND k.logical_item_id = li.id
        JOIN deliveries_v2 d ON d.id = k.key
@@ -993,6 +993,8 @@ export const MIGRATIONS: string[][] = [
         AND EXISTS (SELECT 1 FROM observation_versions_v2 v WHERE v.delivery_id = selected_delivery_id)`,
     `UPDATE reconciliation_jobs_v2 SET status = 'pending', attempts = 0, next_attempt_at = created_at
       WHERE kind = 'observation' AND observation_version_id IN (SELECT v.id FROM observation_versions_v2 v JOIN joined_in_feed j ON j.delivery = v.delivery_id)`,
+    // An entry without a date gets that of its arrival, not of the last time its feed was read.
+    `UPDATE observation_versions_v2 SET last_seen_at = arrival_at WHERE delivery_id IN (SELECT delivery FROM joined_in_feed WHERE place > 1)`,
     `DROP TABLE joined_in_feed`,
   ],
 ]

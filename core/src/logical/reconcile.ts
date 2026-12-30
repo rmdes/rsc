@@ -7,7 +7,7 @@ import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
-import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
+import { guidKey, linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { queueFeedCard } from '../link-cards/store.ts'
@@ -177,10 +177,14 @@ function identityOwner(tx: WriteTx, kind: string, key: string): string | null {
   return r ? r.logical_item_id : null
 }
 
-// Whether the post has another entry of this feed. The same key again is the same entry: a feed
-// without guids was once stored with the link as the guid.
-function holdsEntryOf(tx: WriteTx, itemId: string, sourceId: string, key: string): boolean {
-  return tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ? AND d.key <> ? LIMIT 1`).get(itemId, sourceId, key) !== undefined
+// Whether the post has another entry: one of this feed under another key, or one with another
+// guid. The same key again is the same entry: a feed without guids was once stored with the
+// link as the guid.
+function hasOtherEntry(tx: WriteTx, itemId: string, v: Pick<VersionRow, 'source_id' | 'key_kind' | 'key'>): boolean {
+  return tx.prepare(
+    `SELECT 1 FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key
+     WHERE k.kind = 'delivery' AND k.logical_item_id = @itemId AND d.key <> @key AND (d.source_id = @source_id OR (d.key_kind = 'opaque' AND @key_kind = 'opaque')) LIMIT 1`,
+  ).get({ itemId, source_id: v.source_id, key_kind: v.key_kind, key: v.key }) !== undefined
 }
 
 function claimIdentity(tx: WriteTx, kind: string, key: string, itemId: string, now?: string): void {
@@ -327,10 +331,10 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
     }
 
     // Two entries of one feed are never one post, whatever they link to: a podcast gives all its
-    // episodes one link. So a link joins only what another feed brought. The feeds of one site
-    // give a post the same guid, which tells apart two of its posts about one page.
-    const joins = (id: string | null): string | null => (id !== null && !holdsEntryOf(tx, id, v.source_id, v.key) ? id : null)
-    const guidKind = site !== null && ownAnswer ? linkKind : null
+    // episodes one link. The feeds of one site give a post one guid, so that decides; the link
+    // does only where a guid is missing, or two people's posts about one page would be one.
+    const joins = (id: string | null): string | null => (id !== null && !hasOtherEntry(tx, id, v) ? id : null)
+    const guidKind = opaqueGuid && ownAnswer ? guidKey(source.canonical_url) : null
     const byGuid = guidKind ? joins(identityOwner(tx, guidKind, v.key)) : null
     const byPermalink = byGuid ?? (permalinkKey ? joins(identityOwner(tx, linkKind, permalinkKey)) : null)
     const byOpaque = opaqueGuid ? identityOwner(tx, opaqueKind, opaqueGuid) : null
@@ -348,11 +352,13 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
       targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
       created = resolved === null
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
-      if (guidKind) claimIdentity(tx, guidKind, v.key, targetId, now)
+      if (guidKind) claimIdentity(tx, guidKind, v.key, targetId)
       // claim every UNCONTESTED valid identity key atomically (§2.5)
       if (permalinkKey) {
         claimIdentity(tx, linkKind, permalinkKey, targetId, now)
-        if (ofLinksSite) claimAddress(tx, permalinkKey, targetId, site !== null)
+        // Not for a later entry that only links there: it would take the address from its post.
+        const isItsAddress = normalizePermalink(v.key) === permalinkKey || identityOwner(tx, linkKind, permalinkKey) === targetId
+        if (ofLinksSite && isItsAddress) claimAddress(tx, permalinkKey, targetId, site !== null)
       }
       if (opaqueGuid) {
         if (!byOpaque || byOpaque === targetId) claimIdentity(tx, opaqueKind, opaqueGuid, targetId, now)

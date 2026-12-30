@@ -15,7 +15,7 @@ import { appendItemAudit } from './moderation.ts'
 import { isTombstoned } from './tombstones.ts'
 import { isRemovalNotice } from './local.ts'
 import { safely } from './mentions.ts'
-import { linkKey, sameHost } from '../domain/same-page.ts'
+import { guidKey, linkKey, sameHost } from '../domain/same-page.ts'
 import { queueFeedCard } from '../link-cards/store.ts'
 import { approvedInstanceFor } from './membership.ts'
 
@@ -291,7 +291,7 @@ export function resolveVerificationBatch(tx: WriteTx, input: ResolveVerification
 // An author feed is joined only to a post of its own site: one that came by a /users/ feed
 // there. A feed that answered from another site is no feed of the site it was asked under.
 function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, ownAnswer: boolean): boolean {
-  return ownAnswer && tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind = ? AND logical_item_id = ?`).get(linkKey(feedUrl, ''), itemId) !== undefined
+  return ownAnswer && tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind IN (?, ?) AND logical_item_id = ?`).get(linkKey(feedUrl, ''), guidKey(feedUrl), itemId) !== undefined
 }
 
 // Containment holds ONLY by the two convergence keys (spec §4.2): exact normalized
@@ -301,11 +301,10 @@ function mayJoin(tx: WriteTx, itemId: string, feedUrl: string, ownAnswer: boolea
 function matchContainment(tx: WriteTx, itemId: string, linkKind: string, parsedItems: VerificationFeedItem[]): VerificationFeedItem | null {
   const permalinks = new Set((tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = ? AND logical_item_id = ?`).all(linkKind, itemId) as { key: string }[]).map((r) => r.key))
   const opaques = new Set((tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE logical_item_id = ? AND kind LIKE 'opaque:%'`).all(itemId) as { key: string }[]).map((r) => r.key))
-  for (const p of parsedItems) {
-    if (p.normalizedPermalink && permalinks.has(p.normalizedPermalink)) return p
-    if (p.opaqueId && opaques.has(p.opaqueId)) return p
-  }
-  return null
+  // By guid if both have one: an author can write two posts about one page.
+  return parsedItems.find((p) => p.opaqueId && opaques.has(p.opaqueId))
+    ?? parsedItems.find((p) => p.normalizedPermalink && permalinks.has(p.normalizedPermalink) && !(p.opaqueId && opaques.size > 0))
+    ?? null
 }
 
 // Find-or-create the direct-origin source keyed by the batch (origin feed) URL,
