@@ -13,7 +13,7 @@ export function dto(over: Partial<LogicalItemDto> = {}): LogicalItemDto {
     kind: 'logical_item', id: 'p1', origin: 'local', parentResolutionState: 'none',
     parentLogicalItemId: null, threadRootId: null, selectedAuthor: localAuthor(),
     title: null, content: 'c', contentMarkdown: null, permalink: null, originGuid: null,
-    inReplyToRef: null, replyAddress: null, pageCard: null, sourceLink: null, replyContext: null, enclosures: [],
+    inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: '2026-01-01T00:00:00.000Z', updatedAt: null, updatedAtProvenance: null,
     directReplyCount: 0, conversationReplyCount: 0,
     classification: { personal: false, federated: false },

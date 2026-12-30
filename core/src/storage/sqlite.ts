@@ -14,6 +14,7 @@ import { SqliteSourceRepository } from './source-sqlite.ts'
 import { SqlitePeople } from './people-sqlite.ts'
 import { SqliteProfiles } from './profiles-sqlite.ts'
 import { SqlitePageCards } from './page-cards-sqlite.ts'
+import { LinkCardStore } from '../link-cards/store.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
@@ -52,6 +53,7 @@ export class SqliteRepository implements Repository {
   readonly people: SqlitePeople
   readonly profiles: SqliteProfiles
   readonly pageCards: SqlitePageCards
+  readonly linkCards: LinkCardStore
 
   // Plain assignment instead of a parameter property: Node's native type
   // stripping (which replaced tsx) can't erase parameter properties.
@@ -62,6 +64,7 @@ export class SqliteRepository implements Repository {
     this.people = new SqlitePeople(sqlite)
     this.profiles = new SqliteProfiles(sqlite)
     this.pageCards = new SqlitePageCards(sqlite)
+    this.linkCards = new LinkCardStore(sqlite)
   }
 
   get raw(): Database.Database {
@@ -935,6 +938,31 @@ export const MIGRATIONS: string[][] = [
       card_id TEXT REFERENCES page_cards(id) ON DELETE SET NULL
     )`,
     `CREATE INDEX IF NOT EXISTS held_page_replies_card_idx ON held_page_replies(card_id)`,
+  ],
+  // Migration 34 (2026-12-30, spec link-cards). Tables, not columns: see migration 31.
+  // A row is the job, then its result. source_id has no foreign key: a card may outlive the
+  // feed it was made for, and is not shown then. The picture is last: see migration 33.
+  [
+    `CREATE TABLE IF NOT EXISTS link_cards (
+      logical_item_id TEXT PRIMARY KEY REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      state TEXT NOT NULL CHECK (state IN ('waiting', 'shown', 'removed')),
+      queued_at TEXT NOT NULL,
+      due_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      source_id TEXT,
+      kind TEXT CHECK (kind IN ('own', 'link')),
+      asked TEXT,
+      url TEXT,
+      title TEXT,
+      summary TEXT,
+      read_at TEXT,
+      has_picture INTEGER NOT NULL DEFAULT 0,
+      picture BLOB
+    )`,
+    `CREATE INDEX IF NOT EXISTS link_cards_due_idx ON link_cards(due_at) WHERE state = 'waiting'`,
+    `CREATE INDEX IF NOT EXISTS link_cards_asked_idx ON link_cards(asked, read_at)`,
+    `CREATE TABLE IF NOT EXISTS link_cards_off (source_id TEXT PRIMARY KEY REFERENCES remote_sources_v2(id) ON DELETE CASCADE)`,
+    `CREATE TABLE IF NOT EXISTS link_cards_hidden (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE)`,
   ],
 ]
 

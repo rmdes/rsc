@@ -10,6 +10,9 @@ import { deriveRoot } from './roots.ts'
 // already reaches projector.ts through threading.ts, so this adds no cycle.
 import { parentReplyRef } from './projector.ts'
 import { queueExpand } from '../webmentions/store.ts'
+import { siteOf } from '../webmentions/rules.ts'
+import { firstLink } from '../link-cards/pick.ts'
+import { dropCard, queueCard } from '../link-cards/store.ts'
 import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -131,6 +134,7 @@ function buildDto(
     inReplyToRef: post.inReplyToRef,
     replyAddress: null,
     pageCard: null,
+    linkCard: null,
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -182,6 +186,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
+  if (!isGuest && !page) safely(tx, `queueing a card for ${id}`, undefined, () => queueCard(tx, id, now))
   safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
   // Only posts that other sites can read. Outside this module nothing is sent.
@@ -225,6 +230,11 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
+  // A guest's post gets no card, and one that answers a page has the card of that page.
+  if (!cur.local_only && !(cur.in_reply_to && !cur.in_reply_to_post_id)) safely(tx, `queueing a card for ${postId}`, undefined, () => {
+    const pointsTo = (text: string): string | null => firstLink(renderPostHtml({ content: text, source: 'local' }), [publicUrl && siteOf(publicUrl)])
+    if (pointsTo(cur.content) !== pointsTo(content)) queueCard(tx, postId, now)
+  })
   safely(tx, `recording mentions of ${postId}`, undefined, () => recordMentions(tx, { itemId: postId, html: renderPostHtml({ content, source: 'local' }), authorId, mayAdd: true, publicUrl, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: postId, changeMask: 'presentation' }, now)
   if (cur.url && !cur.local_only) queueExpand(tx, postId, now)
@@ -279,6 +289,7 @@ function terminallyDelete(tx: WriteTx, postId: string, actor: RemovalActor, now:
   tx.prepare(`DELETE FROM post_revisions WHERE post_id = ?`).run(postId)
   tx.prepare(`DELETE FROM posts WHERE id = ?`).run(postId)
   tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(postId)
+  dropCard(tx, postId)
   tx.prepare(
     `INSERT OR IGNORE INTO logical_deleted_local_v2 (logical_item_id, canonical_permalink, deleted_at, author_id, notice) VALUES (?, ?, ?, ?, ?)`,
   ).run(postId, permalink, now, cur.author_id, cur.local_only ? null : removalNotice(actor))

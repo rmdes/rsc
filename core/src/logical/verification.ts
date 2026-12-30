@@ -14,7 +14,9 @@ import { appendJournal } from './journal.ts'
 import { appendItemAudit } from './moderation.ts'
 import { isTombstoned } from './tombstones.ts'
 import { isRemovalNotice } from './local.ts'
+import { safely } from './mentions.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
+import { queueFeedCard } from '../link-cards/store.ts'
 import { approvedInstanceFor } from './membership.ts'
 
 // Bounded origin verification — SCHEDULING + the batched fetch (V3 Task 4, spec
@@ -436,6 +438,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
+  if (sel.deliveryChanged) safely(tx, `queueing a card for ${itemId}`, undefined, () => queueFeedCard(tx, itemId, versionId, now))
   // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
   // its mentions, until the feed is read again. Accepted.
   // Not `now`: that was before the request, and the member may have looked since.

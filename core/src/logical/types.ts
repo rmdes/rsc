@@ -54,6 +54,10 @@ export type EnclosureDto = {
 // What RSC read of a page that a post answers, when that page is not a post here.
 export type PageCardDto = { id: string; url: string; site: string; title: string | null; summary: string | null; author: { name: string | null; url: string | null } | null; authorPhoto: boolean; picture: boolean }
 
+// What RSC read of the page that a post points to. `own`: the post's own page; `link`: the first
+// link in it. picture: its version, null without one.
+export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null }
+
 export type LogicalItemDto = {
   kind: 'logical_item'
   id: LogicalItemId
@@ -82,6 +86,7 @@ export type LogicalItemDto = {
   // inReplyToRef stays the RSC post.
   replyAddress: string | null
   pageCard: PageCardDto | null // set only on a local post with no parent
+  linkCard: LinkCardDto | null
   sourceLink: string | null
   replyContext: ReplyContextDto | null
   enclosures: EnclosureDto[]

@@ -9,10 +9,12 @@ import { snapshotJournalCursor } from './journal.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
+import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { cut } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import { cardDto } from '../storage/page-cards-sqlite.ts'
+import { linkCardOf } from '../link-cards/store.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -368,10 +370,9 @@ interface ItemRow {
 // (Task 2) and structural tombstones (Task 6 — inert until then, always 0) join
 // here and NOWHERE else: every surface — river, single-item, thread, publisher,
 // feeds, SSE — composes projectItem/projectTimeline, so a hidden/tombstoned item
-// vanishes from all of them with no per-surface copy. The SQL fragment (on the
-// `li` alias) gates the timeline WHERE before ORDER/LIMIT so a hidden row never
+// vanishes from all of them with no per-surface copy. The SQL fragment (item-visible.ts,
+// on the `li` alias) gates the timeline WHERE before ORDER/LIMIT so a hidden row never
 // shorts a page; the JS twin gates projectItem. They must stay in lockstep.
-export const ORDINARY_ITEM_VISIBLE_SQL = `li.hidden_at IS NULL AND li.structural_tombstone = 0`
 function ordinaryItemVisible(row: { hidden_at: string | null; structural_tombstone: number }): boolean {
   return row.hidden_at == null && row.structural_tombstone === 0
 }
@@ -749,6 +750,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
     replyAddress: replyAddressOf(tx, post),
     pageCard: post.in_reply_to && !post.in_reply_to_post_id ? pageCardOf(tx, post.id) : null,
+    linkCard: linkCardOf(tx, post.id, null),
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -811,6 +813,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
       : null) ?? mat.material.inReplyTo),
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     pageCard: null,
+    linkCard: linkCardOf(tx, item.id, display.sourceId),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: projectEnclosures(mat.normalized.enclosures),
@@ -872,13 +875,6 @@ export function resolvePublisher(tx: ReadTx, publisherId: string): PublicPublish
 
 // --- timeline (spec §3.3, §3.5) ---------------------------------------------
 
-// A delivery must be BOTH ordinary-eligible (governance allowed, some version's
-// job reconciled/conflicted — same criterion as eligibleDeliveries/
-// earliestEligibleVersion) AND have a presentation entry: gating on entry
-// existence alone (governance-blind to job status) can admit a delivery whose
-// job later regressed while its entry lingers, over-counting a row LIMIT
-// cannot then render (projectRemote drops it), shorting the page.
-export const REMOTE_VISIBLE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
 const REMOTE_SUBSCRIBED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN source_subscriptions_v2 sub ON sub.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND sub.owner_id = ? AND sub.state = 'active')`
 const REMOTE_FEDERATED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN federation_relationships_v2 f ON f.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND f.status = 'approved')`
 
@@ -971,7 +967,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))

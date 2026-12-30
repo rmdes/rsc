@@ -8,7 +8,8 @@ import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
 import type { WriteTx } from '../logical/database.ts'
-import { ORDINARY_ITEM_VISIBLE_SQL, projectItem, REMOTE_VISIBLE } from '../logical/projector.ts'
+import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from '../logical/item-visible.ts'
+import { projectItem } from '../logical/projector.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
 export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }

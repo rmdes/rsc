@@ -10,6 +10,7 @@ import { mutualPeers } from './peers.ts'
 import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
+import { queueFeedCard } from '../link-cards/store.ts'
 import { normalizePermalink } from './roots.ts'
 import {
   compareFirstArrival, selectDisplayDelivery, selectAuthor,
@@ -287,6 +288,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
 
   // ---- convergence (spec §2.5) --------------------------------------------
   let targetId: string
+  let created = false
   let outcome: 'reconciled' | 'conflicted' = 'reconciled'
   const ownAnswer = answersItself(tx, source.canonical_url, v.last_seen_run_id)
   const home = identityOwner(tx, 'delivery', v.delivery_id)
@@ -324,6 +326,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
     if (byPermalink && byOpaque && byPermalink !== byOpaque) {
       // cross-key disagreement: isolated new item, claims NEITHER disputed key (§2.5)
       targetId = createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
+      created = true
       recordConflict(tx, targetId, v.version_id, 'cross_key_disagreement', { permalink: permalinkKey, opaque: opaqueGuid, byPermalink, byOpaque }, now)
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
       outcome = 'conflicted'
@@ -331,6 +334,7 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
       // A valid permalink governs: never fall through to publisher-opaque (§2.5).
       const resolved = permalinkKey ? byPermalink : byOpaque
       targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
+      created = resolved === null
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
       // claim every UNCONTESTED valid identity key atomically (§2.5)
       if (permalinkKey) {
@@ -415,6 +419,8 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
 
   // ---- selection hints (spec §3.1-3.2): recomputed, never trusted ---------
   const selection = tombstoned ? { deliveryChanged: false, publisherChanged: false } : applySelectionHints(tx, targetId, v.version_id)
+  // Also when created: a post whose feed waits for approval has no shown copy yet.
+  if (created || selection.deliveryChanged) safely(tx, `queueing a card for ${targetId}`, undefined, () => queueFeedCard(tx, targetId, v.version_id, now))
 
   // ---- the origin deleted it: drop our copy ------------------------------
   // hidden_at is the one item-level visibility gate, so this covers every surface,
