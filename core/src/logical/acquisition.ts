@@ -851,7 +851,8 @@ function readContext(tx: ReadTx, sourceId: string, canonicalUrl: string): { vali
     const c = tx.prepare(`SELECT id FROM remote_sources_v2 WHERE canonical_url = ?`).get(url) as { id: string } | undefined
     if (c) return c.id
     const a = tx.prepare(`SELECT source_id FROM source_aliases_v2 WHERE url = ?`).get(url) as { source_id: string } | undefined
-    return a ? a.source_id : null
+    // Only within its site, as sourceAt (source-sqlite.ts): a stranger's address can forward to a feed.
+    return a && sameHost(url, (tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(a.source_id) as string)) ? a.source_id : null
   }
   return { validators, effectiveBaseUrl, ownedAliases, aliasOwner, isTombstoned: (url) => isTombstoned(tx, url) }
 }

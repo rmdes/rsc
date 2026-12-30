@@ -73,12 +73,14 @@ function adopt(b: Site) {
 const count = (b: Site) => b.repo.raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE origin = 'remote'`).pluck().get()
 
 test('the two feeds of one site give one post, in both orders', async () => {
-  for (const order of [[A, ANN], [ANN, A], [ANN, A.replace('a.test', 'www.a.test')]]) {
+  const PROFILE = 'https://a.test/u/ann/feed.xml' // the same feed, as the profile page names it
+  for (const order of [[A, ANN], [ANN, A], [ANN, A.replace('a.test', 'www.a.test')], [A, PROFILE], [PROFILE, A]]) {
     const b = await makeTestApp()
-    const read = reader(b, { [ANN]: feed(real), [A]: feed(real), 'https://www.a.test/users/all.xml': feed(real) })
+    const read = reader(b, { [ANN]: feed(real), [A]: feed(real), 'https://www.a.test/users/all.xml': feed(real), [PROFILE]: feed(real) })
     for (const url of order) await read(url)
     expect(river(b)).toHaveLength(1)
-    expect(shown(b)).toEqual([['hello', ANN]])
+    expect(shown(b).map(([text]) => text)).toEqual(['hello'])
+    if (!order.includes(PROFILE)) expect(shown(b)).toEqual([['hello', ANN]])
   }
 })
 

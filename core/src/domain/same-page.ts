@@ -22,7 +22,8 @@ export function sameHost(a: string, b: string): boolean {
 export function usersSite(url: string): string | null {
   if (!URL.canParse(url)) return null
   const u = new URL(url)
-  return u.pathname.startsWith('/users/') ? u.host.replace(/^www\./, '') : null
+  // /u/<handle>/feed.xml is the author's feed again, as an RSC profile page names it.
+  return u.pathname.startsWith('/users/') || /^\/u\/[^/]+\/feed\.xml$/.test(u.pathname) ? u.host.replace(/^www\./, '') : null
 }
 // The identity key that joins an entry to a post by its link: per site for those feeds, per
 // feed for any other. Somebody else's entry with the same link is a post of its own.
