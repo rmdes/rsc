@@ -27,6 +27,7 @@ import type { OrphanClaim, AdoptOrphansInput, AdoptOrphansResult } from './types
 import type { WriteTx } from './database.ts'
 import { encodeCursor } from '../domain/cursor.ts'
 import { clampLimit } from '../domain/source-repository.ts'
+import { itemsAt } from '../webmentions/store.ts'
 import { approvedInstancePrefixes, prefixUpperBound } from './membership.ts'
 import { rowToItemAuditEvent, hideItem, restoreItem } from './moderation.ts'
 import type { ItemAuditRow } from './moderation.ts'
@@ -395,6 +396,9 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // every remote item under v2).
     replyTargetVisible(id: string): boolean {
       return db.read((tx) => itemOrdinaryVisible(tx, id))
+    },
+    itemsAt(page: string): string[] {
+      return db.read((tx) => itemsAt(tx, page))
     },
     editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): ReturnType<typeof editLocalPost> {
       return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))

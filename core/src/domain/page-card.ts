@@ -1,17 +1,13 @@
 // What a page is, for the card above a reply (spec 2026-12-30-reply-to-any-page §2). Runs in
 // the page thread only. Everything returned is plain text or an http(s) address.
 import { html as spec, parse } from 'parse5'
-import { cut as cutAtWord } from '@rsc/render/src/card-text.ts'
 import { attr, authorOf, entryIn, RECEIVED, walk } from '../webmentions/read.ts'
 import { baseOf, cardsIn, first, itemsIn, takeOutPrivate, text, webAddress, type Found } from './hcard.ts'
-import { UNSEEN } from './profile.ts'
+import { seen, short } from './profile.ts'
 import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
 export interface PageRead { title: string | null; summary: string | null; picture: string | null; author: CardAuthor | null; oembed: string | null }
-
-const seen = (v: string | null | undefined): string => [...(v ?? '').slice(0, 20_000)].filter((ch) => !UNSEEN.test(ch) || /\s/.test(ch)).join('').replace(/\s+/g, ' ').trim()
-export const short = (v: string | null | undefined, max: number): string | null => cutAtWord(seen(v), max) || null
 
 // Whether an entry's own address is this page. A page is often opened with a query added
 // (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.

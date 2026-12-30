@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { createPageFetcher } from '../src/domain/fetch-page.ts'
+import { createPageFetcher, JSON_ANSWER } from '../src/domain/fetch-page.ts'
 
 const lookupFn = async (host: string) => {
   if (host === 'nowhere.test') throw new Error('ENOTFOUND')
@@ -86,4 +86,18 @@ test.each<[string, () => Response | Promise<Response>, object]>([
   const { fetchPage, fetchFn, signal } = fetcher(route, { deadlineMs: 50, ...over })
   expect((await fetchPage('https://a.test/')).kind).toBe('unreachable')
   if (fetchFn.mock.calls.length) expect(signal().aborted).toBe(true)
+})
+
+test('asked for JSON, it takes only JSON, and little of it', async () => {
+  const json = (type: string, body = '{}') => {
+    const fetchFn = vi.fn(async (_u: string | URL | Request, _init?: RequestInit) => html(body, 200, type))
+    return { fetchFn, get: createPageFetcher({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isTombstoned: () => false }, JSON_ANSWER) }
+  }
+  const a = json('application/json; charset=utf-8')
+  expect(await a.get('https://a.test/o')).toEqual({ kind: 'page', html: '{}', url: 'https://a.test/o' })
+  expect(new Headers(a.fetchFn.mock.calls[0][1]?.headers).get('accept')).toBe('application/json')
+  for (const type of ['application/json+oembed', 'application/activity+json', 'text/json', 'text/javascript']) expect((await json(type).get('https://a.test/o')).kind, type).toBe('page')
+  expect(await json('text/html').get('https://a.test/o')).toEqual({ kind: 'refused', why: 'that address does not give JSON' })
+  expect((await json('application/json', 'x'.repeat(100_001)).get('https://a.test/o')).kind).toBe('refused')
+  expect((await a.get('https://inside.test/')).kind).toBe('refused')
 })

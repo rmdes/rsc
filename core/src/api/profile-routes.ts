@@ -1,7 +1,7 @@
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { createPhotoFetcher, type PhotoAnswer } from '../cards/photo.ts'
 import { squarePicture } from '../cards/draw.ts'
-import { createPageFetcher, type PageAnswer } from '../domain/fetch-page.ts'
+import { createPageFetcher, JSON_ANSWER, typedAddress, type PageAnswer } from '../domain/fetch-page.ts'
 import type { PageProfile } from '../domain/hcard.ts'
 import { cut, MAX_LINKS, MAX_NAME, PROFILE_LIMITS, validateProfile, type PublicProfile } from '../domain/profile.ts'
 import { readPageProfile } from '../domain/read-page.ts'
@@ -13,11 +13,12 @@ import { jpegUri, type SqliteProfiles } from '../storage/profiles-sqlite.ts'
 import { jsonWrite } from './app.ts'
 import { registeredOnly } from './auth.ts'
 
-// What reaches the web for profiles. One per process: the link checker's hourly limit and
+// What reaches the web for profiles and for pages that members answer. One per process: the link checker's hourly limit and
 // queue are its own, and server.ts sweeps with the same one.
 export interface ProfileTools {
   fetchPage: (url: string) => Promise<PageAnswer>
   fetchPicture: (url: string) => Promise<PhotoAnswer>
+  fetchJson: (url: string) => Promise<PageAnswer>
   checker: ReturnType<typeof createLinkChecker>
 }
 export function createProfileTools({ profiles, isTombstoned, publicUrl }: {
@@ -26,7 +27,10 @@ export function createProfileTools({ profiles, isTombstoned, publicUrl }: {
   publicUrl: string | null
 }): ProfileTools {
   const fetchPage = createPageFetcher({ isTombstoned })
-  return { fetchPage, fetchPicture: createPhotoFetcher({ isTombstoned }, { minBytes: 0, maxOpen: 3 }), checker: createLinkChecker({ profiles, fetchPage, readPageProfile, publicUrl }) }
+  return {
+    fetchPage, fetchPicture: createPhotoFetcher({ isTombstoned }, { minBytes: 0, maxOpen: 3 }), fetchJson: createPageFetcher({ isTombstoned }, JSON_ANSWER),
+    checker: createLinkChecker({ profiles, fetchPage, readPageProfile, publicUrl }),
+  }
 }
 
 export function publicProfile(service: Service, userId: string): PublicProfile {
@@ -36,13 +40,6 @@ export function publicProfile(service: Service, userId: string): PublicProfile {
 
 const HOUR_MS = 3_600_000
 const NO_CARD = 'No h-card found on that page. You can fill in the form.'
-
-// An address as people type it: "ann.example" means https. Null: not usable at all.
-function typedAddress(v: unknown): string | null {
-  const s = typeof v === 'string' ? v.trim() : ''
-  if (!s || s.length > 2048) return null
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`
-}
 
 // What a page says about its owner, as a save would accept it. Null: nothing usable.
 function draftOf({ card, relMe }: PageProfile, page: string, ownHost: string | null) {

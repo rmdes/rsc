@@ -4,15 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { SqlitePageCards, type NewCard } from '../src/storage/page-cards-sqlite.ts'
-import { createAcquisition } from '../src/logical/acquisition.ts'
-import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
-import { createVerificationRunner } from '../src/logical/verification.ts'
 import { itemsAt } from '../src/webmentions/store.ts'
 import { sweepHousekeeping } from '../src/housekeeping.ts'
 import { loadConfig } from '../src/config.ts'
 import type { User } from '../src/domain/types.ts'
 import type { LogicalItemDto } from '../src/logical/types.ts'
-import { makeTestApp, PUB } from './approval-helper.ts'
+import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
 
 const T = new Date().toISOString()
 const at = (hours: number) => new Date(Date.parse(T) + hours * 3_600_000).toISOString()
@@ -198,21 +195,8 @@ test('deleting the reader\'s account leaves no card and no link to one', async (
 test('itemsAt finds an item by its permalink in another spelling, once, and not one from another host\'s feed', async () => {
   const s = await setup()
   const raw = s.repo.raw
-  const lookupFn = async () => [{ address: '93.184.216.34' }]
-  // Through the real fetch and reconciliation; gives the new item's id.
-  const follow = async (feedUrl: string, link: string): Promise<string> => {
-    const fetchFn = (async () => new Response(`<rss version="2.0"><channel><title>T</title><item><guid isPermaLink="false">${link}</guid><link>${link}</link><description>${link}</description></item></channel></rss>`)) as unknown as typeof fetch
-    raw.prepare(
-      `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`,
-    ).run(feedUrl, feedUrl, T)
-    expect(await createAcquisition({ db: s.db, lookupFn, fetchFn }).acquireSource(feedUrl, { kind: 'scheduled' }, undefined)).toMatchObject({ outcome: 'parsed' })
-    const { runVerificationBatch } = createVerificationRunner({ db: s.db, store: s.store, lookupFn, fetchFn })
-    const now = () => new Date().toISOString()
-    await drainReconciliationAsync({ store: s.store, now, runVerificationBatch: ({ claim, now }) => runVerificationBatch(claim, now) })
-    return (await s.items()).find((i) => i.permalink === link)!.id
-  }
-  const own = await follow('https://www.jane.example/feed.xml', 'http://www.jane.example/a')
-  await follow('https://planet.example/feed.xml', 'https://jane.example/b')
+  const own = await feedItem(s, 'https://www.jane.example/feed.xml', 'http://www.jane.example/a')
+  await feedItem(s, 'https://planet.example/feed.xml', 'https://jane.example/b')
   expect(itemsAt(raw, PAGE)).toEqual([own])
   expect(itemsAt(raw, 'https://jane.example/b')).toEqual([])
   raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', ?, ?)`).run(PAGE, own)

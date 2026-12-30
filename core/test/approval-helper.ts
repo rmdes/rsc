@@ -5,6 +5,8 @@ import { createSourceService } from '../src/domain/source-service.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
+import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
+import { createVerificationRunner } from '../src/logical/verification.ts'
 import { createApp } from '../src/api/app.ts'
 import { WebmentionStore } from '../src/webmentions/store.ts'
 import type { WebmentionRouteDeps } from '../src/webmentions/routes.ts'
@@ -44,4 +46,20 @@ export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards;
     register: (email: string) => registeredSession(app, email, repo),
     admin: () => registeredSession(app, 'boss@x.test', repo),
   }
+}
+
+// The item with this link of a feed of its own, through the real fetch and reconciliation.
+export async function feedItem({ repo, db, store }: Pick<Awaited<ReturnType<typeof makeTestApp>>, 'repo' | 'db' | 'store'>, feedUrl: string, link: string): Promise<string> {
+  const lookupFn = async () => [{ address: '93.184.216.34' }]
+  const fetchFn = (async () => new Response(`<rss version="2.0"><channel><title>T</title><item><guid isPermaLink="false">${link}</guid><link>${link}</link><description>${link}</description></item></channel></rss>`)) as unknown as typeof fetch
+  const now = () => new Date().toISOString()
+  repo.raw.prepare(
+    `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`,
+  ).run(feedUrl, feedUrl, now())
+  const run = await createAcquisition({ db, lookupFn, fetchFn }).acquireSource(feedUrl, { kind: 'scheduled' }, undefined)
+  if (!('outcome' in run) || run.outcome !== 'parsed') throw new Error(`feed not read: ${JSON.stringify(run)}`)
+  const { runVerificationBatch } = createVerificationRunner({ db, store, lookupFn, fetchFn })
+  await drainReconciliationAsync({ store, now, runVerificationBatch: ({ claim, now }) => runVerificationBatch(claim, now) })
+  const { timeline } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 50, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  return timeline.find((i) => i.permalink === link)!.id
 }

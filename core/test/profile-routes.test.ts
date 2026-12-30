@@ -20,7 +20,7 @@ async function setup() {
   const fetchPage = vi.fn(async (_url: string): Promise<PageAnswer> => page('<p>nothing</p>'))
   const fetchPicture = vi.fn(async (_url: string): Promise<PhotoAnswer> => ({ ok: photo }))
   const checker = { check: vi.fn(async (_id: string, _urls: string[]): Promise<void> => {}), sweep: vi.fn(async () => 0) }
-  const t = await makeTestApp({ profiles: { fetchPage, fetchPicture, checker } })
+  const t = await makeTestApp({ profiles: { fetchPage, fetchPicture, fetchJson: fetchPage, checker } })
   const admin = await t.admin()
   await t.me(admin)
   const json = async (res: Response | Promise<Response>) => { const r = await res; return { status: r.status, body: await r.json() as any } } // eslint-disable-line @typescript-eslint/no-explicit-any

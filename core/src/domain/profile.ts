@@ -22,6 +22,10 @@ export function cut(v: string | null, max: number, size = (_ch: string): number 
   return out.trim()
 }
 
+// A stranger's text in one line, without what UNSEEN names; and cut at a word for a card.
+export const seen = (v: string | null | undefined): string => [...(v ?? '').slice(0, 20_000)].filter((ch) => !UNSEEN.test(ch) || /\s/.test(ch)).join('').replace(/\s+/g, ' ').trim()
+export const short = (v: string | null | undefined, max: number): string | null => cutAtWord(seen(v), max) || null
+
 export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } as const
 export const MAX_NAME = 200 // UTF-16 units, as PATCH /me counts them
 export const MAX_LINKS = 10

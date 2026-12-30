@@ -1,0 +1,138 @@
+// An address a member wants to answer: a post RSC has, a page it could read, or neither
+// (spec 2026-12-30-reply-to-any-page §1-3).
+import { squarePicture } from '../cards/draw.ts'
+import type { PhotoAnswer } from '../cards/photo.ts'
+import { fixedWindow } from '../fixed-window.ts'
+import { raceDeadline } from '../logical/acquisition.ts'
+import type { PageCardDto } from '../logical/types.ts'
+import type { SqlitePageCards } from '../storage/page-cards-sqlite.ts'
+import { siteOf, webUrl } from '../webmentions/rules.ts'
+import { typedAddress, type PageAnswer } from './fetch-page.ts'
+import type { PageRead } from './page-card.ts'
+import { short } from './profile.ts'
+import type { readPageCard, readPageProfile } from './read-page.ts'
+import { samePage } from './same-page.ts'
+
+const HOUR_MS = 3_600_000
+const LIMIT_MS = 20_000
+const MAX_OPEN = 3
+const BUSY = 'RSC is still reading other pages. Try again in a moment.'
+const TOO_MANY = 'You have looked up many pages. Try again in an hour, or publish with the address alone.'
+const NOT_READ = 'That page could not be read.'
+
+export type Found =
+  | { kind: 'post'; id: string }
+  | { kind: 'card'; card: PageCardDto }
+  | { kind: 'bare'; url: string; why: string }
+  | { kind: 'refused'; why: string }
+
+export interface LookupDeps {
+  publicUrl: string | null
+  cards: SqlitePageCards
+  visibleItem: (id: string) => boolean
+  itemsAt: (page: string) => string[]
+  // Each of these must come to an end by itself: until then a lookup keeps its place.
+  fetchPage: (url: string) => Promise<PageAnswer>
+  fetchJson: (url: string) => Promise<PageAnswer>
+  fetchPicture: (url: string) => Promise<PhotoAnswer>
+  readCard: typeof readPageCard
+  readProfile: typeof readPageProfile
+  limitMs?: number
+}
+
+// One piece of work; null if it fails, or is not done or not begun in time.
+type Step = <T>(work: () => Promise<T>) => Promise<T | null>
+
+const sentence = (why: string): string => `${why[0].toUpperCase()}${why.slice(1).replace(/\.$/, '')}.`
+
+export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, readProfile, limitMs = LIMIT_MS }: LookupDeps) {
+  const members = fixedWindow(HOUR_MS, 30), waiting = fixedWindow(HOUR_MS, 5), all = fixedWindow(HOUR_MS, 200)
+  const busy = new Set<string>()
+
+  // What needs no request. Null: some other page. A post that may not be seen is never named.
+  function known(address: string): Found | null {
+    if (publicUrl !== null && siteOf(address) === siteOf(publicUrl)) {
+      const id = /^\/post\/([^/]+)\/?$/.exec(new URL(address).pathname)?.[1]
+      return id && visibleItem(id) ? { kind: 'post', id } : { kind: 'refused', why: 'That is a page of this site. You can reply to its posts.' }
+    }
+    const id = itemsAt(address).find(visibleItem)
+    return id === undefined ? null : { kind: 'post', id }
+  }
+
+  async function read(userId: string, asked: string, step: Step): Promise<Found> {
+    const answer = await step(() => fetchPage(asked))
+    if (!answer) return { kind: 'bare', url: asked, why: 'That page took too long to answer.' }
+    if (answer.kind === 'gone') return { kind: 'bare', url: asked, why: 'There is no page at that address.' }
+    if (answer.kind !== 'page') return { kind: 'bare', url: asked, why: sentence(answer.why) }
+    const url = webUrl(answer.url)?.href
+    if (!url) return { kind: 'bare', url: asked, why: NOT_READ }
+    const there = known(url)
+    if (there) return there
+    const page = await step(() => readCard(answer.html, url))
+    if (!page) return { kind: 'bare', url, why: NOT_READ }
+
+    const { author, title, picture } = await more(page, url, step)
+    const image = async (from: string | null | undefined): Promise<Buffer | null> => {
+      const got = from ? await step(() => fetchPicture(from)) : null
+      return got && 'ok' in got ? step(() => squarePicture(got.ok)) : null
+    }
+    const authorPhoto = await image(author?.photo)
+    return { kind: 'card', card: cards.add(userId, {
+      asked, url, title, summary: page.summary, author, authorPhoto, picture: await image(picture),
+    }, new Date().toISOString()) }
+  }
+
+  // At most one request more: the author's page on the same site, or oEmbed.
+  async function more({ author, title, picture, oembed }: PageRead, url: string, step: Step): Promise<Pick<PageRead, 'author' | 'title' | 'picture'>> {
+    const home = author?.url
+    if (author && home && (!author.name || !author.photo) && siteOf(home) === siteOf(url) && !samePage(home, url)) {
+      const answer = await step(() => fetchPage(home))
+      const found = answer?.kind === 'page' && siteOf(answer.url) === siteOf(url) ? await step(() => readProfile(answer.html, answer.url)) : null
+      return { title, picture, author: { ...author, name: author.name ?? short(found?.card?.name, 100), photo: author.photo ?? found?.card?.photo ?? null } }
+    }
+    if (!oembed) return { author, title, picture }
+    // Its `html` is never used.
+    const said = await step(async () => {
+      const answer = await fetchJson(oembed)
+      return answer.kind === 'page' ? JSON.parse(answer.html) as Record<string, unknown> | null : null
+    })
+    const text = (key: string, max: number): string | null => { const v = said?.[key]; return typeof v === 'string' ? short(v, max) : null }
+    const name = text('author_name', 100)
+    return {
+      author: name ? { name, url: webUrl(said?.author_url)?.href ?? null, photo: null } : author,
+      title: title ?? text('title', 200), picture: picture ?? webUrl(said?.thumbnail_url)?.href ?? null,
+    }
+  }
+
+  return async function lookUp(user: { id: string; waits: boolean }, typed: string): Promise<Found> {
+    const u = webUrl(typedAddress(typed))
+    if (!u || !/[^.]\.[^.]/.test(u.hostname)) return { kind: 'refused', why: 'That is not a web address.' }
+    const asked = u.href
+    const here = known(asked)
+    if (here) return here
+    const had = cards.recent(user.id, asked, new Date().toISOString())
+    if (had) return known(had.url) ?? { kind: 'card', card: had }
+    if (busy.has(user.id) || busy.size >= MAX_OPEN) return { kind: 'bare', url: asked, why: BUSY }
+    // The member's own share first, so that someone out of it uses none of everyone's.
+    if (!(user.waits ? waiting : members).take(user.id) || !all.take()) return { kind: 'bare', url: asked, why: TOO_MANY }
+
+    busy.add(user.id)
+    const until = Date.now() + limitMs
+    const open = new Set<Promise<unknown>>()
+    const step: Step = async (work) => {
+      const left = until - Date.now()
+      if (left <= 0) return null
+      const mine = work().catch(() => null)
+      open.add(mine)
+      void mine.then(() => open.delete(mine))
+      return raceDeadline(mine, left).catch(() => null)
+    }
+    try {
+      return await read(user.id, asked, step)
+    } finally {
+      // Not at the time limit: a page still in the queue holds its text in memory.
+      if (open.size === 0) busy.delete(user.id)
+      else void Promise.all(open).then(() => busy.delete(user.id))
+    }
+  }
+}

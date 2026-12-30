@@ -13,6 +13,11 @@ import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps 
 import { mountPeopleRoutes } from './people-routes.ts'
 import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
+import { mountPageCardRoutes } from './page-card-routes.ts'
+import { createPageLookup } from '../domain/page-lookup.ts'
+import { readPageCard, readPageProfile } from '../domain/read-page.ts'
+import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
+import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
@@ -336,7 +341,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { content, inReplyTo, answers } = body
+    const { content, inReplyTo, answers, replyPage } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
     // The id of a webmention response to that post.
@@ -355,7 +360,23 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       answered = { id: answers, page }
     }
     const me = c.get('coreUser')
-    const result = await service.submitPost(me, content, replyTarget, answered)
+    let page: ReplyPage | undefined
+    if (replyPage !== undefined) {
+      const { card, url } = (replyPage ?? {}) as { card?: unknown; url?: unknown }
+      if (inReplyTo !== undefined) return c.json({ error: 'replyPage invalid' }, 400)
+      if (c.get('sessionIsAnonymous') !== false) return c.json({ error: 'registration required' }, 403)
+      if (isString(card, 1, 64)) {
+        // The address comes from the card, and nothing the card says comes from the browser.
+        const read = service.pageCards.ofReader(card, me.id)
+        if (!read) return c.json({ error: 'that page has to be read again' }, 409)
+        page = { url: read.url, cardId: card }
+      } else {
+        const u = isString(url, 1, 2048) ? webUrl(url) : null
+        if (!u || (feeds.publicUrl && siteOf(u.href) === siteOf(feeds.publicUrl))) return c.json({ error: 'replyPage invalid' }, 400)
+        page = { url: u.href, cardId: null }
+      }
+    }
+    const result = await service.submitPost(me, content, replyTarget, answered, page)
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
@@ -416,6 +437,16 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 
   mountProfileRoutes(app, { service, authed, tools: profileTools, publicUrl: feeds.publicUrl })
+
+  const visibleItem = (id: string): boolean => deps.logical.store.replyTargetVisible(id)
+  const { fetchPage, fetchJson, fetchPicture } = profileTools
+  mountPageCardRoutes(app, {
+    service, authed, visibleItem,
+    lookUp: createPageLookup({
+      publicUrl: feeds.publicUrl, cards: service.pageCards, visibleItem, itemsAt: (page) => deps.logical.store.itemsAt(page),
+      fetchPage, fetchJson, fetchPicture, readCard: readPageCard, readProfile: readPageProfile,
+    }),
+  })
 
   // One gate for the whole admin surface — every /admin/* route is admin-only by
   // construction, so a new one can't ship ungated by forgetting the guard. Must
