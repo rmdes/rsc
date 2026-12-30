@@ -1995,6 +1995,17 @@ dialog.composer-dialog::backdrop {
 	flex-direction: column;
 }
 
+/* With pictures chosen there is no height to share: the text keeps a fixed one, and the
+   dialog scrolls as a whole. */
+.composer-dialog .composer-dialog-body:has(.pictures li) {
+	height: auto;
+}
+
+.composer-dialog form.composer:has(.pictures li) .carta-editor {
+	flex: none;
+	height: 14rem;
+}
+
 /* …and the writing surface fills the wrapper, not just its own text. */
 .composer-dialog .carta-container {
 	flex: 1;

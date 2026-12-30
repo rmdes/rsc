@@ -1,10 +1,13 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import PictureFields from './PictureFields.svelte'
-import PostBody from './PostBody.svelte'
 import { sendPictures } from './server/pictures.ts'
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://x/') } }))
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
+
+const { default: PictureFields } = await import('./PictureFields.svelte')
+const { default: PostBody } = await import('./PostBody.svelte')
 
 const form = (fields: Record<string, string | File>) => {
 	const f = new FormData()
