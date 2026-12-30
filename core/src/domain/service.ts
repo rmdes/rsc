@@ -112,10 +112,10 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
     // public post is always approved. `answers`: the shown response to replyTo it answers.
-    async submitPost(author: User, content: string, replyTo?: Post, answers?: { id: string; page: string }, replyPage?: ReplyPage, pictures?: PictureRef[]): Promise<SubmitResult> {
+    async submitPost(author: User, content: string, replyTo?: Post, answers?: { id: string; page: string }, replyPage?: ReplyPage, pictures?: PictureRef[], answerThere?: string): Promise<SubmitResult> {
       const now = new Date().toISOString()
       if (!repo.people.isVisible(author.id)) {
-        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, answers: answers?.id, replyPage, pictures, now }) }
+        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, answers: answers?.id, answerThere, replyPage, pictures, now }) }
       }
       const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, answers?.page, replyPage, pictures)
       repo.people.stampApproved(author.id, now)

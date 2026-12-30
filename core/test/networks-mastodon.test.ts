@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { createMastodon, mastodonServer } from '../src/networks/mastodon.ts'
+import { createMastodon, domainOf, mastodonServer } from '../src/networks/mastodon.ts'
 import { createAsk, createSafeFetch, RequestError } from '../src/networks/request.ts'
 import type { Outgoing, Session } from '../src/networks/types.ts'
 
@@ -134,6 +134,17 @@ test('connecting registers an app for this connection and asks for the least acc
     grant_type: 'authorization_code', code: 'the-code', client_id: 'the-id', client_secret: 'the-secret', redirect_uri: BACK, code_verifier: pending.verifier,
   })
   expect(t.of('GET /api/v1/accounts/verify_credentials')[0]!.key).toBe('Bearer the-token')
+})
+
+test('its people carry the domain the server says, not the address it stands at', async () => {
+  const t = server({ 'GET /api/v2/instance': () => json({ version: '5.0.4', domain: 'example.com' }) })
+  const { account } = await t.client.finish(await t.client.begin(HERE, BACK), 'the-code')
+  expect(account).toMatchObject({ address: 'mia@example.com', server: HERE })
+  const tom = server({ 'GET /api/v2/search': () => json({ statuses: [{ id: '5', url: BO, account: { id: '8', acct: 'tom' } }] }) }), s = session()
+  s.link.address = 'mia@example.com'
+  await tom.client.send(s, post({ replyTo: BO }))
+  expect(tom.of('POST /api/v1/statuses')[0]!.body.status).toMatch(/^@tom@example\.com Hi/)
+  for (const domain of ['a b', 'x/y', 5, '']) expect(domainOf(HERE, { domain })).toBe('social.example')
 })
 
 test('a server that does not know `profile` is asked for read:accounts, and without a limit it is 500', async () => {

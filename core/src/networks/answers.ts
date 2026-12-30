@@ -5,7 +5,7 @@ import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { MAX_NAME, seen, short } from '../domain/profile.ts'
 import { webUrl } from '../webmentions/rules.ts'
 import { POSTS, PUBLIC } from './bluesky.ts'
-import { fields, idOf } from './mastodon.ts'
+import { domainOf, fields, idOf } from './mastodon.ts'
 import { createAsk, type RequestDeps } from './request.ts'
 import type { Network } from './types.ts'
 
@@ -72,16 +72,28 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
   const status = (copy: CopyThere, path: string) =>
     get(`${copy.server}/api/v1/statuses/${path}`, (code, error) => (code === 404 || code === 410) && typeof error === 'string')
 
-  function onMastodon(copy: CopyThere, account: unknown): Person | null {
+  // Asked once for each server. Null: not known now, and a name is never guessed: blocks go by it.
+  const domains = new Map<string, string>()
+  async function domainAt({ server }: CopyThere): Promise<string | null> {
+    let domain = domains.get(server)
+    if (domain === undefined) {
+      const got = await get(`${server}/api/v2/instance`, (code) => code >= 400 && code < 500 && code !== 429)
+      if (!got) return null
+      domains.set(server, domain = domainOf(server, got === 'gone' ? null : got.body))
+    }
+    return domain
+  }
+
+  function onMastodon(copy: CopyThere, domain: string, account: unknown): Person | null {
     const { id, acct, display_name, url, uri } = fields(account)
     const profile = webUrl(url) ?? webUrl(uri)
     if (id === copy.accountId || !profile || typeof acct !== 'string' || acct.length > 500 || !/^[\p{L}\p{N}_.-]+(@[\p{L}\p{N}_.:-]+)?$/u.test(acct)) return null
-    const handle = acct.includes('@') ? acct : `${acct}@${new URL(copy.server).host}`
+    const handle = acct.includes('@') ? acct : `${acct}@${domain}`
     return { person: handle.toLowerCase(), name: short(words(display_name), MAX_NAME) ?? acct, handle, profile: profile.href }
   }
 
-  function statusOf(copy: CopyThere, post: unknown): { id: string; answer: NetworkAnswer | null } | null {
-    const s = fields(post), id = idOf(s.id), who = onMastodon(copy, s.account), url = webUrl(s.url) ?? webUrl(s.uri)
+  const statusOf = (domain: string) => (copy: CopyThere, post: unknown): { id: string; answer: NetworkAnswer | null } | null => {
+    const s = fields(post), id = idOf(s.id), who = onMastodon(copy, domain, s.account), url = webUrl(s.url) ?? webUrl(s.uri)
     if (id === null) return null
     if (!who || !url || (s.visibility !== 'public' && s.visibility !== 'unlisted')) return { id, answer: null }
     // The warning is part of what the person wrote.
@@ -96,20 +108,21 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
       const { id, favourites_count, reblogs_count } = fields(got?.body)
       const below = id === copy.remoteId ? await status(copy, `${copy.remoteId}/context`) : null
       if (!below || below === 'gone') return null
-      const { descendants } = fields(below.body)
-      if (!Array.isArray(descendants)) return null
-      return { likes: count(favourites_count), shares: count(reblogs_count), ...(await sort(copy, descendants, statusOf)) }
+      const { descendants } = fields(below.body), domain = await domainAt(copy)
+      if (!Array.isArray(descendants) || domain === null) return null
+      return { likes: count(favourites_count), shares: count(reblogs_count), ...(await sort(copy, descendants, statusOf(domain))) }
     },
     async one(copy, id) {
       const got = await status(copy, id)
       if (!got || got === 'gone') return got
-      const read = statusOf(copy, got.body)
+      const domain = await domainAt(copy), read = domain === null ? null : statusOf(domain)(copy, got.body)
       return read?.id === id ? read.answer ?? 'not taken' : null
     },
     async people(copy, kind) {
       const got = await status(copy, `${copy.remoteId}/${kind === 'like' ? 'favourited_by' : 'reblogged_by'}?limit=80`) // the most it gives at once
-      if (!got || got === 'gone' || !Array.isArray(got.body)) return null
-      return got.body.map((a) => onMastodon(copy, a)).filter((p) => p !== null).slice(0, MAX_NAMES)
+      const domain = await domainAt(copy)
+      if (!got || got === 'gone' || !Array.isArray(got.body) || domain === null) return null
+      return got.body.map((a) => onMastodon(copy, domain, a)).filter((p) => p !== null).slice(0, MAX_NAMES)
     },
   }
 

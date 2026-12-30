@@ -21,7 +21,7 @@ export class MastodonLoginError extends Error {
 // A login that was begun. Holds secrets: only in memory. `url`: where the member goes, `state`: what must come back.
 export interface MastodonPending {
   url: string; state: string; server: string; redirectUri: string
-  clientId: string; clientSecret: string; verifier: string; limit: number; repeats: boolean
+  clientId: string; clientSecret: string; verifier: string; domain: string; limit: number; repeats: boolean
 }
 export type MastodonAccount = Pick<Link, 'accountId' | 'address' | 'server' | 'limit'>
 
@@ -34,6 +34,13 @@ export function mastodonServer(typed: unknown): string | null {
 // Servers that only speak Mastodon's language say so in brackets, or put their own number
 // behind the plus. Forks put a name there and keep Mastodon's memory for keys.
 const REAL_MASTODON = /^([4-9]|\d{2,})\.\d+\.\d+([-+][a-z][\w.+-]*)?$/i
+
+// The part behind the @ in its people's names, from its /api/v2/instance. Not always the address
+// it stands at: @mia@example.com can live on social.example.com.
+export function domainOf(server: string, about: unknown): string {
+  const { domain } = fields(about)
+  return typeof domain === 'string' && /^[\p{L}\p{N}.-]{1,253}(:\d{1,5})?$/u.test(domain) ? domain : new URL(server).host
+}
 
 const NO_ANSWER = 'The Mastodon server did not answer.'
 const OVER = 'The connection to Mastodon is over. Connect again.'
@@ -80,7 +87,7 @@ export function createMastodon({ waitMs = 2000, ...deps }: RequestDeps & { waitM
       response_type: 'code', client_id: clientId, redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256',
     })}`
     return {
-      url, state, server, redirectUri, clientId, clientSecret, verifier,
+      url, state, server, redirectUri, clientId, clientSecret, verifier, domain: domainOf(server, about.body),
       limit: Number.isSafeInteger(limit) && (limit as number) > 0 ? (limit as number) : 500,
       repeats: typeof version === 'string' && REAL_MASTODON.test(version),
     }
@@ -99,7 +106,7 @@ export function createMastodon({ waitMs = 2000, ...deps }: RequestDeps & { waitM
       const accountId = idOf(id)
       if (!good(me) || accountId === null || typeof username !== 'string' || !/^[\w.-]{1,100}$/.test(username)) throw new MastodonLoginError('refused')
       return {
-        account: { accountId, address: `${username}@${new URL(p.server).host}`, server: p.server, limit: p.limit },
+        account: { accountId, address: `${username}@${p.domain}`, server: p.server, limit: p.limit },
         keys: { token, clientId: p.clientId, clientSecret: p.clientSecret, repeats: p.repeats },
       }
     } catch (err) {
@@ -135,7 +142,7 @@ export function createMastodon({ waitMs = 2000, ...deps }: RequestDeps & { waitM
   function nameOf(s: Session, account: unknown): string {
     const { id, acct } = fields(account)
     if (id === s.link.accountId || typeof acct !== 'string' || acct.length > 500 || !/^[\p{L}\p{N}_.-]+(@[\p{L}\p{N}_.-]+)?$/u.test(acct)) return ''
-    return `@${acct.includes('@') ? acct : `${acct}@${new URL(s.link.server).host}`}`
+    return `@${acct.includes('@') ? acct : `${acct}@${s.link.address.split('@').at(-1)}`}`
   }
 
   // The post there to answer, and whom to name. Null: the server does not know it.

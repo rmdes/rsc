@@ -42,7 +42,7 @@ async function setup({ on = true } = {}) {
     ...fakeClient({ remoteId: '7', url: `${SERVER}/@ann/7` }),
     begin: vi.fn(async (server: string, redirectUri: string): Promise<MastodonPending> => {
       const state = `state-${++nth}`
-      return { url: `${server}/oauth/authorize?state=${state}`, state, server, redirectUri, clientId: 'c', clientSecret: 'APP-SECRET', verifier: 'VERIFIER', limit: 500, repeats: true }
+      return { url: `${server}/oauth/authorize?state=${state}`, state, server, redirectUri, clientId: 'c', clientSecret: 'APP-SECRET', verifier: 'VERIFIER', domain: 'm.example', limit: 500, repeats: true }
     }),
     finish: vi.fn(async (_p: MastodonPending, _code: string): Promise<{ account: { accountId: string; address: string; server: string; limit: number }; keys: Sealed }> =>
       ({ account: { accountId: '1', address: 'ann@m.example', server: SERVER, limit: 500 }, keys: { token: 'TOKEN' } })),
@@ -665,6 +665,19 @@ test('a reply to an answer from there says so, and its copy is a real reply to i
   expect(asked).toHaveBeenCalledTimes(1)
   await s.act('remove', '1')
   expect((await items())[id as string]).toBeNull()
+})
+
+test('a reply that waits for approval still knows whom it answers, if that is shown when it is approved', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1'), answer('2')] })
+  const cy = await s.person('cy@x.test', false)
+  for (const id of ['1', '2']) expect((await s.call('POST', '/posts', cy, { content: `to ${id}`, inReplyTo: s.id, answerThere: s.key(id) })).status).toBe(202)
+  await s.act('remove', '2')
+  const [{ id, handle, displayName, posts, profile }] = (await s.call('GET', '/admin/review', s.boss)).body.items
+  expect(await s.call('POST', `/admin/review/${id}/approve`, s.boss, { handle, displayName, postIds: posts.map((p: { id: string }) => p.id), profileUpdatedAt: profile?.updatedAt ?? null })).toMatchObject({ status: 200, body: { published: 2 } })
+  const items = (await s.thread()).nodes.map((n: { item: { contentMarkdown: string | null; content: string; answersThere: { url: string } | null } }) => n.item)
+  const to = (text: string) => items.find((i: { content: string }) => i.content.includes(text))!.answersThere
+  expect([to('to 1')?.url, to('to 2')]).toEqual(['https://fern.example/@Mia/1', null])
 })
 
 test('the post does not wait for its note, and says which ticked network is not connected any more', async () => {

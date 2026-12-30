@@ -1116,6 +1116,14 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS post_copies_sent_idx ON post_copies(sent_at)`,
   ],
+  // Migration 43 (2026-12-30): the answer from another network that a waiting post replies to.
+  // As held_answers: no foreign key to it, approval checks that it is still shown.
+  [
+    `CREATE TABLE IF NOT EXISTS held_network_replies (
+      held_post_id TEXT PRIMARY KEY REFERENCES held_posts(id) ON DELETE CASCADE,
+      answer TEXT NOT NULL
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
