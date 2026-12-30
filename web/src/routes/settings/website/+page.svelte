@@ -9,8 +9,7 @@
 
 <svelte:head><title>Your website — Settings — RSC</title></svelte:head>
 
-<div class="lens">
-	<h1>Your website</h1>
+<h2>Your website</h2>
 
 	{#if data.website}
 		{#if data.added}<p class="notice confirm" role="status">Added. From now on you can log in with {data.website.label}.</p>{/if}
@@ -57,8 +56,6 @@
 		<p class="field-hint apart">Whoever controls this website can log in as you. Your email and password keep working.</p>
 	{/if}
 
-	<p class="field-hint"><a href="/settings">Back to Settings</a></p>
-</div>
 
 <style>
 	.offer {

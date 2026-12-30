@@ -8,8 +8,7 @@
 
 <svelte:head><title>API keys — Settings — RSC</title></svelte:head>
 
-<div class="lens">
-	<h1>API keys</h1>
+<h2>API keys</h2>
 	<p class="field-hint">
 		Personal keys for scripts and tools to read your own timeline and posts. Each key is shown in full exactly once, right
 		after you create it.
@@ -17,5 +16,3 @@
 
 	<ApiKeys keys={data.keys} {form} options={PERMISSION_OPTIONS} placeholder="e.g. my reading script" />
 
-	<p class="field-hint"><a href="/settings">Back to Settings</a></p>
-</div>

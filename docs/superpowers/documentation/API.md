@@ -18,7 +18,7 @@ personal timeline). If a feed reader can do the job, use a feed.
 
 ## Getting a key
 
-**Settings → More → API keys**, or go straight to `/settings/api-keys`.
+**Settings → API keys**, or go straight to `/settings/api-keys`.
 
 Keys are self-serve and available to registered accounts that an admin has
 approved — a guest session, or an account still waiting for approval, can't mint

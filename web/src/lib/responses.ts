@@ -1,4 +1,4 @@
-// What the two screens for responses from other sites share (/responses, /admin/webmentions).
+// What the two screens for responses from other sites share (/settings/responses, /admin/webmentions).
 export const STATES = ['waiting', 'shown', 'hidden'] as const
 export type State = (typeof STATES)[number]
 export type Mode = 'accept' | 'hold' | 'off'

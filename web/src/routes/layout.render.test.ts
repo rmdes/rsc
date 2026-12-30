@@ -51,7 +51,7 @@ describe('"for you" in the menu', () => {
 });
 
 describe('"responses" in the menu', () => {
-	const entry = (me: object) => /<a[^>]*href="\/responses"[^>]*aria-label[\s\S]*?<\/a>/.exec(layout('/', { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false, ...me }).body)?.[0];
+	const entry = (me: object) => /<a[^>]*href="\/settings\/responses"[^>]*aria-label[\s\S]*?<\/a>/.exec(layout('/', { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false, ...me }).body)?.[0];
 
 	it('is there only while some wait, with their number', () => {
 		expect(entry({ waitingResponses: 2 })).toMatch(/aria-label="responses, 2 waiting"[\s\S]*>2</);

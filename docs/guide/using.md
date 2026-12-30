@@ -39,7 +39,7 @@ it links to. The card is there a few minutes after the post, when you next load 
 an IndieWeb site shows the page that it is about. Pages that
 describe themselves nowhere, or refuse to be read, give no card, and posts by guests get none.
 
-- **You do not want to see them:** turn off **Show link cards** under **Settings**.
+- **You do not want to see them:** turn off **Show link cards** under **Settings > Reading**.
 - **You do not want one below your own post:** open the post and press **Remove card**. It stays
   away, also after an edit.
 
@@ -135,13 +135,13 @@ Everything is also a feed, for any feed reader:
 | Everyone on the site | `/users/rss.xml` |
 | What a person follows | `/users/<name>/following.opml` |
 
-For scripts there are API keys, at the bottom of **Settings**. See
+For scripts there are keys under **Settings > API keys**. See
 [API.md](../superpowers/documentation/API.md).
 
 ## Responses from other websites
 
 If you have a website that sends webmentions, you can answer posts from there. Answers to your
-own posts are under **Settings > Responses from other websites**; while one waits for you, *responses* is
+own posts are under **Settings > Responses**; while one waits for you, *responses* is
 also in the bar at the top. The first one from each sender waits until you
 approve it.
 

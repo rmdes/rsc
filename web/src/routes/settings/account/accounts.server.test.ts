@@ -12,9 +12,9 @@ function ctx(over: Record<string, unknown> = {}) {
   }
 }
 
-test('load redirects a guest/anon to / (M4)', async () => {
+test('load sends a guest to the name form (M4)', async () => {
   const event = ctx({ parent: async () => ({ me: { user: { handle: 'g' }, isAnonymous: true } }) })
-  await expect(load(event as never)).rejects.toMatchObject({ status: 303, location: '/' })
+  await expect(load(event as never)).rejects.toMatchObject({ status: 303, location: '/settings' })
 })
 
 test('load redirects when signed out entirely', async () => {
@@ -25,12 +25,12 @@ test('load redirects when signed out entirely', async () => {
 test('load lists the accounts core names', async () => {
   const accounts = [{ id: 'u2', email: 'me@x', handle: 'me', displayName: 'Me', avatar: null, active: true }]
   const fetch = vi.fn(async (..._a: unknown[]) => Response.json({ accounts }))
-  expect(await load(ctx({ fetch }) as never)).toEqual({ accounts })
+  expect(await load(ctx({ fetch }) as never)).toEqual({ accounts, saved: false })
   expect(String(fetch.mock.calls[0][0])).toMatch(/\/me\/accounts$/)
 })
 
 test.each([
-  ['/post/abc', '/post/abc'], ['/?tab=local', '/?tab=local'], ['/u/ann/following', '/u/ann/following'], ['/settings', '/settings'],
+  ['/post/abc', '/post/abc'], ['/?tab=local', '/?tab=local'], ['/u/ann/following', '/u/ann/following'], ['/settings', '/settings'], ['/settings/api-keys', '/settings/api-keys'], ['/settingsx', '/'],
   ['/admin/users', '/'], ['/post/abc/edit', '/'], ['/accounts?/switch', '/'], ['//evil.test/u/x', '/'], ['https://evil.test/u/x', '/'], ['/\\evil.test/u/x', '/'],
 ])('switch from the menu on %s goes to %s', async (to, where) => {
   const fetch = vi.fn(async (url: string) => (url.includes('list-device') ? Response.json([{ session: { token: 't1' }, user: { id: 'u1', email: 'a@x', name: 'a@x' } }]) : Response.json({})))
@@ -51,7 +51,7 @@ test('switch resolves the opaque id → token server-side and relays cookies (M5
   const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's' }], set: vi.fn(), delete: vi.fn() }
   const form = new URLSearchParams({ id: 'u1' })
   const event = ctx({ fetch, cookies, request: new Request('http://x/accounts?/switch', { method: 'POST', body: form }) })
-  await expect(actions.switch(event as never)).rejects.toMatchObject({ status: 303, location: '/accounts' })
+  await expect(actions.switch(event as never)).rejects.toMatchObject({ status: 303, location: '/settings/account' })
   expect(cookies.set).toHaveBeenCalledWith('rsc.session_token', 't1', expect.objectContaining({ path: '/' }))
 })
 

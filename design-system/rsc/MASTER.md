@@ -557,7 +557,13 @@ status becomes a two-column `.table` (setting / state), with `on` in the accent
 and `off` in secondary — plus the word itself, so it is not colour alone. Users
 and feeds are `.table`s.
 
-### Responses (`/responses`, `/admin/webmentions`)
+### Settings (`/settings/*`)
+
+One tab for each subject, as a nav row over a 2px rule like Admin's: Profile, Account, Your website, Reading,
+Responses, API keys. A new setting goes under the tab of its subject, or gets one; nothing is stacked below
+the profile. Guests have no tabs: they set only their name.
+
+### Responses (`/settings/responses`, `/admin/webmentions`)
 
 One list for both (`ResponseList.svelte`): the tabs Waiting, Shown and Hidden as a nav row
 over a 2px rule, then one ruled row for each response: name in bold with its host beside it,

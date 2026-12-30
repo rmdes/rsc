@@ -170,15 +170,3 @@ test('load: registered people get their profile, guests are not asked about, and
 	expect(guest).not.toHaveBeenCalled()
 	expect(await load(loadEvent({ isAnonymous: false }, core({})) as never)).toMatchObject({ profile: null })
 })
-
-test('link cards: the box decides; a form without it changes nothing', async () => {
-	for (const [fields, show] of [[{ switches: '1', linkCards: 'on' }, true], [{ switches: '1' }, false]] as const) {
-		const fetch = core({ 'PUT /me/link-cards': { body: { ok: true } } })
-		await expect(actions.linkCards(event(fields, fetch) as never)).rejects.toMatchObject({ status: 303, location: '/settings?saved=cards' })
-		expect(calls(fetch)).toEqual([{ call: 'PUT /me/link-cards', body: { show } }])
-	}
-	const fetch = core({})
-	expect(await actions.linkCards(event({}, fetch) as never)).toMatchObject({ status: 400 })
-	expect(calls(fetch)).toEqual([])
-	expect(await actions.linkCards(event({ switches: '1' }, core({ 'PUT /me/link-cards': { status: 403, body: { error: 'register first' } } })) as never)).toMatchObject({ status: 403, data: { error: 'register first' } })
-})

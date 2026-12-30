@@ -56,7 +56,7 @@
 					<div class="nav-menu-list">
 						{#each accounts as a (a.id)}
 							<!-- A plain form: the whole page starts again as the other account. -->
-							<form method="POST" action="/accounts?/switch">
+							<form method="POST" action="/settings/account?/switch">
 								<input type="hidden" name="id" value={a.id} />
 								<input type="hidden" name="to" value={routeKey} />
 								<button class="account-other">
@@ -79,7 +79,7 @@
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}
 						{#if accounts.length}
-							<form method="POST" action="/accounts?/logoutOne">
+							<form method="POST" action="/settings/account?/logoutOne">
 								<button class="destructive" type="submit">Log out @{me.user.handle}</button>
 							</form>
 						{/if}

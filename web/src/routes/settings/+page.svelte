@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import Avatar from '#lib/Avatar.svelte'
+	import UsernameField from '#lib/UsernameField.svelte'
 	import VerifiedMark from '#lib/VerifiedMark.svelte'
 	import { linkText } from '#lib/link.ts'
 
@@ -44,31 +45,17 @@
 	</div>
 {/snippet}
 
-{#snippet username()}
-	<div class="field">
-		<label for="settings-handle">Username</label>
-		<input id="settings-handle" name="handle" placeholder="handle" value={form?.handle ?? me?.user.handle ?? ''} aria-invalid={invalid('handle')} aria-describedby={described('handle', true)} />
-		<p class="field-hint" id="settings-handle-hint">
-			Your unique @name in timelines, links, and feeds. Lowercase. If you change it, your old addresses forward to the new ones.
-		</p>
-		{@render problem('handle')}
-	</div>
-{/snippet}
-
-<div class="lens">
-	<h1>Settings</h1>
-
 	{#if form?.error}
 		<p class="error" role="alert">
 			{#if form.field}<a href="#settings-{form.field}">{form.error}</a>{:else}{form.error}{/if}
 		</p>
 	{:else if data.saved && !form}
-		<p class="notice confirm" role="status">{data.savedCards ? 'Link cards' : 'Profile'} saved.</p>
+		<p class="notice confirm" role="status">Profile saved.</p>
 	{/if}
 
 	{#if me?.isAnonymous}
 		<form method="POST" action="?/save" class="auth-form">
-			{@render username()}
+			<UsernameField value={form?.handle ?? me.user.handle} error={form?.field === 'handle' ? form.error : undefined} />
 			{@render line('displayName', 'Display name', form?.displayName ?? me.user.displayName, 'Shown next to your posts. Anything you like.')}
 			<button>Save</button>
 		</form>
@@ -173,53 +160,7 @@
 		{:else}
 			<p class="error">Your profile could not be loaded. Reload this page in a moment.</p>
 		{/if}
-
-		{#if me}
-			<form method="POST" action="?/save" class="auth-form small-form">
-				{@render username()}
-				<button>Save username</button>
-			</form>
-			<form method="POST" action="?/linkCards" class="auth-form small-form">
-				<input type="hidden" name="switches" value="1" />
-				<div class="field">
-					<label class="check" for="settings-linkCards">
-						<input type="checkbox" id="settings-linkCards" name="linkCards" checked={me.linkCards !== false} aria-describedby="settings-linkCards-hint" />
-						Show link cards
-					</label>
-					<p class="field-hint" id="settings-linkCards-hint">Picture and first words of the pages that posts link to.</p>
-				</div>
-				<button>Save</button>
-			</form>
-		{/if}
 	{/if}
-
-	<!-- These were two `field-hint` paragraphs — the style that describes a form
-	     input, tied to one via aria-describedby everywhere else on this page.
-	     Standalone destinations wearing help-text weight read as fine print, so
-	     API keys went unfound. Promoted to a labelled section under a 2px rule,
-	     the same section convention MASTER.md uses elsewhere. -->
-	<nav class="settings-more" aria-label="More settings">
-		<h2 class="label">More</h2>
-		<ul>
-			<li>
-				<a href="/responses">Responses from other websites</a>
-				<p class="field-hint">Answers to your posts, and the senders you allow or block. When one waits for you, it also shows at the top of every page.</p>
-			</li>
-			<li>
-				<a href="/settings/website">Your website</a>
-				<p class="field-hint">Log in with your own site instead of a password.</p>
-			</li>
-			<li>
-				<a href="/settings/api-keys">API keys</a>
-				<p class="field-hint">Programmatic access to your timeline and posts.</p>
-			</li>
-			<li>
-				<a href="/accounts">Manage accounts on this browser</a>
-				<p class="field-hint">Switch between accounts signed in here.</p>
-			</li>
-		</ul>
-	</nav>
-</div>
 
 <style>
 	.profile-form {
@@ -275,16 +216,6 @@
 		min-height: 44px;
 		cursor: pointer;
 	}
-	/* The notice rule, small: ink stays readable where red text would fall under 4.5:1. */
-	.field-error {
-		margin: 0;
-		padding-left: var(--space-sm);
-		border-left: 2px solid var(--color-destructive);
-		font-size: 0.8125rem;
-	}
-	[aria-invalid='true'] {
-		border-color: var(--color-destructive);
-	}
 	.links {
 		margin: 0;
 		padding: 0;
@@ -307,18 +238,5 @@
 		color: var(--color-foreground);
 		overflow-wrap: anywhere;
 		user-select: all;
-	}
-	.small-form {
-		margin-top: var(--space-xl);
-		border-top: 2px solid var(--color-divider);
-		padding-top: var(--space-md);
-		max-width: none;
-	}
-	.small-form > :global(*) {
-		max-width: 24rem;
-	}
-	.small-form button {
-		align-self: flex-start;
-		min-height: 44px;
 	}
 </style>

@@ -11,7 +11,7 @@ const values = { displayName: 'T name', bio: 'T bio', role: 'T role', pronouns: 
 
 test('the saved profile fills the form, and every field has its label', () => {
 	const body = html()
-	for (const id of ['website', 'displayName', 'bio', 'role', 'pronouns', 'place', 'links', 'pictureUrl', 'removePicture', 'handle']) {
+	for (const id of ['website', 'displayName', 'bio', 'role', 'pronouns', 'place', 'links', 'pictureUrl', 'removePicture']) {
 		expect(tag(body, id), id).not.toBe('')
 		expect(body, id).toContain(`for="settings-${id}"`)
 	}
@@ -21,7 +21,7 @@ test('the saved profile fills the form, and every field has its label', () => {
 	expect(tag(body, 'pictureUrl')).toMatch(/value=""|^(?!.*value=)/)
 	expect(body).toContain('src="data:image/jpeg;base64,SAVED"')
 	expect(body.indexOf('Import from my website')).toBeLessThan(body.indexOf('for="settings-bio"'))
-	expect(body.indexOf('for="settings-bio"')).toBeLessThan(body.indexOf('for="settings-handle"'))
+	expect(tag(body, 'handle')).toBe('') // under Account
 })
 
 test('only a verified link carries the mark, and the tag to copy is spelled out', () => {
@@ -116,16 +116,3 @@ test('says that a ticked "Remove picture" wins over the address', () => {
 	expect(hint({ error: 'no', values })).toContain('Saving removes your picture');
 	expect(hint({ error: 'no', values: { ...values, removePicture: false } })).not.toContain('Saving removes');
 });
-
-test('members choose whether link cards are shown, in a form of its own; guests are not asked', () => {
-	const form = (me: object) => html({ me: { user, isAnonymous: false, ...me } }).match(/<form[^>]*action="\?\/linkCards"[\s\S]*?<\/form>/)?.[0] ?? ''
-	expect(form({ linkCards: true })).toMatch(/<input [^>]*name="linkCards"[^>]*checked/)
-	expect(form({})).toContain('checked')
-	expect(form({ linkCards: false })).toContain('name="linkCards"')
-	expect(form({ linkCards: false })).not.toContain('checked')
-	expect(form({})).toContain('<input type="hidden" name="switches" value="1"')
-	expect(form({})).toContain('Picture and first words of the pages that posts link to.')
-	expect(form({ isAnonymous: true })).toBe('')
-	expect(html({ saved: true, savedCards: true })).toContain('Link cards saved.')
-	expect(html({ saved: true, savedCards: true })).not.toContain('Profile saved.')
-})

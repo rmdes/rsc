@@ -1,0 +1,34 @@
+<script lang="ts">
+	import { page } from '$app/state'
+
+	let { data, children }: { data: import('./$types').LayoutData; children: import('svelte').Snippet } = $props()
+
+	const tabs = $derived([
+		{ href: '/settings', label: 'Profile' },
+		{ href: '/settings/account', label: 'Account' },
+		{ href: '/settings/website', label: 'Your website' },
+		{ href: '/settings/reading', label: 'Reading' },
+		{ href: '/settings/responses', label: data.me?.waitingResponses ? `Responses (${data.me.waitingResponses})` : 'Responses' },
+		{ href: '/settings/api-keys', label: 'API keys' }
+	])
+</script>
+
+<div class="lens settings">
+	<h1>Settings</h1>
+
+	<!-- A guest has only a name to set. -->
+	{#if data.me && !data.me.isAnonymous}
+		<nav class="admin-nav" aria-label="Settings sections">
+			{#each tabs as tab (tab.href)}
+				<a href={tab.href} aria-current={page.url.pathname === tab.href ? 'page' : undefined}>{tab.label}</a>
+			{/each}
+		</nav>
+	{/if}
+
+	{@render children()}
+</div>
+
+<style>
+	.settings { padding-bottom: var(--space-xl); }
+	.admin-nav { margin-bottom: var(--space-md); }
+</style>

@@ -825,6 +825,18 @@ form.auth-form {
 	color: var(--color-secondary);
 }
 
+/* The notice rule, small: ink stays readable where red text would fall under 4.5:1. */
+.field-error {
+	margin: 0;
+	padding-left: var(--space-sm);
+	border-left: 2px solid var(--color-destructive);
+	font-size: 0.8125rem;
+}
+
+[aria-invalid='true'] {
+	border-color: var(--color-destructive);
+}
+
 .field-hint {
 	margin: 0;
 	color: var(--color-secondary);
