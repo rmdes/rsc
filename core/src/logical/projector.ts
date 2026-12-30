@@ -385,20 +385,23 @@ interface PostRow {
 
 // The delivery's earliest ordinary-eligible version tuple (reconciled/conflicted
 // jobs only). Mirrors reconcile.ts's earliestEligibleVersion but read-time (no
-// in-flight version).
-function earliestEligibleVersion(tx: ReadTx, deliveryId: string): FirstArrival | null {
-  const rows = tx.prepare(
+// in-flight version), and prepares one statement for all deliveries, as there.
+function earliestEligibleVersion(tx: ReadTx): (deliveryId: string) => FirstArrival | null {
+  const versions = tx.prepare(
     `SELECT r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, j.status
      FROM observation_versions_v2 v
      JOIN acquisition_runs_v2 r ON r.id = v.run_id
      JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
      WHERE v.delivery_id = ?`,
-  ).all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
-  const eligible = rows
-    .filter((r) => r.status === 'reconciled' || r.status === 'conflicted')
-    .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
-  if (eligible.length === 0) return null
-  return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
+  )
+  return (deliveryId) => {
+    const rows = versions.all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
+    const eligible = rows
+      .filter((r) => r.status === 'reconciled' || r.status === 'conflicted')
+      .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
+    if (eligible.length === 0) return null
+    return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
+  }
 }
 
 interface EligibleDelivery { deliveryId: string; level: EvidenceLevel; arrival: FirstArrival; sourceId: string }
@@ -408,10 +411,12 @@ interface EligibleDelivery { deliveryId: string; level: EvidenceLevel; arrival: 
 function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
   const keys = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
   const out: EligibleDelivery[] = []
+  const metaOf = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
+  const earliestOf = earliestEligibleVersion(tx)
   for (const { key: deliveryId } of keys) {
-    const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
+    const meta = metaOf.get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
     if (!meta || meta.governance !== 'allowed') continue
-    const arrival = earliestEligibleVersion(tx, deliveryId)
+    const arrival = earliestOf(deliveryId)
     if (!arrival) continue
     out.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), arrival, sourceId: meta.source_id })
   }

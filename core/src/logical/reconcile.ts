@@ -555,10 +555,13 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
   const deliveryIds = (tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]).map((r) => r.key)
 
   const deliveryCands: DeliveryCandidate[] = []
+  // Prepared once, not per delivery: see earliestEligibleVersion.
+  const metaOf = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
+  const earliestOf = earliestEligibleVersion(tx, currentVersionId)
   for (const deliveryId of deliveryIds) {
-    const meta = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`).get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
+    const meta = metaOf.get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
     if (!meta || meta.governance !== 'allowed') continue // quarantined/blocked not ordinary-eligible (§3.2)
-    const earliest = earliestEligibleVersion(tx, deliveryId, currentVersionId)
+    const earliest = earliestOf(deliveryId)
     if (!earliest) continue
     deliveryCands.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
   }
@@ -587,20 +590,25 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
 
 // The delivery's earliest ordinary-eligible version tuple: earliest by the durable
 // first-arrival tuple among versions whose job is reconciled/conflicted (or the
-// version in the current transaction).
-function earliestEligibleVersion(tx: WriteTx, deliveryId: string, currentVersionId: string): FirstArrival | null {
-  const rows = tx.prepare(
+// version in the current transaction). One statement for all deliveries of an item: each holds
+// memory until the event loop turns, which a drain does not allow, and a podcast can bring
+// hundreds of deliveries under one link.
+function earliestEligibleVersion(tx: WriteTx, currentVersionId: string): (deliveryId: string) => FirstArrival | null {
+  const versions = tx.prepare(
     `SELECT r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, j.status
      FROM observation_versions_v2 v
      JOIN acquisition_runs_v2 r ON r.id = v.run_id
      JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
      WHERE v.delivery_id = ?`,
-  ).all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
-  const eligible = rows
-    .filter((r) => r.status === 'reconciled' || r.status === 'conflicted' || r.vid === currentVersionId)
-    .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
-  if (eligible.length === 0) return null
-  return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
+  )
+  return (deliveryId) => {
+    const rows = versions.all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
+    const eligible = rows
+      .filter((r) => r.status === 'reconciled' || r.status === 'conflicted' || r.vid === currentVersionId)
+      .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
+    if (eligible.length === 0) return null
+    return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
+  }
 }
 
 // ---- the serial drain (spec §2.3) -------------------------------------------
