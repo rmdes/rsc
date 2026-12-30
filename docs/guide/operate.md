@@ -150,6 +150,21 @@ posts of feeds.
 unsubscribe. RSC cannot recognise them. Switch cards off for private feeds that contain such links.
 [How to switch cards off](admin.md#link-cards).
 
+## Copies on Mastodon and Bluesky
+
+Members can [connect their own accounts](using.md#copies-on-mastodon-and-bluesky). There is nothing to
+configure, but the site needs its public address, `RSC_PUBLIC_URL`, with HTTPS: both networks send people back
+to it, and Bluesky reads `/bluesky-client.json` there. Keep that address: after a move to another one,
+members connect again.
+
+The access keys are stored encrypted. What opens them is only in a cookie of the member's browser, so a stolen
+backup or database opens nobody's account. It still shows who is connected to which account. Somebody who
+controls the running server can catch these cookies while members use the site. After a break-in, tell your members to
+disconnect under **Settings > Other networks**, or to remove RSC in the settings of the other network.
+
+A copy that gets no answer is tried again after 1, 5 and 15 minutes. After a restart RSC stops trying, and
+the member sees **Try again**.
+
 ## Problems
 
 **There is no HTTPS certificate (Docker).** Look at

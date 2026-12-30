@@ -142,6 +142,10 @@ Load-bearing invariants — don't break these without understanding why:
   it is visible, its source allowed, or while it has `hidden_at` (`SEEN_BY_FEED` in `store.ts`);
   another site's copy never does. Nothing received by webmention enters a timeline, a feed, the
   firehose or a reply count.
+- **Nothing on the server can open a member's Mastodon or Bluesky keys** (`core/src/networks/`). What opens
+  them is only in the member's browser: cookie `rsc.unlock`, which web hands to core as `x-rsc-unlock` on the calls
+  that need it and on no others (`web/src/lib/server/unlock.ts`; `cookieHeader` and `handleFetch` keep it out).
+  Never store or log the cookie, an opened key, or an error of the OAuth package, which holds the request with its key.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
   following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`). Everything else reaches

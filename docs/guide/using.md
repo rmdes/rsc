@@ -71,6 +71,28 @@ cannot add pictures until they register.
 To show a picture that is hosted elsewhere inside your text, use its address:
 `![description](https://example.com/photo.jpg)`.
 
+## Copies on Mastodon and Bluesky
+
+You can post a copy of a post or reply to your own accounts there. Guests, and people who wait for approval, cannot.
+
+1. Go to **Settings > Other networks**. For Mastodon, type the address of your server; for Bluesky, your
+   handle. Approve on their page. RSC never sees your password.
+2. Below the editor you now have boxes: **Also post to**. Tick them for each post. RSC remembers your last
+   choice. Without a tick nothing goes out, and copies are always public.
+
+Formatting becomes plain text. A text that is too long there is cut, with a link to your post. Up to four pictures
+go along. Otherwise a link in your post gets its card there too.
+
+- **Edit:** Mastodon takes every change. Bluesky takes a new text once, within five minutes; pictures stay. The edit
+  page says what will happen.
+- **Remove:** the copies are deleted as well. If one cannot be, RSC tells you and lists it under
+  **Settings > Other networks**.
+- **A copy fails:** you see it below your post and in those settings, with **Try again**.
+
+Connect once in each browser you write in: the key to your accounts is in that browser, and RSC's server keeps
+only the locked half. If you clear your cookies, connect again. RSC can write, change and delete posts there
+and add pictures, and on Mastodon also search. It can never read your messages.
+
 ## Follow
 
 - **A person here:** open the menu under your name, then *Profile* and *Following & followers*.

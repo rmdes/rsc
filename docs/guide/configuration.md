@@ -22,7 +22,7 @@ RSC does not start with an invalid value. The log names the setting.
 | Setting | Default | What it does | Docker | Cloudron |
 |---|---|---|---|---|
 | `RSC_DOMAIN` | none, required | Your domain. The two addresses below follow from it | Docker | not used |
-| `RSC_PUBLIC_URL` | none | Public address of the site. Needed for federation, mentions and webmentions | from the domain | fixed |
+| `RSC_PUBLIC_URL` | none | Public address of the site. Needed for federation, mentions, webmentions, and copies on Mastodon and Bluesky | from the domain | fixed |
 | `RSC_WEB_ORIGIN` | `http://localhost:5173` | Address people use in the browser. Must be exact, or logins are refused | from the domain | fixed |
 | `RSC_AUTH_SECRET` | none, required | Signs logins. Changing it logs everyone out | Docker | fixed, made once |
 | `RSC_TOKEN` | none, required | Lets a script connect other sites (`POST /ops/sources/federation`). It can do nothing else | Docker | fixed, made once |

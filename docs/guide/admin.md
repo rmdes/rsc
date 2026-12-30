@@ -58,7 +58,8 @@ yours too, members of both can mention each other.
 
 ## Remove a post
 
-- **A member's post:** press **Remove** below it. This cannot be undone.
+- **A member's post:** press **Remove** below it. This cannot be undone. Its copies on Mastodon and Bluesky
+  stay: only the member can delete them, and sees them listed in the settings.
 - **A post from a feed:** open the feed under **Admin > Feeds**, choose the post under
   *Recent posts*, then **Hide**. *Restore* brings it back.
 
@@ -95,7 +96,8 @@ published when you approve them. Removing a post deletes its pictures.
 their profile (picture, bio and links).
 
 Deleting takes the person's posts, and feeds that nobody else follows. Members cannot delete
-their own account, so they will ask you.
+their own account, so they will ask you. Copies of posts on Mastodon and Bluesky stay there, so
+ask them to remove those first.
 
 ## Stop spam
 
