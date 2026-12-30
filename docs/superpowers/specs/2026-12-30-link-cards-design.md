@@ -16,7 +16,8 @@ announce, the timeline can be read without opening everything.
 2. A post with a title shows **its own page**; a post without one shows **its first link**.
 3. The admin switches cards off for the site and for a feed, members on their own posts, and
    every member for themselves.
-4. Pictures are greyscale thumbnails, as on reply cards.
+
+Not the operator's decision: greyscale thumbnails. The author of this document chose them; they are gone since rev 3.
 
 Measured before (14 days): 65 and 25 feed posts a day on the two live sites, 152 on the busiest day;
 98 % and 81 % with a title. Of the first outside links on one site, two thirds led to comment
@@ -168,14 +169,17 @@ replaces what stands above about pictures, limits and what is worth showing.
   none, and first for YouTube, whose page tells a server nothing.
 - **The picture is not copied.** The browser loads it from its site, as it does with pictures in posts.
   This removes the download, the drawing, the storage, its route and its 90 days.
-- **No filters.** Slogans, logos and drawn titles look right at full width. Only words that the post
-  has already are not said again.
+- **No filters.** Slogans, logos and drawn titles look right at full width.
 - **Every post that points to a page** gets one, long text or not, except a post that shows a picture
   itself. The upgrade queues the posts of the last week.
-- **Limits** only against floods: 1,000 cards a day for one feed or member, 60 pages an hour for one site, the
-  rest waits.
+- **One limit:** 60 pages an hour for one site; the rest waits.
 - Of 130 real posts 113 have a card, 102 with a picture. The rest refuse RSC or describe nothing.
 - **Likes, bookmarks, reposts and replies show their target** (operator, the same day). If the post's own page
   marks one (`u-like-of`, `u-bookmark-of`, `u-repost-of`, `u-in-reply-to`), the card is that of the other page, with
   the word above it. A target that cannot be read shows as its address, and so does a post here,
   whose words must go when it is deleted.
+
+## Rev 4, 2026-12-30: what nobody asked for is gone
+
+Removed: the 1,000 cards a day, leaving out a description that the post says already, passing over links whose
+text begins with #, and ignoring an `og:title` that names only the author or the site.

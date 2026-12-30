@@ -249,7 +249,7 @@ test('a private address, also behind a redirect, sounds like one that does not e
   const lookUp = direct(t, { fetchPage: createPageFetcher({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isTombstoned: () => false }) })
   const whys = []
   for (const host of ['nowhere.example', 'inside.example', '127.0.0.1', '2130706433.', 'hop.example']) {
-    const found = await lookUp({ id: t.ann.id, waits: false }, `http://${host}/`)
+    const found = await lookUp({ id: t.ann.id }, `http://${host}/`)
     whys.push('why' in found && found.kind === 'bare' ? found.why : found)
   }
   expect(new Set(whys)).toEqual(new Set(['RSC could not get anything from that address. Check it, or try again later.']))
@@ -270,7 +270,7 @@ test('what is not there in time is left out, nothing new is begun, and the place
   t.fetchPage.mockImplementation((url) => (url === PAGE ? Promise.resolve({ kind: 'page', html: by('/jane'), url }) : new Promise((resolve) => { answer = resolve })))
   const readCard = vi.fn(readPageCard)
   const lookUp = direct(t, { limitMs: 1500, readCard })
-  const ann = { id: t.ann.id, waits: false }
+  const ann = { id: t.ann.id }
   expect(await lookUp(ann, PAGE)).toMatchObject({ kind: 'card', card: { title: 'On bread', author: { name: null, url: 'https://jane.example/jane' }, authorPhoto: false } })
   expect(await lookUp(ann, 'https://jane.example/b')).toEqual({ kind: 'bare', url: 'https://jane.example/b', why: BUSY })
   answer({ kind: 'page', html: HOME, url: 'https://jane.example/jane' })
@@ -284,7 +284,7 @@ test('what is not there in time is left out, nothing new is begun, and the place
 test('a page that does not answer in time is an address without a card', async () => {
   const t = await setup()
   t.fetchPage.mockReturnValue(new Promise(() => {}))
-  expect(await direct(t, { limitMs: 50 })({ id: t.ann.id, waits: false }, PAGE)).toEqual({ kind: 'bare', url: PAGE, why: 'That page took too long to answer.' })
+  expect(await direct(t, { limitMs: 50 })({ id: t.ann.id }, PAGE)).toEqual({ kind: 'bare', url: PAGE, why: 'That page took too long to answer.' })
 })
 
 test('only registered members look pages up, and the body must hold an address', async () => {
@@ -296,44 +296,18 @@ test('only registered members look pages up, and the body must hold an address',
   expect(t.fetchPage).not.toHaveBeenCalled()
 })
 
-test('30 lookups an hour for a member, 5 for one who waits; what needs no request is free', async () => {
+test('30 lookups an hour for a member; what needs no request is free', async () => {
   const t = await setup()
   const eve = await t.member('eve', false)
   t.web[PAGE] = HTML
-  for (const [who, max] of [[t.ann, 30], [eve, 5]] as const) {
+  for (const [who, max] of [[t.ann, 30], [eve, 30]] as const) {
     expect((await t.look(PAGE, who.cookie)).kind).toBe('card')
     for (let i = 1; i < max; i++) expect((await t.look('https://a.example/', who.cookie)).why).toBe('There is no page at that address.')
     expect(await t.look('https://a.example/', who.cookie)).toEqual({ kind: 'bare', url: 'https://a.example/', why: TOO_MANY })
     expect((await t.look(PAGE, who.cookie)).kind).toBe('card')
     expect(await t.look(`${PUB}/x`, who.cookie)).toEqual(OURS)
   }
-  expect(t.fetchPage).toHaveBeenCalledTimes(35)
-})
-
-test('200 lookups an hour for the site; a member out of their own uses none of them', async () => {
-  const t = await setup()
-  const lookUp = direct(t)
-  const why = async (id: string) => (await lookUp({ id, waits: false }, 'https://a.example/') as { why: string }).why
-  for (let i = 0; i < 60; i++) await why('greedy')
-  for (let i = 0; i < 170; i++) expect(await why(`m${i % 10}`)).toBe('There is no page at that address.')
-  expect(await why('late')).toBe(TOO_MANY)
-  expect(t.fetchPage).toHaveBeenCalledTimes(200)
-})
-
-test('a member refused because the site is out of lookups keeps their own', async () => {
-  const t = await setup()
-  const lookUp = direct(t)
-  const why = async (id: string, waits = false) => (await lookUp({ id, waits }, 'https://a.example/') as { why: string }).why
-  vi.useFakeTimers({ toFake: ['Date'] })
-  try {
-    for (let i = 0; i < 200; i++) await why(`m${i % 10}`)
-    vi.setSystemTime(Date.now() + 59 * 60_000)
-    for (let i = 0; i < 6; i++) expect(await why('late', true)).toBe(TOO_MANY)
-    vi.setSystemTime(Date.now() + 2 * 60_000) // the site's hour is over, theirs is not
-    expect(await why('late', true)).toBe('There is no page at that address.')
-  } finally {
-    vi.useRealTimers()
-  }
+  expect(t.fetchPage).toHaveBeenCalledTimes(60)
 })
 
 test('one lookup at a time for a member and three for the site; a busy answer costs nothing', async () => {
@@ -341,7 +315,7 @@ test('one lookup at a time for a member and three for the site; a busy answer co
   const open: (() => void)[] = []
   t.fetchPage.mockImplementation(() => new Promise((resolve) => { open.push(() => resolve({ kind: 'gone' })) }))
   const lookUp = direct(t)
-  const ask = (id: string) => lookUp({ id, waits: true }, PAGE) as Promise<{ why: string }>
+  const ask = (id: string) => lookUp({ id }, PAGE) as Promise<{ why: string }>
   const first = ask('a')
   for (let i = 0; i < 10; i++) expect((await ask('a')).why).toBe(BUSY)
   const others = [ask('b'), ask('c')]
@@ -349,7 +323,7 @@ test('one lookup at a time for a member and three for the site; a busy answer co
   open.forEach((finish) => finish())
   await Promise.all([first, ...others])
   t.fetchPage.mockResolvedValue({ kind: 'gone' })
-  for (let i = 0; i < 4; i++) expect((await ask('a')).why).toBe('There is no page at that address.')
+  for (let i = 0; i < 29; i++) expect((await ask('a')).why).toBe('There is no page at that address.')
   expect((await ask('a')).why).toBe(TOO_MANY)
   expect((await ask('d')).why).toBe('There is no page at that address.')
 })

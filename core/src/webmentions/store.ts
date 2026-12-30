@@ -30,14 +30,12 @@ type NewRule = Omit<Rule, 'byAdmin'>
 const HOUR = 3_600_000
 const RETRY_AFTER = [HOUR / 4, HOUR, 4 * HOUR, 12 * HOUR, 24 * HOUR]
 const MAX_READS = 1000
-const MAX_READS_PER_SITE = 50
 const MAX_WAITING = 200
 const MAX_WAITING_PER_SITE = 10
 const MAX_REPLIES = 200
 const MAX_SENDERS = 20
 const KEEP_WAITING_MS = 30 * 24 * HOUR
 const EXPAND_AFTER = 30_000
-const MAX_TOLD = 100
 const MAX_RULES = 1000
 
 // SQL about the response `w`: its page is the address of an item `li` of which `cond` holds.
@@ -188,14 +186,10 @@ export class WebmentionStore {
         `SELECT attempts, next_attempt_at AS next FROM webmention_jobs WHERE kind = 'read' AND post_id = ? AND url = ?`,
       ).get(postId, source) as { attempts: number; next: string } | undefined
       if (!had) {
-        // ponytail: counts the hosts here, over at most 1,000 rows; a site column if the limit grows.
-        const waiting = this.raw.prepare(`SELECT id, url, attempts FROM webmention_jobs WHERE kind = 'read' AND state = 'pending' ORDER BY id`)
-          .all() as { id: number; url: string; attempts: number }[]
-        const host = countingHost(siteOf(source))
-        const same = waiting.filter((j) => countingHost(siteOf(j.url)) === host)
-        const crowd = same.length >= MAX_READS_PER_SITE ? same : waiting.length >= MAX_READS ? waiting : null
-        if (crowd) {
-          const retry = crowd.find((j) => j.attempts > 0)
+        const waiting = this.raw.prepare(`SELECT id, attempts FROM webmention_jobs WHERE kind = 'read' AND state = 'pending' ORDER BY id`)
+          .all() as { id: number; attempts: number }[]
+        if (waiting.length >= MAX_READS) {
+          const retry = waiting.find((j) => j.attempts > 0)
           if (!retry) return 'full'
           this.raw.prepare(`DELETE FROM webmention_jobs WHERE id = ?`).run(retry.id)
         }
@@ -279,12 +273,12 @@ export class WebmentionStore {
       .run(job.id, job.postId, job.url).changes > 0
   }
 
-  // One notice for each target and each of those told before. Those come first: they have
-  // the text, so the limit must not keep news from them. Others were never told; they go.
+  // One notice for each target and each of those told before: they have the text. Others
+  // were never told; they go.
   expand(postId: string, targets: string[], now: string): void {
     this.raw.transaction(() => {
       const told = this.raw.prepare(`SELECT url FROM webmention_jobs WHERE kind = 'send' AND post_id = ? AND told = 1 ORDER BY id`).pluck().all(postId) as string[]
-      const urls = [...new Set([...told, ...targets])].slice(0, MAX_TOLD)
+      const urls = [...new Set([...told, ...targets])]
       this.raw.prepare(`DELETE FROM webmention_jobs WHERE kind = 'send' AND post_id = ? AND told = 0 AND url NOT IN (SELECT value FROM json_each(?))`)
         .run(postId, JSON.stringify(urls))
       for (const url of urls) queue(this.raw, 'send', postId, url, Date.parse(now))

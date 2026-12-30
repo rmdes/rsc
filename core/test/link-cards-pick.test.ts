@@ -47,7 +47,7 @@ test.each([
 })
 
 test('a post without a title points to its first link elsewhere', () => {
-  const c = '<a href="https://social.test/@ann" class="u-url mention">@<span>ann</span></a> <a href="https://social.test/tags/x">#x</a> <a href="https://jane.test/2">mine</a> <a href="https://rsc.test/post/9">here</a> <a href="https://x.test/cat.JPG?w=1">cat</a> <a href="https://x.test/a.pdf">pdf</a> <a href="https://garden.test/ferns#a">ferns</a> <a href="https://later.test/">x</a>'
+  const c = '<a href="https://social.test/@ann" class="u-url mention">@<span>ann</span></a> <a href="https://jane.test/2">mine</a> <a href="https://rsc.test/post/9">here</a> <a href="https://x.test/cat.JPG?w=1">cat</a> <a href="https://x.test/a.pdf">pdf</a> <a href="https://garden.test/ferns#a">ferns</a> <a href="https://later.test/">x</a>'
   expect(pickPage(note(c), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
 })
 
@@ -73,15 +73,7 @@ test('hnrss: the linked article, not the discussion', () => {
   expect(pickPage(news({ permalink: 'https://blog.test/sqlite', content }), US)).toEqual({ kind: 'own', asked: 'https://blog.test/sqlite' })
 })
 
-test('a WordPress excerpt: a summary that goes on is kept, the excerpt again is not', () => {
-  const item = news({ content: '<p>The crossing was closed since [&#8230;]</p>\n<p>The post <a href="https://news.test/bridge">Bridge reopens</a> appeared first on <a href="https://news.test">News</a>.</p>\n' })
-  expect(pickPage(item, US)?.kind).toBe('own')
-  const page = { title: 'T', picture: false }
-  expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since a freighter struck it […]' })).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it […]' })
-  expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since […]' })).toBeNull()
-})
-
-test('a Mastodon item: past the mention and the hashtag to the link', () => {
+test('a Mastodon item: past the mention to the link', () => {
   const content = '<p><span class="h-card" translate="no"><a href="https://other.test/@bob" class="u-url mention">@<span>bob</span></a></span> look <a href="https://garden.test/ferns" target="_blank" rel="nofollow noopener noreferrer" translate="no"><span class="invisible">https://</span><span class="">garden.test/ferns</span><span class="invisible"></span></a> <a href="https://social.test/tags/ferns" class="mention hashtag" rel="tag">#<span>ferns</span></a></p>'
   expect(pickPage(note(content, { permalink: 'https://social.test/@ann/1' }), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
 })
@@ -108,22 +100,12 @@ test('a post of another RSC site: names are no links, the sender\'s own site nei
 
 const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, ...over })
 
-test('own: a picture, or a summary that says more; never the title', () => {
-  const item = news({ content: 'The crossing was closed since […]' })
-  expect(worthShowing('own', item, page({ summary: 'Trams run again from Monday, cars in spring.' }))).toEqual({ title: null, summary: 'Trams run again from Monday, cars in spring.' })
-  expect(worthShowing('own', item, page({ summary: 'The crossing was closed since a freighter struck it.' }))).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it.' })
-  expect(worthShowing('own', item, page({ summary: 'The crossing was…' }))).toEqual({ title: null, summary: null })
-  expect(worthShowing('own', item, page({ summary: null, picture: false }))).toBeNull()
-  const curled = news({ content: '<p>It&rsquo;s been &ldquo;closed&rdquo; since [&hellip;]</p>' })
-  expect(worthShowing('own', curled, page({ summary: 'It\'s been "closed"…' }))).toEqual({ title: null, summary: null })
-  const blocks = news({ content: '<div>Closed since May.</div><div>Open again &amp; busy.</div>' })
-  expect(worthShowing('own', blocks, page({ summary: 'Closed since May. Open again & busy.' }))).toEqual({ title: null, summary: null })
-})
-
-test('link: a title, a summary or a picture', () => {
-  expect(worthShowing('link', note('x'), page({ title: 'On ferns', summary: 'They like shade.', picture: false }))).toEqual({ title: 'On ferns', summary: 'They like shade.' })
-  expect(worthShowing('link', note('x'), page({ title: null, summary: null }))).toEqual({ title: null, summary: null })
-  expect(worthShowing('link', note('x'), page({ title: null, summary: null, picture: false }))).toBeNull()
+test('a card shows what the page says; a titled post does not repeat the title', () => {
+  expect(worthShowing('own', page())).toEqual({ title: null, summary: 'S' })
+  expect(worthShowing('own', page({ summary: null, picture: false }))).toBeNull()
+  expect(worthShowing('link', page({ picture: false }))).toEqual({ title: 'T', summary: 'S' })
+  expect(worthShowing('link', page({ title: null, summary: null }))).toEqual({ title: null, summary: null })
+  expect(worthShowing('link', page({ title: null, summary: null, picture: false }))).toBeNull()
 })
 
 // This runs in the main thread over whatever a feed says.
@@ -135,7 +117,6 @@ test.each([
   const t = performance.now()
   pickPage(news({ content }), US)
   pickPage(note(content), US)
-  worthShowing('own', news({ content }), page({ summary: `S${' '.repeat(2000)}x` }))
   expect(performance.now() - t).toBeLessThan(500)
 })
 
@@ -162,23 +143,12 @@ test.each([
   ['an <img> in its markdown', { content: '', contentMarkdown: 'Look <img src="https://news.test/a.jpg">' }],
 ])('a titled post with %s gets none', (_n, over) => { expect(pickPage(news(over), US)).toBeNull() })
 
-test('a summary the markdown already says is dropped', () => {
-  const item = news({ content: '', contentMarkdown: 'The **crossing** was [closed](https://news.test/closed) since May, and more.' })
-  expect(pickPage(item, US)?.kind).toBe('own')
-  expect(worthShowing('own', item, page({ picture: false, summary: 'The crossing was closed since May…' }))).toBeNull()
-})
-
-test.each(['https://news.test/closed "Since May"', "<https://news.test/closed> 't'", 'https://news.test/closed_(road) (t)'])('a link target with more than an address is left out when texts are compared: %s', (target) => {
-  const item = news({ content: '', contentMarkdown: `The crossing was [closed](${target}) since May, and more.` })
-  expect(worthShowing('own', item, page({ picture: false, summary: 'The crossing was closed since May…' }))).toBeNull()
-})
-
 test.each([
   ['a bare address', 'Ferns: https://garden.test/ferns.', 'https://garden.test/ferns'],
   ['a bracketed one', 'Read [about ferns](https://garden.test/ferns "title") today', 'https://garden.test/ferns'],
   ['one in angle brackets', '<https://garden.test/ferns>', 'https://garden.test/ferns'],
   ['one with brackets of its own', '(see https://wiki.test/Fern_(plant))', 'https://wiki.test/Fern_(plant)'],
-  ['past names, tags, pictures, files and own site', '[@ann](https://o.test/u/ann) [#x](https://o.test/tags/x) ![a](https://img.test/a) https://jane.test/2 https://rsc.test/post/1 https://x.test/a.pdf https://m.test/@bob [ferns](https://garden.test/ferns)', 'https://garden.test/ferns'],
+  ['past names, pictures, files and own site', '[@ann](https://o.test/u/ann) ![a](https://img.test/a) https://jane.test/2 https://rsc.test/post/1 https://x.test/a.pdf https://m.test/@bob [ferns](https://garden.test/ferns)', 'https://garden.test/ferns'],
   ['a linked picture', '[![a](https://img.test/a.jpg)](https://garden.test/ferns)', 'https://garden.test/ferns'],
   ['past a picture with a title', '![a](https://img.test/a "A \'fern\'") ![b](https://img.test/b \'t\') ![c](https://img.test/c (t)) https://garden.test/ferns', 'https://garden.test/ferns'],
   ['past a picture with brackets in its address or words', '![a](https://img.test/a_(1)) ![b [1]](https://img.test/b) ![c](<https://img.test/c d>) https://garden.test/ferns', 'https://garden.test/ferns'],
@@ -206,24 +176,11 @@ test('an enclosure that is no picture by type or extension does not count', () =
   expect(pickPage(news({ enclosures: [{ ...enclosure('https://news.test/e.mp3', 'x'), mimeType: null }, enclosure('https://news.test/a.mp4', 'audio/mp4')] }), US)?.kind).toBe('own')
 })
 
-test('a summary that is only the title is dropped', () => {
-  expect(worthShowing('own', news(), page({ picture: false, summary: 'Bridge Reopens.' }))).toBeNull()
-})
-
-test.each([
-  ['Wait... it is 1990-2000 now', 'Wait… it is 1990–2000 now.'],
-  ['The 5\' gap — closed!', 'the 5′ gap - closed'],
-  ['Closed since May, they say', 'Closed since May […]'],
-  ['Closed since May', 'closed since may:'],
-])('the same words told apart by nothing: %s / %s', (content, summary) => {
-  expect(worthShowing('own', news({ content }), page({ picture: false, summary }))).toBeNull()
-})
-
 test.each([
   '<img src=x width="0">', '<img src=x style="width:0;height:0">', '<img src=x style="display: none">', '<img src=x width="1.5">',
 ])('nobody sees this picture: %s', (img) => { expect(pickPage(news({ content: `Text ${img}` }), US)?.kind).toBe('own') })
 
-test.each(['\u200b@ann', '\u2066 #ferns'])('invisible characters hide no name or tag: %s', (text) => {
+test.each(['\u200b@ann', '\u2066 @ann'])('invisible characters hide no name: %s', (text) => {
   expect(pickPage(note(`<a href="https://social.test/x">${text}</a>`), US)).toBeNull()
 })
 
@@ -243,20 +200,7 @@ test.each([
   const t = performance.now()
   pickPage(news({ content: '', contentMarkdown }), US)
   pickPage(note('', { contentMarkdown }), US)
-  worthShowing('own', news({ content: contentMarkdown, contentMarkdown }), page({ summary: `${'.'.repeat(2000)}x` }))
   expect(performance.now() - t).toBeLessThan(500)
-})
-
-test('link: what the post says is not said again, a title is', () => {
-  const toot = note('Ferns uncurl at night. Pressure in the cells opens the leaf. <a href="https://g.test/f">g.test/f</a>')
-  const said = { title: 'Ferns uncurl at night', summary: 'Pressure in the cells opens the leaf.', picture: false }
-  expect(worthShowing('link', toot, page(said))).toEqual({ title: said.title, summary: null })
-})
-
-test('a summary counts as said when its first sixty characters are, spaces left out', () => {
-  const start = 'x'.repeat(60)
-  expect(worthShowing('own', news({ content: `${start} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBeNull()
-  expect(worthShowing('own', news({ content: `${start.slice(1)} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBe(`${start}, or not`)
 })
 
 test('a post without a word shows its own page, as a bookmark or like whose feed gives only the address', () => {

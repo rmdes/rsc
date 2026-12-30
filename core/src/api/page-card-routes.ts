@@ -18,7 +18,7 @@ export function mountPageCardRoutes(app: Hono, { service, authed, lookUp, visibl
     const body = await c.req.json().catch(() => null) as { url?: unknown } | null
     if (typeof body?.url !== 'string') return c.json({ error: 'url invalid' }, 400)
     const { id } = c.get('coreUser')
-    const found = await lookUp({ id, waits: !service.people.isVisible(id) }, body.url).catch((err) => {
+    const found = await lookUp({ id }, body.url).catch((err) => {
       // An admin may have deleted the account while the page was read.
       if (service.profiles.handleOf(id) === undefined) return null
       throw err

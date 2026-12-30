@@ -73,7 +73,7 @@ export function knownOembed(address: string): string | null {
 }
 
 export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, limitMs = LIMIT_MS }: LookupDeps) {
-  const members = fixedWindow(HOUR_MS, 30), waiting = fixedWindow(HOUR_MS, 5), all = fixedWindow(HOUR_MS, 200)
+  const members = fixedWindow(HOUR_MS, 30)
   const busy = new Set<string>()
 
   // What needs no request. Null: some other page. A post that may not be seen is never named.
@@ -137,7 +137,7 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     return { author: said?.author ? { ...said.author, photo: null } : author, title: title ?? said?.title ?? null, picture: picture ?? said?.picture ?? null }
   }
 
-  return async function lookUp(user: { id: string; waits: boolean }, typed: string): Promise<Found> {
+  return async function lookUp(user: { id: string }, typed: string): Promise<Found> {
     const u = pageAddress(typedAddress(typed))
     if (!u) return { kind: 'refused', why: 'That is not a web address.' }
     const asked = u.href
@@ -146,13 +146,7 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     const had = cards.recent(user.id, asked, new Date().toISOString())
     if (had) return known(had.url) ?? { kind: 'card', card: had }
     if (busy.has(user.id) || busy.size >= MAX_OPEN) return { kind: 'bare', url: asked, why: BUSY }
-    // The member's own share first, so that someone out of it uses none of everyone's.
-    const own = user.waits ? waiting : members
-    if (!own.take(user.id)) return { kind: 'bare', url: asked, why: TOO_MANY }
-    if (!all.take()) {
-      own.release(user.id)
-      return { kind: 'bare', url: asked, why: TOO_MANY }
-    }
+    if (!members.take(user.id)) return { kind: 'bare', url: asked, why: TOO_MANY }
 
     busy.add(user.id)
     const until = Date.now() + limitMs

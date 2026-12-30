@@ -34,8 +34,6 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
   now?: () => Date
 }) {
   const clock = (): number => now().getTime()
-  // Far above what feeds and people write: only against one that floods.
-  const many = fixedWindow(DAY_MS, 1000, clock)
   const hosts = fixedWindow(HOUR_MS, 60, clock)
   const us = publicUrl === null ? null : siteOf(publicUrl)
   const later = (): string => new Date(clock() + LATER_MS).toISOString()
@@ -52,14 +50,9 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     if (job.sourceId !== null && !store.feedOn(job.sourceId)) return drop()
     const pick = pickPage(item, publicUrl)
     if (!pick) return drop()
-    const key = job.sourceId ?? `member ${job.authorId}`
-    if (!many.take(key)) return drop()
     const had = store.recent(pick.kind, pick.asked, now().toISOString())
-    if (had) return write(job, item, pick.kind, had)
-    if (!hosts.take(countingHost(siteOf(pick.asked)))) {
-      many.release(key)
-      return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
-    }
+    if (had) return write(job, pick.kind, had)
+    if (!hosts.take(countingHost(siteOf(pick.asked)))) return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
 
     const page = await read(pick.asked)
     if (stopped) return // it waits for the next start
@@ -69,7 +62,7 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     // What the post does with another page is what it is about: that page is shown. An answer
     // whose feed says so already shows it above the text.
     const theirs = !job.local && pick.asked === webUrl(item.permalink)?.href
-    if (!theirs || !act || (act.does === 'reply' && (item.inReplyToRef || item.parentLogicalItemId))) return write(job, item, pick.kind, { ...card, asked: pick.asked })
+    if (!theirs || !act || (act.does === 'reply' && (item.inReplyToRef || item.parentLogicalItemId))) return write(job, pick.kind, { ...card, asked: pick.asked })
 
     const target = webUrl(act.url)!.href
     if (siteOf(target) !== us && !hosts.take(countingHost(siteOf(target)))) return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
@@ -78,7 +71,7 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     if (stopped) return
     if (about === 'away' && job.attempts === 0) return store.putOff(job, later(), true)
     const { act: _its, ...shown } = about && about !== 'away' ? about : { ...nothing(target), act: null }
-    write(job, item, 'link', { ...shown, title: shown.title ?? (shown.summary ? null : addressOf(target)), asked: pick.asked, does: act.does })
+    write(job, 'link', { ...shown, title: shown.title ?? (shown.summary ? null : addressOf(target)), asked: pick.asked, does: act.does })
   }
 
   type Read = Omit<Result, 'kind' | 'asked' | 'does'> & { act: PageAct | null }
@@ -112,10 +105,10 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
   }
 
   // A switch may have been thrown while the page was read. While the site is off, it waits.
-  function write(job: CardJob, item: LogicalItemDto, kind: LinkKind, r: Omit<Result, 'kind'>): void {
+  function write(job: CardJob, kind: LinkKind, r: Omit<Result, 'kind'>): void {
     if (!store.siteOn()) return
     const on = job.sourceId === null || store.feedOn(job.sourceId)
-    const said = on ? worthShowing(kind, item, { title: r.title, summary: r.summary, picture: r.picture !== null }) : null
+    const said = on ? worthShowing(kind, { title: r.title, summary: r.summary, picture: r.picture !== null }) : null
     store.finish(job, said && { ...r, ...said, kind })
   }
 

@@ -118,7 +118,7 @@ There is nothing to configure.
 
 | Limit | |
 |---|---|
-| Pages read in an hour | 30 for a member, 5 for someone waiting for approval, 200 for the site |
+| Pages read in an hour | 30 for a member |
 | At the same time | 1 for a member, 3 for the site |
 | Time for one page, with its pictures | 20 seconds |
 
@@ -137,9 +137,8 @@ are never read, nor pages for posts that visitors cannot see.
 
 RSC reads the page once: its OpenGraph title, description and the address of its picture. For YouTube it
 asks YouTube's own preview service instead. It reads one page after the other, at most 60 in an hour from
-one website; the rest wait. A page that does not answer is tried once more after ten minutes. A feed or
-member with more than 1,000 cards in a day gets no more that day. Posts that a feed dates more than two
-days back get none.
+one website; the rest wait. A page that does not answer is tried once more after ten minutes. Posts that a
+feed dates more than two days back get none.
 
 The picture is not stored: the visitor's browser loads it from its own site, like the pictures inside
 posts of feeds.

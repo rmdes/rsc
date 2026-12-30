@@ -13,14 +13,7 @@ export interface WebmentionRouteDeps { store: WebmentionStore; publicUrl: string
 
 const HOUR_MS = 3_600_000
 const PER_CLIENT = 120
-const PER_CLIENT_AND_SITE = 60
-// One customer of a provider may have a whole /48: 65,536 clients.
-const PER_NETWORK = 600
-const PER_NETWORK_AND_SITE = 120 // or one network could use up a site's share, and that of a whole .co.uk
-// All clients together, against many who send about one site. The price: whoever has ten
-// clients, or five networks, can use up a named site's share and keep its webmentions out for the hour. So it
-// is high, and one client alone (60) or a busy honest site does not come near it.
-const PER_SITE = 600
+const PER_SITE = 600 // all clients together
 
 const RECENT = 50
 const ACTIONS: readonly unknown[] = ['approve', 'hide', 'show', 'block-person', 'block-site'] satisfies Action[]
@@ -127,9 +120,6 @@ function sayTo(c: Context, back: () => { href: string; text: string } | null): S
 
 export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: WebmentionRouteDeps): void {
   const clients = fixedWindow(HOUR_MS, PER_CLIENT)
-  const networks = fixedWindow(HOUR_MS, PER_NETWORK)
-  const pairs = fixedWindow(HOUR_MS, PER_CLIENT_AND_SITE)
-  const networkPairs = fixedWindow(HOUR_MS, PER_NETWORK_AND_SITE)
   const sites = fixedWindow(HOUR_MS, PER_SITE)
 
   app.post('/webmention', formLimit, async (c) => {
@@ -140,10 +130,7 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
     if (publicUrl === null) return say(404, 'not found', takesNone('site'))
     // Never no allowance: web's /api/v1 proxy reaches this path too and names no client.
     const client = clientKey(c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? '')
-    const tooMany = () => say(429, 'Too many webmentions from you. Try again in an hour.', 'You gave too many addresses. Try again in an hour.')
-    // An IPv6 client is four groups, its /48 the first three. Any other stands for itself.
-    const network = client.split(':', 3).join(':')
-    if (!clients.take(client) || !networks.take(network)) return tooMany()
+    if (!clients.take(client)) return say(429, 'Too many webmentions from you. Try again in an hour.', 'You gave too many addresses. Try again in an hour.')
 
     const form = await c.req.parseBody().catch((): Record<string, unknown> => ({}))
     const source = webUrl(form.source)
@@ -167,9 +154,7 @@ export function mountWebmentionRoutes(app: Hono, { store, publicUrl, wake }: Web
 
     // Only now, so that senseless targets use up no site's share. But before asking whether the
     // member takes any: "too many" would else tell.
-    const host = countingHost(site)
-    if (!pairs.take(`${client} ${host}`) || !networkPairs.take(`${network} ${host}`)) return tooMany()
-    if (!sites.take(host)) return say(429, 'Too many webmentions about that site. Try again in an hour.')
+    if (!sites.take(countingHost(site))) return say(429, 'Too many webmentions about that site. Try again in an hour.')
     const thanks = 'Thank you. Your page will be read shortly.'
     // Off: only a page that already answered is read, since it may be gone. A blocked site is
     // not. Both hear the same, or anyone could ask who is blocked and which responses exist.

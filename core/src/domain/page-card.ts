@@ -105,10 +105,7 @@ export function readCard(html: string, page: string): PageRead {
   if (author && !author.name && !author.url) author = null
 
   const name = seen(said && first(said, 'name')), content = seen(said && first(said, 'content'))
-  // Many themes mark no title. For a note og:title may only name the author, as RSC's own does,
-  // or the site.
-  const og = seen(tags.get('og:title'))
-  const title = name || ([author?.name, seen(tags.get('og:site_name'))].includes(og) ? '' : og)
+  const title = name || seen(tags.get('og:title')) // many themes mark no title
   // A note's name is its whole text or a cut of it; without a name, og:title may be its beginning.
   // A heading the text merely begins with is a title.
   const stem = title.replace(/(…|\.\.\.)$/, '')

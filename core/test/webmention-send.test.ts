@@ -159,7 +159,7 @@ test('an answer tells the page of the response; a reply to a post here tells nob
   expect(await s.after(30 * SEC)).toEqual([A])
 })
 
-test('at most 20, the reply address first, and at most 100 remembered for one post', async () => {
+test('at most 20, the reply address first; all that were told are remembered', async () => {
   const s = await setup()
   const parent = await remoteItem(s, 'https://blog.test/p')
   const links = (from: number, n: number) => Array.from({ length: n }, (_, i) => `https://h${from + i}.example/`)
@@ -167,7 +167,7 @@ test('at most 20, the reply address first, and at most 100 remembered for one po
   const id = s.post([`${PUB}/x`, ...links(0, 25)].join(' '), parent)
   expect(await s.after(30 * SEC)).toEqual(['https://blog.test/p', ...links(0, 19)])
   for (let i = 1; i <= 5; i++) { s.edit(id, links(100 * i, 20).join(' ')); await s.after(HOUR) }
-  expect(s.jobs('send')).toHaveLength(100)
+  expect(s.jobs('send')).toHaveLength(115)
   expect(s.jobs('send').slice(0, 20).map((j) => j.url)).toEqual(['https://blog.test/p', ...links(0, 19)])
 })
 
@@ -449,37 +449,21 @@ test('what fails for good is not tried again; a page without an endpoint is done
   expect(await s.after(99 * HOUR)).toEqual([])
 })
 
-test.each([
-  ['the 101st of a member', 101, (i: number) => `https://h${i}.example${i}/`],
-  ['the 61st to one host, subdomains together', 61, (i: number) => `https://h${i}.a.example/`],
-])('%s waits for the next hour, no attempt used, and holds nobody up', async (_n, n, url) => {
+test('the 61st to one host, subdomains together, waits for the next hour, no attempt used, and holds nobody up', async () => {
   const s = await setup()
-  const bob = await s.person('bob')
+  const n = 61, url = (i: number) => `https://h${i}.a.example/`
   const mine = s.post('mine')
-  const his = s.post('his', null, { author: bob })
   await s.after(30 * SEC)
   s.queueSend(n, url, mine)
-  s.queueSend(1, () => B, n === 101 ? his : mine)
-  if (n === 61) s.raw.prepare(`UPDATE webmention_jobs SET url = 'https://other.test/' WHERE url = ?`).run(B)
+  s.queueSend(1, () => 'https://other.test/', mine)
   const start = s.clock.at
   const told = await s.after(0)
   expect(told).toHaveLength(n) // all but one, and the other
   expect(told).not.toContain(url(n - 1))
-  expect(told.at(-1)).toBe(n === 61 ? 'https://other.test/' : B)
+  expect(told.at(-1)).toBe('https://other.test/')
   expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ url: url(n - 1), attempts: 0, next: new Date(start + HOUR).toISOString() }])
   expect(await s.after(HOUR - 1)).toEqual([])
   expect(await s.after(1)).toEqual([url(n - 1)])
-})
-
-test('the 601st in an hour waits for the next', async () => {
-  const s = await setup()
-  const authors = [s.ann, ...await Promise.all([1, 2, 3, 4, 5, 6].map((i) => s.person(`p${i}`)))]
-  const posts = authors.map((author) => s.post('x', null, { author }))
-  await s.after(30 * SEC)
-  posts.forEach((id, p) => s.queueSend(p < 6 ? 99 : 7, (i) => `https://x.h${p}x${i}.test${p}x${i}/`, id))
-  expect(await s.after(0)).toHaveLength(600)
-  expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ attempts: 0 }])
-  expect(await s.after(HOUR)).toHaveLength(1)
 })
 
 test('the endpoint\'s host has the same limit: the 61st waits, and its page has used its places', async () => {
@@ -492,7 +476,7 @@ test('the endpoint\'s host has the same limit: the 61st waits, and its page has 
   await s.after(0)
   expect(s.jobs('send').filter((j) => j.state === 'pending')).toMatchObject([{ attempts: 0, told: 0, next: new Date(start + HOUR).toISOString() }])
   s.queueSend(41, (i) => `https://h.b${i}.test${i}x/`, id)
-  expect(await s.after(0)).toHaveLength(39) // 61 + 39 of the member's 100
+  expect(await s.after(0)).toHaveLength(41)
 })
 
 // Pages of others that name this endpoint. wm.example has its 60 for the hour after this.
@@ -505,10 +489,8 @@ async function fullReceiver(s: S): Promise<string> {
   return his
 }
 
-test.each([
-  ['60 of one host', 60, (i: number) => `https://h${i}.a.example/`],
-  ['100 of one member', 100, (i: number) => `https://x.h${i}.test${i}/`],
-])('while the endpoint\'s host is full, no more pages are fetched than any hour allows: %s', async (_n, most, url) => {
+test('while the endpoint\'s host is full, no more pages of one host are fetched than any hour allows', async () => {
+  const most = 60, url = (i: number) => `https://h${i}.a.example/`
   const s = await setup()
   const id = s.post('mine')
   await fullReceiver(s)
@@ -574,16 +556,6 @@ test('many changed posts in a row let other work in between', async () => {
   await new Promise((done) => setImmediate(done))
   expect(s.jobs('expand').length).toBeGreaterThan(0)
   await s.w.stop()
-})
-
-test('a refused place in one limit is given back in the others', async () => {
-  const s = await setup()
-  const id = s.post('x')
-  await s.after(30 * SEC)
-  s.queueSend(100, (i) => `https://h${i}.a.example/`, id)
-  expect(await s.after(0)).toHaveLength(60)
-  s.queueSend(41, (i) => `https://h.b${i}.test${i}/`, id)
-  expect(await s.after(0)).toHaveLength(40)
 })
 
 test('a member who takes no webmentions still sends them', async () => {

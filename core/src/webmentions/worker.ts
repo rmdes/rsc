@@ -17,8 +17,6 @@ const SENDING_AT_ONCE = 2
 const MAX_TARGETS = 20
 const HOUR_MS = 3_600_000
 const PER_HOST = 60
-const PER_MEMBER = 100
-const IN_ALL = 600
 const EVERY_MS = 15_000
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -33,7 +31,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
 }) {
   const ownSite = siteOf(publicUrl)
   const busy = new Map<number, { kind: Job['kind']; done: Promise<void> }>() // by job id
-  const [hosts, members, all] = [PER_HOST, PER_MEMBER, IN_ALL].map((max) => fixedWindow(HOUR_MS, max, () => now().getTime()))
+  const hosts = fixedWindow(HOUR_MS, PER_HOST, () => now().getTime())
   let timer: NodeJS.Timeout | undefined
   let stopped = false
   const at = (): string => now().toISOString()
@@ -116,19 +114,8 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       return breathe()
     }
 
-    // A place in every limit, or in none and the time to ask again. Only here is a place
-    // given back: once the page has been fetched, its places are used.
     const host = countingHost(siteOf(job.url))
-    const taken: (() => void)[] = []
-    let until: string | undefined
-    for (const [limit, key] of [[hosts, host], [members, post.authorId ?? ''], [all, '']] as const) {
-      if (!limit.take(key)) {
-        until = new Date(limit.endsAt()).toISOString()
-        for (const giveBack of taken) giveBack()
-        break
-      }
-      taken.push(() => limit.release(key))
-    }
+    let until = hosts.take(host) ? undefined : new Date(hosts.endsAt()).toISOString()
     const result = until ? 'stopped' : await notify(post.source, job.url, (page, endpoint) => {
       if (!telling(page)) return false
       // Pages of many sites may name the same endpoint.

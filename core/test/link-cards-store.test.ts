@@ -85,7 +85,7 @@ test('a post written here waits, due after thirty seconds', async () => {
   const id = s.write(`look: ${PAGE}`, { now })
   expect(s.row(id)).toMatchObject({ state: 'waiting', queuedAt: now, dueAt: later(now, 30_000), attempts: 0 })
   expect(s.cards.next(later(now, 29_999))).toBeUndefined()
-  expect(s.cards.next(later(now, 30_000))).toEqual({ itemId: id, queuedAt: now, attempts: 0, local: true, sourceId: null, authorId: s.ann.id })
+  expect(s.cards.next(later(now, 30_000))).toEqual({ itemId: id, queuedAt: now, attempts: 0, local: true, sourceId: null })
 })
 
 test('a post that answers a web page does not wait, also after an edit; a reply to a post here does', async () => {
@@ -113,7 +113,7 @@ test('a post of a feed waits, with the feed whose copy is shown', async () => {
   const [id] = s.remote()
   expect(s.waiting()).toEqual([id])
   expect(Date.parse(s.row(id)!.dueAt) - Date.parse(s.row(id)!.queuedAt)).toBe(30_000)
-  expect(s.cards.next(inAnHour())).toMatchObject({ itemId: id, local: false, sourceId: NEWS, authorId: null })
+  expect(s.cards.next(inAnHour())).toMatchObject({ itemId: id, local: false, sourceId: NEWS })
 })
 
 test('a new feed: its posts of the last two days wait, not older ones nor those without a date', async () => {
@@ -400,13 +400,11 @@ test('neither a waiting job nor a written card adds a journal entry', async () =
   expect(entries()).toEqual(before)
 })
 
-test('recent: the newest whole card of the same kind and address within a day, also from a post that waits again', async () => {
+test('recent: the newest card of the same kind and address within a day, also from a post that waits again', async () => {
   const s = await setup()
   const [a, b] = [s.write(PAGE), s.write(PAGE)]
   s.show(a, { readAt: ago(DAY / 2), title: 'older' })
-  const c = s.write(PAGE)
   s.show(b, { readAt: ago(1000), title: 'newer', whole: true })
-  s.show(c, { readAt: ago(500), title: 'without a summary', summary: null })
   const now = ago(0)
   expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: PICTURE, whole: true, does: null, readAt: expect.any(String) })
   s.cards.remove(b)

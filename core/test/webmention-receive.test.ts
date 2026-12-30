@@ -145,15 +145,15 @@ test('a blocked site is told yes, and nothing is queued', async () => {
   expect(s.wake).not.toHaveBeenCalled()
 })
 
-test('one client gets 60 an hour for one site and 120 in all', async () => {
+test('one client gets 120 an hour, everybody together 600 for one site', async () => {
   const s = await setup()
-  const status = async (source: string, headers?: Record<string, string>) => (await s.send(source, s.target, headers)).status
-  for (let i = 0; i < 60; i++) expect(await status(`https://s${i % 3}.a.example/p${i}`)).toBe(i < 50 ? 202 : 503)
-  expect(await status('https://other.a.example./p')).toBe(429) // subdomains count as one site
-  expect(await status(JANE.replace('jane', 'x.a'), { 'x-forwarded-for': '192.0.2.2, 192.0.2.1' })).toBe(503)
-  for (let i = 0; i < 59; i++) expect(await status(`https://b${i}.test/p`)).toBe(202)
-  expect(await status('https://c.test/p')).toBe(429) // 120 taken, the refused one among them
-  expect(await status('https://c.test/p', { 'x-forwarded-for': '192.0.2.2' })).toBe(202)
+  const status = async (source: string, client: string) => (await s.send(source, s.target, { 'x-forwarded-for': client })).status
+  for (let i = 0; i < 600; i++) expect(await status(`https://s${i % 3}.a.example/p${i}`, `192.0.2.${1 + Math.floor(i / 120)}`)).toBe(202)
+  expect(await status('https://b.test/p', '192.0.2.1')).toBe(429)
+  const res = await s.send('https://a.example/p', s.target, { 'x-forwarded-for': '192.0.2.9' })
+  expect([res.status, await res.json()]).toEqual([429, { error: 'Too many webmentions about that site. Try again in an hour.' }])
+  expect(await status('https://other.a.example./p', '192.0.2.9')).toBe(429) // subdomains count as one site
+  expect(await status('https://b.test/p', '192.0.2.9')).toBe(202)
 })
 
 test('requests without a client address share one allowance', async () => {
@@ -268,7 +268,7 @@ test('when that page finds no room, the failed address is tried again', async ()
   await s.deliver(STRANGER)
   s.pages.set(STRANGER, { kind: 'gone' })
   s.queue(STRANGER)
-  for (let i = 0; i < 50; i++) s.queue(`https://s${i}.jane.example/p`)
+  for (let i = 0; i < 999; i++) s.queue(`https://s${i}.jane.example/p`)
   await s.w.runDue()
   expect(s.jobs().find((j) => j.url === STRANGER)).toMatchObject({ attempts: 1 })
 })
@@ -517,35 +517,6 @@ test('a page read after its own site was blocked has not moved: a hidden respons
   expect(s.rows()).toMatchObject([{ page: JANE, content: 'yes' }])
 })
 
-test('one IPv6 /48 gets 600 an hour, whatever its /64s; another /48 and IPv4 are not concerned', async () => {
-  const s = await setup()
-  const from = (address: string) => s.send('not an address', s.target, { 'x-forwarded-for': address })
-  for (let i = 0; i < 600; i++) expect((await from(`2001:db8:1:${i % 6}::${i + 1}`)).status).toBe(400)
-  expect((await from('2001:db8:1:ffff::1')).status).toBe(429)
-  expect((await from('2001:db8:2::1')).status).toBe(400)
-  expect((await from('::ffff:192.0.2.9')).status).toBe(400)
-})
-
-test('one site gets 600 an hour over all clients, subdomains together', async () => {
-  const s = await setup()
-  const about = (host: string, i: number) => s.send(`https://${host}/p`, s.target, { 'x-forwarded-for': `192.0.2.${i}` })
-  for (let i = 0; i < 600; i++) expect((await about(`s${i % 7}.big.example`, i % 12)).status).toBe(202)
-  const res = await about('big.example', 99)
-  expect([res.status, await res.json()]).toEqual([429, { error: 'Too many webmentions about that site. Try again in an hour.' }])
-  expect((await about('other.test', 99)).status).toBe(202)
-})
-
-test('one IPv6 /48 cannot use up a shared ending', async () => {
-  const s = await setup()
-  const from = (address: string, source: string) => s.send(source, s.target, { 'x-forwarded-for': address })
-  expect((await from('2001:db8:1:ffff::1', 'https://other.example/p')).status).toBe(202)
-  const status = []
-  for (let n = 0; n < 9; n++) for (let i = 0; i < 60; i++) status.push((await from(`2001:db8:1:${n}::1`, `https://nobody.co.uk/${n}-${i}`)).status)
-  expect([status.slice(0, 120).includes(429), status.slice(120).every((x) => x === 429)]).toEqual([false, true])
-  expect((await from('2001:db8:1:ffff::1', 'https://other.example/p2')).status).toBe(202) // elsewhere it may go on
-  expect((await from('198.51.100.7', 'https://honest.co.uk/p')).status).not.toBe(429)
-})
-
 test('only what names a post that takes responses uses up a site\'s share; the client pays for all', async () => {
   const s = await setup()
   const from = (i: number, to: string) => s.send('https://jane.example/x', to, { 'x-forwarded-for': `192.0.2.${i}` })
@@ -559,6 +530,6 @@ test('a member who takes no responses uses up places like any other, so nobody h
   const s = await setup()
   s.wm.setMode(s.user.id, 'off')
   const status = []
-  for (let i = 0; i < 61; i++) status.push((await s.send(`https://jane.example/${i}`)).status)
-  expect(status).toEqual([...Array(60).fill(202), 429])
+  for (let i = 0; i < 601; i++) status.push((await s.send(`https://jane.example/${i}`, s.target, { 'x-forwarded-for': `192.0.2.${i % 6}` })).status)
+  expect(status).toEqual([...Array(600).fill(202), 429])
 })

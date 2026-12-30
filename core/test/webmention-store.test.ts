@@ -351,19 +351,6 @@ test.each([['read', []], ['expand', []], ['send', [{ state: 'done' }]]] as const
   expect(s.raw.prepare(`SELECT state FROM webmention_jobs`).all()).toEqual(left)
 })
 
-test('50 pages of one site wait to be read, unless a retry can make room', async () => {
-  const s = await setup()
-  const queue = (source: string) => s.wm.queueRead({ postId: s.post, source, now: T })
-  for (let i = 0; i < 50; i++) expect(queue(`https://s${i}.a.example/p`)).toBe('queued')
-  expect(queue('https://a.example./p')).toBe('full')
-  expect(queue('https://s0.a.example/p')).toBe('queued') // already there
-  expect(queue('https://b.example/p')).toBe('queued')
-  s.raw.prepare(`UPDATE webmention_jobs SET attempts = 1 WHERE url IN ('https://s3.a.example/p', 'https://s7.a.example/p', 'https://b.example/p')`).run()
-  expect(queue('https://a.example/p')).toBe('queued')
-  const has = (url: string) => s.raw.prepare(`SELECT 1 FROM webmention_jobs WHERE url = ?`).get(url) !== undefined
-  expect([has('https://s3.a.example/p'), has('https://s7.a.example/p'), has('https://b.example/p')]).toEqual([false, true, true])
-})
-
 test('1,000 pages wait to be read, unless a retry can make room', async () => {
   const s = await setup()
   const put = s.raw.prepare(`INSERT INTO webmention_jobs (kind, post_id, url, next_attempt_at) VALUES ('read', ?, ?, ?)`)

@@ -10,7 +10,7 @@ import type { LinkKind } from './pick.ts'
 
 // queuedAt is the claim: whatever queues the post again changes it, and then the result of
 // this job is not written.
-export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null; authorId: string | null }
+export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null }
 export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; does?: LinkCardDto['does']; readAt: string }
 
 const DAY_MS = 86_400_000
@@ -103,9 +103,8 @@ export class LinkCardStore {
   next(now: string): CardJob | undefined {
     const r = this.raw.prepare(
       `SELECT c.logical_item_id AS itemId, c.queued_at AS queuedAt, c.attempts, li.origin = 'local' AS local,
-              CASE li.origin WHEN 'remote' THEN d.source_id END AS sourceId, p.author_id AS authorId
+              CASE li.origin WHEN 'remote' THEN d.source_id END AS sourceId
        FROM link_cards c JOIN logical_items_v2 li ON li.id = c.logical_item_id
-       LEFT JOIN posts p ON p.id = li.id AND p.source = 'local'
        LEFT JOIN deliveries_v2 d ON d.id = li.selected_delivery_id
        WHERE c.state = 'waiting' AND c.due_at <= ?
        ORDER BY local DESC, li.timeline_sort_at DESC, li.id LIMIT 1`,
@@ -113,11 +112,10 @@ export class LinkCardStore {
     return r && { ...r, local: r.local === 1 }
   }
 
-  // What was read of this address within a day, for whichever post. Only with a summary: from
-  // another card it may be gone because its own post had said it.
+  // What was read of this address within a day, for whichever post.
   recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined {
     const r = this.raw.prepare(
-      `SELECT asked, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL ORDER BY read_at DESC LIMIT 1`,
+      `SELECT asked, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? ORDER BY read_at DESC LIMIT 1`,
     ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number } | undefined
     if (!r) return undefined
     const { form, ...card } = r

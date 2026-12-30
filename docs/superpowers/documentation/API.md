@@ -146,7 +146,7 @@ a mention. Send the same pair again when the page has changed or is gone.
 | `202` | Accepted, `{"ok": true}`. It does not say whether the page will be read or shown: the member decides, and may take none |
 | `400` | An address is missing or malformed, `source` is on this site or on an IP address, or `target` is not a post here that takes responses |
 | `404` | This instance has no public address and takes none |
-| `429` | More than 120 notices an hour from you, or 60 about pages of one site; 600 from your IPv6 /48, or 120 about one site; or 600 about that site from everybody |
+| `429` | More than 120 notices an hour from you, or 600 about pages of that site from everybody |
 | `503` | Too many pages wait to be read. Try again later |
 
 A post that takes responses names this address in `<link rel="webmention">`.

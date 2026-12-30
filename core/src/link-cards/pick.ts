@@ -1,4 +1,4 @@
-// Which page a post points to, and whether a card says more than the post (spec
+// Which page a post points to, and what its card says (spec
 // 2026-12-30-link-cards §1). No network, no database. It runs over what strangers' feeds
 // say, in the main thread: every pattern here must stay linear.
 import { picturesIn } from '../domain/html-pictures.ts'
@@ -24,8 +24,8 @@ const isSmall = (img: string): boolean => SMALL.test(img.replace(/&[#a-z0-9]+;/g
 // The address as a card would ask for it; null: not what a post is about.
 function elsewhere(href: string, text: string, notOn: (string | null)[]): string | null {
   const u = webUrl(href)
-  // `@…` and `#…` are names and tags; a path of only /@name is a person too.
-  if (!u || /^[\p{Cf}\s]*[@#]/u.test(text) || /^\/@[^/]+\/?$/.test(u.pathname)) return null
+  // `@…` is a name; a path of only /@name is a person too.
+  if (!u || /^[\p{Cf}\s]*@/u.test(text) || /^\/@[^/]+\/?$/.test(u.pathname)) return null
   return FILE.test(u.pathname) || notOn.includes(siteOf(u.href)) ? null : u.href
 }
 
@@ -69,7 +69,7 @@ function firstMarkdownLink(markdown: string, notOn: (string | null)[]): string |
 }
 
 const MARKS = new RegExp(String.raw`!?\[|\]${TARGET}|\]|[*_\x60~]|^[ \t]*(?:#+|>)`, 'gm')
-// The words of markdown, near enough to count and to compare.
+// The words of markdown, near enough to tell whether there are any.
 const words = (markdown: string): string => plaintext(markdown.replace(MARKS, ''))
 
 const siteOrNull = (address: string | null): string | null => (address ? siteOf(address) || null : null)
@@ -97,23 +97,11 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
   return own && siteOf(own) !== us ? { kind: 'link', asked: own } : null
 }
 
-// The words alone, to compare: no spacing (tags leave it uneven), one spelling for quotes and
-// dashes (WordPress curls them in one place only), no case, no mark of a cut or end.
-const bare = (s: string): string => trimEnd(s.replace(/\s+/g, '').replace(/…/g, '...').replace(/[‘’′]/g, "'")
-  .replace(/[“”]/g, '"').replace(/[–—]/g, '-').toLowerCase().replace(/\[\.\.\.\]$/, ''), '.,;:!?-')
-
 // What the page says of itself; `picture`: whether it has one.
 export interface Said { title: string | null; summary: string | null; picture: boolean }
 
-// Null: nothing to show. The post says its title itself, and words it has are not said again.
-export function worthShowing(kind: LinkKind, item: LogicalItemDto, page: Said): { title: string | null; summary: string | null } | null {
-  const post = [
-    plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
-    words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
-    item.title ?? '',
-  ].map(bare)
-  const said = page.summary && bare(page.summary).slice(0, 60)
-  const summary = said && !post.some((text) => text.includes(said)) ? page.summary : null
+// Null: nothing to show. A titled post says its page's title itself.
+export function worthShowing(kind: LinkKind, page: Said): { title: string | null; summary: string | null } | null {
   const title = kind === 'own' ? null : page.title
-  return title || summary || page.picture ? { title, summary } : null
+  return title || page.summary || page.picture ? { title, summary: page.summary } : null
 }

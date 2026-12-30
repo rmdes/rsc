@@ -345,7 +345,7 @@ function counted() {
   })
   const run = async (from: string, urls: string[]) => {
     const local = from.startsWith('@')
-    jobs.push(...urls.map((itemId) => ({ itemId, queuedAt: new Date(time.at).toISOString(), attempts: 0, local, sourceId: local ? null : from, authorId: local ? from : null })))
+    jobs.push(...urls.map((itemId) => ({ itemId, queuedAt: new Date(time.at).toISOString(), attempts: 0, local, sourceId: local ? null : from })))
     await w.runDue()
     return asked.splice(0)
   }
@@ -354,44 +354,16 @@ function counted() {
 const pages = (n: number, address: (i: number) => string) => Array.from({ length: n }, (_, i) => address(i))
 const apart = (n: number) => pages(n, (i) => `https://s${i}-x.example/`)
 
-test.each(['https://flood.example/feed.xml', '@ann'])('%s has 1000 pages a day; what is over is dropped and uses up no site\'s hour', async (from) => {
-  const c = counted()
-  expect(await c.run(from, apart(1000))).toHaveLength(1000)
-  c.dropped.length = 0
-  const busy = pages(60, (i) => `https://busy.example/${i}`)
-  expect(await c.run(from, busy)).toEqual([])
-  expect([c.dropped, c.later]).toEqual([busy, []])
-  for (const other of ['https://news.example/feed.xml', '@bob']) expect(await c.run(other, busy.slice(0, 30))).toHaveLength(30)
-  c.time.at += DAY
-  expect(await c.run(from, busy)).toHaveLength(60)
-})
-
-test('a copied card counts in the day too: one page linked by every post is not stored without end', async () => {
-  const c = counted()
-  c.known.set(FERNS, { asked: FERNS, url: FERNS, title: 'On ferns', summary: 'They grow in the shade.', picture: null, whole: false, readAt: 'x' })
-  expect(await c.run(NEWS, Array(1001).fill(FERNS))).toEqual([])
-  expect([c.shown.length, c.dropped.length]).toEqual([1000, 1])
-})
-
-test('from the 61st page of one site in an hour on, posts wait for the next hour, without an attempt or a place in the day', async () => {
+test('from the 61st page of one site in an hour on, posts wait for the next hour, without an attempt', async () => {
   const c = counted()
   const site = pages(65, (i) => `https://s${i}.news.example/`)
   expect(await c.run(NEWS, site)).toEqual(site.slice(0, 60))
   const until = new Date(c.time.at + HOUR).toISOString()
   expect(c.later).toEqual(site.slice(60).map((itemId) => ({ itemId, until, attempt: false })))
-  expect(await c.run(NEWS, apart(940))).toHaveLength(940)
   c.time.at += HOUR - 1
   expect(await c.run('@ann', site.slice(60))).toEqual([])
   c.time.at += 1
   expect(await c.run('@ann', site.slice(60))).toHaveLength(5)
-})
-
-test('a post that nobody may see yet takes no place in the day', async () => {
-  const c = counted()
-  c.show(false)
-  expect(await c.run(NEWS, apart(1000))).toEqual([])
-  c.show(true)
-  expect(await c.run(NEWS, apart(1000))).toHaveLength(1000)
 })
 
 // ---- the loop ----------------------------------------------------------------------
@@ -499,17 +471,6 @@ test('a video that YouTube says nothing of falls back to its page', async () => 
   const id = s.write(VIDEO)
   await s.after(MIN)
   expect(s.card(id)?.title).toBe('On ferns')
-})
-
-test('a post gets the whole card, whatever was left out for another post with the same link', async () => {
-  const s = await setup()
-  s.web[FERNS] = plain
-  const quoting = s.write(`They grow in the shade. ${FERNS}`)
-  await s.after(MIN)
-  expect(s.card(quoting)?.summary).toBeNull()
-  const plainly = s.write(FERNS)
-  await s.after(MIN)
-  expect(s.card(plainly)?.summary).toBe('They grow in the shade.')
 })
 
 test('what is hidden in a title twice escaped does not get into a card', async () => {

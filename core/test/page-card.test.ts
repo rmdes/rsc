@@ -99,12 +99,8 @@ test('pages as WordPress and others make them', () => {
   // a title without a class; a lone link that is not the entry's address
   expect(readCard(entry('<h1>Shown title</h1><div class="e-content">Long text</div>', og), PAGE).title).toBe('OG title')
   expect(readCard(entry('<h1 class="p-name">X</h1><div class="e-content">Text</div><a href="/tag/x">x</a>'), PAGE).title).toBe('X')
-  // og:title of a note is only its author; an author given on the feed
-  expect(readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content">Hi</p>`, '<meta property="og:title" content="Jane Doe">'), PAGE)).toMatchObject({ title: null, summary: 'Hi' })
-  // … or only the site, which is no title of a note; the home page keeps it
-  const site = '<meta property="og:title" content="Jane on the web"><meta property="og:site_name" content="Jane on the web">'
-  expect(readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content">Hi</p>`, site), PAGE)).toMatchObject({ title: null, summary: 'Hi' })
-  expect(readCard(`<title>Jane on the web</title>${site}<p>Welcome`, 'https://jane.example/').title).toBe('Jane on the web')
+  // og:title counts as it is; an author given on the feed
+  expect(readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content">Hi</p>`, '<meta property="og:title" content="Jane Doe">'), PAGE).title).toBe('Jane Doe')
   expect(readCard(`<div class="h-feed">${JANE}<article class="h-entry"><h1 class="p-name">X</h1><a class="u-url" href="${PAGE}"></a></article></div>`, PAGE).author?.name).toBe('Jane Doe')
 })
 

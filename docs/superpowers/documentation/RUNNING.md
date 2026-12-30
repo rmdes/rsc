@@ -377,20 +377,17 @@ page of the post it answers.
 - **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
   `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
   on `X-Forwarded-For`, or all senders share one limit.
-- Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 60 of
-  them about one site; 600 from one IPv6 /48, 120 of them about one site; 600 about one site from everybody together. 1,000
-  pages wait to be read, 50 from one site. At most 10 responses from one site and 200 in all wait
+- Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 600
+  about one site from everybody together. 1,000 pages wait to be read. At most 10 responses from one site and 200 in all wait
   for a member, for 30 days. A page on an IP address instead of a name is refused.
 - A site is counted by the last two labels of its name, so everybody under a shared ending such
-  as `github.io` or `co.uk` shares the hourly limit, the 50 pages that wait to be read and the 10
-  waiting responses. Decide about those that wait, and others can come in.
+  as `github.io` or `co.uk` shares the hourly limit and the 10 waiting responses. Decide about those that wait, and others can come in.
 - `www.example.com` and `example.com` are one site, in rules and in limits.
 - One owner, a member or the admin, can have 1,000 rules. A member can make 300 decisions an hour.
 - A blocked site is told "accepted" like any other, and so is everybody who writes to a member
   who takes no responses. But the owner of a blocked site can work it out from its own log: RSC
   never fetches the page.
-- Limits for sending: 60 an hour to one site, 100 for
-  one member and 600 in total; the rest goes out later.
+- Limit for sending: 60 an hour to one site; the rest goes out later.
 - RSC reads a page of at most 2 MB, for at most 10 seconds, and refuses private addresses. If a
   site cannot be reached, it tries again after 15 minutes and 1, 4, 12 and 24 hours.
 - Core starts with `UV_THREADPOOL_SIZE=10` in both images: five names are looked up at a time
