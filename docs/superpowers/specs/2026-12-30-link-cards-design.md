@@ -43,8 +43,9 @@ summary. Otherwise there is none.
 
 ## 2. Reading
 
-- **Queued** in the write that creates a post here, and in the write that gives a feed post the copy that is shown
-  (`deliveryChanged` in `reconcile.ts` and `verification.ts`: when it arrives, and when another feed's copy takes over).
+- **Queued** in the write that creates a post, and when another feed's copy of it takes over (`deliveryChanged`
+  in `reconcile.ts` and `verification.ts`). Not by the latter alone: a post of a feed that waits for approval has no
+  shown copy yet.
   Due after 30 seconds. Not queued: a feed post dated more than two days back, or without a
   date on the feed's first read, since a new feed brings its whole past.
 - **Read** by one worker, one page at a time: posts written here first, then the newest. Guarded fetch,
@@ -109,7 +110,7 @@ the site switch is off, or the feed of the copy that is shown is switched off.
 | Who | Where | What |
 |---|---|---|
 | Admin | Admin → Settings, "Link cards" | nothing is queued, read or shown; on again, what was read is back |
-| Admin | the feed's page (`/admin/sources/:id`) | the same for that feed |
+| Admin | the feed or instance, opened in Admin → Feeds or Instances | the same for that feed |
 | Admin | an item's page (`/admin/items/:id`) | "Remove card" from any post |
 | Member | their own post | "Remove card"; it stays away, also after an edit |
 | Member | Settings, "Show link cards" | on by default |
