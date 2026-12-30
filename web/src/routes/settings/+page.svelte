@@ -202,6 +202,10 @@
 		<h2 class="label">More</h2>
 		<ul>
 			<li>
+				<a href="/responses">Responses from other websites</a>
+				<p class="field-hint">Answers to your posts, and the senders you allow or block. When one waits for you, it also shows at the top of every page.</p>
+			</li>
+			<li>
 				<a href="/settings/website">Your website</a>
 				<p class="field-hint">Log in with your own site instead of a password.</p>
 			</li>

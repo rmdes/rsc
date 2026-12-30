@@ -14,7 +14,7 @@ const page = (isOwner: boolean, isWaiting: boolean) => {
 
 test('an owner who is waiting gets no links that answer 404', () => {
 	const waiting = page(true, true)
-	expect(waiting).not.toContain('author lens')
+	expect(waiting).not.toContain('>profile<')
 	expect(waiting).not.toContain('export OPML')
 	// approved, or a waiting visitor on somebody else's page
 	for (const body of [page(true, false), page(false, true)]) {

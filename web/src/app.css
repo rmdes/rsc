@@ -568,6 +568,18 @@ a {
 	white-space: nowrap;
 }
 
+.account-self {
+	display: grid;
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+a.account-self:hover .nav-menu-identity {
+	color: var(--color-accent-text);
+}
+
 .account-current {
 	color: var(--color-secondary);
 	font-size: 0.8125rem;

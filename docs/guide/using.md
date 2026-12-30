@@ -73,7 +73,7 @@ To show a picture that is hosted elsewhere inside your text, use its address:
 
 ## Follow
 
-- **A person here:** open the menu under your name, then *Your lens* and *Following & followers*.
+- **A person here:** open the menu under your name, then *Profile* and *Following & followers*.
   Enter their name under *Follow someone*.
 - **A website or a feed:** open *Subscribe to a feed* next to the timeline and enter an address, such
   as `example.com` or `https://example.com/feed.xml`. If it is a feed, you are subscribed at once.
@@ -141,7 +141,8 @@ For scripts there are API keys, at the bottom of **Settings**. See
 ## Responses from other websites
 
 If you have a website that sends webmentions, you can answer posts from there. Answers to your
-own posts are under **Responses** in the menu. The first one from each sender waits until you
+own posts are under **Settings > Responses from other websites**; while one waits for you, *responses* is
+also in the bar at the top. The first one from each sender waits until you
 approve it.
 
 ## Leave

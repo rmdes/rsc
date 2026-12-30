@@ -8,7 +8,6 @@
 		isAnonymous: boolean
 		isAdmin?: boolean
 		isWaiting?: boolean
-		waitingResponses?: number
 	} | null
 
 	let { me, accounts = [], registrationOpen = true }: {
@@ -45,8 +44,11 @@
 		</summary>
 		<div class="account-menu-panel">
 			<div class="nav-menu-group">
-				<div class="nav-menu-identity">{me.user.displayName}</div>
-				{#if accounts.length}<div class="account-current">@{me.user.handle} · in use</div>{/if}
+				<!-- The profile answers 404 while its owner waits for approval. -->
+				<svelte:element this={me.isWaiting ? 'div' : 'a'} class="account-self" href={me.isWaiting ? undefined : `/u/${me.user.handle}`}>
+					<span class="nav-menu-identity">{me.user.displayName}</span>
+					<span class="account-current">@{me.user.handle}</span>
+				</svelte:element>
 			</div>
 			{#if !me.isAnonymous}
 				<div class="nav-menu-group">
@@ -72,8 +74,7 @@
 					{#if me.isAnonymous && registrationOpen}
 						<a class="accent" href="/register">Register to keep this account</a>
 					{/if}
-					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Your lens</a>{/if}
-					{#if !me.isAnonymous}<a href="/responses">{me.waitingResponses ? `Responses (${me.waitingResponses})` : 'Responses'}</a>{/if}
+					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Profile</a>{/if}
 					<a href="/settings">Settings</a>
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}

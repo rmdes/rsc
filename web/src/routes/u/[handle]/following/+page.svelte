@@ -34,7 +34,7 @@
 		<h1>@{data.handle} — following</h1>
 		<!-- Both answer 404 while the owner waits for approval. -->
 		{#if !(data.isOwner && data.me?.isWaiting)}
-			<p class="subnav"><a href="/u/{data.handle}">author lens</a> · <a href="/u/{data.handle}/following.opml">export OPML</a></p>
+			<p class="subnav"><a href="/u/{data.handle}">profile</a> · <a href="/u/{data.handle}/following.opml">export OPML</a></p>
 		{/if}
 	</div>
 

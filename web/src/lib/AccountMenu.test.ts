@@ -5,15 +5,6 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://x/') } }))
 vi.mock('$app/env', () => ({ browser: false }))
 const { default: AccountMenu } = await import('./AccountMenu.svelte')
 
-const menu = (me: object) => render(AccountMenu, { props: { me: { user: { displayName: 'Ann', handle: 'ann' }, isAnonymous: false, ...me } } }).body.match(/<a href="\/responses">[^<]*<\/a>/)?.[0]
-
-test('members get Responses, with the number waiting; guests do not', () => {
-	expect(menu({ waitingResponses: 3 })).toBe('<a href="/responses">Responses (3)</a>')
-	expect(menu({ waitingResponses: 0 })).toBe('<a href="/responses">Responses</a>')
-	expect(menu({})).toBe('<a href="/responses">Responses</a>')
-	expect(menu({ isAnonymous: true, waitingResponses: 3 })).toBeUndefined()
-})
-
 const whole = (me: object, accounts?: object[]) => render(AccountMenu, { props: { me: { user: { displayName: 'Ann', handle: 'ann' }, isAnonymous: false, ...me }, accounts } } as never).body.replace(/<!--.*?-->/g, '')
 const bob = { id: 'u2', handle: 'bob', displayName: 'Bob', avatar: 'v1' }
 
@@ -30,4 +21,14 @@ test('with one account: a way to add one, and a plain Log out; guests get neithe
 	expect(html).toMatch(/>Log out<\/button>/)
 	expect(html).not.toContain('Switch to')
 	expect(whole({ isAnonymous: true })).not.toContain('Add another account')
+})
+
+test('name and @name are one link to the profile; not while its owner waits', () => {
+	const html = whole({})
+	expect(html).toMatch(/<a class="account-self" href="\/u\/ann">[\s\S]*Ann[\s\S]*@ann[\s\S]*?<\/a>/)
+	expect(html).toContain('<a href="/u/ann">Profile</a>')
+	expect(html).not.toContain('/responses') // in Settings, and in the bar while one waits
+	const waiting = whole({ isWaiting: true })
+	expect(waiting).toContain('@ann')
+	expect(waiting).not.toContain('href="/u/ann"')
 })
