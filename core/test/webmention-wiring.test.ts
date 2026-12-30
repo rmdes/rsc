@@ -13,7 +13,7 @@ vi.mock('../src/housekeeping.ts', async (real) => ({
 }))
 vi.mock('../src/webmentions/worker.ts', () => ({ createWebmentionWorker: () => ({ start: seen.started, runDue: seen.woken, stop: async () => {} }) }))
 
-vi.mock('../src/link-cards/worker.ts', () => ({ createLinkCardWorker: (deps: unknown) => { seen.cards(deps); return { start: seen.cardsStarted, runDue: async () => 0, stop: async () => {} } } }))
+vi.mock('../src/link-cards/worker.ts', async (real) => ({ ...await real<typeof import('../src/link-cards/worker.ts')>(), createLinkCardWorker: (deps: unknown) => { seen.cards(deps); return { start: seen.cardsStarted, runDue: async () => 0, stop: async () => {} } } }))
 
 async function boot(env: Record<string, string>) {
   vi.resetModules()

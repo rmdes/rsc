@@ -528,4 +528,4 @@ test('no key, code or token is in an answer, an error or the log, however the se
       expect(seen).not.toMatch(/SECRET|DPoP|eyJ/)
     }
   }
-})
+}, 30_000) // some sixty logins
