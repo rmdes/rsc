@@ -330,6 +330,17 @@ test('an existing delivery is never gated: a genuine edit to an already-ingested
   expect(Buffer.from(row.canonical_material).toString()).toContain('v2')
 })
 
+test('a refused poll records why, and an error page is not read for posts', async () => {
+  const { raw, db } = await fresh()
+  seedSource(raw, 's1', 'https://feed.test/f')
+  const page = '<html><body><div class="h-entry"><p class="e-content">x</p></div></body></html>'
+  const fetchFn = fakeFetch({ 'https://feed.test/f': () => new Response(page, { status: 403, headers: { 'cf-mitigated': 'challenge' } }) })
+  await createAcquisition({ db, fetchFn, lookupFn: publicLookup, now: () => NOW }).acquireSource('s1', { kind: 'scheduled' }, undefined)
+  expect(raw.prepare(`SELECT outcome, failure_category, diagnostic FROM acquisition_runs_v2 WHERE source_id = 's1'`).get())
+    .toEqual({ outcome: 'operational_failure', failure_category: 'cloudflare', diagnostic: 'HTTP 403' })
+  expect(count(raw, 'deliveries_v2')).toBe(0)
+})
+
 // ---- two-transaction protocol (spec §1.4) -----------------------------------
 
 test('an administrator command associates a run in its own row that survives even a policy-rejected result', async () => {

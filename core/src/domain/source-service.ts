@@ -1,12 +1,14 @@
 import { parseOpml } from 'feedsmith'
 import type { User, OwnerFollowingView, PublicFollowingEntry, AttributionMode, AuditCategory, SourceTransitionResult } from './types.ts'
 import type { Repository } from './repository.ts'
-import type { SourceRepository, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction } from './source-repository.ts'
+import type { SourceRepository, Refusal, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction } from './source-repository.ts'
 import { fingerprintRequest } from './source-repository.ts'
 import { localHandleForUrl } from './opml.ts'
 import { normalizeSourceUrl } from './source-url.ts'
 import { checkCallbackUrl } from './push-guard.ts'
 import type { LookupFn } from './push-guard.ts'
+import { typedAddress } from './fetch-page.ts'
+import type { CheckGate, FeedCheck, FeedChecker, FeedChoice } from './check-feed.ts'
 
 // What the source plane actually needs from the repository: two reads, plus the
 // source store itself. Narrower than `Repository & SourceRepository`, which made
@@ -42,8 +44,14 @@ function boundXml(xml: string): string {
   return buf.length > MAX_IMPORT_BYTES ? buf.subarray(0, MAX_IMPORT_BYTES).toString('utf8') : xml
 }
 
+// Reads an address before it is saved (check-feed.ts). Without these nothing is checked.
+export interface FeedCheckTools { check: FeedChecker; gate: CheckGate }
+
 export interface SourceService {
-  subscribeByUrl(owner: User, url: string, commandId: string): Promise<SubscribeResult>
+  // `check: false` saves the address unread: somebody chose it from a list, or insists.
+  subscribeByUrl(owner: User, url: string, commandId: string, opts?: { check?: boolean }): Promise<SubscribeResult>
+  // Null: go on and connect. An address RSC already knows gets the answer connecting gives.
+  checkInstance(userId: string, url: string): Promise<Refusal | null>
   importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' | 'waiting' }>
   ownerFollowing(ownerId: string): Promise<OwnerFollowingView>
   publicFollowing(ownerId: string): Promise<PublicFollowingEntry[]>
@@ -83,8 +91,9 @@ export function createSourcePlane(
   publicUrl: string | null,
   logicalStore: { isTombstoned(url: string): boolean } | undefined,
   onConnected?: () => void,
+  tools?: FeedCheckTools,
 ): { service: SourceService; repo: SourceRepository } {
-  return { service: createSourceService(repo, publicUrl, undefined, logicalStore && ((url) => logicalStore.isTombstoned(url)), onConnected), repo: repo.sources }
+  return { service: createSourceService(repo, publicUrl, undefined, logicalStore && ((url) => logicalStore.isTombstoned(url)), onConnected, tools), repo: repo.sources }
 }
 
 // SourceService.subscribeByUrl owns the raw-URL dispatch (Task 3, design §4
@@ -100,17 +109,30 @@ export function createSourcePlane(
 // byte-identical. A tombstoned URL resolves to the SAME generic unavailable result
 // an SSRF/invalid URL returns — no oracle distinguishes the two (spec §5.1).
 // `onConnected` is told after a site was connected, by whichever route; it must not throw.
-export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void): SourceService {
+export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void, tools?: FeedCheckTools): SourceService {
+  const UNAVAILABLE: Refusal = { kind: 'checked', check: { kind: 'failed', reason: 'unavailable', status: null } }
+  // Every way of not taking an address is one answer, with or without a check.
+  const settle = (r: SubscribeResult): SubscribeResult =>
+    tools && (r.kind === 'unavailable' || r.kind === 'not_subscribable') ? UNAVAILABLE : r
+  // The feed here that an address was sent on to. The poller stops at the first such stop,
+  // so an address saved in front of it would never bring anything.
+  const ownerOf = (choice: FeedChoice) => choice.hops.map((h) => repo.sources.sourceAt(h)).find((o) => o !== null) ?? null
+  const asOwner = (choice: FeedChoice): FeedChoice => ({ ...choice, url: ownerOf(choice)?.canonicalUrl ?? choice.url })
+  // A refused choice keeps the address the page wrote: a changed one would show that RSC knows it.
+  const refusal = (check: Exclude<FeedCheck, { kind: 'feed' }>): Refusal =>
+    ({ kind: 'checked', check: check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => (c.reason ? c : asOwner(c))) } })
+
   return {
-    async subscribeByUrl(owner: User, url: string, commandId: string): Promise<SubscribeResult> {
+    async subscribeByUrl(owner: User, typed: string, commandId: string, opts: { check?: boolean } = {}): Promise<SubscribeResult> {
       if (!repo.people.isVisible(owner.id)) return { kind: 'waiting' }
       const now = new Date().toISOString()
+      const url = typedAddress(typed) ?? typed // "ma.tt"
       const localHandle = localHandleForUrl(url, publicUrl)
       if (localHandle) {
         const target = await repo.getUserByHandle(localHandle)
         if (target && target.kind === 'local') {
           // hidden is unavailable, never fetched as a remote feed
-          if (!repo.people.isVisible(target.id)) return { kind: 'unavailable' }
+          if (!repo.people.isVisible(target.id)) return settle({ kind: 'unavailable' })
           // The frozen contract pins the subscribe fingerprint as
           // [operation, normalizedUrl] — same as the remote branch below, so
           // two spellings of one local feed URL replay instead of conflicting.
@@ -122,12 +144,34 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       // as a remote source. Local feeds never reach checkCallbackUrl (bypass
       // per design §4/plan Global Constraints).
       const canonicalUrl = normalizeSourceUrl(url)
-      const guard = await checkCallbackUrl(canonicalUrl, lookupFn)
-      if (!guard.ok) return { kind: 'unavailable' }
-      if (isTombstoned?.(canonicalUrl)) return { kind: 'unavailable' } // tombstoned resolves as generic unavailable
-      const cap = Number((await repo.getSetting('max_subs_per_user')) ?? '500')
+      // The fingerprint is of what was typed, so a repeat replays even when the feed is saved
+      // under the address of another source.
       const command = { actorScope: 'owner' as const, actorId: owner.id, commandId, requestFingerprint: fingerprintRequest([OPERATION, canonicalUrl]) }
-      return repo.sources.resolveAndSubscribeSource({ command, ownerId: owner.id, canonicalUrl, cap, now })
+      const before = repo.sources.peekCommand<SubscribeResult>(command)
+      if (before.kind === 'replay') return settle(before.result)
+      if (before.kind === 'conflict') return { kind: 'conflict' }
+      const guard = await checkCallbackUrl(canonicalUrl, lookupFn)
+      // tombstoned resolves as generic unavailable
+      if (!guard.ok || isTombstoned?.(canonicalUrl)) return settle({ kind: 'unavailable' })
+      // Before anything is stored: an answer kept for a blocked feed only would show in a reused command id.
+      if (tools && repo.sources.sourceAt(canonicalUrl)?.subscribable === false) return UNAVAILABLE
+      let target = canonicalUrl
+      if (tools && opts.check !== false) {
+        const r = await tools.gate(owner.id, () => tools.check(canonicalUrl))
+        if (r.kind === 'limited') return r
+        if (r.kind !== 'feed') return refusal(r)
+        target = asOwner(r.choice).url
+      }
+      const cap = Number((await repo.getSetting('max_subs_per_user')) ?? '500')
+      return settle(await repo.sources.resolveAndSubscribeSource({ command, ownerId: owner.id, canonicalUrl: target, cap, now }))
+    },
+
+    async checkInstance(userId: string, url: string): Promise<Refusal | null> {
+      if (!tools) return null
+      const canonicalUrl = normalizeSourceUrl(url)
+      if (isTombstoned?.(canonicalUrl) || repo.sources.sourceAt(canonicalUrl)) return null
+      const r = await tools.gate(userId, () => tools.check(canonicalUrl))
+      return r.kind === 'feed' ? null : r.kind === 'limited' ? r : refusal(r)
     },
 
     // The batch analogue of subscribeByUrl (Task 4): partitions BEFORE the
@@ -176,7 +220,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
 
       const cap = Number((await repo.getSetting('max_subs_per_user')) ?? '500')
       const command = { actorScope: 'owner' as const, actorId: owner.id, commandId, requestFingerprint: fingerprintRequest([IMPORT_OPERATION, bounded]) }
-      return repo.sources.importSourceSubscriptions({
+      const result = await repo.sources.importSourceSubscriptions({
         command,
         ownerId: owner.id,
         localTargetIds: [...localTargetIds],
@@ -185,6 +229,8 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
         cap,
         now,
       })
+      // One number, as subscribing gives one answer: a second one would name the blocked feeds.
+      return 'kind' in result ? result : { ...result, unavailable: result.unavailable + result.notSubscribable, notSubscribable: 0 }
     },
 
     // Plain reads (Task 5) — no command envelope, nothing to ledger.

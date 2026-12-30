@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
 import type { User, PushProtocol } from '../domain/types.ts'
 import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
-import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes } from '../domain/source-repository.ts'
+import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, LedgerCheck } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
@@ -462,6 +462,20 @@ export class SqliteSourceRepository implements SourceRepository {
   // storeCommand, commit. No await inside the transaction() callback —
   // better-sqlite3's transactions are synchronous only (Task 2 report).
   // Every INSERT uses an explicit column list (frozen cross-vertical contract).
+
+  // The feed that subscribing and OPML find at this address: the module's sourceAt().
+  sourceAt(url: string): { id: string; canonicalUrl: string; subscribable: boolean } | null {
+    const s = sourceAt(this.raw, url)
+    if (!s) return null
+    return {
+      id: s.id, canonicalUrl: s.canonical_url,
+      subscribable: s.governance !== 'blocked' && s.attribution_mode === 'single_publisher' && this.federationStatusFor(s.id) === 'none',
+    }
+  }
+
+  peekCommand<T>(command: CommandEnvelope): LedgerCheck<T> {
+    return checkCommand<T>(this.raw, command)
+  }
 
   async followLocalAccount(input: { command: CommandEnvelope; ownerId: string; targetId: string; now: string }): Promise<SubscribeResult> {
     const raw = this.raw

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { createHash } from 'node:crypto'
 import { removeSourceEvidence } from '../logical/tombstones.ts'
 import type { DeleteSourceResult } from '../logical/delete-source.ts'
+import type { FeedCheck } from './check-feed.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { approvedInstanceFor } from '../logical/membership.ts'
 import { encodeCursor as encodeTupleCursor, decodeCursor as decodeTupleCursor } from './cursor.ts'
@@ -20,6 +21,10 @@ export type SubscribeResult =
   | { kind: 'source'; created: boolean; subscription: OwnerSourceFollow }
   | { kind: 'local'; created: boolean; follow: PublicLocalFollow }
   | { kind: 'unavailable' | 'not_subscribable' | 'cap' | 'conflict' | 'waiting' }
+  | Refusal
+
+// Why nothing was saved after reading the address (check-feed.ts).
+export type Refusal = { kind: 'checked'; check: Exclude<FeedCheck, { kind: 'feed' }> } | { kind: 'limited'; error: string }
 
 // Owner-projected outcome of the batch OPML import command (Task 4) — the
 // counting analogue of SubscribeResult for a mixed local/remote import.
@@ -111,6 +116,10 @@ export interface SourceRepository {
   // (Task 2's memberRowsPage, F2) — same empty-not-404 posture as
   // the :id/subscriptions and :id/audit siblings above for a non-instance id.
   listSourceMembers(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSummary>>
+  // The source that owns an address, by its own or by one it moved to within its site.
+  sourceAt(url: string): { id: string; canonicalUrl: string; subscribable: boolean } | null
+  // What a command already answered, without doing anything.
+  peekCommand<T>(command: CommandEnvelope): LedgerCheck<T>
   // Each is a single ledger-backed BEGIN IMMEDIATE transaction (Task 3).
   followLocalAccount(input: { command: CommandEnvelope; ownerId: string; targetId: string; now: string }): Promise<SubscribeResult>
   resolveAndSubscribeSource(input: { command: CommandEnvelope; ownerId: string; canonicalUrl: string; cap: number; now: string }): Promise<SubscribeResult>

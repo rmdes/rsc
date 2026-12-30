@@ -1,7 +1,9 @@
+import { vi } from 'vitest'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { createEventBus } from '../src/domain/bus.ts'
 import { createService } from '../src/domain/service.ts'
 import { createSourceService } from '../src/domain/source-service.ts'
+import { createCheckGate, createFeedChecker } from '../src/domain/check-feed.ts'
 import { createDatabaseContext } from '../src/logical/database.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
@@ -16,7 +18,10 @@ import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps>; website?: WebsiteClient } = {}) {
+// The web outside: an address that is not in it answers 404; a function may throw or never answer.
+export type FakeWeb = Record<string, string | (() => Response | Promise<Response>)>
+// With `web`, an address is read before anybody subscribes to it, as on a real site.
+export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: FakeWeb; cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps>; website?: WebsiteClient } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
@@ -26,10 +31,22 @@ export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards;
   const adminEmails = new Set(['boss@x.test'])
   const auth = makeAuth(repo, mailer, false, adminEmails, over.website)
   const webmentions: WebmentionRouteDeps = { store: new WebmentionStore(repo.raw), publicUrl, wake: () => {}, ...over.webmentions }
+  const fetchFn = vi.fn(async (u: string | URL | Request, _init?: RequestInit) => {
+    const a = web?.[String(u)]
+    return a === undefined ? new Response('<html><body><p>no</p></body></html>', { status: 404 }) : typeof a === 'string' ? new Response(a) : a()
+  })
+  const lookupFn = vi.fn(async (host: string) => {
+    if (host === 'nowhere.test') throw new Error('ENOTFOUND')
+    return [{ address: host === 'inside.test' ? '10.0.0.5' : '93.184.216.34' }]
+  })
+  const isRefused = (url: string) => store.isTombstoned(url) || repo.sources.sourceAt(url)?.subscribable === false
+  const sourceService = web
+    ? createSourceService(repo, publicUrl, lookupFn, (url) => store.isTombstoned(url), undefined, { check: createFeedChecker({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isRefused }), gate: createCheckGate() })
+    : createSourceService(repo, publicUrl)
   const app = createApp({
     service, bus, token: 'secret', auth, users: repo, adminEmails,
     feeds: { publicUrl, hubUrl: null, rssCloud: false },
-    sources: { service: createSourceService(repo, publicUrl), repo: repo.sources },
+    sources: { service: sourceService, repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
     ...over,
     webmentions,
@@ -42,7 +59,7 @@ export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards;
     })
   const me = async (cookie: string) => (await (await send('GET', '/me', cookie)).json()) as { user: { id: string; handle: string; displayName: string }; isWaiting: boolean }
   return {
-    app, repo, bus, db, store, service, auth, sent, mailer, send, me, webmentions: webmentions.store,
+    app, repo, bus, db, store, service, auth, sent, mailer, send, me, fetchFn, lookupFn, webmentions: webmentions.store,
     guest: () => anonSession(app),
     register: (email: string) => registeredSession(app, email, repo),
     admin: () => registeredSession(app, 'boss@x.test', repo),

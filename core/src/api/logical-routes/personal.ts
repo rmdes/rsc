@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono'
 import { MAX_NAME } from '../../domain/profile.ts'
-import { jsonWrite, isBadSourceUrl, NOT_YET } from '../app.ts'
+import { jsonWrite, isBadSourceUrl, checkedAnswer, NOT_YET } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
 import type { ProjectionViewer, PublicLocalAccount } from '../../logical/types.ts'
@@ -202,9 +202,10 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     const { url, commandId } = body
     if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
     if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
+    if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
     let result
     try {
-      result = await sourceService.subscribeByUrl(c.get('coreUser'), url, commandId)
+      result = await sourceService.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
     } catch (err) {
       if (isBadSourceUrl(err)) return c.json({ error: 'url invalid' }, 400)
       throw err
@@ -227,6 +228,9 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
         return c.json(SUB_IDEMPOTENCY_CONFLICT, 409)
       case 'waiting':
         return c.json(NOT_YET, 403)
+      case 'checked':
+      case 'limited':
+        return checkedAnswer(c, result)
       default:
         return c.json(SUB_NEUTRAL_UNAVAILABLE, 409)
     }
