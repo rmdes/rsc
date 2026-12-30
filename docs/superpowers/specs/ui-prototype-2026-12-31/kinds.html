@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Kinds of posts</title>
+<meta name="claude:search" content="A design proposal with mock-ups for the RSC timeline: likes, reposts, bookmarks, replies, RSVPs, events, articles, photos, videos, recordings and songs each get their own mark and shape. It shows real posts as they look today beside the proposal, all twelve kinds in one timeline, and the rules. A read-only page in RSC's square, orange and grey style.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f2f2,#1a1918);--surf:light-dark(#eae9e9,#2d2b2b);--ink:light-dark(#201e1d,#f8f4f4);--soft:light-dark(#605d5d,#bab6b6);--acc:light-dark(#c2410c,#ea580c);--acct:light-dark(#7c2d12,#f79a5f);--on:light-dark(#f3f2f2,#1a1918);--line:light-dark(#201e1d38,#f8f4f438);--rule:light-dark(#201e1d66,#f8f4f461)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:36px max(16px,4vw) 64px}
+h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0 0 12px;font-weight:800}
+h2{font-size:26px;line-height:1.15;margin:0 0 8px;font-weight:800}
+p{margin:0 0 12px;max-width:66ch}
+section{border-top:2px solid var(--rule);margin-top:44px;padding-top:22px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:20px 36px;margin-top:18px;align-items:start}
+.cap{font-weight:800;font-size:17px;margin:0 0 8px}
+.shot{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.frame{border:1px solid var(--line);padding:0 18px}
+.small{font-size:14px;color:var(--soft)}
+.river{max-width:720px;margin-top:10px}
+.post{display:grid;grid-template-columns:2px minmax(0,1fr);gap:0 20px;padding:20px 0}
+.post>i{background:var(--ink);grid-row:1/99}.post.far>i{background:var(--acc)}
+.post>div{grid-column:2}
+.act{display:flex;gap:12px;align-items:center}
+.tile{flex:none;width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);background:var(--surf);font-weight:800;font-size:14px}
+.tile+.tile{margin-left:-13px;background:var(--acc);border-color:var(--acc);color:var(--on)}
+.tile svg{width:17px;height:17px}
+svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.say{flex:1;line-height:1.35}.say b{font-weight:800}.say span{color:var(--soft)}
+.when{color:var(--soft);font-size:13px;white-space:nowrap;align-self:flex-start;padding-top:3px}
+.body{margin:12px 0 0;max-width:62ch}
+h3{font-size:25px;line-height:1.15;margin:12px 0 0;font-weight:800;max-width:26ch}
+.ref{display:flex;border:1px solid var(--line);margin-top:12px;max-width:560px}
+.ref .pic{flex:none;width:92px;min-height:84px}
+.ref div{padding:10px 14px}.ref small,.site{display:block;color:var(--soft);font-size:13px}.ref strong{font-weight:800;line-height:1.25;display:block}
+.ref.full{display:block}.ref.full .pic{width:100%;height:190px}
+.date{flex:none;width:92px;display:grid;place-content:center;text-align:center;background:var(--ink);color:var(--bg);font-weight:800;line-height:1.1}
+.date b{font-size:32px}.date em{font-style:normal;font-size:14px}
+.big{margin-top:14px;max-width:620px}.big .pic{height:300px}
+.play{display:flex;align-items:center;gap:12px;border:1px solid var(--line);padding:10px 14px;margin-top:12px;max-width:560px}
+.play u{flex:1;height:4px;background:linear-gradient(90deg,var(--acc) 30%,var(--line) 30%)}
+.tri{width:0;height:0;border:9px solid transparent;border-left:14px solid var(--ink);margin-right:-6px}
+.pic{background:light-dark(#d8b48a,#7a5a3a);position:relative;overflow:hidden}
+.pic svg{position:absolute;inset:0;width:100%;height:100%}
+.links{display:flex;gap:18px;margin-top:10px;font-weight:800;font-size:12px;color:var(--acct)}
+ol{padding-left:22px;max-width:66ch;margin:0}li{margin-bottom:10px}
+b{font-weight:800}
+</style></head><body><main>
+<h1>See what kind of post it is</h1>
+<p>People on the IndieWeb don't only write. They like, repost, bookmark, answer, say they're coming, share a song. RSC should know all of these, whether they're made here or arrive from another site, and you should see which is which without reading.</p>
+
+<div class="two">
+<div><p class="cap">A like today</p></div>
+<div><p class="cap">Proposed</p><div class="frame" id="a"></div><p class="small" style="margin-top:10px">The mark and the sentence say it first. The page that was liked is small, because the like is the news.</p></div>
+</div>
+<div class="two" style="margin-top:34px">
+<div><p class="cap">A reply today</p></div>
+<div><p class="cap">Proposed</p><div class="frame" id="b"></div><p class="small" style="margin-top:10px">What is answered comes first, then the words, once.</p></div>
+</div>
+
+<section><h2>All twelve in one timeline</h2>
+<p>These are the kinds your Indiekit can make. A plain note has no mark: it's what most posts are. The black line at the left still means "written here", the orange one "from another site". People and posts below are examples.</p>
+<div class="river" id="c"></div></section>
+
+<section><h2>The rules behind it</h2>
+<ol>
+<li><b>The mark never stands alone.</b> The sentence beside it says the same in words, for people who can't tell the marks apart and for screen readers.</li>
+<li><b>Small acts are small.</b> Like, bookmark, song and an RSVP take a few lines. If somebody adds words of their own, those stand in full.</li>
+<li><b>What you came to read or see gets the room.</b> A repost shows the page at full width. A photo or video stands above its words.</li>
+<li><b>The same look wherever it comes from:</b> made on RSC, sent from an app like Plume, or found in a feed.</li>
+<li><b>What RSC doesn't recognise stays an ordinary post.</b> Nothing is hidden or guessed.</li>
+</ol></section>
+
+<section><h2>Why this comes before Micropub</h2>
+<p>Micropub only hands a post over. RSC has to know what a like or an RSVP <i>is</i> before Plume can send one. So the order would be: these kinds first, then "Allow Plume to post as @rmdes?", then Micropub itself.</p></section>
+</main>
+<script>{
+const I={"heart": "<path d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />", "repeat-2": "<path d=\"m2 9 3-3 3 3\" /> <path d=\"M13 18H7a2 2 0 0 1-2-2V6\" /> <path d=\"m22 15-3 3-3-3\" /> <path d=\"M11 6h6a2 2 0 0 1 2 2v10\" />", "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />", "reply": "<path d=\"M20 18v-2a4 4 0 0 0-4-4H4\" /> <path d=\"m9 17-5-5 5-5\" />", "calendar": "<path d=\"M8 2v4\" /> <path d=\"M16 2v4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /> <path d=\"M3 10h18\" />", "calendar-check": "<path d=\"M8 2v4\" /> <path d=\"M16 2v4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /> <path d=\"M3 10h18\" /> <path d=\"m9 16 2 2 4-4\" />", "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /> <circle cx=\"9\" cy=\"9\" r=\"2\" /> <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" />", "video": "<path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" /> <rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />", "mic": "<path d=\"M12 19v3\" /> <path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\" />", "music": "<path d=\"M9 18V5l12-2v13\" /> <circle cx=\"6\" cy=\"18\" r=\"3\" /> <circle cx=\"18\" cy=\"16\" r=\"3\" />", "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\" /> <path d=\"M14 2v4a2 2 0 0 0 2 2h4\" /> <path d=\"M10 9H8\" /> <path d=\"M16 13H8\" /> <path d=\"M16 17H8\" />", "quote": "<path d=\"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" /> <path d=\"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />", "map-pin": "<path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\" /> <circle cx=\"12\" cy=\"10\" r=\"3\" />"};
+const svg=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const hill=(a,b,c)=>`<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="200" fill="${a}"/><circle cx="300" cy="62" r="26" fill="#f3e3c3"/><path d="M0 130Q90 70 190 120T400 95V200H0Z" fill="${b}"/><path d="M0 165Q120 115 230 160T400 140V200H0Z" fill="${c}"/></svg>`;
+const P={sea:hill('#7fa9b8','#3f7285','#20424f'),dusk:hill('#d9936a','#8a4b3a','#46261f'),wood:hill('#b9c3a0','#5f7a4b','#2f4227')};
+const ref=(site,title,pic)=>`<div class="ref">${pic?`<span class="pic">${P[pic]}</span>`:''}<div><small>${site}</small><strong>${title}</strong></div></div>`;
+const post=({who,mark,say,when,far,body='',links='Reply'})=>`<article class="post ${far?'far':''}"><i></i><div class="act"><span class="tile">${who[0]}</span>${mark?`<span class="tile">${svg(mark)}</span>`:''}<span class="say"><b>${who}</b> <span>${say}</span></span><span class="when">${when}</span></div><div>${body}</div><div class="links">${links}</div></article>`;
+const t=s=>`<p class="body">${s}</p>`;
+const aaron=ref('aaronparecki.com',"Why I'm rebuilding my IndieWeb projects with Claude",'dusk');
+document.getElementById('a').innerHTML=post({who:'Ricardo',mark:'heart',say:'liked a page on aaronparecki.com',when:'20 h',far:1,body:aaron,links:'Reply &nbsp; rmendes.net'});
+document.getElementById('b').innerHTML=post({who:'Ricardo',mark:'reply',say:'replied to a page on aaronparecki.com',when:'20 h',far:1,body:aaron+t("Couldn't agree more !"),links:'Reply &nbsp; rmendes.net'});
+document.getElementById('c').innerHTML=[
+{who:'Mia Fern',say:'@mia',when:'2 min',body:t('The ferns moved to the north window today. They look relieved.')},
+{who:'Tom Hale',mark:'heart',say:'liked a page on fernwood.example',when:'9 min',far:1,body:ref('fernwood.example','How to move a fern without losing it','wood')},
+{who:'Ada Lind',mark:'bookmark',say:'bookmarked a page on oldmaps.example',when:'25 min',body:t('For the walk in spring.')+ref('oldmaps.example','Coast paths, 1911 to 1938','sea')},
+{who:'Mia Fern',mark:'reply',say:'replied to a page on tidelog.example',when:'40 min',body:ref('tidelog.example','Low water on Sunday, 09:14')+t("I'll be there at nine, with tea.")},
+{who:'Jo Park',mark:'repeat-2',say:'reposted from tidelog.example',when:'1 h',far:1,body:`<div class="ref full"><div class="pic" style="padding:0">${P.sea}</div><div><small>tidelog.example</small><strong>What the harbour wall looks like when the tide is out</strong></div></div>`},
+{who:'Ada Lind',mark:'image',say:'posted a photo',when:'2 h',body:`<div class="big"><div class="pic" style="height:270px">${P.dusk}</div></div>`+t('Last light over the ridge.')},
+{who:'Tom Hale',mark:'file-text',say:'wrote an article',when:'3 h',far:1,body:'<h3>Twelve winters of keeping a tide log</h3>'+t('I started because the printed tables were wrong by eleven minutes, and nobody could tell me why.'),links:'Read on &nbsp; Reply &nbsp; tidelog.example'},
+{who:'Harbour Club',mark:'calendar',say:'announced an event',when:'5 h',far:1,body:'<div class="ref"><span class="date"><em>Jan</em><b>17</b></span><div><strong>Winter walk to the lighthouse</strong><small>Sunday, 10:00 to 13:00 · Old Harbour steps</small></div></div>'},
+{who:'Mia Fern',mark:'calendar-check',say:"is going to an event on harbourclub.example",when:'5 h',body:'<div class="ref"><span class="date"><em>Jan</em><b>17</b></span><div><small>harbourclub.example</small><strong>Winter walk to the lighthouse</strong></div></div>'},
+{who:'Jo Park',mark:'music',say:'listened to a song',when:'6 h',far:1,body:ref('Nora Vale','Slack Water','sea')},
+{who:'Ada Lind',mark:'mic',say:'posted a recording',when:'8 h',body:'<div class="play"><span class="tri"></span><u></u><span class="small">4:12</span></div>'+t('Wind through the gate, for anyone who misses it.')},
+{who:'Tom Hale',mark:'video',say:'posted a video',when:'1 d',far:1,body:`<div class="big"><div class="pic" style="height:250px">${P.wood}<span class="tri" style="position:absolute;left:calc(50% - 12px);top:calc(50% - 22px);border-width:22px;border-left:34px solid #fff"></span></div></div>`+t('The heron came back.')}
+].map(post).join('');
+}</script></body></html>

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>RSC, five ways to read</title>
+<meta name="claude:search" content="A clickable prototype of a new RSC timeline. Switch tabs and five views (list, cards, rich cards, shortened, full), each tab remembering its own; like, repost, quote, bookmark and reply on every post. People and feeds have different frames, and likes, events, songs and podcasts their own shapes. It has light and dark and five colour palettes under the round button at the top. Example posts.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
+<style>
+:root{--bg:light-dark(#ffffff,#17151b);--tint:light-dark(#f7f4f7,#221f28);--ink:light-dark(#1d1a22,#f2eff4);--soft:light-dark(#69636f,#aaa3b2);--acc:light-dark(#8f1d5f,#f393c5);--on:light-dark(#ffffff,#17151b)}
+:root[data-skin=solarized]{--bg:light-dark(#fdf6e3,#002b36);--tint:light-dark(#eee8d5,#073642);--ink:light-dark(#073642,#eee8d5);--soft:light-dark(#566c73,#93a1a1);--acc:light-dark(#1e6ca4,#3ba9a0);--on:light-dark(#fdf6e3,#002b36)}
+:root[data-skin=nord]{--bg:light-dark(#eceff4,#2e3440);--tint:light-dark(#e5e9f0,#3b4252);--ink:light-dark(#2e3440,#eceff4);--soft:light-dark(#4c566a,#d8dee9);--acc:light-dark(#4d6a8d,#88c0d0);--on:light-dark(#eceff4,#2e3440)}
+:root[data-skin=gruvbox]{--bg:light-dark(#fbf1c7,#282828);--tint:light-dark(#ebdbb2,#3c3836);--ink:light-dark(#3c3836,#ebdbb2);--soft:light-dark(#665c54,#bdae93);--acc:light-dark(#ac3903,#fe8019);--on:light-dark(#fbf1c7,#282828)}
+:root[data-skin=catppuccin]{--bg:light-dark(#eff1f5,#1e1e2e);--tint:light-dark(#e6e9ef,#313244);--ink:light-dark(#4c4f69,#cdd6f4);--soft:light-dark(#5c5f77,#a6adc8);--acc:light-dark(#8538ea,#cba6f7);--on:light-dark(#eff1f5,#1e1e2e)}
+:root{color-scheme:light dark;--wash:color-mix(in srgb,var(--acc) 13%,var(--bg));--line:color-mix(in srgb,var(--ink) 11%,transparent)}
+:root[data-mode=light]{color-scheme:light!important}:root[data-mode=dark]{color-scheme:dark!important}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif;overflow-x:clip}
+button,textarea,summary{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:8px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.wrap{max-width:1120px;margin:auto;padding-inline:max(16px,3vw)}
+.tip{background:var(--wash);font-size:15px}.tip p{margin:0;padding-block:10px}
+header .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 22px;padding-block:12px}
+.logo{font-weight:700;font-size:21px;letter-spacing:-.02em}
+nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1 1 380px}
+nav button{padding:0 13px;min-height:44px;border-radius:22px;white-space:nowrap;color:var(--soft)}
+nav button[aria-current]{color:var(--ink);font-weight:700}nav button:hover{background:var(--tint)}
+.new{background:var(--acc);color:var(--on);font-weight:700;border-radius:22px;min-height:44px;padding:0 18px;display:flex;align-items:center;gap:8px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding-block:6px 20px}
+.views{display:flex;background:var(--tint);border-radius:14px;padding:4px;overflow-x:auto;scrollbar-width:none}
+.views button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;border-radius:11px;color:var(--soft);white-space:nowrap;font-size:15px}
+.views button[aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:700;box-shadow:0 1px 4px #0002}
+.feed{margin-left:auto;display:flex;align-items:center;gap:7px;min-height:44px;color:var(--acc);font-weight:700}
+.look{position:relative}.look summary{list-style:none;cursor:pointer;width:44px;height:44px;border-radius:50%;background:#2f5fa8;color:#fff;display:grid;place-items:center;font-weight:700}.look summary::-webkit-details-marker{display:none}.pop{position:absolute;right:0;top:52px;z-index:9;width:min(300px,88vw);background:var(--bg);border-radius:18px;box-shadow:0 0 0 1px var(--line),0 10px 36px #0005;padding:16px}.pop p{margin:0 0 8px;font-weight:700}.seg{display:flex;background:var(--tint);border-radius:12px;padding:4px;margin-bottom:16px}.seg button{flex:1;min-height:44px;border-radius:9px;color:var(--soft)}.seg [aria-pressed=true]{background:var(--bg);color:var(--ink);font-weight:700;box-shadow:0 1px 4px #0002}.sk{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:0 10px;border-radius:12px;text-align:left}.sk:hover{background:var(--tint)}.sk[aria-pressed=true]{background:var(--wash);font-weight:700}.dots{display:flex}.dots i{width:22px;height:22px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}.dots i+i{margin-left:-7px}
+footer{display:flex;flex-wrap:wrap;gap:0 24px;color:var(--soft);padding-block:8px 34px}footer span{min-height:44px;display:flex;align-items:center;gap:7px}
+.note{color:var(--soft);font-size:14.5px}
+/* who */
+.who{display:flex;align-items:center;gap:10px;line-height:1.3}
+.face{flex:none;width:40px;height:40px;display:grid;place-items:center;font-weight:700;color:#fff;overflow:hidden;position:relative}
+.p .face{border-radius:50%}.f .face{border-radius:9px}
+.who .n{font-weight:700}.who .s{color:var(--soft)}.who time{margin-left:auto;color:var(--soft);font-size:14.5px;white-space:nowrap}
+.mk{color:var(--acc);display:inline-flex;vertical-align:-4px;margin-right:5px}.mk svg{width:18px;height:18px}
+h2{font:600 26px/1.18 Newsreader,Georgia,serif;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.t{margin:0;white-space:pre-line}.t+.t{margin-top:10px}
+.pic{display:block;width:100%;overflow:hidden;background:var(--tint)}.pic svg{display:block;width:100%;height:100%}
+.ref{display:flex;align-items:stretch;border-radius:14px;overflow:hidden;background:var(--tint)}
+.ref .pic{width:96px;flex:none;min-height:78px}.ref>div{padding:11px 15px;align-self:center}.ref small{color:var(--soft);display:block;font-size:14px}.ref b{line-height:1.3;display:block}
+.date{flex:none;width:84px;display:grid;place-content:center;text-align:center;background:var(--acc);color:var(--on);font-weight:700;line-height:1.05}.date span{font-size:30px}
+.play{display:flex;align-items:center;gap:13px;background:var(--tint);border-radius:14px;padding:10px 14px}
+.play i{flex:none;width:44px;height:44px;border-radius:50%;background:var(--acc);display:grid;place-items:center}.play i::after{content:"";border:8px solid transparent;border-left:13px solid var(--on);margin-left:12px}
+.play u{flex:1;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--acc) 22%,var(--line) 22%)}.play small{color:var(--soft)}
+/* actions */
+.do{display:flex;align-items:center;margin-left:-11px;color:var(--soft)}
+.do button,.do summary{display:flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;padding:0 11px;border-radius:22px;font-size:14.5px;cursor:pointer;list-style:none}
+.do button:hover,.do summary:hover{background:var(--wash);color:var(--acc)}
+.do [aria-pressed=true]{color:var(--acc);font-weight:700}.do [aria-pressed=true][data-a=like] svg,.do [aria-pressed=true][data-a=mark] svg{fill:currentColor}
+.do details{margin-left:auto;position:relative}.do summary::-webkit-details-marker{display:none}
+.menu{position:absolute;right:0;bottom:46px;z-index:5;background:var(--bg);border-radius:14px;box-shadow:0 6px 28px #0004;padding:6px;width:220px}
+.do .menu button{width:100%;justify-content:flex-start;color:var(--ink);border-radius:10px;font-size:15.5px}
+.write{display:grid;gap:9px;margin-top:8px}.write textarea{width:100%;min-height:76px;border:1.5px solid var(--acc);border-radius:14px;background:var(--bg);padding:11px 14px;font-size:16px;resize:vertical}
+.write div{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.write label{display:flex;gap:7px;align-items:center;min-height:44px}.write input{accent-color:var(--acc);width:18px;height:18px}
+/* the five views */
+#s article{position:relative}
+.col{max-width:660px;margin:auto;display:grid;gap:40px;padding-block:8px}
+.col article{display:grid;gap:12px}.col .p .t{font-size:18px}.col .pic.big{border-radius:16px;aspect-ratio:16/9}
+.cut{max-height:8.2em;overflow:hidden;-webkit-mask:linear-gradient(#000 65%,#0000);mask:linear-gradient(#000 65%,#0000)}
+.more{color:var(--acc);font-weight:700;min-height:44px;justify-self:start;margin-block:-8px}
+.grid{display:grid;gap:18px;align-items:stretch}
+.cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr))}.rich{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:26px}
+.grid article{background:var(--tint);border-radius:18px;display:flex;flex-direction:column}
+.grid .in{padding:15px 17px 0;display:grid;gap:9px;flex:1;align-content:start}.grid .do{padding:4px 17px 6px;margin:0 0 0 -11px}.grid .do button,.grid .do summary{padding:0 9px}
+.grid .face{width:30px;height:30px;font-size:14px}.grid .who{font-size:15px}.grid h2{font-size:21px}.grid .t,.grid .sum{margin:0;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:3;white-space:normal}
+.cards h2{font-size:24px}.cards .t,.cards .sum{-webkit-line-clamp:4}.cards .in{padding:20px 22px 0}.cards .do{padding:6px 22px 8px}.cards .face{width:38px;height:38px;font-size:16px}.cards .who{font-size:16.5px}.cards .t{font-size:17.5px}.cards .side{gap:18px}.cards .side .pic{width:148px;height:128px}.cards .side b{font-size:19px;line-height:1.3}.sum{color:var(--soft);font-size:15.5px}
+.side{display:flex;gap:12px}.side>div{flex:1;display:grid;gap:5px;align-content:start}.side .pic{width:84px;height:84px;border-radius:12px;flex:none}
+.rt{font-size:19px;line-height:1.25}.rich .t.loud{font-size:24px;line-height:1.4;-webkit-line-clamp:9;padding-block:14px;white-space:pre-line}.rich .pic.big{aspect-ratio:16/9;border-radius:18px 18px 0 0}.grid .ref{background:var(--bg)}.grid .play{background:var(--bg)}
+.list{display:grid}.list article{border-top:1px solid var(--line)}.list article:first-child{border:0}
+.row{display:grid;grid-template-columns:28px 170px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;min-height:46px;text-align:left;border-radius:8px}
+.row:hover{background:var(--tint)}.row .face{width:26px;height:26px;font-size:13px}.row .f .face{border-radius:6px}.row span,.row b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .hd{font-size:16.5px}.f .hd{font-family:Newsreader,Georgia,serif;font-size:18.5px;font-weight:600}.row time{color:var(--soft);font-size:14px}
+.list .open{padding:6px 0 18px 40px;display:grid;gap:12px;max-width:700px}
+.why{border-top:1px solid var(--line);margin-top:56px;padding-block:30px 60px}.why h3{font-size:24px;margin:0 0 14px}.why dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px 34px;margin:0}.why dt{font-weight:700}.why dd{margin:2px 0 0;color:var(--soft)}
+@media(max-width:640px){.cards .side .pic{width:96px;height:96px}.feed{margin:0}.note{flex-basis:100%;order:9}.views button{padding:0 12px}.views button span{display:none}.views button[aria-pressed=true] span{display:inline}.row{grid-template-columns:28px minmax(0,1fr) auto;gap:2px 10px;padding-block:7px}.row .nm{font-size:14px;color:var(--soft);font-weight:400}.row .face{grid-row:1/3}.row .hd{grid-column:2/4;grid-row:2;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.row time{grid-column:3;grid-row:1}.list .open{padding-left:0}.new span{display:none}.new{padding:0 13px}nav{order:3;flex-basis:100%}.logo{flex:1}}
+</style></head><body>
+<div class="tip"><p class="wrap">This is a prototype, so click around: change the tab, then the view, then the colours under the round R. Each tab remembers its own view. All people, sites and posts are examples.</p></div>
+<header><div class="wrap"><span class="logo">RSC</span><nav id="tabs" aria-label="Timelines"></nav><button class="new" id="new"></button><details class="look" id="look"><summary aria-label="Your account and colours">R</summary><div class="pop"><p>Light or dark</p><div class="seg" id="mode"></div><p>Colours</p><div id="skins"></div></div></details></div></header>
+<main class="wrap"><div class="bar"><div class="views" id="views" role="group" aria-label="How to show posts"></div><span class="note" id="note" role="status"></span><button class="feed" data-m id="feed"></button></div><div id="s"></div>
+<section class="why"><h3>What to look at</h3><dl>
+<div><dt>A person or a feed</dt><dd>A person has a round photo and talks. A feed has a square logo and a headline in a newspaper letter. No labels needed.</dd></div>
+<div><dt>One name, one time</dt><dd>Nothing in a post is said twice. The original page is in the "…" menu, and behind the headline.</dd></div>
+<div><dt>The same five actions everywhere</dt><dd>Reply, repost, quote, like and bookmark, on a person's post and on a feed's. Try them.</dd></div>
+<div><dt>Moderation out of the way</dt><dd>Edit, remove and the admin's tools are behind "…".</dd></div>
+<div><dt>Kinds in every view</dt><dd>A like is one line in the list, and carries its small card in full.</dd></div>
+<div><dt>Colours</dt><dd>Open the round R at the top right: light, dark or like your device, and five palettes. The layout never changes.</dd></div>
+<div><dt>What was at the sides</dt><dd>Add a feed stands beside the views. Connected sites and the site's own feed are at the foot of the page.</dd></div>
+</dl></section><footer id="foot"></footer></main>
+<script>{
+const I={"ellipsis": "<circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"19\" cy=\"12\" r=\"1\" /> <circle cx=\"5\" cy=\"12\" r=\"1\" />", "quote": "<path d=\"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" /> <path d=\"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z\" />", "rss": "<path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <circle cx=\"5\" cy=\"19\" r=\"1\" />", "calendar": "<path d=\"M8 2v4\" /> <path d=\"M16 2v4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /> <path d=\"M3 10h18\" />", "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\" /> <path d=\"M14 2v4a2 2 0 0 0 2 2h4\" /> <path d=\"M10 9H8\" /> <path d=\"M16 13H8\" /> <path d=\"M16 17H8\" />", "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />", "mic": "<path d=\"M12 19v3\" /> <path d=\"M19 10v2a7 7 0 0 1-14 0v-2\" /> <rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\" />", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" />", "scroll-text": "<path d=\"M15 12h-5\" /> <path d=\"M15 8h-5\" /> <path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /> <path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" />", "repeat-2": "<path d=\"m2 9 3-3 3 3\" /> <path d=\"M13 18H7a2 2 0 0 1-2-2V6\" /> <path d=\"m22 15-3 3-3-3\" /> <path d=\"M11 6h6a2 2 0 0 1 2 2v10\" />", "text-align-start": "<path d=\"M21 5H3\" /> <path d=\"M15 12H3\" /> <path d=\"M17 19H3\" />", "layout-grid": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" /> <rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />", "map-pin": "<path d=\"M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0\" /> <circle cx=\"12\" cy=\"10\" r=\"3\" />", "gallery-vertical": "<path d=\"M3 2h18\" /> <rect width=\"18\" height=\"12\" x=\"3\" y=\"6\" rx=\"2\" /> <path d=\"M3 22h18\" />", "list": "<path d=\"M3 5h.01\" /> <path d=\"M3 12h.01\" /> <path d=\"M3 19h.01\" /> <path d=\"M8 5h13\" /> <path d=\"M8 12h13\" /> <path d=\"M8 19h13\" />", "reply": "<path d=\"M20 18v-2a4 4 0 0 0-4-4H4\" /> <path d=\"m9 17-5-5 5-5\" />", "music": "<path d=\"M9 18V5l12-2v13\" /> <circle cx=\"6\" cy=\"18\" r=\"3\" /> <circle cx=\"18\" cy=\"16\" r=\"3\" />", "video": "<path d=\"m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5\" /> <rect x=\"2\" y=\"6\" width=\"14\" height=\"12\" rx=\"2\" />", "heart": "<path d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />", "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" /> <circle cx=\"9\" cy=\"9\" r=\"2\" /> <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\" />", "calendar-check": "<path d=\"M8 2v4\" /> <path d=\"M16 2v4\" /> <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" /> <path d=\"M3 10h18\" /> <path d=\"m9 16 2 2 4-4\" />"},$=q=>document.querySelector(q),svg=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const hill=(a,b,c,x)=>`<svg viewBox="0 0 400 225" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="225" fill="${a}"/><circle cx="${x}" cy="66" r="27" fill="#fff3d8"/><path d="M0 140Q90 76 190 132T400 104V225H0Z" fill="${b}"/><path d="M0 182Q120 124 230 176T400 152V225H0Z" fill="${c}"/></svg>`;
+const P={sea:hill('#8fc1d4','#3c7f97','#174a5c',300),dusk:hill('#f0a987','#b25a58','#5b2b45',110),wood:hill('#cfdcae','#6f9455','#2f5232',250),night:hill('#4a5590','#2f3768','#191d3d',320)};
+const pic=(k,c='')=>`<span class="pic ${c}">${P[k]}</span>`;
+const W={mia:['p','Mia Fern','@mia','#3f7d5a'],ada:['p','Ada Lind','@ada','#a34d2d'],ric:['p','Ricardo','on rmendes.net','#2f5fa8'],jo:['p','Jo Park','on other-rsc.example','#7a4fa3'],tide:['f','Tidelog','','#17617a'],byte:['f','The Daily Byte','','#1d1a22'],oak:['f','Oak & Wire','podcast','#7d5a1e'],pier:['f','Pier View','video','#b0383f']};
+const D=[
+{w:'byte',h:'A small browser learns to read feeds again',t:"After eleven years without one, a small independent browser has brought back a button that finds the feed of any site you're on.\n\nThe team says the most requested feature of the year was also the oldest one on the list. The button appears only where there is something to follow, and hands the address to whichever reader you use.",pic:'night',m:'6 min',tab:'xy',l:12,r:3},
+{w:'mia',t:'Moved the ferns to the north window today. They look relieved.\n\nIf anyone has an old mister they don\'t use, I have tea and cuttings to trade.',m:'14 min',tab:'lxy',l:4,c:2},
+{w:'ric',k:'heart',v:'liked',ref:['fernwood.example','How to move a fern without losing it','wood'],m:'22 min',tab:'xy'},
+{w:'tide',h:'What the harbour wall looks like when the tide is out',t:'Twice a year the water goes far enough back to show the old steps. We walked down with a camera and a very patient dog.\n\nThe lowest course of stone is older than the harbour itself. Nobody is sure what it held up before.',pic:'sea',m:'40 min',tab:'xy',l:31,r:9,c:5},
+{w:'ada',k:'image',v:'posted a photo',t:'Last light over the ridge.',pic:'dusk',m:'1 h',tab:'lxy',l:18,c:1},
+{w:'jo',k:'reply',v:'replied',ref:['tidelog.example','What the harbour wall looks like when the tide is out','sea'],t:"I've stood on those steps! The third one down is loose, mind your feet.",m:'1 h',tab:'fxy',l:6},
+{w:'oak',k:'mic',v:'new episode',h:'Why your radio still matters in a storm',t:'Two engineers and a lighthouse keeper on what keeps working when nothing else does.',au:'38:20',m:'2 h',tab:'xy',l:7},
+{w:'mia',k:'bookmark',v:'bookmarked',ref:['oldmaps.example','Coast paths, 1911 to 1938','sea'],t:'For the walk in spring.',m:'3 h',tab:'lxy',l:2},
+{w:'byte',h:'City library lends out tools, tents and telescopes',t:'The waiting list for the telescope is four months long. The waiting list for the pressure washer is longer.',m:'3 h',tab:'x',l:9},
+{w:'jo',k:'calendar-check',v:'is going',ref:['harbourclub.example','Winter walk to the lighthouse',null,'17'],m:'4 h',tab:'fxy',l:3},
+{w:'pier',k:'video',v:'new video',h:'The heron came back',t:'Four minutes of a bird deciding whether we are worth its time.',pic:'wood',vi:1,m:'5 h',tab:'xy',l:22,r:4},
+{w:'ada',k:'music',v:'listened to',ref:['Nora Vale','Slack Water','night'],m:'6 h',tab:'lx'},
+{w:'ric',t:'Testing copies to Mastodon and Bluesky from RSC. If you see this there, answer me there: it should land back here.',m:'7 h',tab:'fxy',l:5,c:3,mine:1},
+{w:'jo',k:'repeat-2',v:'reposted',ref:['The Daily Byte','A small browser learns to read feeds again','night'],m:'8 h',tab:'fxy'}];
+const T=[['l','Local'],['f','Federated'],['y','Following'],['x','Explore'],['u','For you']],V=[['list','List','list'],['cards','Cards','layout-grid'],['rich','Rich cards','gallery-vertical'],['short','Shortened','text-align-start'],['full','Full','scroll-text']];
+let S={tab:'x',v:{l:'full',f:'cards',y:'short',x:'list',u:'short'}};try{S=JSON.parse(localStorage.getItem('rsc-views'))||S}catch{}
+const K={"rsc": ["RSC", ["#ffffff", "#f7f4f7", "#1d1a22", "#69636f", "#8f1d5f", "#ffffff"], ["#17151b", "#221f28", "#f2eff4", "#aaa3b2", "#f393c5", "#17151b"]], "solarized": ["Solarized", ["#fdf6e3", "#eee8d5", "#073642", "#566c73", "#1e6ca4", "#fdf6e3"], ["#002b36", "#073642", "#eee8d5", "#93a1a1", "#3ba9a0", "#002b36"]], "nord": ["Nord", ["#eceff4", "#e5e9f0", "#2e3440", "#4c566a", "#4d6a8d", "#eceff4"], ["#2e3440", "#3b4252", "#eceff4", "#d8dee9", "#88c0d0", "#2e3440"]], "gruvbox": ["Gruvbox", ["#fbf1c7", "#ebdbb2", "#3c3836", "#665c54", "#ac3903", "#fbf1c7"], ["#282828", "#3c3836", "#ebdbb2", "#bdae93", "#fe8019", "#282828"]], "catppuccin": ["Catppuccin", ["#eff1f5", "#e6e9ef", "#4c4f69", "#5c5f77", "#8538ea", "#eff1f5"], ["#1e1e2e", "#313244", "#cdd6f4", "#a6adc8", "#cba6f7", "#1e1e2e"]]};let Q={m:'auto',s:'rsc'};try{Q={...Q,...JSON.parse(localStorage.getItem('rsc-look')||'{}')}}catch{}
+const look=()=>{const r=document.documentElement;r.dataset.skin=K[Q.s]?Q.s:'rsc';Q.m==='auto'?delete r.dataset.mode:r.dataset.mode=Q.m;$('#mode').innerHTML=[['auto','Auto'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button data-mode-to="${k}" aria-pressed="${Q.m===k}">${l}</button>`).join('');$('#skins').innerHTML=Object.entries(K).map(([k,v])=>`<button class="sk" data-skin-to="${k}" aria-pressed="${r.dataset.skin===k}"><span class="dots">${[v[1][0],v[1][4],v[2][0],v[2][4]].map(c=>`<i style="background:${c}"></i>`).join('')}</span>${v[0]}</button>`).join('');try{localStorage.setItem('rsc-look',JSON.stringify(Q))}catch{}};
+const on={},open=new Set();D.forEach((d,i)=>{d.i=i;if(d.w==='ric'&&!d.k)d.mine=1});
+const face=w=>`<span class="face" style="background:${W[w][3]}">${W[w][1][0]}</span>`;
+const mark=d=>d.k?`<span class="mk">${svg(d.k)}</span>`:'';
+const who=d=>`<div class="who">${face(d.w)}<span><span class="n">${W[d.w][1]}</span> <span class="s">${W[d.w][2]}</span>${d.k?`<br><span class="s">${mark(d)}${d.v}</span>`:''}</span><time>${d.m}</time></div>`;
+const ref=d=>d.ref?`<div class="ref">${d.ref[3]?`<span class="date">Jan<span>${d.ref[3]}</span></span>`:d.ref[2]?pic(d.ref[2]):''}<div><small>${d.ref[0]}</small><b>${d.ref[1]}</b></div></div>`:'';
+const au=d=>d.au?`<div class="play"><i></i><u></u><small>${d.au}</small></div>`:'';
+const h=d=>d.h?`<h2>${d.h}</h2>`:'',t=(d,c='t')=>d.t?`<p class="${c}">${d.t}</p>`:'';
+const n=(d,a,x)=>{const k=(x||0)+(on[d.i+a]?1:0);return k?`<span>${k}</span>`:''};
+const act=d=>`<div class="do" data-i="${d.i}">${[['say','reply','Reply',d.c],['re','repeat-2','Repost',d.r],['cite','quote','Quote'],['like','heart','Like',d.l],['mark','bookmark','Bookmark']].map(([a,i,l,x])=>`<button data-a="${a}" ${a==='say'||a==='cite'?`aria-expanded="${on.w===d.i+a}"`:`aria-pressed="${!!on[d.i+a]}"`} aria-label="${l}" title="${l}">${svg(i)}${n(d,a,x)}</button>`).join('')}<details><summary aria-label="More" title="More">${svg('ellipsis')}</summary><div class="menu">${(d.mine?['Edit','Remove']:['Open the original','Hide for everyone (admin)']).map(x=>`<button data-m>${x}</button>`).join('')}</div></details></div>${on.w===d.i+'say'||on.w===d.i+'cite'?`<div class="write"><textarea id="w${d.i}" aria-label="Your words" placeholder="${on.w===d.i+'say'?'Reply to '+W[d.w][1]:'Say something about it'}"></textarea>${on.w===d.i+'cite'?`<div class="ref"><div><small>${W[d.w][1]}</small><b>${d.h||(d.t||d.ref[1]).split('\n')[0]}</b></div></div>`:''}<div><button class="new" data-m>${on.w===d.i+'say'?'Reply':'Quote'}</button><label><input type="checkbox" id="ma${d.i}"> Mastodon</label><label><input type="checkbox" id="bs${d.i}"> Bluesky</label></div></div>`:''}`;
+const big=d=>d.pic?pic(d.pic,'big'):'';
+const inside=(d,cut)=>{const r=d.k==='reply'||d.k==='heart'||d.k==='repeat-2';const x=d.t&&cut&&d.t.length>170&&!open.has(d.i);return h(d)+(r?ref(d):'')+big(d)+au(d)+(x?`<div class="cut">${t(d)}</div><button class="more" data-o="${d.i}">Show all</button>`:t(d))+(r?'':ref(d))};
+const line=d=>d.h||(d.ref&&!d.t?`${d.v} “${d.ref[1]}”`:(d.t||'').split('\n')[0]);
+const R={
+list:d=>`<button class="row ${W[d.w][0]}" data-o="${d.i}" aria-expanded="${open.has(d.i)}">${face(d.w)}<b class="nm">${W[d.w][1]}</b><span class="hd">${mark(d)}${line(d)}</span><time>${d.m}</time></button>${open.has(d.i)?`<div class="open">${inside({...d,h:''})}${act(d)}</div>`:''}`,
+cards:d=>{const p=d.pic||(d.ref&&d.ref[2]);return `<div class="in">${who(d)}<div class="side"><div>${h(d)}${d.ref&&!d.h?`<b>${d.ref[1]}</b>`:''}${t(d,d.h||d.ref?'sum':'t')}</div>${p?pic(p):''}</div></div>${act(d)}`},
+rich:d=>{const p=d.pic||(d.ref&&d.ref[2]);return `${p?pic(p,'big'):''}<div class="in">${who(d)}${h(d)}${au(d)}${d.ref?(d.ref[3]?ref(d):`<b class="rt">${d.ref[1]}</b><span class="sum">${d.ref[0]}</span>`):''}${t(d,d.h?'sum':p||d.ref?'t':'t loud')}</div>${act(d)}`},
+short:d=>who(d)+inside(d,1)+act(d),full:d=>who(d)+inside(d)+act(d)};
+const draw=()=>{const v=S.v[S.tab],name=T.find(x=>x[0]===S.tab)[1];
+$('#tabs').innerHTML=T.map(([k,l])=>`<button data-t="${k}" ${k===S.tab?'aria-current="page"':''}>${l}</button>`).join('');
+$('#views').innerHTML=V.map(([k,l,i])=>`<button data-v="${k}" aria-pressed="${k===v}" aria-label="${l}">${svg(i)}<span>${l}</span></button>`).join('');
+$('#note').textContent=`${name} opens this way until you change it`;
+const L=S.tab==='u'?[D[5],D[1],D[12]]:D.filter(d=>d.tab.includes(S.tab));
+$('#s').innerHTML=`<div class="${{list:'list',cards:'grid cards',rich:'grid rich',short:'col',full:'col'}[v]}">${L.map(d=>`<article class="${W[d.w][0]}">${R[v](d)}</article>`).join('')}</div>`;
+try{localStorage.setItem('rsc-views',JSON.stringify(S))}catch{}};
+$('#new').innerHTML=svg('pencil')+'<span>New post</span>';
+document.addEventListener('click',e=>{const b=e.target.closest('button');document.querySelectorAll('details[open]').forEach(x=>{if(!x.contains(e.target))x.open=false});if(!b)return;const d=b.dataset;let f;
+if(d.modeTo||d.skinTo){d.modeTo?Q.m=d.modeTo:Q.s=d.skinTo;look();$(d.modeTo?`[data-mode-to="${d.modeTo}"]`:`[data-skin-to="${d.skinTo}"]`).focus();return}
+if(d.t){S.tab=d.t;on.w=null;f=`[data-t="${d.t}"]`}else if(d.v){S.v[S.tab]=d.v;f=`[data-v="${d.v}"]`}else if(d.o){const i=+d.o;open.has(i)?open.delete(i):open.add(i);f=`[data-o="${i}"]`}else if(d.a){const i=b.closest('.do').dataset.i,k=i+d.a;if(d.a==='say'||d.a==='cite'){on.w=on.w===k?null:k;f=on.w?'#w'+i:`[data-i="${i}"] [data-a="${d.a}"]`}else{on[k]=!on[k];f=`[data-i="${i}"] [data-a="${d.a}"]`}}else if('m'in d){on.w=null}else return;
+draw();f&&$(f)?.focus({preventScroll:!f.startsWith('#w')})});
+$('#feed').innerHTML=svg('rss')+'Add a feed';$('#foot').innerHTML=`<span>${svg('rss')}All posts as a feed</span><span>2 connected sites</span><span>About</span>`;
+look();draw();
+}</script></body></html>
