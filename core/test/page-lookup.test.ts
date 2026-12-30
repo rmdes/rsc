@@ -161,6 +161,25 @@ test('an author on another site is not asked, nor believed where their address l
   expect(t.fetchPage).toHaveBeenCalledTimes(1)
 })
 
+test('on a site of several authors nobody gets the site owner\'s name or photo', async () => {
+  const t = await setup()
+  const site = '<div class="h-card"><img class="u-photo" src="/me.jpg" alt=""><a class="p-name u-url" rel="me" href="https://jane.example/">Site Owner</a></div>'
+  const nobody = { author: { name: null }, authorPhoto: false }
+  t.web[PAGE] = by('/author/bob')
+  t.web['https://jane.example/author/bob'] = site // in every page's header
+  expect((await t.look(PAGE)).card).toMatchObject(nobody)
+  t.web['https://jane.example/b'] = by('/author/cy').replace('href="/a"', 'href="/b"')
+  t.web['https://jane.example/author/cy'] = { kind: 'page', html: site, url: 'https://jane.example/' } // author pages switched off
+  expect((await t.look('https://jane.example/b')).card).toMatchObject(nobody)
+  // an address that moved within the site is still theirs, and the front page may be the author's own
+  t.web['https://jane.example/c'] = by('/jane').replace('href="/a"', 'href="/c"')
+  t.web['https://jane.example/jane'] = { kind: 'page', html: HOME.replace('/jane"', '/people/jane"'), url: 'https://jane.example/people/jane' }
+  expect((await t.look('https://jane.example/c')).card).toMatchObject({ author: { name: 'Jane Doe' }, authorPhoto: true })
+  t.web['https://jane.example/d'] = by('/').replace('href="/a"', 'href="/d"')
+  t.web['https://jane.example/'] = site
+  expect((await t.look('https://jane.example/d')).card).toMatchObject({ author: { name: 'Site Owner' }, authorPhoto: true })
+})
+
 test.each([
   ['only a commenter\'s card', '<div class="h-card"><a class="p-name u-url" href="https://bob.example/">Bob</a><img class="u-photo" src="/bob.jpg"></div>'],
   ['a guest\'s entry', '<article class="h-entry"><h2 class="p-name">T</h2><span class="p-author h-card">Bob<img class="u-photo" src="/bob.jpg"></span><div class="e-content">x</div></article>'],

@@ -94,7 +94,11 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     const home = author?.url
     if (author && home && (!author.name || !author.photo) && siteOf(home) === siteOf(url) && !samePage(home, url)) {
       const answer = await step(() => fetchPage(home))
-      const owner = answer?.kind === 'page' && siteOf(answer.url) === siteOf(url) ? (await step(() => readCard(answer.html, answer.url)))?.owner : null
+      const card = answer?.kind === 'page' && siteOf(answer.url) === siteOf(url) ? (await step(() => readCard(answer.html, answer.url)))?.owner : null
+      // The front page's card is the site owner's, also where every page carries it: only
+      // theirs if that is the address they gave.
+      const front = new URL('/', url).href
+      const owner = card?.url && samePage(card.url, front) && !samePage(home, front) ? null : card
       return { title, picture, author: { ...author, name: author.name ?? owner?.name ?? null, photo: author.photo ?? owner?.photo ?? null } }
     }
     if (!oembed) return { author, title, picture }
