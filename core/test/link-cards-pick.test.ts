@@ -154,12 +154,18 @@ test.each([
   ['500 characters of markdown', { content: '', contentMarkdown: 'x'.repeat(500) }],
   ['a longer text in markdown than the excerpt', { content: 'x…', contentMarkdown: 'word '.repeat(120) }],
   ['a markdown picture', { content: '', contentMarkdown: 'Look ![a fern](https://news.test/a.jpg)' }],
+  ['a markdown picture with brackets in its words', { content: '', contentMarkdown: 'Look ![a fern [1]](https://news.test/a.jpg)' }],
   ['an <img> in its markdown', { content: '', contentMarkdown: 'Look <img src="https://news.test/a.jpg">' }],
 ])('a titled post with %s gets none', (_n, over) => { expect(pickPage(news(over), US)).toBeNull() })
 
 test('a summary the markdown already says is dropped', () => {
   const item = news({ content: '', contentMarkdown: 'The **crossing** was [closed](https://news.test/closed) since May, and more.' })
   expect(pickPage(item, US)?.kind).toBe('own')
+  expect(worthShowing('own', item, page({ picture: false, summary: 'The crossing was closed since May…' }))).toBeNull()
+})
+
+test.each(['https://news.test/closed "Since May"', "<https://news.test/closed> 't'", 'https://news.test/closed_(road) (t)'])('a link target with more than an address is left out when texts are compared: %s', (target) => {
+  const item = news({ content: '', contentMarkdown: `The crossing was [closed](${target}) since May, and more.` })
   expect(worthShowing('own', item, page({ picture: false, summary: 'The crossing was closed since May…' }))).toBeNull()
 })
 
@@ -170,6 +176,12 @@ test.each([
   ['one with brackets of its own', '(see https://wiki.test/Fern_(plant))', 'https://wiki.test/Fern_(plant)'],
   ['past names, tags, pictures, files and own site', '[@ann](https://o.test/u/ann) [#x](https://o.test/tags/x) ![a](https://img.test/a) https://jane.test/2 https://rsc.test/post/1 https://x.test/a.pdf https://m.test/@bob [ferns](https://garden.test/ferns)', 'https://garden.test/ferns'],
   ['a linked picture', '[![a](https://img.test/a.jpg)](https://garden.test/ferns)', 'https://garden.test/ferns'],
+  ['past a picture with a title', '![a](https://img.test/a "A \'fern\'") ![b](https://img.test/b \'t\') ![c](https://img.test/c (t)) https://garden.test/ferns', 'https://garden.test/ferns'],
+  ['past a picture with brackets in its address or words', '![a](https://img.test/a_(1)) ![b [1]](https://img.test/b) ![c](<https://img.test/c d>) https://garden.test/ferns', 'https://garden.test/ferns'],
+  ['a linked picture with a title', '[![a](https://img.test/a "t")](https://garden.test/ferns "t")', 'https://garden.test/ferns'],
+  ['escaped characters', '[ferns](https://garden.test/the\\_ferns\\_\\(plant\\)?a=1&amp;b=2)', 'https://garden.test/the_ferns_(plant)?a=1&b=2'],
+  ['escaped characters in a bare address', 'See https://garden.test/the\\_ferns?a=1&amp;b=2.', 'https://garden.test/the_ferns?a=1&b=2'],
+  ['past a label nobody can see', '[\u200b \u2060](https://fed.brid.gy/) [ferns](https://garden.test/ferns)', 'https://garden.test/ferns'],
 ])('a post that has only markdown: %s', (_n, contentMarkdown, asked) => {
   expect(pickPage(note('', { contentMarkdown }), US)).toEqual({ kind: 'link', asked })
 })
@@ -218,6 +230,10 @@ test('a person\'s page is not what a post is about', () => {
 
 test.each([
   '!['.repeat(100_000), '[a](http://'.repeat(20_000), '![](' .repeat(50_000), `https://a.test/${'.'.repeat(100_000)}a`,
+  // 1 MB of what each part of the picture and link patterns could be made to scan again.
+  '![a [b] '.repeat(125_000), `![${'a'.repeat(1e6)}`, `![${'[a]'.repeat(333_000)}`, '![](a(b'.repeat(140_000), `![](${'a'.repeat(1e6)}`, '![](<a'.repeat(160_000),
+  '![](a "'.repeat(140_000), "![](a '".repeat(140_000), `![](a${' '.repeat(1e6)}`, `![](a "${' '.repeat(1e6)}`, '](a "'.repeat(200_000), `](a${' '.repeat(1e6)}`,
+  `https://a.test/${'\\_'.repeat(500_000)}`, `https://a.test/${'&amp;'.repeat(200_000)}`, `[${'\u200b'.repeat(1e6)}](https://a.test/`, '[\u200b](https://a.test/)'.repeat(40_000),
   '.'.repeat(100_000) + 'a', '['.repeat(100_000), 'https://a.test/('.repeat(20_000), 'http://'.repeat(20_000), `> ${' '.repeat(100_000)}`, '\n'.repeat(100_000),
 ])('huge and hostile markdown costs little: %#', (contentMarkdown) => {
   const t = performance.now()

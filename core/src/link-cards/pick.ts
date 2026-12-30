@@ -1,7 +1,7 @@
 // Which page a post points to, and whether a card says more than the post (spec
 // 2026-12-30-link-cards §1). No network, no database. It runs over what strangers' feeds
 // say, in the main thread: every pattern here must stay linear.
-import { plaintext } from '@rsc/render/src/plaintext.ts'
+import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -43,25 +43,33 @@ function trimEnd(s: string, marks: string): string {
   return s.slice(0, end)
 }
 
-// An image (passed over), a bracketed link, or a bare address. An address may hold a pair
-// of brackets, as Wikipedia's do.
+// The words of a picture and the target of a picture or link, with a title or without. Both
+// may hold a pair of brackets, as Wikipedia's addresses do.
+const ALT = String.raw`[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)?`
+const TARGET = String.raw`\((?:<[^<>\n]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)?)(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)`
+const MD_PICTURE = new RegExp(String.raw`!\[${ALT}\]\(|<img\b`, 'i')
+// A picture (passed over), a bracketed link, or a bare address.
 const URL_TEXT = String.raw`https?:\/\/(?:[^\s<>()\[\]"'\x60]|\([^\s<>()]*\))+`
-const MD_LINK = new RegExp(String.raw`!\[[^\[\]]*\]\([^()\s]*\)|\[([^\[\]]*)\]\(\s*<?(${URL_TEXT})|(${URL_TEXT})`, 'gi')
+const MD_LINK = new RegExp(String.raw`!\[${ALT}\]${TARGET}|\[([^\[\]]*)\]\(\s*<?(${URL_TEXT})|(${URL_TEXT})`, 'gi')
+
+// \_ and &amp; in an address are how markdown writes _ and &.
+const unescaped = (address: string): string => decodeEntities(address.replace(/\\([!-/:-@[-`{-~])/g, '$1'))
 
 // The first link of markdown that is never rendered.
 // ponytail: an address in a code block counts too.
 function firstMarkdownLink(markdown: string, notOn: (string | null)[]): string | null {
   for (const [, label, target, address] of markdown.matchAll(MD_LINK)) {
-    const href = target ?? (address && trimEnd(address, '.,;:!?*_~'))
-    if (!href || label?.trim() === '') continue
+    const href = target ? unescaped(target) : address && trimEnd(unescaped(address), '.,;:!?*_~')
+    if (!href || (label !== undefined && /^[\p{Cf}\s]*$/u.test(label))) continue
     const found = elsewhere(href, label ?? '', notOn)
     if (found) return found
   }
   return null
 }
 
+const MARKS = new RegExp(String.raw`!?\[|\]${TARGET}|\]|[*_\x60~]|^[ \t]*(?:#+|>)`, 'gm')
 // The words of markdown, near enough to count and to compare.
-const words = (markdown: string): string => plaintext(markdown.replace(/!?\[|\]\([^()\s]*\)|\]|[*_`~]|^[ \t]*(?:#+|>)/gm, ''))
+const words = (markdown: string): string => plaintext(markdown.replace(MARKS, ''))
 
 const siteOrNull = (address: string | null): string | null => (address ? siteOf(address) || null : null)
 
@@ -74,7 +82,7 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
     const own = webUrl(item.permalink)?.href
     if (local || !own || siteOf(own) === us) return null
     const pictured = (raw.match(/<img\b[^<>]*>/gi) ?? []).some((img) => !isSmall(img))
-      || /!\[[^\[\]]*\]\(|<img\b/i.test(markdown)
+      || MD_PICTURE.test(markdown)
       || item.enclosures.some(isSeen)
     return pictured || Math.max(plaintext(raw).length, words(markdown).length) >= SHORT ? null : { kind: 'own', asked: own }
   }
