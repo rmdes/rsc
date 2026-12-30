@@ -93,7 +93,7 @@ Reply · Repost · Quote · Like · Bookmark · "…", on every post, a person's
   other post's card. The other three offer no copies.
 - **"…"** holds: open the original, copy the link, the author's Edit and Remove, the admin's Remove or Hide. A like, repost or bookmark
   without words has no Edit.
-- The third label reads "Bookmark (public)": people from other places expect it to be private.
+- The label of the bookmark reads "Bookmark (public)": people from other places expect it to be private.
 
 **Where they appear**
 
@@ -102,8 +102,8 @@ Reply · Repost · Quote · Like · Bookmark · "…", on every post, a person's
 | Repost, quote | yes | yes |
 | Like, bookmark | yes | only with words of their own |
 
-The same holds for those from feeds. In a member's own feed they do not count towards its 50 entries; the newest 50 of them come in addition. Likes and
-bookmarks taken back leave no "was removed" notice there; the feed simply no longer has them, and a connected site drops them.
+The same holds for those from feeds. In a member's own feed they do not count towards its 50 entries; the newest 50 of them come in addition. One that is
+taken back leaves the same removal notice as any deleted post, among those 50: it is how connected sites learn of it.
 
 **They are never part of a conversation:** no reply, no reply count, nothing in For you.
 
