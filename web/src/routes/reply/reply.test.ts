@@ -8,9 +8,9 @@ const core = (body: unknown, status = 200) => vi.fn(async (..._: unknown[]) => n
 const down = () => vi.fn(async (..._: unknown[]): Promise<Response> => { throw new TypeError('fetch failed') })
 const location = (p: unknown) => Promise.resolve(p).then(() => null, (e) => (isRedirect(e) ? [e.status, e.location] : Promise.reject(e)))
 
-const open = (fetch: unknown, query = '', o: { me?: object | null; cookies?: unknown; isDataRequest?: boolean; method?: string } = {}) =>
+const open = (fetch: unknown, query = '', o: { me?: object | null; cookies?: unknown; isDataRequest?: boolean; method?: string; dest?: string } = {}) =>
 	load({
-		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/reply${query}`), isDataRequest: o.isDataRequest ?? false, request: { method: o.method ?? 'GET' },
+		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/reply${query}`), isDataRequest: o.isDataRequest ?? false, request: { method: o.method ?? 'GET', headers: new Headers(o.dest ? { 'sec-fetch-dest': o.dest } : {}) },
 		parent: async () => ({ me: o.me === undefined ? { isAnonymous: false } : o.me })
 	} as never)
 const TO = '?to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2'
@@ -39,6 +39,13 @@ describe('opening the page', () => {
 		const fetch = core({ kind: 'card', card })
 		expect(await open(fetch, TO, { isDataRequest: true })).toMatchObject({ who: 'member', to: 'https://jane.example/moving?a=1&b=2', looked: null })
 		expect(fetch).not.toHaveBeenCalled()
+	})
+
+	test('a picture, frame or script in a post that leads here reads nothing; a page does', async () => {
+		const fetch = core({ kind: 'card', card })
+		for (const dest of ['image', 'iframe', 'video', 'script', 'empty']) expect(await open(fetch, TO, { dest }), dest).toMatchObject({ who: 'member', looked: null })
+		expect(fetch).not.toHaveBeenCalled()
+		expect(await open(fetch, TO, { dest: 'document' })).toMatchObject({ looked: { kind: 'card' } })
 	})
 
 	test('a member\'s address is looked up in their name', async () => {

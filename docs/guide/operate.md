@@ -126,7 +126,8 @@ Over a limit, people can still reply with the address alone.
 
 What was read is kept in the database: title, first words, author, address, and up to two pictures as
 JPEGs of 256 × 256. What no reply uses, or no longer uses, is
-deleted after about a day. Private addresses are never read.
+deleted after about a day. Private addresses are never read. To take a card away, delete the reply
+it stands on.
 
 ## Problems
 

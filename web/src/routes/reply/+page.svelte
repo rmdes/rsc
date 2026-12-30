@@ -28,11 +28,18 @@
 		if (js) saveDraft('reply-page', { content }, 'tab')
 	})
 	// The layout forgets a draft that was sent, once the reply is published: this form gives no answer here.
-	const sent = () => saveDraft('reply-page', { content, sent: '1' }, 'tab')
+	let sending = false
+	const sent = (event: SubmitEvent) => {
+		if (sending) return event.preventDefault() // a double click would publish twice
+		sending = true
+		saveDraft('reply-page', { content, sent: '1' }, 'tab')
+	}
 
 	let told = $state(false)
 </script>
 
+<!-- Back may show this very page again, as it was when sent. -->
+<svelte:window onpageshow={() => (sending = false)} />
 <svelte:head><title>Reply to a web page — {data.site.name}</title></svelte:head>
 
 <div class="lens">

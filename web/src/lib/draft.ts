@@ -29,6 +29,10 @@ export function saveDraft(key: string, draft: Draft, where: Where = 'browser'): 
 }
 
 // For the field once the scripts run. `now` is what it holds and `refused` the text the server
-// sent back in it: if they differ, somebody typed before the scripts were there, and that stays.
-export const restoredText = (key: string, now: string, refused: string | undefined, where: Where = 'browser'): string =>
-	now !== (refused ?? '') ? now : (refused ?? loadDraft(key, where).content ?? '')
+// sent back in it: if they differ, somebody typed before the scripts were there. That stays,
+// below an older draft.
+export function restoredText(key: string, now: string, refused: string | undefined, where: Where = 'browser'): string {
+	if (refused !== undefined) return now
+	const draft = loadDraft(key, where).content ?? ''
+	return now.includes(draft) ? now : [draft, now].filter(Boolean).join('\n\n')
+}

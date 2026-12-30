@@ -19,7 +19,8 @@ function sentence(status: number | undefined, message: string): string {
 
 // Reads a page someone else may have chosen, just by being opened. Hence only for members,
 // and core counts it against their hour. Pointing at a link to here makes a data request:
-// that only fills in the address, wherever on the site a stranger's link stands.
+// that only fills in the address, wherever on the site a stranger's link stands. So does
+// anything else that is no page: a post may hold <img src="/reply?to=…">.
 export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest, request }) => {
 	const to = url.searchParams.get('to')?.trim() ?? ''
 	const page = { to, origin: url.origin, looked: null as LookedUp | null }
@@ -34,7 +35,9 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	}
 	if (!me) return { ...page, who: 'out' as const }
 	if (me.isAnonymous) return { ...page, who: 'guest' as const }
-	if (!to || isDataRequest) return { ...page, who: 'member' as const }
+	// Old browsers do not send the header.
+	const dest = request.headers.get('sec-fetch-dest') ?? 'document'
+	if (!to || isDataRequest || dest !== 'document') return { ...page, who: 'member' as const }
 	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
 	// After a refused reply its text is only in the answer to this request.

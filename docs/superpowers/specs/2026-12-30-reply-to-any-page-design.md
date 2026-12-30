@@ -56,7 +56,7 @@ Looking a page up is a request to an address someone else may have chosen, made 
 link. It publishes nothing, takes only registered members, and counts against their limit.
 **Pointing at a link must not be enough:** SvelteKit loads pages on hover (`web/src/app.html`),
 and strangers' links stand in many places. So only a real page load reads the page; a request
-from hovering, or from a link inside RSC, only fills in the address. `PostBody` also turns
+from hovering, from a link inside RSC, or for a picture or frame in a post, only fills in the address. `PostBody` also turns
 loading on hover off for the links in posts.
 
 ## 2. Reading a page

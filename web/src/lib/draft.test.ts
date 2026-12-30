@@ -70,7 +70,10 @@ test('what stands in the field once the scripts run: typed early, then refused, 
 	saveDraft('k', { content: 'draft' })
 	expect(restoredText('k', '', undefined)).toBe('draft')
 	expect(restoredText('k', 'refused', 'refused')).toBe('refused')
-	expect(restoredText('k', 'typed', undefined)).toBe('typed')
+	expect(restoredText('k', 'typed', undefined)).toBe('draft\n\ntyped') // neither is lost
+	expect(restoredText('k', 'draft', undefined)).toBe('draft') // the browser filled the field again
+	expect(restoredText('k', 'my draft, longer', undefined)).toBe('my draft, longer')
+	expect(restoredText('none', 'typed', undefined)).toBe('typed')
 	expect(restoredText('k', 'refused and more', 'refused')).toBe('refused and more')
 	expect(restoredText('none', '', undefined)).toBe('')
 })
