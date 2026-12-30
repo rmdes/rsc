@@ -99,13 +99,6 @@ app.get('/stream', (c) =>
   streamSSE(c, async (stream) => {
     const viewer = await resolveViewer(c)
 
-    // Register the wake-up listener BEFORE replay: a live effect landing
-    // during replay must not be lost. The hint is coalesced (highest sequence
-    // wins) and is only a wake — the pump re-reads the durable journal.
-    let hintHigh = 0
-    const off = bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) })
-    stream.onAbort(off)                     // cleanup on client drop — required
-
     // Last-Event-ID (browser sets it on auto-reconnect) takes precedence over
     // the initial `?last=` query. Missing/empty is invalid → reset.
     const cursor = c.req.header('Last-Event-ID') ?? c.req.query('last') ?? null
@@ -114,7 +107,14 @@ app.get('/stream', (c) =>
       await stream.writeSSE({ event: 'reset', data: RESET_DATA })
       return
     }
+    // Register the wake-up listener BEFORE replay: a live effect landing
+    // during replay must not be lost. The hint is coalesced (highest sequence
+    // wins) and is only a wake — the pump re-reads the durable journal.
+    let hintHigh = 0
+    const off = bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) })
     // ...drain the durable journal from start.afterSequence, writeSSE per event
+    // in try { … } finally { off() }: Hono calls onAbort only when the client leaves,
+    // not when the handler ends the stream itself.
   }),
 )
 ```

@@ -150,6 +150,22 @@ test('a stored reset stops replay at its own encoded cursor and closes; later ro
 
 // ---- unavailable → remove, never a placeholder (spec §5.4) ------------------
 
+test('a stream that ends leaves no listener on the bus', async () => {
+  const { db, store, bus, app } = await setup()
+  const cursor = cursorNow(store)
+  db.write((tx) => { appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, NOW) })
+  let listening = 0
+  const listen = bus.onSequenceHint
+  bus.onSequenceHint = (fn) => { const off = listen(fn); listening++; return () => { off(); listening-- } }
+  const res = await app.request(`/stream?last=${encodeURIComponent(cursor)}`)
+  await res.text() // to the end, as the server closes it
+  expect(listening).toBe(0)
+  // Nor does one that the client leaves.
+  const open = await app.request(`/stream?last=${encodeURIComponent(cursorNow(store))}`)
+  await readStream(open, (f) => f.some((x) => x.comment))
+  await expect.poll(() => listening).toBe(0)
+})
+
 test('a historical upsert whose item is now unavailable projects as a remove, never a placeholder', async () => {
   const { app, service, store } = await setup()
   const c0 = cursorNow(store)

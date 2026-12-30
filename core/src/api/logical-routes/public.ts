@@ -74,7 +74,7 @@ async function follow(stream: SSEStreamingApi, deps: { source: LogicalStreamSour
   // landing during replay must not be lost. The hint is coalesced (highest
   // sequence wins) and is only a wake — the pump re-reads the durable journal.
   let hintHigh = 0
-  stream.onAbort(bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) }))
+  const off = bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) })
 
   // Drain the journal from `after` under current policy. Returns true when a
   // reset closed the run.
@@ -101,18 +101,23 @@ async function follow(stream: SSEStreamingApi, deps: { source: LogicalStreamSour
     }
   }
 
-  if (await pump()) return
+  // Not only when the client leaves: Hono calls onAbort for that alone, never at a reset.
+  try {
+    if (await pump()) return
 
-  let lastHb = Date.now()
-  while (!stream.aborted) {
-    await stream.sleep(pollMs)
-    if (stream.aborted) break
-    const nowMs = Date.now()
-    const heartbeatDue = nowMs - lastHb >= heartbeatMs
-    // Heartbeats are SSE comments AND trigger DB catch-up (spec §5.4): the safety net
-    // between hints, as the bus is never authority.
-    if (heartbeatDue) { await stream.write(': hb\n\n'); lastHb = nowMs }
-    if ((heartbeatDue || hintHigh > after) && (await pump())) return
+    let lastHb = Date.now()
+    while (!stream.aborted) {
+      await stream.sleep(pollMs)
+      if (stream.aborted) break
+      const nowMs = Date.now()
+      const heartbeatDue = nowMs - lastHb >= heartbeatMs
+      // Heartbeats are SSE comments AND trigger DB catch-up (spec §5.4): the safety net
+      // between hints, as the bus is never authority.
+      if (heartbeatDue) { await stream.write(': hb\n\n'); lastHb = nowMs }
+      if ((heartbeatDue || hintHigh > after) && (await pump())) return
+    }
+  } finally {
+    off()
   }
 }
 
