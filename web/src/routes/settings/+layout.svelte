@@ -8,7 +8,7 @@
 		{ href: '/settings/account', label: 'Account' },
 		{ href: '/settings/website', label: 'Your website' },
 		{ href: '/settings/reading', label: 'Reading' },
-		{ href: '/settings/responses', label: data.me?.waitingResponses ? `Responses (${data.me.waitingResponses})` : 'Responses' },
+		{ href: '/settings/interactions', label: data.me?.waitingResponses ? `Interactions (${data.me.waitingResponses})` : 'Interactions' },
 		{ href: '/settings/api-keys', label: 'API keys' }
 	])
 </script>

@@ -43,14 +43,14 @@
 		<!-- reset:false, or the fields would jump back to what the page was loaded with. -->
 		<form method="POST" action="?/settings&{place(data.at)}#said" class="auth-form" use:enhance={() => async ({ update }) => update({ reset: false })}>
 			<div class="field">
-				<label class="switch"><input name="on" type="checkbox" checked={s.on} /> Responses from other sites</label>
+				<label class="switch"><input name="on" type="checkbox" checked={s.on} /> Interactions from other sites</label>
 				<p class="field-hint">Off takes no new ones and pauses telling other sites about our posts. What is shown stays.</p>
 			</div>
 			<div class="field">
 				<label for="default-mode">For members who have not chosen</label>
 				<select id="default-mode" name="defaultMode" value={s.defaultMode}>
 					<option value="accept">Accept: allowed senders appear, others wait</option>
-					<option value="hold">Hold all: every response waits</option>
+					<option value="hold">Hold all: every interaction waits</option>
 					<option value="off">Off: take no new ones</option>
 				</select>
 			</div>

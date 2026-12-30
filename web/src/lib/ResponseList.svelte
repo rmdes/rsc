@@ -25,17 +25,17 @@
 	const seen = (r: ListedResponse) =>
 		JSON.stringify({ id: r.id, changedAt: r.changedAt, name: r.authorName, site: r.site, named: r.authorUrl !== '', reach } satisfies SeenResponse)
 	const APPROVE = $derived({
-		later: 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.',
-		now: 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.',
-		members: 'Approve shows a response, and that sender’s responses to every member who accepts them.',
-		one: admin ? 'While responses are off for the site, Approve shows only that response. The sender is remembered as allowed.' : 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.'
+		later: 'Approve shows an interaction and everything else from that sender, now and later. What is hidden stays hidden.',
+		now: 'Approve shows an interaction and what else waits from that sender. New ones are not taken while interactions are off.',
+		members: 'Approve shows an interaction, and that sender’s interactions to every member who accepts them.',
+		one: admin ? 'While interactions are off for the site, Approve shows only that interaction. The sender is remembered as allowed.' : 'Approve shows only that interaction: you hold everything else. The sender is remembered as allowed.'
 	} satisfies Record<Reach, string>)
 	const everywhere = $derived(admin ? ', for all members,' : ',')
 	// About 500 characters, up to the end of a word if there is one.
 	const startOf = (text: string) => ([...text].length > 500 ? (text.match(/^(?:.{250,500}(?=\s)|.{500})/su)?.[0] ?? text) : text)
 </script>
 
-<nav class="admin-nav" aria-label="Responses">
+<nav class="admin-nav" aria-label="Interactions">
 	{#each STATES as state (state)}
 		<a href="?{place({ state, q: at.q })}" aria-current={state === at.state ? 'page' : undefined}>{LABEL[state]}{state === 'waiting' && waiting ? ` (${waiting})` : ''}</a>
 	{/each}
@@ -109,13 +109,13 @@
 						{#if r.authorUrl}
 							<details class="confirm-gate unfollow-form">
 								<summary aria-label="Block person {who}"><span class="action-name">Block person</span></summary>
-								<p class="consequence">Hide every response from {r.authorName} ({r.authorUrl}), on every site{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
+								<p class="consequence">Hide every interaction from {r.authorName} ({r.authorUrl}), on every site{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
 								<button name="verb" value="block-person" aria-label="Confirm block person {who}">Confirm block person</button>
 							</details>
 						{/if}
 						<details class="confirm-gate unfollow-form">
 							<summary aria-label="Block site {r.site}"><span class="action-name">Block site</span></summary>
-							<p class="consequence">Hide every response from {r.site} and every host under it{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
+							<p class="consequence">Hide every interaction from {r.site} and every host under it{everywhere} and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.</p>
 							<button name="verb" value="block-site" aria-label="Confirm block site {r.site}">Confirm block site</button>
 						</details>
 					{/if}

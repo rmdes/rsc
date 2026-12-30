@@ -76,7 +76,7 @@ test('on or off, and the default: an unticked box means off, but only when the f
 
 test('decisions and failures are text; empty ones say so', async () => {
 	const html = await show('', { settings: {
-		audit: [{ actorHandle: 'boss', action: 'block-person', about: 'Response from https://x.example/<img src=x>', createdAt: T }, { actorHandle: null, action: 'other', about: 'y', createdAt: T }],
+		audit: [{ actorHandle: 'boss', action: 'block-person', about: 'Interaction from https://x.example/<img src=x>', createdAt: T }, { actorHandle: null, action: 'other', about: 'y', createdAt: T }],
 		failures: [{ postId: 'p9', target: 'https://z.example/<img>', error: 'HTTP 400' }]
 	} })
 	for (const words of ['@boss', 'Blocked a person', 'deleted account', 'https://z.example/&lt;img>', 'HTTP 400', 'href="/post/p9"']) expect(html).toContain(words)
@@ -88,15 +88,15 @@ test('decisions and failures are text; empty ones say so', async () => {
 })
 
 test('approving and blocking name the other members', async () => {
-	const words = 'Approve shows a response, and that sender’s responses to every member who accepts them.'
+	const words = 'Approve shows an interaction, and that sender’s interactions to every member who accepts them.'
 	const html = await show('?state=waiting', { items: [{ ...item, state: 'waiting' }] })
 	expect(html).toContain(words)
 	expect(html).toContain('&quot;reach&quot;:&quot;members&quot;')
 	expect(html.split('for all members')).toHaveLength(3)
 	const off = await show('?state=waiting', { settings: { on: false } })
 	expect(off).not.toContain(words)
-	expect(off).toContain('While responses are off for the site, Approve shows only that response. The sender is remembered as allowed.')
+	expect(off).toContain('While interactions are off for the site, Approve shows only that interaction. The sender is remembered as allowed.')
 	expect(html).toContain('what it sends later, for members who accept them.')
 	const act = post({ response: JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, reach: 'members' }), verb: 'approve' })
-	expect(await actions.act(act.event)).toMatchObject({ done: 'Shown. Other responses from Jane on jane.example appear directly for members who accept them.' })
+	expect(await actions.act(act.event)).toMatchObject({ done: 'Shown. Other interactions from Jane on jane.example appear directly for members who accept them.' })
 })

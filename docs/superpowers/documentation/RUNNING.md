@@ -324,7 +324,7 @@ registration work as before. A website belongs to one member here; the same webs
 on several RSC sites. Members get an email when a website is added. Whoever controls the website
 can log in as that member, also when that is an admin.
 
-## Responses from other sites
+## Interactions from other sites
 
 Someone can answer a post on their own website. Their site then sends RSC a short notice, a
 "webmention", with two addresses: their page and our post. RSC reads their page and shows what
@@ -335,25 +335,25 @@ has to follow the other.
 Nothing received this way enters a timeline, a feed or the firehose. It is shown only on the
 page of the post it answers.
 
-**For members**: *Responses* in the account menu, and in the main menu with their number while some wait.
+**For members**: *Interactions* in Settings, and in the main menu with their number while some wait.
 
-- A response from a new sender waits. **Approve** shows it, and everything else from that
-  sender from then on. **Hide** hides one response; it stays hidden when the page is sent
-  again. **Block** hides every response from a person or a site and drops what they send later.
+- An interaction from a new sender waits. **Approve** shows it, and everything else from that
+  sender from then on. **Hide** hides one interaction; it stays hidden when the page is sent
+  again. **Block** hides every interaction from a person or a site and drops what they send later.
   It does not touch what comes by feed: if you follow that site, its posts stay.
 - Your own site does not wait: while its front page (`https://ann.example/`) is marked verified on
   your profile, what comes from that host is shown at once. A page on a shared site, such as
   `https://github.com/ann`, does not do this. What was already waiting still waits for you.
 - An answer that also came by feed, from the site it is on, is shown once, as the feed's post. It
   does not wait and is in no list, for as long as the feed's post is there. When that goes, the
-  response is back; one that was not shown before waits, even if you have allowed its sender since.
+  interaction is back; one that was not shown before waits, even if you have allowed its sender since.
   A copy in another site's feed, such as a planet, does not count: both are there, also if the
   site's own feed follows later and the planet's copy stays the one shown.
-- A changed page changes the response. If its sender is no longer allowed, it waits again. When
-  the page is gone or no longer links to the post, the response goes too.
-- *New responses* has three choices: accept (new senders wait), hold everything, or off. What
+- A changed page changes the interaction. If its sender is no longer allowed, it waits again. When
+  the page is gone or no longer links to the post, the interaction goes too.
+- *New interactions* has three choices: accept (new senders wait), hold everything, or off. What
   is shown stays. Back on accept, what waits from senders you allow is shown at once.
-- Below every post that takes responses is a form for people whose site cannot send webmentions: they give the
+- Below every post that takes interactions is a form for people whose site cannot send webmentions: they give the
   address of their answer.
 - A post you publish or edit goes out about 30 seconds later, to at most 20
   addresses: the page it answers, then the links in it. Mentions of people are not among them.
@@ -365,7 +365,7 @@ page of the post it answers.
 - It needs `RSC_PUBLIC_URL`. Without it nothing is received or sent. There is no other
   variable: the switch for the whole site and the choice for members who made none (accept)
   are on that page.
-- It lists the responses to all members' posts. A member cannot undo what an admin hides or
+- It lists the interactions with all members' posts. A member cannot undo what an admin hides or
   shows. A site blocked there is blocked for everyone, and your members' posts are not
   announced to it.
 - These rules are separate from feeds, bans and approval of members. Blocking a feed does not
@@ -378,14 +378,14 @@ page of the post it answers.
   `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
   on `X-Forwarded-For`, or all senders share one limit.
 - Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 600
-  about one site from everybody together. 1,000 pages wait to be read. At most 10 responses from one site and 200 in all wait
+  about one site from everybody together. 1,000 pages wait to be read. At most 10 interactions from one site and 200 in all wait
   for a member, for 30 days. A page on an IP address instead of a name is refused.
 - A site is counted by the last two labels of its name, so everybody under a shared ending such
-  as `github.io` or `co.uk` shares the hourly limit and the 10 waiting responses. Decide about those that wait, and others can come in.
+  as `github.io` or `co.uk` shares the hourly limit and the 10 waiting interactions. Decide about those that wait, and others can come in.
 - `www.example.com` and `example.com` are one site, in rules and in limits.
 - One owner, a member or the admin, can have 1,000 rules. A member can make 300 decisions an hour.
 - A blocked site is told "accepted" like any other, and so is everybody who writes to a member
-  who takes no responses. But the owner of a blocked site can work it out from its own log: RSC
+  who takes no interactions. But the owner of a blocked site can work it out from its own log: RSC
   never fetches the page.
 - Limit for sending: 60 an hour to one site; the rest goes out later.
 - RSC reads a page of at most 2 MB, for at most 10 seconds, and refuses private addresses. If a
@@ -634,7 +634,7 @@ cloudron exec --app <app> -- node -e "require('/app/code/node_modules/better-sql
 ```
 
 Do not restart the newer image in between: it would set the number to 31 again. The tables
-stay and are used again after the next upgrade. While the older image runs, no responses are
+stay and are used again after the next upgrade. While the older image runs, no interactions are
 shown or received. If another site removes an answer in that time, RSC does not hear of it, and
 the answer is shown again after the upgrade. Hide it by hand. All this also applies when you go
 further back.

@@ -84,7 +84,7 @@ test('an admin approving shows that sender\'s waiting ones for everyone, except 
   s.wm.setMode(s.bob.id, 'accept')
   await s.act(s.admin, s.response(P(3)), 'approve')
   expect(s.states(two, cat)).toEqual(['shown', 'shown'])
-  expect(s.audit()).toEqual([{ action: 'approve', about: `Response from ${P(1)}, on a.example, by ${AL}` }, { action: 'approve', about: `Response from ${P(3)}, on a.example, by ${AL}` }])
+  expect(s.audit()).toEqual([{ action: 'approve', about: `Interaction from ${P(1)}, on a.example, by ${AL}` }, { action: 'approve', about: `Interaction from ${P(3)}, on a.example, by ${AL}` }])
 })
 
 test('a member who holds everything approves one and no other follows', async () => {
@@ -250,8 +250,8 @@ test('the audit names the author address and the site, also of a removed rule an
   await s.act(s.admin, bare, 'approve')
   for (const rule of (await s.settings(s.admin)).rules) await s.drop(s.admin, rule.id)
   expect(s.audit().map((a) => a.about)).toEqual([
-    `Response from ${P(1)}, on a.example, by ${AL}`,
-    `Response from ${P(2, 'b.example')}, on b.example, by no author address`,
+    `Interaction from ${P(1)}, on a.example, by ${AL}`,
+    `Interaction from ${P(2, 'b.example')}, on b.example, by no author address`,
     `Removed the block rule for the author ${authorKey(AL)}`,
     'Removed the allow rule for pages without an author on b.example',
   ])

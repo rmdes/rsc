@@ -112,14 +112,14 @@ after you turn it on again.
 Limits that always apply, per 10 minutes: 5 posts per guest, 30 from all guests together and 30
 per member.
 
-## Responses from other websites
+## Interactions from other websites
 
 People can answer a post from their own website by
-[webmention](https://www.w3.org/TR/webmention/). Members decide about responses to their own
+[webmention](https://www.w3.org/TR/webmention/). Members decide about interactions with their own
 posts. **Admin > Webmentions** covers all of them: a member cannot undo what you decide there. You
-can also block a site for everyone or turn responses off.
+can also block a site for everyone or turn interactions off.
 
-This is separate from feeds. Blocking a feed does not block responses from that site, or the
+This is separate from feeds. Blocking a feed does not block interactions from that site, or the
 reverse.
 
 ## The about page
