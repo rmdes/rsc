@@ -1,5 +1,6 @@
 // Reads what came back to a copy: likes, shares and answers, in public and without a key (spec
 // 2026-12-30-other-networks §6). Nothing is stored here, and all of it is strangers' data.
+import { setImmediate as breathe } from 'node:timers/promises'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { MAX_NAME, seen, short } from '../domain/profile.ts'
 import { webUrl } from '../webmentions/rules.ts'
@@ -9,6 +10,8 @@ import { createAsk, type RequestDeps } from './request.ts'
 import type { Network } from './types.ts'
 
 export const MAX_ANSWERS = 200
+// So many are read, since those of blocked people do not count.
+export const MAX_READ = 1000
 const MAX_NAMES = 100
 const MAX_TEXT = 20_000
 
@@ -30,16 +33,18 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0)
 const text = (lines: string): string => lines.split('\n').map(seen).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_TEXT)
 const htmlText = (html: string): string => html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').split('\n').map(plaintext).join('\n')
-const words = (v: unknown): string => (typeof v === 'string' ? v : '')
+// Cut before the work on it: a server can send megabytes.
+const words = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 5 * MAX_TEXT) : '')
 
 // What is taken of a list of posts, and what is not. Without an id nothing can be said of it.
-function sort(copy: CopyThere, posts: Iterable<unknown>, read: (copy: CopyThere, post: unknown) => { id: string; answer: NetworkAnswer | null } | null): Pick<Thread, 'answers' | 'notTaken'> {
+async function sort(copy: CopyThere, posts: Iterable<unknown>, read: (copy: CopyThere, post: unknown) => { id: string; answer: NetworkAnswer | null } | null): Promise<Pick<Thread, 'answers' | 'notTaken'>> {
   const answers: NetworkAnswer[] = [], notTaken: string[] = []
   for (const post of posts) {
     const got = read(copy, post)
     if (got?.answer) answers.push(got.answer)
     else if (got) notTaken.push(got.id)
-    if (answers.length === MAX_ANSWERS) break
+    if (answers.length === MAX_READ) break
+    await breathe() // a long list must not hold up the site
   }
   return { answers, notTaken }
 }
@@ -93,7 +98,7 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
       if (!below || below === 'gone') return null
       const { descendants } = fields(below.body)
       if (!Array.isArray(descendants)) return null
-      return { likes: count(favourites_count), shares: count(reblogs_count), ...sort(copy, descendants, statusOf) }
+      return { likes: count(favourites_count), shares: count(reblogs_count), ...(await sort(copy, descendants, statusOf)) }
     },
     async one(copy, id) {
       const got = await status(copy, id)
@@ -145,7 +150,7 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
       const got = await xrpc('getPostThread', { uri: copy.remoteId, depth: '1000', parentHeight: '0' })
       if (got === 'gone') return NONE
       const { thread } = fields(got?.body), post = fields(fields(thread).post)
-      return post.uri === copy.remoteId ? { likes: count(post.likeCount), shares: count(post.repostCount), ...sort(copy, below(thread), postOf) } : null
+      return post.uri === copy.remoteId ? { likes: count(post.likeCount), shares: count(post.repostCount), ...(await sort(copy, below(thread), postOf)) } : null
     },
     async one(copy, id) {
       const got = await xrpc('getPostThread', { uri: id, depth: '0', parentHeight: '0' })

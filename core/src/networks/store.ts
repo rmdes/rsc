@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { webUrl } from '../webmentions/rules.ts'
-import { MAX_ANSWERS, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
+import { MAX_ANSWERS, MAX_READ, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
 import { member, shownSql, takesAnswers } from './shown.ts'
 import type { FromNetworks, Link, Network, Outcome, Sealed, Sent, Session, ThereAnswer } from './types.ts'
@@ -263,14 +263,14 @@ export class NetworkStore {
     const { sentAt, ...job } = row
     const wait = Math.min(Math.max((now.getTime() - Date.parse(sentAt)) / 10, FIRST_READ_MS), DAY_MS)
     this.raw.prepare(
-      `INSERT INTO network_reads (post_id, network, asked_at, due_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET asked_at = excluded.asked_at, due_at = excluded.due_at`,
-    ).run(job.postId, job.network, at, new Date(now.getTime() + wait).toISOString())
+      `INSERT INTO network_reads (post_id, network, due_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET due_at = excluded.due_at`,
+    ).run(job.postId, job.network, new Date(now.getTime() + wait).toISOString())
     return job
   }
 
   // The answers stored for a copy that may still be there: the ids there.
   answerIds({ postId, network }: ReadJob): string[] {
-    return this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer' AND text IS NOT NULL ORDER BY rowid`).pluck().all(postId, network) as string[]
+    return this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer' AND text IS NOT NULL ORDER BY state = 'removed' OR by_admin, rowid`).pluck().all(postId, network) as string[]
   }
 
   // False: the copy or its post is gone meanwhile, or the member has turned this off.
@@ -310,10 +310,16 @@ export class NetworkStore {
         put.run({ ...a, key: randomUUID(), postId, network, kind, now, byAdmin: byAdmin.has(a.person) ? 1 : 0, state: byMember.has(a.person) ? 'removed' : owner.mode === 'hold' ? 'waiting' : 'shown' })
       }
 
-      const had = new Set(this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer'`).pluck().all(postId, network))
+      // What is removed or blocked takes nobody's place, but there is an end to it too.
+      const had = new Map(this.raw.prepare(`SELECT remote_id, state <> 'removed' AND by_admin = 0 FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer'`).raw().all(postId, network) as [string, number][])
+      let counted = [...had.values()].filter(Boolean).length
       for (const a of answers) {
-        if (!had.has(a.id) && had.size >= MAX_ANSWERS) continue
-        had.add(a.id)
+        const counts = !byMember.has(a.person) && !byAdmin.has(a.person)
+        if (!had.has(a.id)) {
+          if (counts ? counted >= MAX_ANSWERS : had.size >= MAX_READ) continue
+          had.set(a.id, Number(counts))
+          counted += Number(counts)
+        }
         store('answer', a)
       }
       const drop = this.raw.prepare(

@@ -16,6 +16,7 @@ const BLUESKY_EDIT_MS = 5 * MINUTE_MS
 const REMOVE_MS = 10_000
 const AT_ONCE = 4
 const READ_EVERY_MS = MINUTE_MS
+const READ_MS = 30_000 // for one copy: others wait behind it
 
 const DISCONNECTED = 'disconnected' // as in store.ts
 const OURS = 'Something went wrong on this site.'
@@ -225,7 +226,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
 
   // False: the network did not answer, or asks to wait. What was read until then counts.
   async function read(job: ReadJob): Promise<boolean> {
-    const from = answers[job.network]
+    const from = answers[job.network], until = now() + READ_MS
     const thread = await from.thread(job)
     if (!thread) return false
     const found: Found = { answers: [...thread.answers], gone: [...thread.notTaken] }
@@ -234,6 +235,10 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
     // Missing is not gone: a server does not show everything it has.
     for (const id of stopped ? [] : store.answerIds(job)) {
       if (there.has(id)) continue
+      if (now() > until) {
+        answered = job.network === 'bluesky' // one address for everybody's copies: slow is no reason to skip them all
+        break
+      }
       const one: NetworkAnswer | string | null = await from.one(job, id)
       if (stopped) break
       if (one === null) {

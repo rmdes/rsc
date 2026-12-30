@@ -1110,7 +1110,6 @@ export const MIGRATIONS: string[][] = [
       network TEXT NOT NULL,
       likes INTEGER NOT NULL DEFAULT 0,
       shares INTEGER NOT NULL DEFAULT 0,
-      asked_at TEXT NOT NULL,
       due_at TEXT NOT NULL,
       PRIMARY KEY (post_id, network),
       FOREIGN KEY (post_id, network) REFERENCES post_copies(post_id, network) ON DELETE CASCADE

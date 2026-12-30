@@ -96,12 +96,25 @@ test('not taken on Bluesky: the member\'s own, and people who ask not to be show
   expect(await s.bluesky.one(bsky, uri(MIA, 'shy'))).toBe('not taken')
 })
 
-test('at most 200 answers, those nearest to the post first', async () => {
-  const many = Array.from({ length: 150 }, (_, i) => view(MIA, `a${i}`, { replies: [view(TOM, `b${i}`)] }))
+test('a server that sends megabytes does not hold up the site', async () => {
+  const s = onMastodon(Array.from({ length: 40 }, (_, i) => status(`${i}`, { content: '</p>'.repeat(25_000) })))
+  let last = performance.now(), longest = 0
+  const tick = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now() }, 1)
+  await s.mastodon.thread(masto)
+  clearInterval(tick)
+  expect(longest).toBeLessThan(250) // in one go it takes far longer
+  const one = setup({ 5: () => json(status('5', { content: `a${'</p>'.repeat(1_000_000)}` })) })
+  const began = performance.now()
+  expect(await one.mastodon.one(masto, '5')).toMatchObject({ text: expect.stringMatching(/^a/) })
+  expect(performance.now() - began).toBeLessThan(300)
+})
+
+test('at most 1000 answers are read, those nearest to the post first', async () => {
+  const many = Array.from({ length: 600 }, (_, i) => view(MIA, `a${i}`, { replies: [view(TOM, `b${i}`)] }))
   const got = (await onBluesky(many).bluesky.thread(bsky))!
-  expect(got.answers).toHaveLength(200)
-  expect(got.answers.filter((a) => a.person === MIA)).toHaveLength(150)
-  expect((await onMastodon(Array.from({ length: 250 }, (_, i) => status(`${i}`))).mastodon.thread(masto))!.answers).toHaveLength(200)
+  expect(got.answers).toHaveLength(1000)
+  expect(got.answers.filter((a) => a.person === MIA)).toHaveLength(600)
+  expect((await onMastodon(Array.from({ length: 1050 }, (_, i) => status(`${i}`))).mastodon.thread(masto))!.answers).toHaveLength(1000)
 })
 
 test('the names of likes and shares, at most 100', async () => {

@@ -444,7 +444,7 @@ async function withAnswers() {
   s.connect('mastodon')
   const { id } = await s.publish(['mastodon'])
   const save = (found: Partial<Found>, postId = id) => {
-    s.repo.raw.prepare(`INSERT OR IGNORE INTO network_reads (post_id, network, asked_at, due_at) VALUES (?, 'mastodon', '', '')`).run(postId)
+    s.repo.raw.prepare(`INSERT OR IGNORE INTO network_reads (post_id, network, due_at) VALUES (?, 'mastodon', '')`).run(postId)
     return s.net.saveRead({ postId, network: 'mastodon', accountId: '1', server: SERVER, remoteId: '7', likes: 0, shares: 0 }, { answers: [], gone: [], ...found }, new Date().toISOString())
   }
   const boss = { cookie: await s.admin() }

@@ -617,6 +617,22 @@ test('without an answer the turn is left out, also for the other copies at that 
   expect(s.reader.thread).toHaveBeenCalledTimes(3)
 })
 
+test('a slow server gets half a minute, then the others have their turn', async () => {
+  const s = await withCopy()
+  s.reader.thread.mockResolvedValueOnce({ ...nothing, answers: Array.from({ length: 50 }, (_, i) => answer(`${i}`)) })
+  await s.w.readAnswers()
+  s.time.at += HOUR
+  await s.send(s.publish(), s.both())
+  s.time.at += 5 * MIN
+  s.reader.thread.mockResolvedValue(nothing)
+  s.reader.one.mockImplementation(async (_, id) => { s.time.at += 9_000; return answer(id) })
+  await s.w.readAnswers()
+  expect(s.reader.one).toHaveBeenCalledTimes(4)
+  expect(s.reader.thread).toHaveBeenCalledTimes(2) // the other copy there waits
+  expect(s.answers.bluesky.thread).toHaveBeenCalledTimes(1)
+  expect(s.stored()).toHaveLength(50)
+})
+
 test('a failure in one copy does not hold up the others, and says nothing of it but where', async () => {
   const s = await withCopy()
   await s.send(s.publish(), s.both())

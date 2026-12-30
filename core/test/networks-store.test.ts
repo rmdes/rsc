@@ -377,7 +377,6 @@ test('a copy is asked after a tenth of its age, at least 5 minutes and at most a
   s.net.takeDue(later(20 * DAY))
   next(20 * DAY, DAY)
   expect(s.net.takeDue(later(30 * DAY))).toBeUndefined()
-  expect(s.raw.prepare(`SELECT asked_at FROM network_reads`).pluck().all()).toEqual([later(21 * DAY).toISOString()])
 })
 
 test('not asked: a deleted post, a member nobody sees, a member who turned it off; the longest waiting is first', async () => {
@@ -505,6 +504,18 @@ test('copies of posts here are left out, also of deleted ones, and also when the
   expect([s.stored(), s.state(kept)]).toEqual([[['answer', '10', 'shown']], [['mastodon', 'sent']]])
 })
 
+test('what is blocked or removed takes nobody\'s place, and there is an end to it too', async () => {
+  const s = await withCopy()
+  s.save({ answers: Array.from({ length: 200 }, (_, i) => answer(`t${i}`, tom)) })
+  s.save({ answers: [answer('1')] })
+  expect(s.stored()).toHaveLength(200)
+  s.net.act(s.ann.id, s.net.cameBack(s.post).items[0]!.key, 'block', T)
+  s.save({ answers: [...Array.from({ length: 1200 }, (_, i) => answer(`t${i}`, tom)), answer('1')] })
+  expect(s.stored().filter(([, , state]) => state === 'shown')).toEqual([['answer', '1', 'shown']])
+  expect(s.stored()).toHaveLength(1001)
+  expect(s.net.answerIds(s.job)[0]).toBe('1') // asked for first when it is missing
+})
+
 test('at most 200 answers for a copy, however often it is read', async () => {
   const s = await withCopy()
   const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => answer(`${from + i}`))
@@ -551,7 +562,7 @@ test('a version-41 database gets the tables for answers; going back to it and fo
   const second = await createSqliteRepository(file)
   expect(second.raw.pragma('user_version', { simple: true })).toBe(42)
   expect(second.raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck().all(JSON.stringify(names))).toEqual(names)
-  second.raw.exec(`INSERT INTO network_modes VALUES ('ann', 'hold'); INSERT INTO network_reads VALUES ('p', 'mastodon', 3, 1, '${T}', '${T}')`)
+  second.raw.exec(`INSERT INTO network_modes VALUES ('ann', 'hold'); INSERT INTO network_reads VALUES ('p', 'mastodon', 3, 1, '${T}')`)
   second.raw.pragma('user_version = 41')
   second.raw.close()
   const third = await createSqliteRepository(file)
