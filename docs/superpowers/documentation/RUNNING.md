@@ -236,8 +236,11 @@ can read.
   checks in total (20 per member). Checks that do not fit wait for a later hour.
 - Once a link was verified, the handle belongs to that account for good. Nobody else can
   take it after a rename or after the account is deleted, because the website still links
-  to it. A handle given up before its first successful link check is not reserved.
-  If someone misuses this to hold many names, free them with
+  to it.
+- Somebody who changes their name keeps the old one too: `/users/<old>/…` answers 301 and
+  `/u/<old>` forwards. Up to 10 names for each account, not for guests or people who wait for
+  approval. Names given up before 2026-12-30 were not kept.
+  To free the names of an account:
   `DELETE FROM retired_handles WHERE user_id = '…'`.
 - Admin → Review shows the profile of someone who is waiting, as plain text. If the person
   changes their name or profile, or posts again, after you opened the page, Approve is

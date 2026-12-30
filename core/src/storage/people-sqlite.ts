@@ -54,6 +54,14 @@ export class SqlitePeople {
     return this.raw.prepare(`SELECT 1 FROM users u WHERE u.id = ? AND ${personVisibleSql('u')}`).get(userId) !== undefined
   }
 
+  // Whoever gave this handle up, by the one they have now. Null while somebody has it.
+  movedTo(handle: string): string | null {
+    return (this.raw.prepare(
+      `SELECT u.handle FROM retired_handles r JOIN users u ON u.id = r.user_id
+       WHERE r.handle = @h AND NOT EXISTS (SELECT 1 FROM users WHERE handle = @h) AND ${personVisibleSql('u')}`,
+    ).pluck().get({ h: handle }) as string | undefined) ?? null
+  }
+
   // Keyed by login: a signed-in account may have no `users` row yet, which waits too.
   isWaitingAuthUser(authUserId: string): boolean {
     const off = this.raw.prepare(`SELECT 1 FROM instance_settings WHERE key = 'approval' AND value = 'off'`).get()

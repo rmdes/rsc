@@ -409,7 +409,7 @@ async function makeApp() {
   })
   // server.ts mounts the reserved-handle lookup beside the stream route —
   // exactly the composition this app reproduces.
-  mountLogicalHandleRoute(app, { raw })
+  mountLogicalHandleRoute(app, { raw, movedTo: () => null })
   return { app, repo, raw, db, store }
 }
 

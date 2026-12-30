@@ -131,7 +131,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       const url = typedAddress(typed) ?? typed // "ma.tt"
       const localHandle = localHandleForUrl(url, publicUrl)
       if (localHandle) {
-        const target = await repo.getUserByHandle(localHandle)
+        const target = await repo.getUserByHandle(repo.people.movedTo(localHandle) ?? localHandle)
         if (target && target.kind === 'local') {
           // hidden is unavailable, never fetched as a remote feed
           if (!repo.people.isVisible(target.id)) return settle({ kind: 'unavailable' })
@@ -222,7 +222,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
         const xmlUrl = o.xmlUrl as string
         const localHandle = localHandleForUrl(xmlUrl, publicUrl)
         if (localHandle) {
-          const target = await repo.getUserByHandle(localHandle)
+          const target = await repo.getUserByHandle(repo.people.movedTo(localHandle) ?? localHandle)
           if (target && target.kind === 'local') {
             if (!repo.people.isVisible(target.id)) { unavailableCount++; continue }
             localTargetIds.add(target.id)

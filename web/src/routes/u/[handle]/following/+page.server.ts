@@ -1,9 +1,10 @@
 import type { PageServerLoad, Actions } from './$types'
-import { fail } from '@sveltejs/kit'
+import { fail, isRedirect } from '@sveltejs/kit'
 import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain } from '#lib/api.ts'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
+import { leaveOldName } from '#lib/server/moved.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 
@@ -40,6 +41,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 	// Core hides someone waiting for approval from everybody but themselves.
 	const f = isOwner ? authedFetch(fetch, url.origin, cookieHeader(cookies)) : fetch
 	try {
+		await leaveOldName(fetch, handle, `/following${url.search}`)
 		// The follows list is fetched in parallel with the river.
 		const followingP = getFollowing(f, handle)
 		// Cold-pod hazard: a throw in the awaits below leaves this rejection
@@ -59,7 +61,8 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 			rows,
 			commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }
 		}
-	} catch {
+	} catch (e) {
+		if (isRedirect(e)) throw e
 		return { handle, isOwner, timeline: [], nextCursor: null, isFirstPage, following: [], coreDown: true }
 	}
 }

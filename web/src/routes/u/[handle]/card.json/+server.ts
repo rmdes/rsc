@@ -25,12 +25,12 @@ export const GET: RequestHandler = async ({ params, fetch, cookies, url }) => {
 	if (site !== null && !(HOST.test(site) && HANDLE.test(asked))) return nobody()
 
 	// null: no button, for yourself, guests, visitors, and when core cannot say.
-	async function followed(): Promise<OwnerFollowingView | null> {
+	async function followed(): Promise<(OwnerFollowingView & { me: string }) | null> {
 		if (!hasSession(cookies)) return null
 		const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
 		const me = await getMe(authed)
 		if (!me || me.isAnonymous || (site === null && me.user.handle === asked)) return null
-		return getOwnerFollowing(authed)
+		return { ...(await getOwnerFollowing(authed)), me: me.user.handle }
 	}
 
 	async function here(): Promise<Person | null> {
@@ -57,7 +57,8 @@ export const GET: RequestHandler = async ({ params, fetch, cookies, url }) => {
 		const [found, follows] = await Promise.all([site === null ? here() : getPersonThere(fetch, site, asked), followed().catch(() => null)])
 		if (!found) return nobody()
 		let source: PersonCard['source'] = null
-		let following = follows && follows.localFollows.some((l) => l.handle === asked)
+		// By the person's own handle: `asked` may be one they gave up, or a former one of mine.
+		let following = follows && (follows.me === found.handle ? null : follows.localFollows.some((l) => l.handle === found.handle))
 		if (found.site !== null) {
 			// As core stores the address of a subscription.
 			const feedUrl = `${new URL(found.profile).origin}/users/${found.handle}/feed.xml`

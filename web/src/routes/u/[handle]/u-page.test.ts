@@ -163,3 +163,13 @@ test('a refusal keeps its reason; a core that is down says so', async () => {
 	expect(await answer(async () => Response.json({ error: 'no session' }, { status: 401 }))).toMatchObject({ status: 401, data: { error: 'Log in to follow people.' } })
 	expect(await answer(async () => { throw new Error('ECONNREFUSED') })).toMatchObject({ status: 503, data: { error: "Can't do that right now. Try again shortly." } })
 })
+
+test('a name somebody gave up leads to the same page under the new one', async () => {
+	const following = await import('./following/+page.server.ts')
+	const moved = vi.fn(async () => Response.json({ movedTo: 'alicia' }))
+	const go = (page: { load: unknown }, path: string) =>
+		(page.load as (e: never) => Promise<unknown>)({ fetch: moved, params: { handle: 'alice' }, url: new URL(`http://x${path}`), cookies: { getAll: () => [] }, parent: async () => ({ site: { name: 'RSC' } }) } as never)
+	await expect(go({ load }, '/u/alice?before=c')).rejects.toMatchObject({ status: 307, location: '/u/alicia?before=c' })
+	await expect(go(following, '/u/alice/following')).rejects.toMatchObject({ status: 307, location: '/u/alicia/following' })
+	expect(moved).toHaveBeenCalledTimes(2) // nothing else is asked
+})

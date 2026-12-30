@@ -1,5 +1,6 @@
-import type { ReadTx } from './database.ts'
+import type { ReadTx, WriteTx } from './database.ts'
 import { HandleTakenError } from '../domain/types.ts'
+import { personVisibleSql } from '../storage/person-visible.ts'
 
 // Additive logical-v2 schema (spec §7.1, plan Appendix A). ONE migration entry,
 // appended strictly at the TAIL of the MIGRATIONS array in sqlite.ts — mid-array
@@ -415,12 +416,26 @@ export const AGGREGATE_PUBLISHER_IDENTITY_FIX: string[] = [
 // (ReadTx/WriteTx are aliases of it), so v2 callers can run the check inside
 // their own write transaction.
 //
-// retired_handles is the second reason to refuse: a website still links to that
-// handle with rel=me, so its next owner would inherit the verified mark. The account
-// that earned it (`forUserId`) may take it back.
+// retired_handles is the second reason to refuse: links and feeds still use that handle,
+// perhaps a website with rel=me, so its next owner would inherit them and the verified
+// mark. The account that had it (`forUserId`) may take it back.
 export function assertHandleUnreserved(tx: ReadTx, handle: string, forUserId?: string): void {
   if (tx.prepare(`SELECT 1 FROM handle_reservations_v2 WHERE handle = ?`).get(handle)
     || tx.prepare(`SELECT 1 FROM retired_handles WHERE handle = ? AND user_id IS NOT ?`).get(handle, forUserId ?? null)) {
     throw new HandleTakenError('handle already taken')
   }
+}
+
+// The handle a rename gives up stays with the account, and its addresses forward
+// (movedTo in people-sqlite.ts). Not for guests or people who wait for approval, whose
+// address nobody has, and not without end: names must not run out through one account.
+const OLD_HANDLES_KEPT = 10
+export function keepOldHandle(tx: WriteTx, userId: string, next: string): void {
+  tx.prepare(
+    `INSERT INTO retired_handles (handle, user_id, retired_at)
+     SELECT u.handle, u.id, ? FROM users u JOIN user a ON a.id = u.auth_user_id
+     WHERE u.id = ? AND u.handle <> ? AND a.isAnonymous IS NOT 1 AND ${personVisibleSql('u')}
+       AND (SELECT count(*) FROM retired_handles r WHERE r.user_id = u.id) < ${OLD_HANDLES_KEPT}
+     ON CONFLICT DO NOTHING`,
+  ).run(new Date().toISOString(), userId, next)
 }

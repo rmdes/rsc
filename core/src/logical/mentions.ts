@@ -127,7 +127,10 @@ function mentionedHere(tx: ReadTx, html: string, authorId: string | null, public
   }
   if (handles.size === 0) return []
   const ids = new Map(tx.prepare(`SELECT u.handle, u.id ${MEMBERS} AND u.handle IN (SELECT value FROM json_each(?))`).raw().all(JSON.stringify([...handles])) as [string, string][])
-  return [...handles].flatMap((h) => ids.get(h) ?? []).filter((id) => id !== authorId).slice(0, MAX_PEOPLE)
+  // By a name they gave up, unless somebody has it now.
+  const old = new Map(tx.prepare(`SELECT handle, user_id FROM retired_handles WHERE handle IN (SELECT value FROM json_each(?)) AND user_id IN (SELECT u.id ${MEMBERS})`).raw().all(JSON.stringify([...handles])) as [string, string][])
+  const found = new Set([...handles].flatMap((h) => ids.get(h) ?? old.get(h) ?? []))
+  return [...found].filter((id) => id !== authorId).slice(0, MAX_PEOPLE)
 }
 
 // Brings the rows of an item in line with its text (§4). Who was mentioned before keeps the

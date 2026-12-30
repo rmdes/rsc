@@ -103,7 +103,8 @@ website. All of it is public.
 A link gets a **verified** mark if that page links back to your profile. *Settings* shows the line to
 put there. Save your profile again afterwards.
 
-Your username is part of your addresses. If you change it, the old addresses stop working.
+Your username is part of your addresses. If you change it, the old addresses forward to the new
+ones, and nobody else can take your old name. RSC keeps your first 10 old names this way.
 
 ## Take your posts elsewhere
 

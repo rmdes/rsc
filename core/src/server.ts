@@ -133,7 +133,7 @@ const app = createApp({
 
 // The durable v2 SSE transport (spec §5.3).
 // The reserved-handle lookup web's /u/:handle asks before rendering (V4 §3.5).
-mountLogicalHandleRoute(app, { raw: repo.raw })
+mountLogicalHandleRoute(app, { raw: repo.raw, movedTo: (handle) => repo.people.movedTo(handle) })
 mountLogicalStreamRoute(app, {
   source: runtime.streamSource,
   bus,

@@ -281,6 +281,16 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
 
   app.get('/health', (c) => c.json({ ok: true }))
 
+  // A name somebody gave up: all its addresses lead to the new one, so feed readers and
+  // other sites keep following. Not to be cached: the name may be taken back.
+  app.use('/users/:handle/*', async (c, next) => {
+    const to = c.req.method === 'GET' || c.req.method === 'HEAD' ? service.people.movedTo(c.req.param('handle').toLowerCase()) : null
+    if (!to) return next()
+    const { pathname, search } = new URL(c.req.url)
+    c.header('cache-control', 'no-cache')
+    return c.redirect(`/users/${to}${pathname.slice(pathname.indexOf('/', '/users/'.length))}${search}`, 301)
+  })
+
   // Public instance display-config (internal web→core; NOT exposed via Caddy's
   // @core matcher). Sits outside the /admin/* gate so guests' layout can read it.
   // TAB_KEYS itself is module-scope (above), shared with readTabOverrides.

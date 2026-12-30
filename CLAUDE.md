@@ -86,8 +86,9 @@ Load-bearing invariants — don't break these without understanding why:
   `core/src/domain/read-page.ts`.
 - **Profile text is plain text.** Strangers write bio, job title, pronouns, place and
   links. Never pass them to `{@html}` or the markdown renderer. Admins see the links as text.
-- **A retired handle stays with its account**, also after a rename or deletion: a website
-  still links to it with `rel="me"`, and the next owner would inherit the verified mark.
+- **A retired handle stays with its account**, also after a rename or deletion: links, feeds and
+  perhaps a website's `rel="me"` still use it, and the next owner would inherit them. Its addresses
+  forward (`movedTo` in `people-sqlite.ts`): `/users/:old/*` in core, `/u/:old` in web.
 - **Names are linked once, when a post is saved** (`linkNames` in `core/src/logical/mentions.ts`,
   called by `createLocalPost` and `editLocalPost`). The stored text is the authority; nothing
   resolves `@name` on reading. A failure there never costs the post.
