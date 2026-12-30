@@ -541,10 +541,11 @@ test('back to version 33 and forward again keeps the cards and the switches', as
   first.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at) VALUES ('i', 'waiting', ?, ?)`).run(now, now)
   first.linkCards.setShownTo('ann', false)
   expect(first.linkCards.finish(first.linkCards.next(now)!, result())).toBe(true)
+  first.linkCards.isOfSite('https://news.test/a', 'words', now) // as the worker asks before it finishes
   first.raw.pragma('user_version = 33')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(35)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(36)
   expect(again.linkCards.picture('i')).toEqual(JPEG)
   expect(again.linkCards.shownTo('ann')).toBe(false)
   again.raw.close()

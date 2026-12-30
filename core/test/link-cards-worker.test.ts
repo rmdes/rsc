@@ -7,6 +7,7 @@ import { readPageCard } from '../src/domain/read-page.ts'
 import { createLinkCardWorker } from '../src/link-cards/worker.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
+import { MIGRATIONS } from '../src/storage/sqlite.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
 
 // The parser belongs in the page thread: nothing here may load it.
@@ -457,4 +458,70 @@ test('a database that fails is reported, and the next round goes on', async () =
   expect(noise).toHaveBeenCalledWith('link cards not read:', 'disk')
   expect(await s.w.runDue()).toBe(1)
   expect(s.card(id)).toMatchObject({ title: 'On ferns' })
+})
+
+// ---- as the first real feeds taught (2026-12-30) -------------------------------
+
+const VIDEO = 'https://www.youtube.com/watch?v=abc', ASK = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(VIDEO)}`
+
+test('a video is asked for where YouTube says what it is, not on its page', async () => {
+  const s = await setup()
+  s.web[ASK] = { kind: 'page', url: ASK, html: JSON.stringify({ title: 'Inside the works', author_name: '60 Minutes', thumbnail_url: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' }) }
+  const id = s.write(`look: ${VIDEO}`)
+  await s.after(MIN)
+  expect(s.card(id)).toMatchObject({ kind: 'link', url: VIDEO, title: 'Inside the works', summary: '60 Minutes', site: 'youtube.com' })
+  expect(s.fetchPicture.mock.calls).toEqual([['https://i.ytimg.com/vi/abc/mqdefault.jpg']])
+  expect(s.asked()).toEqual([])
+})
+
+test('a video that YouTube says nothing of falls back to its page', async () => {
+  const s = await setup()
+  s.web[VIDEO] = plain
+  const id = s.write(VIDEO)
+  await s.after(MIN)
+  expect(s.card(id)?.title).toBe('On ferns')
+})
+
+test('a slogan and a logo on two pages of a site are shown on neither; one page twice keeps them', async () => {
+  const s = await setup()
+  const slogan = 'All the news of the harbour, collected for you every day.'
+  const page = (title: string) => `<title>${title}</title><meta property="og:image" content="https://news.example/logo.jpg"><meta name="description" content="${slogan}">`
+  s.web['https://news.example/a'] = page('First'); s.web['https://news.example/a?utm=1'] = page('First'); s.web['https://news.example/b'] = page('Second')
+  const [first, again] = [s.write('https://news.example/a'), s.write('https://news.example/a?utm=1')]
+  await s.after(MIN)
+  for (const id of [first, again]) expect(s.card(id)).toMatchObject({ title: 'First', summary: slogan, picture: expect.any(String) })
+  const second = s.write('https://news.example/b')
+  await s.after(MIN)
+  expect(s.card(second)).toMatchObject({ title: 'Second', summary: null, picture: null })
+  for (const id of [first, again]) expect(s.card(id)).toMatchObject({ title: 'First', summary: null, picture: null })
+  expect(s.cards.picture(first)).toBeNull()
+})
+
+test('version 36 has the latest cards read once more, and only once', async () => {
+  const s = await setup()
+  s.time.at = Date.now()
+  s.web[FERNS] = plain
+  const id = s.write(FERNS)
+  await s.after(MIN)
+  s.asked()
+  s.raw.exec('DELETE FROM link_card_words') // as version 35 left it
+  for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
+  expect(s.row(id)?.state).toBe('waiting')
+  await s.after(2 * MIN)
+  expect([s.asked(), s.card(id)?.title]).toEqual([[FERNS], 'On ferns'])
+  for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
+  expect(s.row(id)?.state).toBe('shown')
+})
+
+test('a site that refuses RSC does not use up the day twice', async () => {
+  const s = await setup()
+  const away: PageAnswer = { kind: 'unreachable', why: 'x' }
+  const urls = Array.from({ length: 50 }, (_, i) => `https://s${i}.example/`)
+  for (const u of urls) s.web[u] = away
+  s.web['https://good.example/'] = plain
+  await s.read(NEWS, ...urls.map((u, i) => ({ link: `https://news.example/${i}`, text: `<a href="${u}">x</a>` })))
+  await s.after(MIN)
+  const [late] = await s.read(NEWS, { link: 'https://news.example/late', text: '<a href="https://good.example/">x</a>' })
+  await s.after(MIN)
+  expect(s.card(late)?.title).toBe('On ferns')
 })

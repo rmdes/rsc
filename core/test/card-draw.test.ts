@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { render } from 'takumi-js'
 import { container, image } from 'takumi-js/helpers'
-import { drawCard, isReadable, squarePicture } from '../src/cards/draw.ts'
+import { drawCard, isPlain, isReadable, squarePicture } from '../src/cards/draw.ts'
 
 const photo = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
 
@@ -177,4 +177,13 @@ test('a square picture carries nothing over from the photo file', async () => {
   expect(square.includes('taken at home')).toBe(false)
   expect(square.length).toBeLessThan(40_000)
   expect(network).not.toHaveBeenCalled()
+})
+
+test('a logo on nothing and a title drawn as a picture are plain, a photo is not', async () => {
+  const draw = async (backgroundColor: string, share: number) => Buffer.from(await render(container({ style: { width: 1200, height: 630, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor }, children: [
+    container({ style: { width: 630 * share, height: 630, backgroundColor: '#c2410c' }, children: [] })] }), { width: 1200, height: 630, format: 'png', emoji: false }))
+  expect(await isPlain(await draw('#ffffff', 0.15))).toBe(true)
+  expect(await isPlain(await draw('#101010', 0.15))).toBe(true)
+  expect(await isPlain(await draw('#ffffff', 0.4))).toBe(false)
+  expect(await isPlain(photo)).toBe(false)
 })

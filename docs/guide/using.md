@@ -35,7 +35,8 @@ The site may have renamed them. New posts appear without reloading.
 Below a post that points to a web page, RSC can show a card with the picture and first words of that
 page. A short post with a title shows its own page, a post without a title the first page it links to.
 RSC reads the page once, usually within a few minutes, and shows the card when you next load the
-timeline. Not every page gives enough for a card, and posts by guests get none.
+timeline. Not every page gives enough for a card, and posts by guests get none. RSC leaves out what says
+nothing: words that are in the post already, a site's slogan or logo, and pictures that are nearly one colour.
 
 - **You do not want to see them:** turn off **Show link cards** under **Settings**.
 - **You do not want one below your own post:** open the post and press **Remove card**. It stays

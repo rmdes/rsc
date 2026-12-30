@@ -100,6 +100,27 @@ export async function squarePicture(photo: Buffer): Promise<Buffer> {
   })))
 }
 
+// Nearly one colour: a logo on nothing, or a title drawn as a picture, whose words the square
+// cuts in half. Photo bytes must have passed isReadable.
+export async function isPlain(photo: Buffer): Promise<boolean> {
+  const N = 64
+  const pixels = await onePhoto(() => render(
+    container({ style: { width: N, height: N, display: 'flex', backgroundColor: GROUND }, children: [upright(photo, N, N)] }),
+    { width: N, height: N, format: 'raw', emoji: false, images: [{ src: PHOTO, data: photo, cache: 'none' as const }] },
+  ))
+  const at = (i: number): number[] => [pixels[i], pixels[i + 1], pixels[i + 2]]
+  const times = new Map<number, number>()
+  for (let i = 0; i < pixels.length; i += 4) {
+    const shade = at(i).reduce((sum, v) => sum * 16 + (v >> 4), 0)
+    times.set(shade, (times.get(shade) ?? 0) + 1)
+  }
+  const [most] = [...times].reduce((a, b) => (b[1] > a[1] ? b : a))
+  const ground = [most >> 8, (most >> 4) & 15, most & 15].map((v) => v * 16 + 8)
+  let near = 0
+  for (let i = 0; i < pixels.length; i += 4) if (at(i).every((v, c) => Math.abs(v - ground[c]) <= 20)) near++
+  return near >= 0.75 * N * N
+}
+
 export interface CardContent { name: string; body: string; site: string }
 
 // Photo bytes must have passed isReadable.

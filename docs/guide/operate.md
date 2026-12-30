@@ -142,7 +142,8 @@ are never read, nor pages for posts that visitors cannot see.
 | Pages read in an hour from one website | 30 |
 | At the same time | 1 |
 
-A post over a daily limit gets no card, and neither does a post that its feed dates more than two days
+A page that does not answer is tried once more after ten minutes. For YouTube, RSC asks YouTube's own
+preview service instead of the page. A post over a daily limit gets no card, and neither does a post that its feed dates more than two days
 back. Eight very busy feeds can use up the 400 of all feeds, and then no other feed gets new cards that
 day. Switch cards off for such a feed.
 

@@ -1,5 +1,6 @@
 // The cards of posts: what waits to be read, and what was read (spec 2026-12-30-link-cards
 // §2, §3). Nothing here writes a journal entry.
+import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { ReadTx, WriteTx } from '../logical/database.ts'
 import { instancePrefix } from '../logical/membership.ts'
@@ -82,7 +83,7 @@ export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null):
     `SELECT kind, url, title, summary, read_at AS readAt, has_picture AS picture FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
   ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; readAt: string; picture: number } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
-  if (r.kind === 'own' && !r.summary && !r.picture) return null // its picture is gone after 90 days
+  if (!r.summary && !r.picture && (r.kind === 'own' || !r.title)) return null // gone after 90 days, or the site's own
   return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture: r.picture ? r.readAt : null }
 }
 
@@ -118,6 +119,26 @@ export class LinkCardStore {
     return this.raw.prepare(
       `SELECT asked, url, title, summary, picture, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? ORDER BY read_at DESC LIMIT 1`,
     ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind'> | undefined
+  }
+
+  // Whether another page of the same site showed these words or this picture before. Then they
+  // tell nothing about either page, and that one's card loses them too.
+  isOfSite(url: string, what: string | Buffer, now: string): boolean {
+    const said = createHash('sha256').update(what).digest('hex')
+    const site = siteOf(url), path = (u: string): string => new URL(u).pathname
+    const first = this.raw.prepare(`SELECT page FROM link_card_words WHERE site = ? AND said = ?`).pluck().get(site, said) as string | undefined
+    if (first === undefined) {
+      this.raw.prepare(`INSERT INTO link_card_words (site, said, page, seen_at) VALUES (?, ?, ?, ?)`).run(site, said, url, now)
+      return false
+    }
+    this.raw.prepare(`UPDATE link_card_words SET seen_at = ? WHERE site = ? AND said = ?`).run(now, site, said)
+    // Only by the path: an address often comes with another query for the same page.
+    if (path(first) === path(url)) return false
+    const OF_FIRST = `(url = @page OR (url > @page || '?' AND url < @page || '@'))` // '@' comes after '?'
+    const page = new URL(first).origin + path(first)
+    if (typeof what === 'string') this.raw.prepare(`UPDATE link_cards SET summary = NULL WHERE ${OF_FIRST} AND summary = @what`).run({ page, what })
+    else this.raw.prepare(`UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE ${OF_FIRST} AND picture = @what`).run({ page, what })
+    return true
   }
 
   // null: no card. False: the post was edited, removed or queued again meanwhile.
@@ -170,6 +191,7 @@ export class LinkCardStore {
 
   // The pictures only: title and summary stay with the post.
   sweep(now: string): number {
+    this.raw.prepare(`DELETE FROM link_card_words WHERE seen_at < ?`).run(plus(now, -KEEP_PICTURE_MS))
     return this.raw.prepare(`UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE has_picture = 1 AND read_at < ?`).run(plus(now, -KEEP_PICTURE_MS)).changes
   }
 }

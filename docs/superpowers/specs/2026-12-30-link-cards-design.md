@@ -157,3 +157,18 @@ switch such a feed off.
 
 Cards for posts that are already there · large pictures · players in the timeline · sending cards to other
 sites · choosing which link · cards in feeds · names or photos of authors.
+
+## What the first real cards changed (2026-12-30, from about 420 of them)
+
+- **Said already.** A summary is left out if, without addresses and the post's title, it adds fewer than
+  about 25 letters to the post: sites frame their texts ("Listen to <title> on <site>. <text>"). The same
+  holds for pages a post links to. A title that is only the site's name is none.
+- **The site's own.** A summary or picture that a second page of the same site has too is its slogan or
+  logo. It is left out there and taken off the first card (`link_card_words`, version 36).
+- **Plain pictures** are left out: three quarters one colour means a logo on nothing, or a title drawn as
+  a picture, whose words our square cuts in half (GitHub). Some diagrams go with them; accepted.
+- **YouTube** gives servers a page without a word about the video. Its oEmbed address is asked instead,
+  also for replies.
+- **Encodings** other than UTF-8 are read as the page names them.
+- **A site that refuses RSC** counts once toward the day's limits, not twice.
+- A card with only a picture is small, without an empty box beside it.

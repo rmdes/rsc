@@ -424,3 +424,14 @@ test('the pictures of a card have an address while a post shows it', async () =>
   await t.send('DELETE', `/posts/${id}`, t.ann.cookie)
   expect((await get('author')).status).toBe(404)
 })
+
+test('a video on YouTube: what YouTube says of it, not its page, which tells a server nothing', async () => {
+  const t = await setup()
+  for (const [i, asked] of ['https://www.youtube.com/watch?v=abc', 'https://youtu.be/abc', 'https://m.youtube.com/shorts/abc'].entries()) {
+    t.web[`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(asked)}`] = { kind: 'page', url: 'x', html: JSON.stringify({ title: `Works ${i}`, author_name: 'Ann', author_url: 'https://www.youtube.com/@ann', thumbnail_url: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' }) }
+    expect(await t.look(asked)).toMatchObject({ card: { url: asked, title: `Works ${i}`, author: { name: 'Ann' }, picture: true } })
+  }
+  expect(t.fetchPage).not.toHaveBeenCalled()
+  t.web['https://www.youtube.com/@ann'] = '<title>Ann</title>'
+  expect(await t.look('https://www.youtube.com/@ann')).toMatchObject({ card: { title: 'Ann' } })
+})

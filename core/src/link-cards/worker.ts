@@ -1,10 +1,11 @@
 // Reads the pages that posts point to, one at a time (spec 2026-12-30-link-cards §2). A
 // feed's author chooses the address, so every page may be slow, hostile or both.
 import { setImmediate as breathe } from 'node:timers/promises'
-import { squarePicture } from '../cards/draw.ts'
+import { decodeEntities } from '@rsc/render/src/plaintext.ts'
+import { isPlain, squarePicture } from '../cards/draw.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
-import { askOembed } from '../domain/page-lookup.ts'
+import { askOembed, knownOembed } from '../domain/page-lookup.ts'
 import type { readPageCard } from '../domain/read-page.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
@@ -67,9 +68,20 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
       return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
     }
 
-    const answer = await fetchPage(pick.asked)
+    const video = knownOembed(pick.asked)
+    const told = video ? await askOembed(fetchJson, video).catch(() => null) : null
     if (stopped) return // it waits for the next start
-    if (answer.kind === 'unreachable') return job.attempts > 0 ? drop() : store.putOff(job, later(), true)
+    if (told?.title) return write(job, item, pick.kind, { asked: pick.asked, url: pick.asked, title: told.title, summary: told.author?.name ?? null, picture: await drawn(told.picture), readAt: now().toISOString() })
+
+    const answer = await fetchPage(pick.asked)
+    if (stopped) return
+    if (answer.kind === 'unreachable') {
+      if (job.attempts > 0) return drop()
+      // Sites that refuse RSC would count twice, and take the day of those that do not.
+      own.release(key)
+      all.release()
+      return store.putOff(job, later(), true)
+    }
     const url = answer.kind === 'page' ? webUrl(answer.url)?.href : undefined
     if (answer.kind !== 'page' || !url || siteOf(url) === us) return drop()
     const page = await readCard(answer.html, url).catch(() => null)
@@ -81,17 +93,25 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
       title ??= said?.title ?? null
       picture ??= said?.picture ?? null
     }
-    const got = picture ? await fetchPicture(picture) : null
-    const jpeg = got && 'ok' in got ? await squarePicture(got.ok).catch(() => null) : null
-    write(job, item, pick.kind, { asked: pick.asked, url, title, summary: page.summary, picture: jpeg, readAt: now().toISOString() })
+    // Some sites escape twice. Text only: it is never read as HTML.
+    const plain = (s: string | null): string | null => s && decodeEntities(s)
+    write(job, item, pick.kind, { asked: pick.asked, url, title: plain(title), summary: plain(page.summary), picture: await drawn(picture), readAt: now().toISOString() })
+  }
+
+  async function drawn(address: string | null): Promise<Buffer | null> {
+    const got = address ? await fetchPicture(address) : null
+    return got && 'ok' in got && !(await isPlain(got.ok).catch(() => true)) ? squarePicture(got.ok).catch(() => null) : null
   }
 
   // A switch may have been thrown while the page was read. While the site is off, it waits.
   function write(job: CardJob, item: LogicalItemDto, kind: LinkKind, r: Omit<Result, 'kind'>): void {
     if (!store.siteOn()) return
     const on = job.sourceId === null || store.feedOn(job.sourceId)
-    const said = on ? worthShowing(kind, item, { title: r.title, summary: r.summary, picture: r.picture !== null }) : null
-    store.finish(job, said && { ...r, ...said, kind })
+    // What another page of the site has too is the site's: its slogan, its logo.
+    const summary = on && r.summary && !store.isOfSite(r.url, r.summary, r.readAt) ? r.summary : null
+    const picture = on && r.picture && !store.isOfSite(r.url, r.picture, r.readAt) ? r.picture : null
+    const said = on ? worthShowing(kind, item, { title: r.title, summary, picture: picture !== null, site: siteOf(r.url) }) : null
+    store.finish(job, said && { ...r, ...said, picture, kind })
   }
 
   // Never rejects. At shutdown the database may be closed under it.

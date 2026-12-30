@@ -71,7 +71,7 @@ test('hnrss: the linked article, not the discussion', () => {
 test('a WordPress excerpt: a summary that goes on is kept, the excerpt again is not', () => {
   const item = news({ content: '<p>The crossing was closed since [&#8230;]</p>\n<p>The post <a href="https://news.test/bridge">Bridge reopens</a> appeared first on <a href="https://news.test">News</a>.</p>\n' })
   expect(pickPage(item, US)?.kind).toBe('own')
-  const page = { title: 'T', picture: false }
+  const page = { title: 'T', picture: false, site: 'news.test' }
   expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since a freighter struck it […]' })).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it […]' })
   expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since […]' })).toBeNull()
 })
@@ -101,11 +101,11 @@ test('a post of another RSC site: names are no links, the sender\'s own site nei
   expect(pickPage(note(content, { permalink: 'https://peer.test/post/9' }), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
 })
 
-const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, ...over })
+const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, site: 'news.test', ...over })
 
 test('own: a picture, or a summary that says more; never the title', () => {
   const item = news({ content: 'The crossing was closed since […]' })
-  expect(worthShowing('own', item, page())).toEqual({ title: null, summary: 'S' })
+  expect(worthShowing('own', item, page({ summary: 'Trams run again from Monday, cars in spring.' }))).toEqual({ title: null, summary: 'Trams run again from Monday, cars in spring.' })
   expect(worthShowing('own', item, page({ summary: 'The crossing was closed since a freighter struck it.' }))).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it.' })
   expect(worthShowing('own', item, page({ summary: 'The crossing was…' }))).toEqual({ title: null, summary: null })
   expect(worthShowing('own', item, page({ summary: null, picture: false }))).toBeNull()
@@ -116,7 +116,7 @@ test('own: a picture, or a summary that says more; never the title', () => {
 })
 
 test('link: a title or a summary', () => {
-  expect(worthShowing('link', note('x'), page({ picture: false }))).toEqual({ title: 'T', summary: 'S' })
+  expect(worthShowing('link', note('x'), page({ title: 'On ferns', summary: 'They like shade.', picture: false }))).toEqual({ title: 'On ferns', summary: 'They like shade.' })
   expect(worthShowing('link', note('x'), page({ title: null, summary: null }))).toBeNull()
 })
 
@@ -241,4 +241,44 @@ test.each([
   pickPage(note('', { contentMarkdown }), US)
   worthShowing('own', news({ content: contentMarkdown, contentMarkdown }), page({ summary: `${'.'.repeat(2000)}x` }))
   expect(performance.now() - t).toBeLessThan(500)
+})
+
+// ---- cards that said nothing, as the first real feeds gave them (2026-12-30) -----------
+
+test.each([
+  ['the site\'s name', 'Lemmy', 'submitted by ann to news 84 points | 17 comments'],
+  ['where it is', 'Neon Liberalism · Episode', 'They discuss the state of housing in America.'],
+  ['the post behind an address', '🔖 https://jane.test/u/jane - Used my own site to fill in my profile. Ask me if you want to test it.', 'Used my own site to fill in my profile. Ask me if you want to test it.'],
+  ['title and text in the site\'s frame', 'Listen to Bridge reopens on Le Podkatz. At 23, Marie falls in love with a man who is a father already. Overnight…', 'At 23, Marie falls in love with a man who is a father already. Overnight she has to learn it all.'],
+  ['only the title in the frame', 'Listen to Bridge reopens on Le Podkatz.', 'Hosted by Acast. See acast.com/privacy.'],
+])('own, the summary is only %s: not shown', (_n, summary, content) => {
+  expect(worthShowing('own', news({ content }), page({ summary }))).toEqual({ title: null, summary: null })
+  expect(worthShowing('own', news({ content }), page({ summary, picture: false }))).toBeNull()
+})
+
+test('own: a note whose title is the beginning of its text', () => {
+  const text = 'Used my own site to fill in my profile. If you want to test it, just ask me for an account.'
+  expect(worthShowing('own', news({ title: 'Used my own site to fill in my pro', content: text }), page({ summary: `🔖 https://jane.test/u/jane - ${text}`, picture: false }))).toBeNull()
+})
+
+test('own: what the page adds to the words of the post is shown', () => {
+  for (const [summary, content] of [
+    ['On the Déjà vu every time I open a social media feed', 'Comments'],
+    ['At 23, Marie falls in love with a father. It took her ten years to find a place.', 'At 23, Marie falls in love with a father.'],
+  ]) expect(worthShowing('own', news({ content }), page({ summary }))?.summary).toBe(summary)
+  const github = 'An experimental fully GPU-based C compiler. Contribute to kk/gpucc development by creating an account on GitHub.'
+  expect(worthShowing('own', news(), page({ summary: github }))?.summary).toBe('An experimental fully GPU-based C compiler.')
+  expect(worthShowing('own', news(), page({ summary: 'Attached: 1 image A new release for you all, with many fixes.' }))?.summary).toBe('A new release for you all, with many fixes.')
+})
+
+test('link: a site\'s name alone is no title, and what the post says is not said again', () => {
+  for (const [title, site] of [['Facebook', 'facebook.com'], ['X', 'x.com'], ['- YouTube', 'youtube.com'], ['dave.podcatch.com', 'dave.podcatch.com']]) {
+    expect(worthShowing('link', note('look'), page({ title, summary: null, picture: false, site }))).toBeNull()
+    expect(worthShowing('link', note('look'), page({ title, summary: 'A good podcast listen, now.', site }))).toEqual({ title: null, summary: 'A good podcast listen, now.' })
+  }
+  expect(worthShowing('link', note('look'), page({ title: 'sqlite: the official mirror', summary: 'The official mirror' }))).toEqual({ title: 'sqlite: the official mirror', summary: null })
+  const toot = note('Ferns uncurl at night. Pressure in the cells opens the leaf. <a href="https://g.test/f">g.test/f</a>')
+  const said = { title: 'Ferns uncurl at night', summary: 'Pressure in the cells opens the leaf.' }
+  expect(worthShowing('link', toot, page({ ...said, picture: false }))).toBeNull()
+  expect(worthShowing('link', toot, page(said))).toEqual({ title: said.title, summary: null })
 })

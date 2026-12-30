@@ -59,8 +59,18 @@ export async function askOembed(fetchJson: (url: string) => Promise<PageAnswer>,
   const name = text('author_name', 100)
   return {
     author: name ? { name, url: webUrl(said?.author_url)?.href ?? null } : null,
-    title: text('title', 200), picture: webUrl(said?.thumbnail_url)?.href ?? null,
+    title: text('title', 200),
+    // YouTube's hqdefault has black bars above and below, mqdefault has none.
+    picture: webUrl(said?.thumbnail_url)?.href.replace(/^(https:\/\/i\.ytimg\.com\/vi\/[^/]+\/)hqdefault\.jpg$/, '$1mqdefault.jpg') ?? null,
   }
+}
+
+// YouTube gives a server a page without a word about the video; it answers here instead.
+export function knownOembed(address: string): string | null {
+  const { hostname, pathname, searchParams } = new URL(address)
+  const host = hostname.replace(/^(?:www|m|music)\./, '')
+  const video = host === 'youtu.be' ? pathname.length > 1 : host === 'youtube.com' && (/^\/(?:shorts|live)\/./.test(pathname) || (pathname === '/watch' && searchParams.has('v')))
+  return video ? `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(address)}` : null
 }
 
 export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, limitMs = LIMIT_MS }: LookupDeps) {
@@ -78,6 +88,13 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
   }
 
   async function read(userId: string, asked: string, step: Step): Promise<Found> {
+    const video = knownOembed(asked)
+    const told = video && await step(() => askOembed(fetchJson, video))
+    if (told && told.title) {
+      const got = told.picture ? await step(() => fetchPicture(told.picture!)) : null
+      const picture = got && 'ok' in got ? await step(() => squarePicture(got.ok)) : null
+      return { kind: 'card', card: cards.add(userId, { asked, url: asked, title: told.title, summary: null, author: told.author, authorPhoto: null, picture }, new Date().toISOString()) }
+    }
     const answer = await step(() => fetchPage(asked))
     if (!answer) return { kind: 'bare', url: asked, why: 'That page took too long to answer.' }
     if (answer.kind === 'gone') return { kind: 'bare', url: asked, why: 'There is no page at that address.' }

@@ -100,17 +100,49 @@ const bare = (s: string): string => trimEnd(s.replace(/\s+/g, '').replace(/…/g
   .replace(/[“”]/g, '"').replace(/[–—]/g, '-').toLowerCase().replace(/\[\.\.\.\]$/, ''), '.,;:!?-')
 
 // What the page says of itself; `picture`: whether it has one.
-export interface Said { title: string | null; summary: string | null; picture: boolean }
+export interface Said { title: string | null; summary: string | null; picture: boolean; site: string }
+
+// GitHub ends every description with the one, Mastodon begins with the other.
+const withoutRoutine = (summary: string | null): string | null =>
+  summary?.replace(/(?:^|\s)Contribute to \S+ development by creating an account on GitHub\.$/, '').replace(/^Attached: \d+ [a-z]+\s*/, '').trim() || null
+
+const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+// The words of a post, as HTML and as markdown.
+const wordsOf = (item: LogicalItemDto): string[] => [
+  plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
+  words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
+].map(bare)
+
+// Whether a page's summary says something that its post does not. Sites put their own words
+// around the post's ("Listen to <title> on <site>. <text>"), or give their name alone.
+function saysMore(summary: string, item: LogicalItemDto): boolean {
+  const title = bare(item.title ?? '')
+  const all = bare(summary.replace(/https?:\/\/\S+/g, ''))
+  const texts = wordsOf(item)
+  // Also without the title; not only so, since the title may be the beginning of the text.
+  return [all, title ? all.replace(title, () => '') : all].every((found) => texts.every((text) => {
+    const at = text.length < 8 ? -1 : found.indexOf(text.slice(0, 20))
+    if (at < 0) return found.length >= 25 && !text.includes(found)
+    let end = at
+    while (end < found.length && found[end] === text[end - at]) end++
+    return at >= 25 || found.length - end >= 15
+  }))
+}
 
 // Null: the card would say nothing new.
 export function worthShowing(kind: LinkKind, item: LogicalItemDto, page: Said): { title: string | null; summary: string | null } | null {
-  if (kind === 'link') return page.title || page.summary ? { title: page.title, summary: page.summary } : null
-  const said = [
-    plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
-    words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
-  ].map(bare)
-  const found = page.summary ? bare(page.summary) : null
-  const repeats = found === null || found === bare(item.title ?? '') || said.some((text) => text.startsWith(found))
-  const summary = repeats ? null : page.summary
-  return summary || page.picture ? { title: null, summary } : null
+  let { title } = page, summary = withoutRoutine(page.summary)
+  if (kind === 'own') {
+    if (summary && !saysMore(summary, item)) summary = null
+    return summary || page.picture ? { title: null, summary } : null
+  }
+  const post = wordsOf(item)
+  if (summary && post.some((text) => text.includes(bare(summary!).slice(0, 60)))) summary = null
+  // "Facebook" is all that a page behind a login says of itself.
+  if (title && [page.site, ...page.site.split('.')].some((name) => letters(name) === letters(title!))) title = null
+  if (title && summary && bare(title).includes(bare(summary))) summary = null
+  // The words of the link, or of the post around it, once more.
+  if (title && !summary && !page.picture && post.some((text) => text.includes(bare(title!)))) return null
+  return title || summary ? { title, summary } : null
 }

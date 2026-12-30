@@ -101,3 +101,13 @@ test('asked for JSON, it takes only JSON, and little of it', async () => {
   expect((await json('application/json', 'x'.repeat(100_001)).get('https://a.test/o')).kind).toBe('refused')
   expect((await a.get('https://inside.test/')).kind).toBe('refused')
 })
+
+test.each<[string, string, Buffer, string]>([
+  ['the answer names it', 'text/html; charset=Shift_JIS', Buffer.concat([Buffer.from('<title>'), Buffer.from([0x93, 0xfa, 0x96, 0x7b]), Buffer.from('</title>')]), '<title>日本</title>'],
+  ['only the page names it', 'text/html', Buffer.concat([Buffer.from('<meta http-equiv="Content-Type" content="text/html; charset=EUC-JP"><title>'), Buffer.from([0xc6, 0xfc, 0xcb, 0xdc]), Buffer.from('</title>')]), '<meta http-equiv="Content-Type" content="text/html; charset=EUC-JP"><title>日本</title>'],
+  ['nobody does', 'text/html', Buffer.from('<title>日本</title>'), '<title>日本</title>'],
+  ['there is no such encoding', 'text/html; charset=nonsense', Buffer.from('<title>日本</title>'), '<title>日本</title>'],
+])('a page in another encoding: %s', async (_n, type, bytes, want) => {
+  const got = await fetcher(() => new Response(new Uint8Array(bytes), { headers: { 'content-type': type } })).fetchPage('https://a.test/')
+  expect(got).toMatchObject({ kind: 'page', html: want })
+})

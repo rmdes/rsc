@@ -997,6 +997,17 @@ export const MIGRATIONS: string[][] = [
     `UPDATE observation_versions_v2 SET last_seen_at = arrival_at WHERE delivery_id IN (SELECT delivery FROM joined_in_feed WHERE place > 1)`,
     `DROP TABLE joined_in_feed`,
   ],
+  // Migration 36 (2026-12-30): what pages say of themselves, to tell a site's slogan and logo
+  // from what is about one page. said: a hash of the summary or the drawn picture.
+  [
+    `CREATE TABLE IF NOT EXISTS link_card_words (
+      site TEXT NOT NULL, said TEXT NOT NULL, page TEXT NOT NULL, seen_at TEXT NOT NULL,
+      PRIMARY KEY (site, said)
+    ) WITHOUT ROWID`,
+    // The first cards were made without these rules: the latest are read once more.
+    `UPDATE link_cards SET state = 'waiting', attempts = 0, asked = NULL, queued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), due_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE state = 'shown' AND read_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day') AND NOT EXISTS (SELECT 1 FROM link_card_words)`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

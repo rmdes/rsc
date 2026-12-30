@@ -1,5 +1,5 @@
 import { USER_AGENT } from './user-agent.ts'
-import { fetchBounded, readCappedBody, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
+import { fetchBounded, readCappedBytes, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
 import { NO_ANSWER, type LookupFn } from './push-guard.ts'
 import { MAX_CHARS } from './read-page.ts'
 
@@ -27,6 +27,18 @@ interface Want { accept: string; type: RegExp; maxChars: number; not: string }
 const HTML: Want = { accept: FETCH_HEADERS.accept, type: /^(text\/html|application\/xhtml\+xml)\s*(;|$)/i, maxChars: MAX_CHARS, not: 'that address is not a web page' }
 export const JSON_ANSWER: Want = { accept: 'application/json', type: /^(application|text)\/([a-z0-9.+-]*\+)?(json|javascript)(\+oembed)?\s*(;|$)/i, maxChars: 100_000, not: 'that address does not give JSON' }
 
+// In the encoding the answer names, else the page itself near its beginning. Many Japanese
+// pages are not in UTF-8.
+function decoded(bytes: Buffer, type: string): string {
+  const named = /charset\s*=\s*["']?([\w-]+)/i
+  const label = (named.exec(type) ?? named.exec(bytes.toString('latin1', 0, 2048)))?.[1] ?? 'utf-8'
+  try {
+    return new TextDecoder(label).decode(bytes)
+  } catch { // no such encoding
+    return bytes.toString('utf8')
+  }
+}
+
 const UNREACHABLE: PageAnswer = { kind: 'unreachable', why: NO_ANSWER }
 
 export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, deadlineMs = 10_000 }: {
@@ -53,7 +65,8 @@ export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, dea
       if (res.status === 404 || res.status === 410) return { kind: 'gone' }
       if (!res.ok) return { kind: 'unreachable', why: `that page answered with error ${res.status}` }
       if (!want.type.test(res.headers.get('content-type') ?? '')) return { kind: 'refused', why: want.not }
-      const { body } = await readCappedBody(res)
+      const bytes = await readCappedBytes(res)
+      const body = bytes && decoded(bytes, res.headers.get('content-type') ?? '')
       if (body === null || body.length > want.maxChars) return { kind: 'refused', why: 'that page is too large' }
       return { kind: 'page', html: body, url: effectiveUrl }
     } finally {
