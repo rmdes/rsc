@@ -400,13 +400,15 @@ test('neither a waiting job nor a written card adds a journal entry', async () =
   expect(entries()).toEqual(before)
 })
 
-test('recent: the newest of the same kind and address within a day, also from a post that waits again', async () => {
+test('recent: the newest whole card of the same kind and address within a day, also from a post that waits again', async () => {
   const s = await setup()
   const [a, b] = [s.write(PAGE), s.write(PAGE)]
   s.show(a, { readAt: ago(DAY / 2), title: 'older' })
-  s.show(b, { readAt: ago(1000), title: 'newer', picture: null })
+  const c = s.write(PAGE)
+  s.show(b, { readAt: ago(1000), title: 'newer' })
+  s.show(c, { readAt: ago(500), title: 'without a picture', picture: null })
   const now = ago(0)
-  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: null, readAt: expect.any(String) })
+  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: JPEG, readAt: expect.any(String) })
   s.cards.remove(b)
   s.edit(a, 'see https://other.example/')
   expect(s.cards.recent('link', PAGE, now)).toMatchObject({ title: 'older', picture: JPEG })

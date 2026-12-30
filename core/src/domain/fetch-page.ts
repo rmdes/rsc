@@ -31,7 +31,7 @@ export const JSON_ANSWER: Want = { accept: 'application/json', type: /^(applicat
 // page. Many Japanese pages are not in UTF-8.
 function decoded(bytes: Buffer, type: string): string {
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.toString('utf8', 3)
-  const inPage = /^text\/html/i.test(type) ? /<meta\b[^<>]{0,300}?charset\s*=\s*["']?\s*([\w-]+)/i.exec(bytes.toString('latin1', 0, 4096))?.[1] : undefined
+  const inPage = /^text\/html/i.test(type) ? /<meta\s+(?:charset|[^<>]{0,100}?content-type[^<>]{0,100}?charset)\s*=\s*["']?\s*([\w-]+)/i.exec(bytes.toString('latin1', 0, 4096))?.[1] : undefined
   // A page whose <meta> could be read is not in UTF-16, whatever it says.
   const label = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? (inPage && !/^utf-?16/i.test(inPage) ? inPage : 'utf-8')
   try {

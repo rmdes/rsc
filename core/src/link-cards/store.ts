@@ -117,10 +117,11 @@ export class LinkCardStore {
     return r && { ...r, local: r.local === 1 }
   }
 
-  // What was read of this address within a day, for whichever post.
+  // What was read of this address within a day, for whichever post. Only a whole card: from
+  // another it may be gone that its own post had said it, or that its feed had it often.
   recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined {
     return this.raw.prepare(
-      `SELECT asked, url, title, summary, picture, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? ORDER BY read_at DESC LIMIT 1`,
+      `SELECT asked, url, title, summary, picture, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL AND has_picture = 1 ORDER BY read_at DESC LIMIT 1`,
     ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind'> | undefined
   }
 

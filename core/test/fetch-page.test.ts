@@ -106,6 +106,7 @@ test.each<[string, string, Buffer, string]>([
   ['the answer names it', 'text/html; charset=Shift_JIS', Buffer.concat([Buffer.from('<title>'), Buffer.from([0x93, 0xfa, 0x96, 0x7b]), Buffer.from('</title>')]), '<title>日本</title>'],
   ['only the page names it', 'text/html', Buffer.concat([Buffer.from('<meta http-equiv="Content-Type" content="text/html; charset=EUC-JP"><title>'), Buffer.from([0xc6, 0xfc, 0xcb, 0xdc]), Buffer.from('</title>')]), '<meta http-equiv="Content-Type" content="text/html; charset=EUC-JP"><title>日本</title>'],
   ['a script names another', 'text/html', Buffer.from('<script charset="iso-8859-1" src="/a.js"></script><!-- charset=latin1 --><title>日本</title>'), '<script charset="iso-8859-1" src="/a.js"></script><!-- charset=latin1 --><title>日本</title>'],
+  ['a description talks of one', 'text/html', Buffer.from('<meta name="description" content="Why charset=iso-8859-1 fails"><meta charset="utf-8"><title>日本</title>'), '<meta name="description" content="Why charset=iso-8859-1 fails"><meta charset="utf-8"><title>日本</title>'],
   ['the page says UTF-16 in UTF-8', 'text/html', Buffer.from('<meta charset="utf-16"><title>日本</title>'), '<meta charset="utf-16"><title>日本</title>'],
   ['a mark goes before the answer', 'text/html; charset=iso-8859-1', Buffer.from('\ufeff<title>日本</title>'), '<title>日本</title>'],
   ['nobody does', 'text/html', Buffer.from('<title>日本</title>'), '<title>日本</title>'],

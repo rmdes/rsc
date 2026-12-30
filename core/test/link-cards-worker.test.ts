@@ -526,6 +526,17 @@ test('another feed cannot take the words off a card, nor can a member', async ()
   expect(s.card(vic)).toMatchObject({ summary: SLOGAN, picture: expect.any(String) })
 })
 
+test('a post gets the whole card, whatever was left out for another post with the same link', async () => {
+  const s = await setup()
+  s.web['https://news.example/a'] = framed('AAA')
+  const quoting = s.write(`${SLOGAN} https://news.example/a`)
+  await s.after(MIN)
+  expect(s.card(quoting)?.summary).toBeNull()
+  const plainly = s.write('https://news.example/a')
+  await s.after(MIN)
+  expect(s.card(plainly)?.summary).toBe(SLOGAN)
+})
+
 test('two videos of one channel both name it', async () => {
   const s = await setup()
   const ids: string[] = []
