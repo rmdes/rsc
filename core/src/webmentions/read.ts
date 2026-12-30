@@ -169,3 +169,13 @@ export function readEndpoint(html: string, page: string): string | null {
   // An empty address is the page itself, also where there is a <base>.
   return webAddress((href.trim() ? resolve(href, baseOf(base, page)) : resolve('', page))?.href ?? null)
 }
+
+// Where the login server of a page describes itself (domain/website-login.ts). Only in <head>:
+// below it, some sites let others write.
+export function readLogin(html: string, page: string): string | null {
+  let href: string | undefined
+  const { base } = walk(parse(html), (e) => {
+    if (href === undefined && e.tagName === 'link' && (e.parentNode as Tree.Element | null)?.tagName === 'head' && attr(e, 'rel')?.toLowerCase().split(/\s+/).includes('indieauth-metadata')) href = attr(e, 'href')?.trim() || undefined
+  })
+  return href === undefined ? null : webAddress(resolve(href, baseOf(base, page))?.href ?? null)
+}

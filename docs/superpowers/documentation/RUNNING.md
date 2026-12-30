@@ -298,6 +298,20 @@ answers. An author is marked as verified only if their feed is on the site the p
 
 Posts that were joined before version 32 of the database stay joined.
 
+## Logging in with a website
+
+A member can add their own website under Settings → Your website and then log in with its
+address instead of a password. The website must have a login of its own that speaks
+[IndieAuth](https://indieweb.org/IndieAuth): Indiekit has one, WordPress has a plugin, and
+[IndieKey](https://indiekey.id) gives one to any site. There is nothing to set up or to register for
+the operator, but RSC must be reachable over https under `RSC_WEB_ORIGIN`: login servers read
+`/client-metadata.json` there.
+
+It opens the account that added the website and never creates one, so approval, bans and closed
+registration work as before. A website belongs to one member here; the same website can be used
+on several RSC sites. Members get an email when a website is added. Whoever controls the website
+can log in as that member, also when that is an admin.
+
 ## Responses from other sites
 
 Someone can answer a post on their own website. Their site then sends RSC a short notice, a

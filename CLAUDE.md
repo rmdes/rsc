@@ -114,6 +114,10 @@ Load-bearing invariants — don't break these without understanding why:
   is sent to: the receiver looks for exactly the one it was sent.
 - **A page card's words come only from what core read; the browser sends its id**
   (`core/src/domain/page-lookup.ts`). Its reader, `page-card.ts`, runs in the page thread.
+- **A website logs in to an account that added it, and never creates one**
+  (`core/src/website-login-plugin.ts`; the protocol is in `domain/website-login.ts`). The address
+  counts only if its own page names the server that vouched for it, and only the browser that
+  started may finish (the signed `website_state` cookie). A `rel="me"` mark is an offer, not a login.
 - **Webmention moderation is separate from feed governance and from bans**
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
   exception: a post that came by feed from the page's own site keeps its webmention away while

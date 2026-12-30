@@ -48,14 +48,14 @@ export function linksIn(html: string): string[] {
 }
 
 // The first webmention endpoint a Link header names. Linear on any input.
-export function endpointFromLink(header: string | null, page: string): string | null {
+export function endpointFromLink(header: string | null, page: string, rel = 'webmention'): string | null {
   for (const link of (header ?? '').split('<').slice(1)) {
     const end = link.indexOf('>')
     if (end < 0) continue
     // Whole parameters, so that a quoted value cannot pose as one.
     for (const [, name, quoted, bare] of link.slice(end + 1).matchAll(/;\s*([^\s=;,"]+)\s*=\s*(?:"([^"]*)"|([^\s;,"]*))/g)) {
       if (name.toLowerCase() !== 'rel') continue
-      if (!(quoted ?? bare).toLowerCase().split(/\s+/).includes('webmention')) break
+      if (!(quoted ?? bare).toLowerCase().split(/\s+/).includes(rel)) break
       const href = link.slice(0, end)
       return URL.canParse(href, page) ? webUrl(new URL(href, page).href)?.href ?? null : null
     }

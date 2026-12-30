@@ -11,11 +11,12 @@ import { createApp } from '../src/api/app.ts'
 import { WebmentionStore } from '../src/webmentions/store.ts'
 import type { WebmentionRouteDeps } from '../src/webmentions/routes.ts'
 import type { Cards } from '../src/cards/cards.ts'
+import type { WebsiteClient } from '../src/domain/website-login.ts'
 import type { ProfileTools } from '../src/api/profile-routes.ts'
 import { makeAuth, fakeMailer, uniqueIp, registeredSession, anonSession } from './auth-helper.ts'
 
 export const PUB = 'https://rsc.test'
-export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps> } = {}) {
+export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps>; website?: WebsiteClient } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
@@ -23,7 +24,7 @@ export async function makeTestApp({ publicUrl = PUB, ...over }: { cards?: Cards;
   const service = createService(repo, bus, publicUrl, store)
   const { sent, mailer } = fakeMailer()
   const adminEmails = new Set(['boss@x.test'])
-  const auth = makeAuth(repo, mailer, false, adminEmails)
+  const auth = makeAuth(repo, mailer, false, adminEmails, over.website)
   const webmentions: WebmentionRouteDeps = { store: new WebmentionStore(repo.raw), publicUrl, wake: () => {}, ...over.webmentions }
   const app = createApp({
     service, bus, token: 'secret', auth, users: repo, adminEmails,

@@ -81,6 +81,9 @@ ordinary reply. RSC reads the page once and shows its title and author above the
 
 ## Piece 6: sign in with your domain
 
+**Replaced 2026-12-30** by `2026-12-30-website-login-design.md`: RSC speaks IndieAuth itself,
+without IndieLogin.
+
 Through [IndieLogin](https://indielogin.com/developers), not a client of our own. It handles
 the person's own IndieAuth server, GitHub, GitLab, Codeberg, Bluesky, email and keys, and
 returns the address of their site.

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 
+	import WebsiteNote from '#lib/WebsiteNote.svelte'
+
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 </script>
 
@@ -22,13 +24,42 @@
 	</form>
 
 	{#if data.mailEnabled}
-		<form method="POST" action="?/magic" class="auth-form">
-			<label class="visually-hidden" for="magic-email">Email</label>
-			<input id="magic-email" name="email" type="email" placeholder="email" autocomplete="email" required />
-			<button>Email me a login link</button>
-		</form>
-
 		<p class="auth-note"><a href="/forgot">Forgot your password?</a></p>
-		{#if data.registrationOpen}<p class="auth-note">No account yet? <a href="/register">Register</a>.</p>{/if}
+
+		<form method="POST" action="?/magic" class="auth-form other">
+			<label for="magic-email">Or by email link</label>
+			<input id="magic-email" name="email" type="email" placeholder="email" autocomplete="email" required />
+			<button class="outline">Email me a login link</button>
+		</form>
 	{/if}
+
+	<form method="POST" action="?/website" class="auth-form other" id="website">
+		<label for="login-website">Or with your website</label>
+		<WebsiteNote note={form?.websiteNote ?? data.websiteNote} />
+		<input id="login-website" name="website" placeholder="ann.example" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="url" value={form?.website ?? ''} required />
+		<button class="outline">Continue on your website</button>
+		<p class="field-hint">For members who added their website under Settings.</p>
+	</form>
+
+	{#if data.mailEnabled && data.registrationOpen}<p class="auth-note">No account yet? <a href="/register">Register</a>.</p>{/if}
 </div>
+
+<style>
+	/* Three ways in, each under its own rule. */
+	.other {
+		margin-top: var(--space-md);
+		padding-top: var(--space-md);
+		border-top: 2px solid var(--color-divider);
+	}
+	.other label {
+		font-weight: 600;
+	}
+	.outline {
+		background: none;
+		color: var(--color-foreground);
+		border: 2px solid var(--color-foreground);
+	}
+	.auth-form :is(input, button) {
+		min-height: 44px;
+	}
+</style>

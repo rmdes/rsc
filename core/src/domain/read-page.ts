@@ -20,8 +20,9 @@ export const readPageProfile = (html: string, url: string, opts?: { limitMs?: nu
 export const readPageResponse = (html: string, url: string, post: string, opts?: { limitMs?: number }): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, post)
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
 export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
+export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('login', html, url, opts)
 
-type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card'
+type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card' | 'login'
 
 // Whether it would end the same way again: too large, too slow, too deep or too much memory.
 export const unreadable = (err: unknown): boolean =>

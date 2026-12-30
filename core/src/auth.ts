@@ -9,6 +9,9 @@ import type { Mailer } from './mail.ts'
 import { deriveIsAdmin } from './api/auth.ts'
 import { MAX_API_KEYS_PER_USER } from './api/logical-routes.ts'
 import { fixedWindow } from './fixed-window.ts'
+import { createWebsiteClient, type WebsiteClient } from './domain/website-login.ts'
+import { readPageLogin } from './domain/read-page.ts'
+import { websiteLogin } from './website-login-plugin.ts'
 
 export interface AuthDeps {
   sqlite: Database.Database // THE shared handle from repo.raw — never a second connection
@@ -23,6 +26,7 @@ export interface AuthDeps {
   mailer: Mailer | null
   authOpenApi: boolean
   adminEmails: ReadonlySet<string>
+  website?: WebsiteClient // tests: a client with a network of their own
 }
 
 // Ceilings on the mail an anonymous caller can make this instance send. Each of
@@ -85,6 +89,7 @@ export function createAuth(deps: AuthDeps) {
         await deps.users.setAuthUserId(guest.id, newUser.user.id)
       },
     }),
+    websiteLogin({ sqlite: deps.sqlite, webOrigin: deps.webOrigin, client: deps.website ?? createWebsiteClient({ readPageLogin }), mailer: deps.mailer }),
     multiSession({ maximumSessions: 4 }),
     // Both tiers ride ONE apiKey() call as an array of configs — NOT two
     // separate apiKey() calls. apiKey() returns a single plugin object with

@@ -191,6 +191,10 @@
 		<h2 class="label">More</h2>
 		<ul>
 			<li>
+				<a href="/settings/website">Your website</a>
+				<p class="field-hint">Log in with your own site instead of a password.</p>
+			</li>
+			<li>
 				<a href="/settings/api-keys">API keys</a>
 				<p class="field-hint">Programmatic access to your timeline and posts.</p>
 			</li>
