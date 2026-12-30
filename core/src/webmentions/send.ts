@@ -18,13 +18,13 @@ export type Notify = (source: string, target: string, mayPost: MayPost) => Promi
 // A mention: `@name` that leads to /u/<that name>, on any site. The same rule as mentionOf in
 // web/src/lib/mention-card.ts. The person is told by their own site, and a profile takes no
 // webmentions.
-function isMention(a: Tree.Element, page: string): boolean {
+export function isMention(a: Tree.Element, page: string): boolean {
   const handle = /^\/u\/([a-z0-9-]{1,64})$/i.exec(new URL(page).pathname)?.[1]
   return !!handle && textOf(a).toLowerCase() === `@${handle.toLowerCase()}`
 }
 
 // The words of a link. Stops past 200 characters: more than any caller looks at.
-function textOf(a: Tree.Element): string {
+export function textOf(a: Tree.Element): string {
   let text = ''
   const queue: Tree.Node[] = [a]
   for (let node = queue.pop(); node && text.length <= 200; node = queue.pop()) {

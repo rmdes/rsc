@@ -38,7 +38,7 @@ export function firstLink(html: string, notOn: (string | null)[]): string | null
 }
 
 // Without these characters at its end. A loop: `[…]+$` is quadratic on a long run of them.
-function trimEnd(s: string, marks: string): string {
+export function trimEnd(s: string, marks: string): string {
   let end = s.length
   while (end && marks.includes(s[end - 1])) end--
   return s.slice(0, end)
