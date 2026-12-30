@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit'
 import type { Cookies, RequestEvent } from '@sveltejs/kit'
-import { authedFetch, base, cookieHeader } from './session'
+import { base, fetcher } from './session'
 import { listSourceItems, listTombstones, refreshSource, unblockTombstone } from '#lib/logical-api.ts'
 import { setFeedLinkCards } from '#lib/api.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
@@ -10,7 +10,6 @@ import { reasonText } from '#lib/feed-reasons.ts'
 
 export type SourcePage = 'instances' | 'feeds'
 type Ctx = { fetch: typeof fetch; url: URL; cookies: Cookies }
-const fetcher = (e: Ctx) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
 
 async function read<T>(f: typeof fetch, path: string): Promise<T> {
 	const res = await f(`${base()}${path}`)

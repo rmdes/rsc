@@ -100,6 +100,27 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): 
   tx.prepare(`DELETE FROM policy_fanout_v2 WHERE source_id = @s`).run(bind)
 
   // ---- per-item effects (spec §5.2 step 4) --------------------------------
+  settleItems(tx, affected)
+
+  // ---- delete fully-unreferenced publishers (spec §5.2 step 4) ------------
+  for (const p of candidatePublishers) {
+    const referenced = tx.prepare(`SELECT 1 FROM publisher_claims_v2 WHERE publisher_id = ? LIMIT 1`).get(p)
+      || tx.prepare(`SELECT 1 FROM publisher_names_v2 WHERE publisher_id = ? LIMIT 1`).get(p)
+      || tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE selected_publisher_id = ? LIMIT 1`).get(p)
+    if (referenced) continue
+    tx.prepare(`DELETE FROM publisher_feed_aliases_v2 WHERE publisher_id = ?`).run(p)
+    tx.prepare(`DELETE FROM remote_publishers_v2 WHERE id = ?`).run(p)
+  }
+
+  // ---- delete the source row (aliases/subscriptions/federation/audit cascade)
+  tx.prepare(`DELETE FROM remote_sources_v2 WHERE id = ?`).run(sourceId)
+  return { ordinaryAffected }
+}
+
+// The items that just lost deliveries (their rows are already gone): choose again among the
+// ones left, or delete the item, or leave a structural tombstone where a reply still hangs on
+// it. Returns the ids that are no longer ordinarily visible.
+function settleItems(tx: WriteTx, itemIds: Set<string>): string[] {
   const hasDelivery = (id: string): boolean =>
     tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ? LIMIT 1`).get(id) !== undefined
   // A LOCAL item is supported by its own posts row, never by a delivery. It can
@@ -114,10 +135,11 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): 
   const isLocal = (id: string): boolean =>
     tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE id = ? AND origin = 'local' LIMIT 1`).get(id) !== undefined
   const unsupported = new Set<string>()
-  for (const id of affected) {
+  for (const id of itemIds) {
     if (hasDelivery(id) || isLocal(id)) applySelectionHints(tx, id, '') // reselect; a local item simply drops back to having no delivery
     else unsupported.add(id)
   }
+  const removed = [...unsupported]
   // delete unsupported leaves to a fixpoint; a surviving descendant edge blocks a
   // node (RESTRICT), so it is left for tombstone conversion. Deleting a leaf can
   // free its parent, so iterate until nothing more deletes.
@@ -138,20 +160,7 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): 
   for (const id of unsupported) convertToStructuralTombstone(tx, id)
   // sweep any PRE-EXISTING structural tombstone left childless by the deletions
   sweepStructuralTombstones(tx, deletedParents)
-
-  // ---- delete fully-unreferenced publishers (spec §5.2 step 4) ------------
-  for (const p of candidatePublishers) {
-    const referenced = tx.prepare(`SELECT 1 FROM publisher_claims_v2 WHERE publisher_id = ? LIMIT 1`).get(p)
-      || tx.prepare(`SELECT 1 FROM publisher_names_v2 WHERE publisher_id = ? LIMIT 1`).get(p)
-      || tx.prepare(`SELECT 1 FROM logical_items_v2 WHERE selected_publisher_id = ? LIMIT 1`).get(p)
-    if (referenced) continue
-    tx.prepare(`DELETE FROM publisher_feed_aliases_v2 WHERE publisher_id = ?`).run(p)
-    tx.prepare(`DELETE FROM remote_publishers_v2 WHERE id = ?`).run(p)
-  }
-
-  // ---- delete the source row (aliases/subscriptions/federation/audit cascade)
-  tx.prepare(`DELETE FROM remote_sources_v2 WHERE id = ?`).run(sourceId)
-  return { ordinaryAffected }
+  return removed
 }
 
 // Splits an id list into <=500-element pieces, safely under better-sqlite3's
@@ -195,13 +204,13 @@ export function deleteObservationVersions(tx: WriteTx, versionIds: string[]): vo
 // Local items are never candidates (origin='remote' only); the source row,
 // its health/validator/run history, and unreferenced-publisher cleanup are
 // untouched -- those belong only to a full source removal (delete or cleanup).
-// Returns removedItemIds -- every id fully deleted or converted to a
-// structural tombstone (i.e. no longer ordinarily visible); the CALLER
+// Returns every id fully deleted or converted to a structural tombstone
+// (i.e. no longer ordinarily visible); the CALLER
 // (runtime.ts) appends one 'remove' journal effect per id in the same write
 // transaction, since this module writes no journal effects itself.
-export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount: number; maxAgeDays: number; now: string }): { trimmedCount: number; removedItemIds: string[] } {
+export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount: number; maxAgeDays: number; now: string }): string[] {
   const { sourceId, maxCount, maxAgeDays, now } = input
-  if (maxCount <= 0 && maxAgeDays <= 0) return { trimmedCount: 0, removedItemIds: [] }
+  if (maxCount <= 0 && maxAgeDays <= 0) return []
 
   const rows = tx.prepare(
     `SELECT li.id AS id, li.selected_delivery_id AS deliveryId, li.timeline_sort_at AS timelineSortAt
@@ -218,13 +227,13 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
   if (maxCount > 0) {
     for (const r of rows.slice(maxCount)) excess.add(r.id)
   }
-  if (excess.size === 0) return { trimmedCount: 0, removedItemIds: [] }
+  if (excess.size === 0) return []
 
   // Every delivery FROM this source backing an excess item -- not just each
   // item's currently-selected delivery. A feed that re-issues a GUID for the
   // same permalink can leave an excess item with two same-source deliveries;
   // collecting only the selected one would leave the other's identity key
-  // intact, and the hasDelivery check below would wrongly reselect the item
+  // intact, and settleItems would wrongly reselect the item
   // onto its own trimmed source instead of removing/tombstoning it.
   const excessIds = [...excess]
   const deliveryIds: string[] = []
@@ -263,37 +272,7 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
     }
   }
 
-  // ---- per-item reselect/delete/tombstone -- identical sequence to
-  // removeSourceEvidence's own loop, scoped to just the excess ids ----
-  const hasDelivery = (id: string): boolean =>
-    tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ? LIMIT 1`).get(id) !== undefined
-  const unsupported = new Set<string>()
-  for (const id of excess) {
-    if (hasDelivery(id)) applySelectionHints(tx, id, '') // a different source's delivery still backs it
-    else unsupported.add(id)
-  }
-  // Every id landing in `unsupported` ends up either deleted or converted to a
-  // structural tombstone below -- never left ordinarily visible -- so this
-  // snapshot (taken before the loop below mutates the set) is exactly the
-  // caller's journal-effect list (finding 2: reselected ids are NOT removed).
-  const removedItemIds = [...unsupported]
-  const deletedParents: Array<string | null> = []
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const id of [...unsupported]) {
-      if (hasChildEdge(tx, id)) continue
-      const row = tx.prepare(`SELECT parent_logical_item_id AS p FROM logical_items_v2 WHERE id = ?`).get(id) as { p: string | null } | undefined
-      deleteLogicalNode(tx, id)
-      unsupported.delete(id)
-      deletedParents.push(row ? row.p : null)
-      changed = true
-    }
-  }
-  for (const id of unsupported) convertToStructuralTombstone(tx, id)
-  sweepStructuralTombstones(tx, deletedParents)
-
-  return { trimmedCount: excess.size, removedItemIds }
+  return settleItems(tx, excess)
 }
 
 // Source resolution (subscribe, OPML, federation, every redirect hop) checks

@@ -5,8 +5,8 @@ import { decodeCursor } from '../../domain/cursor.ts'
 import type { LogicalStore } from '../../logical/store.ts'
 import type { AcquisitionEngine } from '../../logical/acquisition.ts'
 import type { CommandEnvelope, AuditCategory } from '../../domain/types.ts'
-import type { RunCursor, JobCursor, AdminRunProjection, AdminRefreshResult, ItemModerationResult } from '../../logical/types.ts'
-import { MODEL, NEUTRAL_404, isString, readJsonBody, isAuditCategory } from './shared.ts'
+import type { AdminRunProjection, AdminRefreshResult, ItemModerationResult } from '../../logical/types.ts'
+import { MODEL, NEUTRAL_404, isString, readJsonBody, clampLimit, isAuditCategory } from './shared.ts'
 
 // The v2 administrative acquisition surface (spec §6.2-6.3): manual refresh plus
 // run status/history/job reads. Mounted onto the shared app AFTER the
@@ -34,7 +34,6 @@ export type OpsStore = Pick<LogicalStore,
 const REFRESH_COMMAND = 'acquisition.refresh'
 const IDEMPOTENCY_CONFLICT = { model: MODEL, error: 'idempotency conflict' }
 const INVALID_CURSOR = { model: MODEL, error: 'invalid cursor' }
-const DEFAULT_LIMIT = 50
 
 // V3 review-command fixed non-success bodies (spec §7.3). The neutral 404 is
 // uniform across all four mutation routes (unknown item/source/tombstone are
@@ -73,10 +72,10 @@ function moderationResponse(c: Context, r: ItemModerationResult): Response {
   }
 }
 
-// Decode ?before= through the SHARED tuple codec into a raw 2-tuple (the audit and
-// source→items reads map it to their cursor shapes). Neutral invalid-cursor 400 on
-// any malformed input, via the shared invalid-cursor table.
-function parseTuplePage(c: Context): { before: [string, string] | undefined; limit: number } | Response {
+// Every paginated read decodes ?before= through the SHARED tuple codec (VP7) into a raw
+// 2-tuple, which its route maps to its own cursor, and answers the neutral invalid-cursor
+// 400 on any malformed input.
+function parsePage(c: Context): { before: [string, string] | undefined; limit: number } | Response {
   let before: [string, string] | undefined
   const beforeRaw = c.req.query('before')
   if (beforeRaw !== undefined) {
@@ -84,29 +83,7 @@ function parseTuplePage(c: Context): { before: [string, string] | undefined; lim
     if (!dec || dec.tuple.length !== 2) return c.json(INVALID_CURSOR, 400)
     before = [dec.tuple[0], dec.tuple[1]]
   }
-  const limitRaw = c.req.query('limit')
-  const n = limitRaw === undefined ? DEFAULT_LIMIT : Number(limitRaw)
-  const limit = Number.isInteger(n) ? Math.max(1, Math.min(100, n)) : DEFAULT_LIMIT
-  return { before, limit }
-}
-
-// Every paginated read decodes ?before= through the SHARED tuple codec (VP7) and
-// answers the neutral invalid-cursor 400 on any malformed input. Immutable tuples:
-// runs by (startedAt,runId), jobs by (createdAt,jobId).
-function parsePage(c: Context, kind: 'run' | 'job'): { before: RunCursor | JobCursor | undefined; limit: number } | Response {
-  let before: RunCursor | JobCursor | undefined
-  const beforeRaw = c.req.query('before')
-  if (beforeRaw !== undefined) {
-    const dec = decodeCursor(beforeRaw)
-    if (!dec || dec.tuple.length !== 2) return c.json(INVALID_CURSOR, 400)
-    before = kind === 'run'
-      ? { startedAt: dec.tuple[0], runId: dec.tuple[1] }
-      : { createdAt: dec.tuple[0], jobId: dec.tuple[1] }
-  }
-  const limitRaw = c.req.query('limit')
-  const n = limitRaw === undefined ? DEFAULT_LIMIT : Number(limitRaw)
-  const limit = Number.isInteger(n) ? Math.max(1, Math.min(100, n)) : DEFAULT_LIMIT
-  return { before, limit }
+  return { before, limit: clampLimit(c.req.query('limit')) }
 }
 
 export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'store'> & { store: OpsStore }): void {
@@ -175,15 +152,17 @@ export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'stor
   })
 
   app.get('/admin/sources/:sourceId/runs', (c) => {
-    const page = parsePage(c, 'run')
+    const page = parsePage(c)
     if (page instanceof Response) return page
-    return c.json(store.listRuns(c.req.param('sourceId') ?? '', page.before as RunCursor | undefined, page.limit))
+    const cursor = page.before ? { startedAt: page.before[0], runId: page.before[1] } : undefined
+    return c.json(store.listRuns(c.req.param('sourceId') ?? '', cursor, page.limit))
   })
 
   app.get('/admin/acquisition-runs/:runId/jobs', (c) => {
-    const page = parsePage(c, 'job')
+    const page = parsePage(c)
     if (page instanceof Response) return page
-    return c.json(store.listJobs(c.req.param('runId') ?? '', page.before as JobCursor | undefined, page.limit))
+    const cursor = page.before ? { createdAt: page.before[0], jobId: page.before[1] } : undefined
+    return c.json(store.listJobs(c.req.param('runId') ?? '', cursor, page.limit))
   })
 
   // --- V3 review mutations (spec §7.3, §1.1, §5.2) ------------------------
@@ -233,14 +212,14 @@ export function mountLogicalRoutes(app: Hono, deps: Omit<LogicalRouteDeps, 'stor
   })
 
   app.get('/admin/items/:logicalItemId/audit', (c) => {
-    const page = parseTuplePage(c)
+    const page = parsePage(c)
     if (page instanceof Response) return page
     const cursor = page.before ? { createdAt: page.before[0], id: page.before[1] } : undefined
     return c.json(store.listItemAudit(c.req.param('logicalItemId') ?? '', cursor, page.limit))
   })
 
   app.get('/admin/sources/:sourceId/items', (c) => {
-    const page = parseTuplePage(c)
+    const page = parsePage(c)
     if (page instanceof Response) return page
     const cursor = page.before ? { timelineSortAt: page.before[0], logicalItemId: page.before[1] } : undefined
     return c.json(store.listSourceItems(c.req.param('sourceId') ?? '', cursor, page.limit))

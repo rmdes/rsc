@@ -1,4 +1,4 @@
-import type { Cookies } from '@sveltejs/kit'
+import type { Cookies, RequestEvent } from '@sveltejs/kit'
 import { CORE_API_URL } from '$app/env/private'
 
 export const base = () => CORE_API_URL
@@ -28,6 +28,9 @@ export function authedFetch(f: typeof fetch, origin: string, cookie: string | nu
 	}
 }
 
+// The same for whoever sent this request.
+export const fetcher = (e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
+
 // Relay contract (SEC-1): re-emit better-auth's cookies for the WEB origin —
 // httpOnly, SameSite=Lax, Path=/; Secure comes from SvelteKit (auto off on
 // localhost, on in production).
@@ -48,12 +51,20 @@ export function relaySetCookies(cookies: Cookies, res: Response): void {
 	}
 }
 
+// Signs out EVERY account held in this browser. better-auth's sign-out 415s without a JSON
+// content-type and 400s without a body (verified against the running core).
+export async function signOutAll(e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>): Promise<void> {
+	if (!cookieHeader(e.cookies)) return
+	const res = await fetcher(e)(`${base()}/api/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+	relaySetCookies(e.cookies, res)
+}
+
 // Mint-then-act (spec NEW-2): no live session → sign in anonymously, thread the
 // JUST-MINTED cookie onto the follow-up core call in-process, and relay it
 // to the browser on this same response.
 export async function ensureSessionFetch(event: { fetch: typeof fetch; cookies: Cookies; url: URL; getClientAddress(): string }): Promise<typeof fetch> {
 	if (hasSession(event.cookies)) {
-		const authed = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const authed = fetcher(event)
 		// The cookie can outlive its session (an admin deleted the guest). Only core's
 		// 401 says so; the stale cookie is overwritten, never the others deleted: they
 		// may be other accounts signed in here.

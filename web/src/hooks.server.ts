@@ -1,7 +1,7 @@
 import type { Handle } from '@sveltejs/kit/hooks'
 import { error } from '@sveltejs/kit'
 import { getMe } from '#lib/api.ts'
-import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 
 // One gate for the whole admin surface, mirroring core's own reasoning for
 // its app.use('/admin/*', authed, requireAdmin()) wildcard (core/src/api/
@@ -19,7 +19,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const isAdminPath = event.url.pathname === '/admin' || event.url.pathname.startsWith('/admin/')
 	const isMutating = event.request.method !== 'GET' && event.request.method !== 'HEAD'
 	if (isAdminPath && isMutating) {
-		const me = await getMe(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)))
+		const me = await getMe(fetcher(event))
 		if (!me?.isAdmin) throw error(404, 'Not found')
 	}
 	// Only the forms of people with a session may be large (pictures, an OPML file). The server's own

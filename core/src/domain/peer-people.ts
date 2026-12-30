@@ -1,7 +1,8 @@
 import { USER_AGENT } from './user-agent.ts'
-import { fetchBounded, raceDeadline, readCappedBody, type FetchCtx } from '../logical/acquisition.ts'
+import { fetchBounded, readCappedBody } from '../logical/acquisition.ts'
 import type { DatabaseContext } from '../logical/database.ts'
 import { activePeers, MAX_PEOPLE, type ListedPerson } from '../logical/peers.ts'
+import { NOT_A_FEED, withDeadline } from './fetch-page.ts'
 import { cardBio, MAX_NAME, UNSEEN, validateProfile } from './profile.ts'
 import type { LookupFn } from './push-guard.ts'
 import { pageKey, parseable } from './same-page.ts'
@@ -54,24 +55,18 @@ export function createPeerReader({ db, publicUrl, isTombstoned, fetchFn = fetch,
   // Null: no usable answer, which says nothing about the site.
   async function ask(origin: string, path: string): Promise<{ json: unknown } | 'missing' | null> {
     const { host } = new URL(origin)
-    // Aborted on every way out, so an unread response does not keep its connection open.
-    const done = new AbortController()
-    const ctx: FetchCtx = {
-      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.any([done.signal, AbortSignal.timeout(DEADLINE_MS)]), headers: HEADERS,
-      sourceId: 'peer-people', ownedAliases: new Set(), validators: null, httpsOnly: origin.startsWith('https:'),
-      // Asked before every request: a redirect to another host is not followed.
-      aliasOwner: (url) => (new URL(url).host === host ? null : 'elsewhere'),
-    }
-    async function load() {
-      const result = await fetchBounded(origin + path, ctx)
+    return withDeadline(DEADLINE_MS, async (signal) => {
+      const result = await fetchBounded(origin + path, {
+        ...NOT_A_FEED, fetchFn, lookupFn, isTombstoned, signal, headers: HEADERS, sourceId: 'peer-people', httpsOnly: origin.startsWith('https:'),
+        // Asked before every request: a redirect to another host is not followed.
+        aliasOwner: (url) => (new URL(url).host === host ? null : 'elsewhere'),
+      })
       if (result.kind !== 'response') return null
       if (result.res.status === 404) return 'missing'
       if (result.res.status !== 200) return null
       const { body } = await readCappedBody(result.res)
       return body === null ? null : { json: JSON.parse(body) as unknown }
-    }
-    // The signal stops the request; the race also covers a DNS lookup, which has no signal.
-    return raceDeadline(load(), DEADLINE_MS).catch(() => null).finally(() => done.abort())
+    }).catch(() => null)
   }
 
   async function read(origin: string): Promise<void> {

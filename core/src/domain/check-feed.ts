@@ -1,4 +1,5 @@
-import { FEED_FETCH_HEADERS, fetchBounded, raceDeadline, readBody, DeadlineError, type FetchCtx } from '../logical/acquisition.ts'
+import { FEED_FETCH_HEADERS, fetchBounded, raceDeadline, readBody, DeadlineError } from '../logical/acquisition.ts'
+import { NOT_A_FEED } from './fetch-page.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import { parseFeedWithMeta, type ParsedItem } from './ingest.ts'
 import type { LookupFn } from './push-guard.ts'
@@ -58,12 +59,8 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
   pageMs?: number
 }): FeedChecker {
   async function load(url: string, signal: AbortSignal): Promise<Failed | Loaded> {
-    const ctx: FetchCtx = {
-      fetchFn, lookupFn, signal, isTombstoned: isRefused, headers: FEED_FETCH_HEADERS,
-      sourceId: 'check', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
-    }
     try {
-      const r = await fetchBounded(url, ctx)
+      const r = await fetchBounded(url, { ...NOT_A_FEED, fetchFn, lookupFn, signal, isTombstoned: isRefused, headers: FEED_FETCH_HEADERS, sourceId: 'check' })
       if (r.kind === 'failure') return { reason: signal.aborted ? 'timeout' : reasonForFailure(r.diagnostic), status: null }
       if (r.kind === 'loop') return { reason: 'redirects', status: null }
       if (r.kind !== 'response') return { reason: 'no_answer', status: null } // a 304 nobody asked for

@@ -1,4 +1,4 @@
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { fetcher } from '#lib/server/session.ts'
 import { listSourceRuns, listRunJobs } from '#lib/logical-api.ts'
 import type { PageServerLoad } from './$types'
 
@@ -10,7 +10,7 @@ import type { PageServerLoad } from './$types'
 // summaries only.
 
 export const load: PageServerLoad = async ({ fetch, params, url, cookies }) => {
-	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const f = fetcher({ fetch, url, cookies })
 	const before = url.searchParams.get('before')
 	const runsPage = await listSourceRuns(f, params.sourceId, before)
 

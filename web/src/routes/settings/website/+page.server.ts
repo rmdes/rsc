@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { authedFetch, base, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { base, fetcher, hasSession } from '#lib/server/session.ts'
 import { startWebsiteLogin } from '#lib/server/website-login.ts'
 import { siteLabel, websiteNote } from '#lib/website-login.ts'
 
@@ -13,7 +13,7 @@ interface Status {
 export const load: PageServerLoad = async ({ fetch, cookies, url, parent }) => {
 	const { me } = await parent()
 	if (!hasSession(cookies) || !me || me.isAnonymous) throw redirect(303, '/login')
-	const res = await authedFetch(fetch, url.origin, cookieHeader(cookies))(`${base()}/api/auth/website`)
+	const res = await fetcher({ fetch, url, cookies })(`${base()}/api/auth/website`)
 	if (!res.ok) throw redirect(303, '/settings')
 	const { website, offer } = (await res.json()) as Status
 	const outcome = url.searchParams.get('website')
@@ -36,7 +36,7 @@ export const actions = {
 		throw redirect(303, started.url, { external: true }) // the member's own site; core allows only https
 	},
 	remove: async ({ fetch, cookies, url }) => {
-		const res = await authedFetch(fetch, url.origin, cookieHeader(cookies))(`${base()}/api/auth/website/remove`, {
+		const res = await fetcher({ fetch, url, cookies })(`${base()}/api/auth/website/remove`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: '{}'

@@ -11,7 +11,8 @@
 	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { answeredPage, fetchThread, replyTarget } from '#lib/wedge.ts'
+	import { answeredPage, replyTarget } from '#lib/wedge.ts'
+	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
@@ -37,23 +38,7 @@
 		})
 	})
 
-	let expanded = $state<Record<string, TimelineEntry[]>>({})
-	let loading = $state<Record<string, boolean>>({})
-	async function toggleReplies(id: string) {
-		if (expanded[id]) {
-			delete expanded[id]
-			return
-		}
-		if (loading[id]) return
-		loading[id] = true
-		try {
-			expanded[id] = await fetchThread(id)
-		} catch {
-			// Leave it closed; the href is still a live link to the conversation.
-		} finally {
-			delete loading[id]
-		}
-	}
+	const threads = openThreads()
 	// Folded own-cards unfold locally — they're already loaded, no fetch.
 	let stackOpen = $state<Record<string, boolean>>({})
 </script>
@@ -115,10 +100,10 @@
 					<ReplyToggle
 						count={post.replyCount}
 						href="/post/{post.id}"
-						expanded={!!expanded[post.id]}
-						busy={!!loading[post.id]}
+						expanded={!!threads.open[post.id]}
+						busy={!!threads.loading[post.id]}
 						aria-describedby="by-{post.id}"
-						onactivate={() => toggleReplies(post.id)}
+						onactivate={() => threads.toggle(post.id)}
 					/>
 				{:else if others.length}
 					<a
@@ -135,17 +120,13 @@
 				{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
 					<a class="source" href="/post/{post.id}">Reply</a>
 				{/if}
-				{#if !post.inReplyToPostId && post.replyContextAuthor}
-					<ReplyContext author={post.replyContextAuthor} snippet={post.replyContextSnippet} url={post.inReplyTo?.startsWith('http') ? post.inReplyTo : null} />
-				{:else if post.inReplyTo && !post.inReplyToPostId && post.inReplyTo.startsWith('http')}
-					<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
-				{/if}
+				<ReplyContext {post} />
 				{#if post.source === 'remote' && post.url}<a href={post.url} rel="noreferrer">source</a>{/if}
 				{#if post.source === 'local' && data.me?.user.id === post.author.id}
 					<a class="edit" href="/post/{post.id}/edit">Edit</a>
 				{/if}
-				{#if expanded[post.id]}
-					<ReplyTree thread={expanded[post.id]} parentId={post.id} />
+				{#if threads.open[post.id]}
+					<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
 				{:else if stackOpen[post.id]}
 					<ul class="replies">
 						{#each others as p (p.id)}

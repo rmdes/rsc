@@ -5,6 +5,7 @@ import type { DeleteSourceResult } from '../logical/delete-source.ts'
 import type { FeedCheck } from './check-feed.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { approvedInstanceFor } from '../logical/membership.ts'
+import type { SqliteSourceRepository } from '../storage/source-sqlite.ts'
 import { encodeCursor as encodeTupleCursor, decodeCursor as decodeTupleCursor } from './cursor.ts'
 import type { CommandEnvelope, RemoteSource, Page, SourceSummary, SourceDetail, OwnerSourceFollow, PublicLocalFollow, OwnerFollowingView, PublicFollowingEntry, AttributionMode, AuditCategory, FederationRelationship, FederationStatus, SourceGovernance, SourceOperation, SourceTransitionResult } from './types.ts'
 
@@ -101,82 +102,7 @@ export const CATEGORY_OPTIONAL_ACTIONS: ReadonlySet<SourceTransitionAction> = ne
 
 export type SourceFilter = 'instance' | 'feed' | 'governance' | 'orphan'
 
-export interface SourceRepository {
-  listSourceSummaries(cursor: Cursor | undefined, limit: number, filter?: SourceFilter, q?: string): Promise<Page<SourceSummary>>
-  // The "Connected instances" widget's read (bug fix, 2026-07): approved
-  // federation instances, not legacy markdown-post authorship — the retired
-  // listTextcastingPeers, which this now wholly supersedes.
-  listApprovedFederationSources(): Promise<{ canonicalUrl: string }[]>
-  getSourceDetail(id: string): Promise<SourceDetail | undefined>
-  // Task 5 (instance-governed-members): admin reads of an instance's members —
-  // gated on the target CURRENTLY holding an approved federation relationship
-  // (Task 2's memberRowsPage, F2) — a non-instance id gets an empty
-  // page, not 404.
-  listSourceMembers(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSummary>>
-  // The source that owns an address, by its own or by one it moved to within its site.
-  sourceAt(url: string): { id: string; canonicalUrl: string; subscribable: boolean } | null
-  // A feed that was found to work again is polled at its normal pace.
-  resetFailures(sourceId: string): void
-  // What a command already answered, without doing anything.
-  peekCommand<T>(command: CommandEnvelope): LedgerCheck<T>
-  // Each is a single ledger-backed BEGIN IMMEDIATE transaction (Task 3).
-  followLocalAccount(input: { command: CommandEnvelope; ownerId: string; targetId: string; now: string }): Promise<SubscribeResult>
-  resolveAndSubscribeSource(input: { command: CommandEnvelope; ownerId: string; canonicalUrl: string; cap: number; now: string }): Promise<SubscribeResult>
-  // One ledger-backed BEGIN IMMEDIATE transaction for the whole import (Task
-  // 4). Parsing, local-feed resolution, normalization, and SSRF checks all
-  // happen in source-service.ts BEFORE this is called — this method only
-  // writes: ledger check, local follows, resolve/create sources, cap, store.
-  importSourceSubscriptions(input: {
-    command: CommandEnvelope
-    ownerId: string
-    localTargetIds: string[]
-    canonicalUrls: string[]
-    unavailableCount: number
-    cap: number
-    now: string
-  }): Promise<ImportSourcesResult | { kind: 'conflict' }>
-
-  // Ordinary reads (Task 5) — plain queries, not commands. Never project
-  // governance/operation/provenance/provenanceNote/adminRetained/audit/counts;
-  // see OwnerSourceFollow/PublicFollowingEntry in types.ts for the frozen shapes.
-  ownerFollowing(ownerId: string): Promise<OwnerFollowingView>
-  publicFollowing(ownerId: string): Promise<PublicFollowingEntry[]>
-
-  // One ledger-backed BEGIN IMMEDIATE transaction (Task 5): ledger check,
-  // delete the subscription, evaluate last-subscription retention
-  // (reapSourceIfOrphaned), store, commit.
-  unsubscribe(input: { command: CommandEnvelope; ownerId: string; sourceId: string; now: string }): Promise<UnsubscribeResult>
-
-  deleteSource(input: { command: CommandEnvelope; sourceId: string; block: boolean; now: string }): Promise<DeleteSourceResult>
-  accountFeeds(userId: string): { gone: string[]; others: { id: string; name: string; followers: number }[] }
-  removeSources(ids: string[], actorId: string, now: string): void
-
-  // Two more ledger-backed BEGIN IMMEDIATE transactions (Task 6). Each writes
-  // exactly one audit row and one ledger row on success; a conflict writes
-  // nothing at all, not even to the ledger.
-  establishFederation(input: {
-    command: CommandEnvelope
-    canonicalUrl: string
-    attributionMode: AttributionMode
-    category: AuditCategory
-    note: string | null
-    // Widened with the audit vocabulary (V4 §6): the ops-token federation route
-    // (Task 9) ledgers as 'operator_token'. The SqliteSourceRepository impl already
-    // accepts it — this declaration is what Task 9's route is typed against.
-    actorKind: 'administrator' | 'operator_token'
-    now: string
-  }): Promise<EstablishFederationResult>
-  transition(input: {
-    command: CommandEnvelope
-    sourceId: string
-    action: SourceTransitionAction
-    category: AuditCategory | null
-    note: string | null
-    attributionMode?: AttributionMode
-    actorKind: 'administrator' | 'system'
-    now: string
-  }): Promise<SourceTransitionResult>
-}
+export type SourceRepository = SqliteSourceRepository
 
 // Every mutation command's requestFingerprint is SHA-256 of [operation, ...parts]
 // — never secrets. Shared so later verticals (Task 4 OPML, Task 6 federation)

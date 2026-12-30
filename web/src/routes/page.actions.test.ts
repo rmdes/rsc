@@ -11,6 +11,7 @@ function formRequest(action: string, fields: Record<string, string>): Request {
 // checks it with GET /me, then wraps `fetch` with the Cookie/Origin headers.
 function sessionedEvent(request: Request, fetch: ReturnType<typeof vi.fn>) {
 	return {
+		params: {},
 		request,
 		fetch,
 		url: new URL('http://x/'),

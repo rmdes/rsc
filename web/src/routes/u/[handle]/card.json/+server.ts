@@ -4,7 +4,7 @@ import { cut } from '@rsc/render/src/card-text.ts'
 import { getMe, getOwnerFollowing, getPersonThere } from '#lib/api.ts'
 import { isWeb } from '#lib/link.ts'
 import type { PersonCard } from '#lib/person-card.ts'
-import { authedFetch, base, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { base, fetcher, hasSession } from '#lib/server/session.ts'
 import type { OwnerFollowingView, OwnProfile } from '#lib/types.ts'
 
 const headers = { 'cache-control': 'private, no-store' }
@@ -27,7 +27,7 @@ export const GET: RequestHandler = async ({ params, fetch, cookies, url }) => {
 	// null: no button, for yourself, guests, visitors, and when core cannot say.
 	async function followed(): Promise<(OwnerFollowingView & { me: string }) | null> {
 		if (!hasSession(cookies)) return null
-		const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
+		const authed = fetcher({ fetch, url, cookies })
 		const me = await getMe(authed)
 		if (!me || me.isAnonymous || (site === null && me.user.handle === asked)) return null
 		return { ...(await getOwnerFollowing(authed)), me: me.user.handle }

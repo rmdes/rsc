@@ -1,10 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { fetcher } from '#lib/server/session.ts'
 import { listPeople, getPersonDetail, deletePerson, banPerson, removeProfile } from '#lib/api.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
-import type { Actions, PageServerLoad, RequestEvent } from './$types'
+import type { Actions, PageServerLoad } from './$types'
 
-const fetcher = (e: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
 const message = (err: unknown) => (err instanceof Error ? err.message : 'failed')
 
 export const load: PageServerLoad = async (event) => {

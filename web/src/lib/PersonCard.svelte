@@ -200,7 +200,7 @@
 			{#if card.following !== null}
 				<form method="POST" action={action(card)} use:enhance={follow}>
 					{#if card.source}<input type="hidden" name={card.following ? 'sourceId' : 'url'} value={card.following ? card.source.sourceId : card.source.feedUrl} />{/if}
-					<button class:quiet={card.following}>{#if card.following}{card.source?.pending ? 'Waiting for review' : 'Following'}<span class="visually-hidden">. Press to unfollow</span>{:else}Follow{/if}</button>
+					<button class:outline={card.following}>{#if card.following}{card.source?.pending ? 'Waiting for review' : 'Following'}<span class="visually-hidden">. Press to unfollow</span>{:else}Follow{/if}</button>
 				</form>
 			{/if}
 		</div>
@@ -302,14 +302,6 @@
 			}
 			button {
 				min-height: 44px;
-			}
-			.quiet {
-				background: transparent;
-				color: var(--color-foreground);
-				border: 2px solid var(--color-foreground);
-			}
-			.quiet:hover {
-				background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
 			}
 		}
 	}

@@ -1,10 +1,10 @@
 // Finds the webmention endpoint of a page and notifies it. The page and the endpoint are
 // chosen by strangers: both pass the address guard.
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
-import { FETCH_HEADERS } from '../domain/fetch-page.ts'
+import { FETCH_HEADERS, NOT_A_FEED, withDeadline } from '../domain/fetch-page.ts'
 import { checkFetchHop, type LookupFn } from '../domain/push-guard.ts'
 import { MAX_CHARS, unreadable, type readPageEndpoint as ReadPageEndpoint } from '../domain/read-page.ts'
-import { DeadlineError, fetchBounded, raceDeadline, readCappedBody } from '../logical/acquisition.ts'
+import { DeadlineError, fetchBounded, readCappedBody } from '../logical/acquisition.ts'
 import { siteOf, webUrl } from './rules.ts'
 
 // none: the page names no endpoint, or can never be read. failed: the endpoint refuses for good.
@@ -93,23 +93,11 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
   readPageEndpoint: typeof ReadPageEndpoint
   deadlineMs?: number
 }): Notify {
-  // Aborted on every way out, so an unread response does not keep its connection open.
-  // The race also covers a DNS lookup, which has no signal.
-  async function request<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const done = new AbortController()
-    try {
-      return await raceDeadline(work(done.signal), deadlineMs)
-    } finally {
-      done.abort()
-    }
-  }
-
   // The endpoint, the page to look for it in, or why there is neither.
-  const askPage = (target: string) => request(async (signal): Promise<{ endpoint: string; url: string } | { html: string; url: string } | { result: SendResult }> => {
+  const askPage = (target: string) => withDeadline(deadlineMs, async (signal): Promise<{ endpoint: string; url: string } | { html: string; url: string } | { result: SendResult }> => {
     const got = await fetchBounded(target, {
-      fetchFn, lookupFn, signal, headers: { ...FETCH_HEADERS, accept: 'text/html, */*;q=0.5' },
-      // Not a feed (as in fetch-page.ts), and removed feeds have nothing to do with this.
-      isTombstoned: () => false, sourceId: 'webmention', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
+      // No isTombstoned: removed feeds have nothing to do with this.
+      ...NOT_A_FEED, fetchFn, lookupFn, signal, headers: { ...FETCH_HEADERS, accept: 'text/html, */*;q=0.5' }, sourceId: 'webmention',
     })
     if (got.kind === 'failure') return { result: got.diagnostic.startsWith('blocked ') && !mayResolve(got.diagnostic) ? 'none' : { later: got.diagnostic } }
     if (got.kind !== 'response') return { result: { later: 'the page gave no answer' } }
@@ -122,7 +110,7 @@ export function createSender({ fetchFn = fetch, lookupFn, readPageEndpoint, dead
     return body === null || body.length > MAX_CHARS ? { result: 'none' } : { html: body, url }
   })
 
-  const post = (endpoint: string, source: string, target: string, allowed: () => boolean) => request(async (signal): Promise<SendResult> => {
+  const post = (endpoint: string, source: string, target: string, allowed: () => boolean) => withDeadline(deadlineMs, async (signal): Promise<SendResult> => {
     const guard = await checkFetchHop(endpoint, lookupFn)
     if (!guard.ok) {
       const why = `blocked ${guard.reason}`

@@ -3,7 +3,7 @@ import { fail, redirect } from '@sveltejs/kit'
 import { markForYouSeen } from '#lib/api.ts'
 import { getForYou } from '#lib/logical-api.ts'
 import { enrichEntries } from '#lib/server/render.ts'
-import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 
 // Changes nothing: the browser loads this as soon as somebody points at the link. And no
 // parent(): the menu is asked for again once the page is seen, and that would run this
@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 	const before = url.searchParams.get('before')
 	const isFirstPage = !before
 	try {
-		const { entries, nextCursor, asOf, seenAt } = await getForYou(authedFetch(fetch, url.origin, cookieHeader(cookies)), before)
+		const { entries, nextCursor, asOf, seenAt } = await getForYou(fetcher({ fetch, url, cookies }), before)
 		const posts = enrichEntries(entries.map((e) => e.post))
 		// Older pages: by now the first one was marked as seen. Its times came along in the link.
 		const newest = (!isFirstPage && url.searchParams.get('asOf')) || asOf
@@ -36,7 +36,7 @@ export const actions = {
 	seen: async ({ request, fetch, url, cookies }) => {
 		const asOf = String((await request.formData()).get('asOf') ?? '')
 		try {
-			await markForYouSeen(authedFetch(fetch, url.origin, cookieHeader(cookies)), asOf)
+			await markForYouSeen(fetcher({ fetch, url, cookies }), asOf)
 		} catch (err) {
 			const { status } = err as { status?: number }
 			return fail(status ?? 503, { error: status && err instanceof Error ? err.message : "Can't do that right now. Try again shortly." })

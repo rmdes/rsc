@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono'
 import { MAX_NAME } from '../../domain/profile.ts'
-import { jsonWrite, isBadSourceUrl, checkedAnswer, NOT_YET } from '../app.ts'
+import { jsonWrite, isBadSourceUrl, checkedAnswer, IDEMPOTENCY_CONFLICT, NEUTRAL_UNAVAILABLE, NOT_YET } from '../app.ts'
 import { HandleTakenError } from '../../domain/types.ts'
 import type { LogicalReader } from '../../logical/store.ts'
 import type { ProjectionViewer, PublicLocalAccount } from '../../logical/types.ts'
@@ -61,12 +61,97 @@ function isValidKeyPermissions(v: unknown): v is Record<string, string[]> {
   })
 }
 
-// Owner-projected outcomes shared by the two subscribe/unsubscribe routes
-// below — byte-identical to app.ts's own NEUTRAL_UNAVAILABLE/IDEMPOTENCY_CONFLICT
-// constants (design §4: blocked/never-existed/tombstoned are ONE indistinguishable
-// answer; the idempotency-conflict body is distinct from it).
-const SUB_NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
-const SUB_IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
+// One handler per action, for a session (app.ts) and for a key (below). Who may call it, the
+// rate limits and the size of the body are the business of the path it is mounted on.
+
+export const deleteOwnPost = (service: Service) => async (c: Context) => {
+  const me = c.get('coreUser')
+  const post = await service.getPost(c.req.param('id') ?? '')
+  if (!post) return c.json({ error: 'unknown post' }, 404)
+  if (post.source !== 'local' || post.authorId !== me.id) return c.json({ error: 'not deletable' }, 403)
+  const result = await service.deletePost(post.id, { kind: 'author' })
+  if ('error' in result) return c.json({ error: result.error === 'unknown' ? 'unknown post' : 'not a local post' }, result.error === 'unknown' ? 404 : 409)
+  return c.json({ ok: true }, 200)
+}
+
+export const unfollow = (service: Service) => async (c: Context) => {
+  const target = await service.getUserByHandle((c.req.param('target') ?? '').toLowerCase())
+  if (!target) return c.json({ error: 'unknown user' }, 404)
+  await service.removeFollow(c.get('coreUser').id, target)
+  return c.json({ ok: true }, 200)
+}
+
+export const subscribe = (sources: SourceService) => async (c: Context) => {
+  const body = await readJsonBody(c)
+  if (!body) return c.json({ error: 'body invalid' }, 400)
+  const { url, commandId } = body
+  if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
+  if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
+  if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
+  let result
+  try {
+    result = await sources.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
+  } catch (err) {
+    if (isBadSourceUrl(err)) return c.json({ error: 'url invalid' }, 400)
+    throw err
+  }
+  switch (result.kind) {
+    case 'source': {
+      const subscription = result.subscription
+      // Pending answers the neutral payload ONLY — never the owner
+      // projection, which would leak that the source is under review.
+      if (subscription.subscriptionState !== 'active') {
+        return c.json({ subscription: 'pending', message: 'This source is awaiting review.' }, result.created ? 202 : 200)
+      }
+      return c.json({ subscription }, result.created ? 201 : 200)
+    }
+    case 'local':
+      return c.json({ follow: result.follow }, result.created ? 201 : 200)
+    case 'cap':
+      return c.json({ error: 'subscription limit reached' }, 429)
+    case 'conflict':
+      return c.json(IDEMPOTENCY_CONFLICT, 409)
+    case 'waiting':
+      return c.json(NOT_YET, 403)
+    case 'checked':
+    case 'limited':
+      return checkedAnswer(c, result)
+    default:
+      return c.json(NEUTRAL_UNAVAILABLE, 409)
+  }
+}
+
+export const unsubscribe = (sources: SourceService) => async (c: Context) => {
+  const body = await readJsonBody(c)
+  if (!body || !isString(body.commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
+  const result = await sources.unsubscribe(c.get('coreUser').id, c.req.param('sourceId') ?? '', body.commandId)
+  if (result.kind === 'unknown') return c.json({ error: 'unknown subscription' }, 404)
+  if (result.kind === 'conflict') return c.json(IDEMPOTENCY_CONFLICT, 409)
+  // sourceRemoved is deliberately NOT surfaced: whether the source row
+  // survived is a function of governance/federation/retention, which an
+  // ordinary DTO never reveals.
+  return c.json({ ok: true }, 200)
+}
+
+export const rename = (service: Service, onRename?: (userId: string) => void) => async (c: Context) => {
+  const body = await readJsonBody(c)
+  if (!body) return c.json({ error: 'body invalid' }, 400)
+  const { handle, displayName } = body
+  if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
+  if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
+  if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
+  try {
+    const user = await service.updateUserProfile(c.get('coreUser').id, {
+      ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
+      ...(displayName !== undefined ? { displayName } : {}),
+    }, { isAdmin: c.get('isAdmin') }) // only a session sets it: a key never takes a reserved name
+    if (user.handle !== c.get('coreUser').handle) onRename?.(user.id)
+    return c.json({ user })
+  } catch (err) {
+    if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)
+    throw err
+  }
+}
 
 export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   const { store, auth, users, service, sourceService, limits, onRename } = deps
@@ -98,16 +183,8 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
   })
 
   // --- key-authed post create/edit/delete (posts:write, phase 3) ---------
-  // POST/PATCH are key-authed twins of app.ts's cookie-authed `POST /posts`
-  // and `PATCH /posts/:id` — same validation, same service calls, same
-  // error shapes, transcribed from those exact handlers. DELETE is a
-  // genuinely new self-serve capability: until now only an admin could
-  // remove a post (app.ts's `DELETE /admin/posts/:id`); this scopes that
-  // same service.deletePost — as { kind: 'author' } — to the
-  // caller's OWN post, gated by the same ownership check PATCH already uses
-  // (post.source !== 'local' || post.authorId !== me.id -> 403), checked
-  // BEFORE calling deletePost so a remote post is refused the same way for
-  // every caller, not just its (nonexistent) local owner.
+  // POST and PATCH are not shared with app.ts's `/posts`: a session can also attach pictures,
+  // reply to a web page and answer a webmention.
   app.post('/me/posts', apiKeyAuth(auth, users, { posts: ['write'] }), limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
@@ -143,27 +220,11 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     return c.json({ post: entry }, 200)
   })
 
-  app.delete('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), jsonWrite, async (c) => {
-    const me = c.get('coreUser')
-    const post = await service.getPost(c.req.param('id'))
-    if (!post) return c.json({ error: 'unknown post' }, 404)
-    if (post.source !== 'local' || post.authorId !== me.id) return c.json({ error: 'not editable' }, 403)
-    const result = await service.deletePost(post.id, { kind: 'author' })
-    if ('error' in result) return c.json({ error: result.error === 'unknown' ? 'unknown post' : 'not a local post' }, result.error === 'unknown' ? 404 : 409)
-    return c.json({ ok: true }, 200)
-  })
+  app.delete('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), jsonWrite, deleteOwnPost(service))
 
   // --- key-authed follow/unfollow (follows:write, phase 3 task 2a) --------
-  // Key-authed twins of app.ts's cookie-authed `POST /me/follows` / `DELETE
-  // /me/follows/:target` — same body/param shape, same service calls
-  // (service.addFollow/removeFollow silently no-op on a self-follow or an
-  // instance target; this route doesn't second-guess that, matching its
-  // sibling). Named `api-follows`, not the bare `/me/follows` path Task 1's
-  // `/me/posts` pattern would suggest: app.ts already claims that EXACT
-  // method+path pair for the cookie-authed route, so reusing it here would
-  // make this registration unreachable (Hono matches method+path on one
-  // instance) — the `api-` infix disambiguates, same naming spirit as
-  // `POST /me/api-keys` above (a different underlying collision, same fix).
+  // The `api-` in these paths: Hono matches method and path, and app.ts has the bare ones for a
+  // session. Following is not shared: a session also finds its own account while it waits.
   app.post('/me/api-follows', apiKeyAuth(auth, users, { follows: ['write'] }), limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body || !isString(body.handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
@@ -173,107 +234,14 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     return c.json({ ok: true }, 200)
   })
 
-  app.delete('/me/api-follows/:target', apiKeyAuth(auth, users, { follows: ['write'] }), async (c) => {
-    const target = await service.getUserByHandle((c.req.param('target') ?? '').toLowerCase())
-    if (!target) return c.json({ error: 'unknown user' }, 404)
-    await service.removeFollow(c.get('coreUser').id, target)
-    return c.json({ ok: true }, 200)
-  })
+  app.delete('/me/api-follows/:target', apiKeyAuth(auth, users, { follows: ['write'] }), unfollow(service))
 
-  // --- key-authed subscribe/unsubscribe (follows:write, phase 3 task 2b) --
-  // Key-authed twins of app.ts's cookie-authed `POST /me/subscriptions` /
-  // `DELETE /me/subscriptions/:sourceId` — same validation, same
-  // sourceService calls, same response-shape switch and idempotency
-  // semantics, transcribed from those exact handlers. Bundled under the
-  // SAME follows:write permission as api-follows above (spec deliberately
-  // groups local-follow and remote-subscription writes under one
-  // resource). Named `api-subscriptions`, not the bare `/me/subscriptions`
-  // path: app.ts already claims that exact method+path pair for its
-  // cookie-authed route, so reusing it here would make this registration
-  // unreachable — same `api-` disambiguation as api-follows/api-keys above.
-  // The cookie-authed sibling also carries registeredOnly(); deliberately
-  // NOT mirrored here — apiKeyAuth routes are already registered-only by
-  // construction (see auth.ts's registeredOnly() comment), and stacking
-  // registeredOnly() after apiKeyAuth would unconditionally 403 every
-  // request since apiKeyAuth never sets sessionIsAnonymous.
-  app.post('/me/api-subscriptions', apiKeyAuth(auth, users, { follows: ['write'] }), limits.follows, jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { url, commandId } = body
-    if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
-    if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
-    if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
-    let result
-    try {
-      result = await sourceService.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
-    } catch (err) {
-      if (isBadSourceUrl(err)) return c.json({ error: 'url invalid' }, 400)
-      throw err
-    }
-    switch (result.kind) {
-      case 'source': {
-        const subscription = result.subscription
-        // Pending answers the neutral payload ONLY — never the owner
-        // projection, which would leak that the source is under review.
-        if (subscription.subscriptionState !== 'active') {
-          return c.json({ subscription: 'pending', message: 'This source is awaiting review.' }, result.created ? 202 : 200)
-        }
-        return c.json({ subscription }, result.created ? 201 : 200)
-      }
-      case 'local':
-        return c.json({ follow: result.follow }, result.created ? 201 : 200)
-      case 'cap':
-        return c.json({ error: 'subscription limit reached' }, 429)
-      case 'conflict':
-        return c.json(SUB_IDEMPOTENCY_CONFLICT, 409)
-      case 'waiting':
-        return c.json(NOT_YET, 403)
-      case 'checked':
-      case 'limited':
-        return checkedAnswer(c, result)
-      default:
-        return c.json(SUB_NEUTRAL_UNAVAILABLE, 409)
-    }
-  })
+  // No registeredOnly(), as the session's route has: only registered people can have a key, and
+  // after apiKeyAuth it would refuse every request (auth.ts).
+  app.post('/me/api-subscriptions', apiKeyAuth(auth, users, { follows: ['write'] }), limits.follows, jsonWrite, subscribe(sourceService))
+  app.delete('/me/api-subscriptions/:sourceId', apiKeyAuth(auth, users, { follows: ['write'] }), jsonWrite, unsubscribe(sourceService))
 
-  app.delete('/me/api-subscriptions/:sourceId', apiKeyAuth(auth, users, { follows: ['write'] }), jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body || !isString(body.commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
-    const result = await sourceService.unsubscribe(c.get('coreUser').id, c.req.param('sourceId') ?? '', body.commandId)
-    if (result.kind === 'unknown') return c.json({ error: 'unknown subscription' }, 404)
-    if (result.kind === 'conflict') return c.json(SUB_IDEMPOTENCY_CONFLICT, 409)
-    // sourceRemoved is deliberately NOT surfaced: whether the source row
-    // survived is a function of governance/federation/retention, which an
-    // ordinary DTO never reveals.
-    return c.json({ ok: true }, 200)
-  })
-
-  // --- key-authed profile update (profile:write, phase 3 task 3) ---------
-  // Key-authed twin of app.ts's cookie-authed `PATCH /me` — same validation
-  // and same HandleTakenError -> 409 mapping, transcribed from that exact
-  // handler. Named `api-profile`, not the bare `/me` path: app.ts already
-  // claims that exact method+path pair for its cookie-authed route, so
-  // reusing it here would make this registration unreachable — same `api-`
-  // disambiguation as api-follows/api-subscriptions above.
-  app.patch('/me/api-profile', apiKeyAuth(auth, users, { profile: ['write'] }), limits.renames, jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { handle, displayName } = body
-    if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
-    if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
-    try {
-      const user = await service.updateUserProfile(c.get('coreUser').id, {
-        ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
-        ...(displayName !== undefined ? { displayName } : {}),
-      })
-      if (user.handle !== c.get('coreUser').handle) onRename?.(user.id)
-      return c.json({ user })
-    } catch (err) {
-      if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)
-      throw err
-    }
-  })
+  app.patch('/me/api-profile', apiKeyAuth(auth, users, { profile: ['write'] }), limits.renames, jsonWrite, rename(service, onRename))
 
   // Cookie-authed (a user manages their OWN keys from the browser, before
   // any key exists to authenticate WITH) — not apiKeyAuth. See ApiKeyCreation

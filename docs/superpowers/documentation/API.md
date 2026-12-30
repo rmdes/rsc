@@ -489,7 +489,9 @@ GET /admin-api/overview    # admin.read:read
 GET /admin-api/settings    # admin.read:read
 ```
 
-Same shapes as the cookie-authed `/admin/*` pages these mirror.
+`sources`, `overview` and `settings` answer exactly what the web app's own `/admin/…` routes of the
+same name answer. `sources` takes `q`, `cursor`, `limit` and
+`filter=instance|feed|governance|orphan`.
 
 ### Governance
 

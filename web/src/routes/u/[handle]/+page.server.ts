@@ -4,7 +4,7 @@ import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import { nameMeta } from '#lib/server/meta.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
 import { enrichEntries } from '#lib/server/render.ts'
-import { authedFetch, base, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 import { addFollow, getHandleStats, getOwnerFollowing, getOwnProfile, removeFollow } from '#lib/api.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies }) => {
@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 	const { site, me } = await parent()
 	const asked = params.handle.toLowerCase() // as core stores handles
 	const isOwner = me?.user.handle === asked
-	const authed = me ? authedFetch(fetch, url.origin, cookieHeader(cookies)) : fetch
+	const authed = me ? fetcher({ fetch, url, cookies }) : fetch
 	// Core hides someone waiting for approval from everybody but themselves.
 	const f = isOwner ? authed : fetch
 	let stats: Awaited<ReturnType<typeof getHandleStats>> = null
@@ -56,7 +56,7 @@ type Event = Parameters<Actions[string]>[0]
 async function change(event: Event, act: typeof addFollow) {
 	if (!hasSession(event.cookies)) return fail(401, { error: 'Log in to follow people.' })
 	try {
-		await act(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), event.params.handle)
+		await act(fetcher(event), event.params.handle)
 	} catch (err) {
 		const { status } = err as { status?: number }
 		if (status === 401) return fail(401, { error: 'Log in to follow people.' })

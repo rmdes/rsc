@@ -1,11 +1,11 @@
 import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { getPeers, createPost, deletePost, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
+import { getPeers, createPost, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
 import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
-import type { AuditCategory } from '#lib/logical-types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
+import { removePost } from '#lib/server/remove-post.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
 
@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	const isFirstPage = !before
 	const { me } = await parent()
 	const tab = resolveTab(url.searchParams.get('tab'), me)
-	const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const authed = fetcher({ fetch, url, cookies })
 	// The personal lens needs the session: core hides someone who is waiting for
 	// approval from everybody but themselves.
 	const riverFetch = tab === 'personal' ? authed : fetch
@@ -93,7 +93,7 @@ export const actions = {
 		const id = String((await event.request.formData()).get('id') ?? '').trim()
 		if (!id) return fail(400, { error: 'id required' })
 		try {
-			await deleteHeldPost(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), id)
+			await deleteHeldPost(fetcher(event), id)
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'delete failed' })
 		}
@@ -109,7 +109,7 @@ export const actions = {
 		let outcome
 		try {
 			// no mint: subscribing is registered-only; a sessionless POST gets core's 401/403
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+			const f = fetcher(event)
 			outcome = await subscribeToSource(f, { url, commandId })
 		} catch (err) {
 			return fail(400, { url, error: err instanceof Error ? err.message : 'subscribe failed' })
@@ -124,29 +124,9 @@ export const actions = {
 		const { urls, commandId, typed } = readPicked(await event.request.formData())
 		// The address goes back into the field, so the list is one press away.
 		if (urls.length === 0) return fail(400, { url: typed, error: 'Tick at least one feed.' })
-		const outcomes = await subscribePicked(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), urls, commandId)
+		const outcomes = await subscribePicked(fetcher(event), urls, commandId)
 		if (outcomes.some((o) => o.error)) return fail(400, { outcomes })
 		throw redirect(303, outcomes.every((o) => o.pending) ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')
 	},
-	deletePost: async (event) => {
-		const form = await event.request.formData()
-		const id = String(form.get('id') ?? '').trim()
-		if (!id) return fail(400, { error: 'id required' })
-		// asAdmin picks which core endpoint to call; core independently re-checks
-		// ownership/admin-ness on both, so this is a routing hint, not a trust boundary.
-		const asAdmin = form.get('asAdmin') === '1'
-		// Only the admin route takes a body — core's DELETE /admin/posts/:id
-		// requires {category, note?} (the same removal-audit vocabulary as
-		// hide/restore); the author's own DELETE /posts/:id takes none.
-		const category = String(form.get('category') ?? '').trim()
-		if (asAdmin && !category) return fail(400, { error: 'a moderation category is required' })
-		const note = String(form.get('note') ?? '').trim()
-		try {
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-			await deletePost(f, id, asAdmin ? { asAdmin, category: category as AuditCategory, ...(note ? { note } : {}) } : { asAdmin })
-		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'remove failed' })
-		}
-		return { removed: true }
-	}
+	deletePost: removePost
 } satisfies import('./$types').Actions

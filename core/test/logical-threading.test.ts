@@ -27,8 +27,8 @@ function seedPermalink(raw: Raw, permalink: string, logicalItemId: string): void
   raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', ?, ?)`).run(permalink, logicalItemId)
 }
 
-function seedScopedOpaque(raw: Raw, sourceId: string, key: string, logicalItemId: string): void {
-  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(`opaque:source:${sourceId}`, key, logicalItemId)
+function seedScopedOpaque(raw: Raw, publisherId: string, key: string, logicalItemId: string): void {
+  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(`opaque:publisher:${publisherId}`, key, logicalItemId)
 }
 
 // A minimal observation-version chain so a conflict row can carry a real FK.
@@ -78,25 +78,14 @@ test('a permalink no item owns is missing (adoptable later, no conflict)', async
   expect(count(raw, 'logical_conflicts_v2')).toBe(0)
 })
 
-test('a scoped opaque reference resolves within its source scope', async () => {
+test('a scoped opaque reference resolves within the scope of its publisher', async () => {
   const { raw, db } = await fresh()
   seedItem(raw, 'parent')
-  seedScopedOpaque(raw, 'src1', 'guid-123', 'parent')
+  seedScopedOpaque(raw, 'pub1', 'guid-123', 'parent')
   seedItem(raw, 'new')
-  const ref: NormalizedReplyReference = { kind: 'opaque', key: 'guid-123', scope: { kind: 'source', id: 'src1' }, raw: 'guid-123' }
+  const ref: NormalizedReplyReference = { kind: 'opaque', key: 'guid-123', scope: { kind: 'publisher', id: 'pub1' }, raw: 'guid-123' }
   const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'o', reference: ref, logicalItemId: 'new' }))
   expect(r).toEqual({ state: 'resolved', parentLogicalItemId: 'parent' })
-})
-
-test('an unscoped opaque reference is ambiguous and records observation-version evidence', async () => {
-  const { raw, db } = await fresh()
-  seedObservation(raw, 'obs1')
-  seedItem(raw, 'new')
-  const ref: NormalizedReplyReference = { kind: 'opaque', key: 'guid-123', scope: null, raw: 'guid-123' }
-  const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'obs1', reference: ref, logicalItemId: 'new' }))
-  expect(r).toEqual({ state: 'ambiguous', parentLogicalItemId: null })
-  const conflict = raw.prepare(`SELECT logical_item_id, observation_version_id FROM logical_conflicts_v2`).get() as { logical_item_id: string; observation_version_id: string }
-  expect(conflict).toEqual({ logical_item_id: 'new', observation_version_id: 'obs1' })
 })
 
 test('a self-parenting reference is a cycle conflict, not a resolved edge', async () => {
@@ -106,7 +95,7 @@ test('a self-parenting reference is a cycle conflict, not a resolved edge', asyn
   seedPermalink(raw, 'https://ex.test/self', 'new')
   const r = db.write((tx) => resolveInitialParent(tx, { observationVersionId: 'obs1', reference: permalinkRef('https://ex.test/self'), logicalItemId: 'new' }))
   expect(r.state).toBe('ambiguous')
-  expect(count(raw, 'logical_conflicts_v2')).toBe(1)
+  expect(raw.prepare(`SELECT logical_item_id, observation_version_id FROM logical_conflicts_v2`).all()).toEqual([{ logical_item_id: 'new', observation_version_id: 'obs1' }])
 })
 
 test('a candidate at depth 63 resolves but depth 64 is too deep to place a new edge', async () => {

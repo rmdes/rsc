@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { fetchBounded, raceDeadline, readCappedBody } from '../logical/acquisition.ts'
+import { fetchBounded, readCappedBody } from '../logical/acquisition.ts'
 import { endpointFromLink } from '../webmentions/send.ts'
-import { FETCH_HEADERS } from './fetch-page.ts'
+import { FETCH_HEADERS, NOT_A_FEED, withDeadline } from './fetch-page.ts'
 import { checkFetchHop, type LookupFn } from './push-guard.ts'
 import type { readPageLogin as ReadPageLogin } from './read-page.ts'
 
@@ -47,23 +47,11 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
   readPageLogin: typeof ReadPageLogin
   deadlineMs?: number
 }) {
-  // Aborted on every way out, so an unread response does not keep its connection open. The race
-  // also covers a DNS lookup, which has no signal.
-  async function request<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const done = new AbortController()
-    try {
-      return await raceDeadline(work(done.signal), deadlineMs)
-    } catch (err) {
-      throw err instanceof WebsiteLoginError ? err : new WebsiteLoginError('unreachable')
-    } finally {
-      done.abort()
-    }
-  }
+  const request = <T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> =>
+    withDeadline(deadlineMs, work).catch((err) => { throw err instanceof WebsiteLoginError ? err : new WebsiteLoginError('unreachable') })
   const get = (url: string, accept: string) => request(async (signal) => {
     const got = await fetchBounded(url, {
-      fetchFn, lookupFn, signal, httpsOnly: true, headers: { ...FETCH_HEADERS, accept },
-      // Not a feed, as in fetch-page.ts.
-      isTombstoned: () => false, sourceId: 'website-login', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
+      ...NOT_A_FEED, fetchFn, lookupFn, signal, httpsOnly: true, headers: { ...FETCH_HEADERS, accept }, sourceId: 'website-login',
     })
     if (got.kind !== 'response' || !got.res.ok) throw new WebsiteLoginError('unreachable')
     return { url: got.effectiveUrl, link: got.res.headers.get('link'), body: (await readCappedBody(got.res)).body ?? '' }

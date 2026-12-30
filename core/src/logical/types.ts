@@ -549,7 +549,7 @@ export interface RecordJobFailureInput {
 
 export type NormalizedReplyReference =
   | { kind: 'permalink'; key: string; scope: null; near: string; raw: string } // near: the linkKey of the feed that says so
-  | { kind: 'opaque'; key: string; scope: { kind: 'source' | 'publisher'; id: string } | null; raw: string }
+  | { kind: 'opaque'; key: string; scope: { kind: 'publisher'; id: string }; raw: string }
 
 export type ParentResolutionResult =
   | { state: 'none' | 'missing' | 'ambiguous'; parentLogicalItemId: null }

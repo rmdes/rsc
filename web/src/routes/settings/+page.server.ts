@@ -1,11 +1,10 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit'
 import { getMe, getOwnProfile, importProfile, saveOwnProfile, setLinkCardsShown, updateProfile } from '#lib/api.ts'
-import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 import type { ProfileInput } from '#lib/types.ts'
 
 type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>
-const fetcher = (e: Event) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
 
 // The profile form as typed: links are still one text, one per line.
 export interface ProfileValues {

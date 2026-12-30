@@ -69,11 +69,11 @@
 	<div class="act">
 		{#if following !== null}
 			<form method="POST" action={following ? '?/unfollow' : '?/follow'} use:enhance>
-				<button class:quiet={following}>{#if following}Following<span class="visually-hidden">. Press to unfollow</span>{:else}Follow{/if}</button>
+				<button class:outline={following}>{#if following}Following<span class="visually-hidden">. Press to unfollow</span>{:else}Follow{/if}</button>
 			</form>
 		{/if}
 		{#if hasFeeds}
-			<a class="btn quiet" href="/u/{encodeURIComponent(handle)}/feed.xml">Feed</a>
+			<a class="btn outline" href="/u/{encodeURIComponent(handle)}/feed.xml">Feed</a>
 		{/if}
 		<a class="people" href="/u/{encodeURIComponent(handle)}/following">Following &amp; followers</a>
 	</div>
@@ -159,14 +159,6 @@
 	}
 	.act .btn {
 		text-decoration: none;
-	}
-	.quiet {
-		background: transparent;
-		color: var(--color-foreground);
-		border: 2px solid var(--color-foreground);
-	}
-	.quiet:hover {
-		background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
 	}
 	.people {
 		display: inline-flex;

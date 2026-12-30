@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
-	import type { TimelineEntry } from '#lib/types.ts'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
+	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import { reasonText } from '#lib/feed-reasons.ts'
 	import FeedIcon from '#lib/FeedIcon.svelte'
@@ -14,7 +14,8 @@
 	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { answeredPage, fetchThread } from '#lib/wedge.ts'
+	import { answeredPage } from '#lib/wedge.ts'
+	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	const emptyNote = $derived(data.isOwner ? "You're not following anything yet — subscribe above." : `@${data.handle} isn't following anything yet.`)
@@ -23,23 +24,7 @@
 	const posts = $derived(data.timeline)
 	const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
-	let expanded = $state<Record<string, TimelineEntry[]>>({})
-	let loading = $state<Record<string, boolean>>({})
-	async function toggleReplies(id: string) {
-		if (expanded[id]) {
-			delete expanded[id]
-			return
-		}
-		if (loading[id]) return
-		loading[id] = true
-		try {
-			expanded[id] = await fetchThread(id)
-		} catch {
-			// Leave it closed; the href is still a live link to the conversation.
-		} finally {
-			delete loading[id]
-		}
-	}
+	const threads = openThreads()
 </script>
 
 <svelte:head><title>@{data.handle} following — RSC</title></svelte:head>
@@ -69,12 +54,7 @@
 	{#if data.isOwner}
 		<details class="panel">
 			<summary>Subscribe to a feed</summary>
-			<form method="POST" action="/?/subscribe" class="add-remote">
-				<label class="visually-hidden" for="sub-url">Address of a site or a feed</label>
-				<input id="sub-url" name="url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="their-site.com" required />
-				<input type="hidden" name="commandId" value={data.commandIds?.subscribe} />
-				<button>Subscribe</button>
-			</form>
+			<SubscribeForm id="sub-url" action="/?/subscribe" commandId={data.commandIds?.subscribe} />
 		</details>
 		<details class="panel" open>
 			<summary>Follow someone</summary>
@@ -185,23 +165,19 @@
 						<ReplyToggle
 							count={post.replyCount}
 							href="/post/{post.id}"
-							expanded={!!expanded[post.id]}
-							busy={!!loading[post.id]}
+							expanded={!!threads.open[post.id]}
+							busy={!!threads.loading[post.id]}
 							aria-describedby="by-{post.id}"
-							onactivate={() => toggleReplies(post.id)}
+							onactivate={() => threads.toggle(post.id)}
 						/>
 					{/if}
 					{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
 						<a class="source" href="/post/{post.id}">Reply</a>
 					{/if}
-					{#if !post.inReplyToPostId && post.replyContextAuthor}
-						<ReplyContext author={post.replyContextAuthor} snippet={post.replyContextSnippet} url={post.inReplyTo?.startsWith('http') ? post.inReplyTo : null} />
-					{:else if post.inReplyTo && !post.inReplyToPostId && post.inReplyTo.startsWith('http')}
-						<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
-					{/if}
+					<ReplyContext {post} />
 					{#if post.source === 'remote' && post.url}<a href={post.url} rel="noreferrer">source</a>{/if}
-					{#if expanded[post.id]}
-						<ReplyTree thread={expanded[post.id]} parentId={post.id} />
+					{#if threads.open[post.id]}
+						<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
 					{/if}
 				</li>
 			{:else}

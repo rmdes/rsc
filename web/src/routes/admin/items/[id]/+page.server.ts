@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { fetcher } from '#lib/server/session.ts'
 import { getAdminItemDetail, listItemAudit, hideItem, restoreItem } from '#lib/logical-api.ts'
 import { deletePost, removeLinkCard } from '#lib/api.ts'
 import { AUDIT_CATEGORIES, type AuditCategory } from '#lib/logical-types.ts'
@@ -12,7 +12,7 @@ import type { Actions, PageServerLoad } from './$types'
 // second sanitize path is introduced here.
 
 export const load: PageServerLoad = async ({ fetch, params, url, cookies }) => {
-	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const f = fetcher({ fetch, url, cookies })
 	const detail = await getAdminItemDetail(f, params.id)
 	if (!detail) throw error(404, 'Not found') // neutral not-found (no evidence leak)
 	// Paginate the audit trail: the ?before cursor from the "Older audit" link (an
@@ -45,7 +45,7 @@ async function moderate(event: Parameters<Actions[string]>[0], kind: 'hide' | 'r
 	if (!category) return fail(400, { error: 'a moderation category is required', kind, commandId })
 	let outcome
 	try {
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const f = fetcher(event)
 		const run = kind === 'hide' ? hideItem : restoreItem
 		outcome = await run(f, itemId, { commandId, category, ...(note ? { note } : {}) })
 	} catch (err) {
@@ -72,7 +72,7 @@ async function removeItem(event: Parameters<Actions[string]>[0]) {
 	if (!itemId) return fail(400, { error: 'itemId is required' })
 	if (!category) return fail(400, { error: 'a moderation category is required', kind: 'remove' })
 	try {
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const f = fetcher(event)
 		// deletePost throws uniformly on a non-ok response (unlike hideItem/restoreItem's
 		// structured outcome above) — same fail(400) shape every other deletePost caller
 		// in the app uses (+page.server.ts x2), not moderate()'s 404/409 split.
@@ -87,7 +87,7 @@ async function removeCard(event: Parameters<Actions[string]>[0]) {
 	const itemId = String((await event.request.formData()).get('itemId') ?? '').trim()
 	if (!itemId) return fail(400, { error: 'itemId is required' })
 	try {
-		await removeLinkCard(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), itemId, true)
+		await removeLinkCard(fetcher(event), itemId, true)
 	} catch (err) {
 		const { status, message } = err as Error & { status?: number }
 		// Nothing on this page says whether there is one.

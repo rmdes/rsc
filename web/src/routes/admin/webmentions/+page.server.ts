@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit'
 import { getAdminResponseSettings } from '#lib/api.ts'
-import { fetcher, loadResponses, makeResponseActions, placeOf, saveSettings } from '#lib/server/response-actions.ts'
+import { fetcher } from '#lib/server/session.ts'
+import { loadResponses, makeResponseActions, placeOf, saveSettings } from '#lib/server/response-actions.ts'
 import type { ResponsesAnswer } from '#lib/responses.ts'
 import type { Actions, PageServerLoad } from './$types'
 

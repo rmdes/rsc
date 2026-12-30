@@ -1,12 +1,12 @@
 import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { createPost, deletePost, removeLinkCard } from '#lib/api.ts'
+import { createPost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
-import type { AuditCategory } from '#lib/logical-types.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
+import { removePost } from '#lib/server/remove-post.ts'
 import { postMeta } from '#lib/server/meta.ts'
 import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { underResponses } from '#lib/wedge.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, url, parent, locals }) => {
@@ -50,34 +50,12 @@ export const actions = {
 		}
 		throw redirect(303, `/post/${event.params.id}${held ? '?held=1' : ''}`)
 	},
-	deletePost: async (event) => {
-		const form = await event.request.formData()
-		const id = String(form.get('id') ?? '').trim()
-		if (!id) return fail(400, { error: 'id required' })
-		// asAdmin picks which core endpoint to call; core independently re-checks
-		// ownership/admin-ness on both, so this is a routing hint, not a trust boundary.
-		const asAdmin = form.get('asAdmin') === '1'
-		// Only the admin route takes a body — core's DELETE /admin/posts/:id
-		// requires {category, note?} (the same removal-audit vocabulary as
-		// hide/restore); the author's own DELETE /posts/:id takes none.
-		const category = String(form.get('category') ?? '').trim()
-		if (asAdmin && !category) return fail(400, { error: 'a moderation category is required' })
-		const note = String(form.get('note') ?? '').trim()
-		try {
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
-			await deletePost(f, id, asAdmin ? { asAdmin, category: category as AuditCategory, ...(note ? { note } : {}) } : { asAdmin })
-		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'remove failed' })
-		}
-		// This page may be gone now (a deleted post without replies is a 410).
-		if (id === event.params.id) redirect(303, '/')
-		return { removed: true }
-	},
+	deletePost: removePost,
 	removeCard: async (event) => {
 		const id = String((await event.request.formData()).get('id') ?? '').trim()
 		if (!id) return fail(400, { error: 'id required' })
 		try {
-			await removeLinkCard(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), id)
+			await removeLinkCard(fetcher(event), id)
 		} catch (err) {
 			const { status, message } = err as Error & { status?: number }
 			return fail(status ?? 502, { error: status === 404 ? 'This post has no card.' : message })

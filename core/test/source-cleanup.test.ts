@@ -310,7 +310,7 @@ test('trimSourceToCap: 0/0 is a no-op fast path', async () => {
   const src = insertSourceRow(raw, { canonicalUrl: 'https://trim-noop.test/feed' })
   seedItemAt(raw, src, NOW)
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 0, maxAgeDays: 0, now: NOW }))()
-  expect(result).toEqual({ trimmedCount: 0, removedItemIds: [] })
+  expect(result).toEqual([])
   expect(countRows(raw, 'logical_items_v2')).toBe(1)
   repo.close()
 })
@@ -323,7 +323,7 @@ test('trimSourceToCap: count cap keeps the N most recent, deletes the rest', asy
   const middle = seedItemAt(raw, src, '2023-01-01T00:00:00.000Z')
   const newest = seedItemAt(raw, src, '2026-01-01T00:00:00.000Z')
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 2, maxAgeDays: 0, now: NOW }))()
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [oldest] })
+  expect(result).toEqual([oldest])
   const remaining = raw.prepare(`SELECT id FROM logical_items_v2`).all().map((r) => (r as { id: string }).id)
   expect(remaining.sort()).toEqual([middle, newest].sort())
   expect(remaining).not.toContain(oldest)
@@ -339,7 +339,7 @@ test('trimSourceToCap: age cap deletes anything older than the cutoff, regardles
   const old = seedItemAt(raw, src, new Date(NOW_MS - 40 * 86400000).toISOString()) // 40 days old
   const recent = seedItemAt(raw, src, new Date(NOW_MS - 5 * 86400000).toISOString()) // 5 days old
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 0, maxAgeDays: 30, now: NOW }))()
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [old] })
+  expect(result).toEqual([old])
   const remaining = raw.prepare(`SELECT id FROM logical_items_v2`).all().map((r) => (r as { id: string }).id)
   expect(remaining).toEqual([recent])
   repo.close()
@@ -355,7 +355,7 @@ test('trimSourceToCap: count and age union — whichever catches an item removes
   const mid = seedItemAt(raw, src, new Date(NOW_MS - 10 * 86400000).toISOString())
   const recent = seedItemAt(raw, src, NOW)
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 5, maxAgeDays: 30, now: NOW }))()
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [veryOld] })
+  expect(result).toEqual([veryOld])
   const remaining = raw.prepare(`SELECT id FROM logical_items_v2`).all().map((r) => (r as { id: string }).id)
   expect(remaining.sort()).toEqual([mid, recent].sort())
   repo.close()
@@ -369,7 +369,7 @@ test('trimSourceToCap: local items are never selected regardless of settings', a
   raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES (?, 'local', ?, 'none', NULL, NULL, NULL, ?)`).run(local, '2020-01-01T00:00:00.000Z', NOW)
   seedItemAt(raw, src, NOW)
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 1, maxAgeDays: 1, now: NOW }))()
-  expect(result.trimmedCount).toBe(0) // the one remote item is within maxCount=1; the local item is never a candidate
+  expect(result).toEqual([]) // the one remote item is within maxCount=1; the local item is never a candidate
   expect(countRows(raw, 'logical_items_v2')).toBe(2)
   repo.close()
 })
@@ -386,7 +386,7 @@ test('trimSourceToCap: a reply surviving its trimmed parent becomes a structural
   // finding 2: a tombstoned item is no longer ordinarily visible either, so it
   // is a removed id too, exactly like a fully-deleted one -- the caller
   // (runtime.ts) journals a 'remove' for every id in this list.
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [parent] })
+  expect(result).toEqual([parent])
   const parentRow = raw.prepare(`SELECT structural_tombstone, selected_delivery_id FROM logical_items_v2 WHERE id = ?`).get(parent) as { structural_tombstone: number; selected_delivery_id: string | null }
   expect(parentRow.structural_tombstone).toBe(1)
   expect(parentRow.selected_delivery_id).toBeNull()
@@ -412,7 +412,7 @@ test('trimSourceToCap: an excess item with a surviving delivery from a DIFFERENT
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 1, maxAgeDays: 0, now: NOW }))()
   // finding 2: reselected onto a surviving delivery ⇒ still ordinarily visible
   // ⇒ NOT a removed id (no 'remove' journal effect for it).
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [] })
+  expect(result).toEqual([])
   // Reselected, not deleted or tombstoned: the item row still exists, not a tombstone.
   const row = raw.prepare(`SELECT structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(trimmed) as { structural_tombstone: number } | undefined
   expect(row).toBeDefined()
@@ -436,7 +436,7 @@ test('trimSourceToCap: an excess item with TWO deliveries from the SAME trimmed 
   raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('delivery', ?, ?)`).run(otherDeliveryId, trimmed)
 
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 1, maxAgeDays: 0, now: NOW }))()
-  expect(result).toEqual({ trimmedCount: 1, removedItemIds: [trimmed] })
+  expect(result).toEqual([trimmed])
   // Both of this source's deliveries for the item are gone -- none survive to wrongly reselect onto.
   expect(countRows(raw, 'deliveries_v2')).toBe(1) // only the surviving (non-excess) item's delivery remains
   expect(countRows(raw, 'logical_identity_keys_v2')).toBe(1)
@@ -481,8 +481,7 @@ test('trimSourceToCap chunks its dynamic IN (...) clauses so an excess set past 
   for (let i = 0; i < TOTAL; i++) seedItemAt(raw, src, new Date(base + i * 1000).toISOString())
 
   const result = raw.transaction(() => trimSourceToCap(raw, { sourceId: src, maxCount: 1, maxAgeDays: 0, now: NOW }))()
-  expect(result.trimmedCount).toBe(TOTAL - 1)
-  expect(result.removedItemIds.length).toBe(TOTAL - 1)
+  expect(result).toHaveLength(TOTAL - 1)
   expect(countRows(raw, 'logical_items_v2')).toBe(1)
   expect(countRows(raw, 'deliveries_v2')).toBe(1)
   repo.close()

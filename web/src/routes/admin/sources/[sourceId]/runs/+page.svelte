@@ -68,26 +68,10 @@
 {/if}
 
 <style>
-	.feed-info {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
 	.run-list li,
 	.job-list li {
 		flex-direction: column;
 		align-items: stretch;
-	}
-	.panel-block {
-		padding-top: var(--space-md);
-		margin-top: var(--space-md);
-		border-top: 1px solid var(--color-border);
-	}
-	.mono {
-		font-family: var(--font-mono, monospace);
-		font-size: 0.8125rem;
-		overflow-wrap: anywhere;
 	}
 	.diag {
 		overflow-wrap: anywhere;

@@ -1,17 +1,16 @@
 import { fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { fetcher } from '#lib/server/session.ts'
 import { getReview, approvePerson, deletePerson, banPerson, deleteWaitingGuests, type SeenPerson } from '#lib/api.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
-	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const f = fetcher({ fetch, url, cookies })
 	const who = url.searchParams.get('who') === 'registered' ? 'registered' : ''
 	const cursor = url.searchParams.get('cursor') ?? undefined
 	const page = await getReview(f, { cursor, who })
 	return { ...page, who, cursor }
 }
 
-const fetcher = (event: RequestEvent) => authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 // Every action takes the people as they were SHOWN (name, post ids, time of the last profile edit), one value per

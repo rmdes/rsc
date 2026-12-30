@@ -54,11 +54,6 @@
 	.other label {
 		font-weight: 600;
 	}
-	.outline {
-		background: none;
-		color: var(--color-foreground);
-		border: 2px solid var(--color-foreground);
-	}
 	.auth-form :is(input, button) {
 		min-height: 44px;
 	}

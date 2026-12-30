@@ -6,10 +6,9 @@ import { actOnResponse, addSenderRule, listResponses, removeSenderRule, saveResp
 import { isWeb } from '#lib/link.ts'
 import { STATES, type ListedResponse, type Place, type ResponsesAnswer, type SeenResponse } from '#lib/responses.ts'
 import { renderPostHtml } from './render.ts'
-import { authedFetch, cookieHeader } from './session.ts'
+import { fetcher } from './session.ts'
 
 type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>
-export const fetcher = (e: Event) => authedFetch(e.fetch, e.url.origin, cookieHeader(e.cookies))
 
 export function placeOf(url: URL): Place {
 	const param = (name: string) => url.searchParams.get(name) ?? undefined

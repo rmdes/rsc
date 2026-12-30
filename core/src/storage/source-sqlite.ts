@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
 import type { PushProtocol } from '../domain/types.ts'
 import type { RemoteSource, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, SourceProblem, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
-import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, LedgerCheck } from '../domain/source-repository.ts'
+import type { SourceFilter, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, LedgerCheck } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
@@ -176,7 +176,7 @@ function sourceAt(raw: Database.Database, url: string): RemoteSourceV2Row | unde
   return failing && forwards.governance === 'allowed' && forwards.attribution_mode === 'single_publisher' ? undefined : forwards
 }
 
-export class SqliteSourceRepository implements SourceRepository {
+export class SqliteSourceRepository {
   private raw: Database.Database
 
   // Plain assignment instead of a parameter property: Node's native type

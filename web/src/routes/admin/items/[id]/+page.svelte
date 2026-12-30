@@ -202,19 +202,8 @@
 </section>
 
 <style>
-	.feed-info {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
 	.feed-url {
 		overflow-wrap: anywhere;
-	}
-	.panel-block {
-		padding-top: var(--space-md);
-		margin-top: var(--space-md);
-		border-top: 1px solid var(--color-border);
 	}
 	.panel-block h3 {
 		display: flex;
@@ -276,11 +265,6 @@
 		max-height: 16rem;
 		overflow-y: auto;
 	}
-	.mono {
-		font-family: var(--font-mono, monospace);
-		font-size: 0.8125rem;
-		overflow-wrap: anywhere;
-	}
 	.source-actions {
 		display: flex;
 		flex-direction: column;
@@ -301,13 +285,5 @@
 		background: transparent;
 		color: var(--color-foreground);
 		border: 1px solid var(--color-border);
-	}
-	.action-name {
-		font-weight: 600;
-	}
-	.consequence {
-		margin: 0;
-		color: var(--color-secondary);
-		font-size: 0.8125rem;
 	}
 </style>

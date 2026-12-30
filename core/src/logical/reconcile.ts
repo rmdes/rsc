@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { ReadTx, WriteTx } from './database.ts'
-import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput, NormalizedReplyReference } from './types.ts'
+import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
 import { appendJournal } from './journal.ts'
-import { resolveInitialParent, scheduleOrphanWork } from './threading.ts'
+import { replyReference, resolveInitialParent, scheduleOrphanWork } from './threading.ts'
 import { materializeLocalPost, isRemovalNotice } from './local.ts'
 import { recordMentions, safely } from './mentions.ts'
 import { mutualPeers } from './peers.ts'
@@ -13,10 +13,10 @@ import { scheduleVerification } from './verification.ts'
 import { queueFeedCard } from '../link-cards/store.ts'
 import { normalizePermalink, partOfPage } from './roots.ts'
 import {
-  compareFirstArrival, selectDisplayDelivery, selectAuthor,
+  selectDisplayDelivery, selectAuthor, eligibleDeliveries, eligibleAuthorClaims, evidenceLevelFor,
   normalizePublisherName, presentationFingerprint, nextPresentationEntry, normalizeUtc,
   isStructuralTombstone,
-  type EvidenceLevel, type FirstArrival, type DeliveryCandidate, type AuthorCandidate,
+  type EvidenceLevel,
 } from './projector.ts'
 
 // The in-process serial reconciliation drain (spec §2.3) plus the one bounded
@@ -249,17 +249,6 @@ function localPermalinkOwner(tx: WriteTx, permalink: string): string | null {
   // a local post whose bridge row is not yet materialized (spec §2.6)
   const post = tx.prepare(`SELECT id FROM posts WHERE url = ? AND source = 'local'`).get(permalink) as { id: string } | undefined
   return post ? post.id : null
-}
-
-function evidenceLevelFor(attributionMode: string): EvidenceLevel {
-  return attributionMode === 'aggregate' ? 'aggregate_assertion' : 'bound_single_publisher'
-}
-
-function replyReference(inReplyTo: string | null, publisherId: string, near: string): NormalizedReplyReference | null {
-  if (!inReplyTo) return null
-  const perma = normalizePermalink(inReplyTo)
-  if (perma) return { kind: 'permalink', key: perma, scope: null, near, raw: inReplyTo }
-  return { kind: 'opaque', key: inReplyTo, scope: { kind: 'publisher', id: publisherId }, raw: inReplyTo }
 }
 
 export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUrl: string | null = null): ReconcileResult {
@@ -575,68 +564,16 @@ export function applyPresentation(tx: WriteTx, v: { version_id: string; delivery
   return decision.entry != null
 }
 
-// Gather the item's candidate deliveries/claims and let the pure comparators pick
-// the effective pointers (spec §3.2). These are OPTIMIZATION hints; ordinary reads
+// Let the pure comparators pick the effective pointers (spec §3.2). These are OPTIMIZATION hints; ordinary reads
 // re-derive from the same comparators (spec §3.1). Returns which pointers moved.
 export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionId: string): { deliveryChanged: boolean; publisherChanged: boolean } {
   const cur = tx.prepare(`SELECT selected_delivery_id, selected_publisher_id FROM logical_items_v2 WHERE id = ?`).get(itemId) as { selected_delivery_id: string | null; selected_publisher_id: string | null }
-  const deliveryIds = (tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]).map((r) => r.key)
-
-  const deliveryCands: DeliveryCandidate[] = []
-  // Prepared once, not per delivery: see earliestEligibleVersion.
-  const metaOf = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
-  const earliestOf = earliestEligibleVersion(tx, currentVersionId)
-  for (const deliveryId of deliveryIds) {
-    const meta = metaOf.get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
-    if (!meta || meta.governance !== 'allowed') continue // quarantined/blocked not ordinary-eligible (§3.2)
-    const earliest = earliestOf(deliveryId)
-    if (!earliest) continue
-    deliveryCands.push({ deliveryId, level: evidenceLevelFor(meta.attribution_mode), eligible: true, arrival: earliest })
-  }
-  const selectedDelivery = selectDisplayDelivery(deliveryCands, cur.selected_delivery_id)
-
-  const authorRows = tx.prepare(
-    `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level, c.observation_version_id AS vid,
-            r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, s.governance, j.status
-     FROM publisher_claims_v2 c
-     JOIN observation_versions_v2 v ON v.id = c.observation_version_id
-     JOIN acquisition_runs_v2 r ON r.id = v.run_id
-     JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
-     JOIN remote_sources_v2 s ON s.id = c.source_id
-     WHERE c.logical_item_id = ?`,
-  ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; vid: string; committed_at: string; run_id: string; wire_ordinal: number; governance: string; status: string }[]
-  const authorCands: AuthorCandidate[] = authorRows
-    .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted' || a.vid === currentVersionId))
-    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
-  const selectedAuthor = selectAuthor(authorCands, cur.selected_publisher_id)
-
+  const selectedDelivery = selectDisplayDelivery(eligibleDeliveries(tx, itemId, currentVersionId), cur.selected_delivery_id)
+  const selectedAuthor = selectAuthor(eligibleAuthorClaims(tx, itemId, currentVersionId), cur.selected_publisher_id)
   const selectedPublisher = selectedAuthor ? selectedAuthor.publisherId : null
   tx.prepare(`UPDATE logical_items_v2 SET selected_delivery_id = ?, selected_publisher_id = ? WHERE id = ?`)
     .run(selectedDelivery, selectedPublisher, itemId)
   return { deliveryChanged: selectedDelivery !== cur.selected_delivery_id, publisherChanged: selectedPublisher !== cur.selected_publisher_id }
-}
-
-// The delivery's earliest ordinary-eligible version tuple: earliest by the durable
-// first-arrival tuple among versions whose job is reconciled/conflicted (or the
-// version in the current transaction). One statement for all deliveries of an item: each holds
-// memory until the event loop turns, which a drain does not allow, and a podcast can bring
-// hundreds of deliveries under one link.
-function earliestEligibleVersion(tx: WriteTx, currentVersionId: string): (deliveryId: string) => FirstArrival | null {
-  const versions = tx.prepare(
-    `SELECT r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, j.status
-     FROM observation_versions_v2 v
-     JOIN acquisition_runs_v2 r ON r.id = v.run_id
-     JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation'
-     WHERE v.delivery_id = ?`,
-  )
-  return (deliveryId) => {
-    const rows = versions.all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
-    const eligible = rows
-      .filter((r) => r.status === 'reconciled' || r.status === 'conflicted' || r.vid === currentVersionId)
-      .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
-    if (eligible.length === 0) return null
-    return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
-  }
 }
 
 // ---- the serial drain (spec §2.3) -------------------------------------------

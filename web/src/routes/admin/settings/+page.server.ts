@@ -1,10 +1,11 @@
 import { fail } from '@sveltejs/kit'
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { fetcher } from '#lib/server/session.ts'
+import { TABS } from '#lib/tabs.ts'
 import { getAdminSettings, patchAdminSettings } from '#lib/api.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
-	const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const f = fetcher({ fetch, url, cookies })
 	return { settings: await getAdminSettings(f) }
 }
 
@@ -23,14 +24,12 @@ function parsePositiveInt(raw: FormDataEntryValue | null, field: string): number
 	return value
 }
 
-const TAB_KEYS = ['local', 'federated', 'personal', 'public'] as const
-
 // Only keys actually present on the submitted form are forwarded — a form with
 // no "Timeline tabs" fields at all (e.g. a pre-feature caller) sends neither
 // key, leaving the numeric-only PATCH shape unchanged.
 function collectTabFields(form: FormData, prefix: string): Record<string, string> {
 	const out: Record<string, string> = {}
-	for (const key of TAB_KEYS) {
+	for (const key of TABS) {
 		const value = form.get(`${prefix}${key}`)
 		if (value !== null) out[key] = String(value)
 	}
@@ -62,7 +61,7 @@ export const actions: Actions = {
 		const tabLabels = collectTabFields(form, 'tab_label_')
 		const tabSubtitles = collectTabFields(form, 'tab_subtitle_')
 		try {
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+			const f = fetcher(event)
 			await patchAdminSettings(f, {
 				maxSubsPerUser,
 				maxRemoteItemsPerSource,

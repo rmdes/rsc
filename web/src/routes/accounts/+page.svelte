@@ -27,8 +27,8 @@
 	</ul>
 
 	<div class="account-actions">
-		<a class="button" href="/login">Add account</a>
-		<form method="POST" action="?/logoutAll"><button class="danger-link">Log out of all accounts</button></form>
+		<a class="btn" href="/login">Add account</a>
+		<form method="POST" action="/login?/logout"><button class="danger-link">Log out of all accounts</button></form>
 	</div>
 
 	<p class="field-hint">You can keep up to 3 accounts signed in on this browser.</p>
@@ -81,24 +81,7 @@
 		gap: var(--space-md);
 	}
 
-	/* P3: net-new here. Anchor styled as the accent CTA button (identical
-	   visual to the bare <button> element skin in app.css) so "Add account"
-	   reads as an action, not a text link, while staying a plain <a> (no-JS,
-	   no form needed to get to /login). */
-	.button {
-		display: inline-block;
-		background: var(--color-accent);
-		color: var(--color-on-accent);
-		padding: 10px 20px;
-		border-radius: var(--radius);
-		font-weight: 600;
+	.btn {
 		text-decoration: none;
-		cursor: pointer;
-		transition: opacity 200ms ease;
 	}
-
-	.button:hover {
-		opacity: 0.9;
-	}
-
 </style>

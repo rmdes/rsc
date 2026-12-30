@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
+import { base, cookieHeader, relaySetCookies, signOutAll } from '#lib/server/session.ts'
 import { startWebsiteLogin } from '#lib/server/website-login.ts'
 import { websiteNote } from '#lib/website-login.ts'
 
@@ -54,19 +54,8 @@ export const actions = {
 		if ('code' in started) return fail(started.code === 'too-many' ? 429 : 400, { website, websiteNote: websiteNote(started.code, `https://${website.replace(/^https?:\/\//i, '')}`, false) })
 		throw redirect(303, started.url, { external: true }) // the member's own site; core allows only https
 	},
-	logout: async ({ fetch, cookies, url }) => {
-		const cookie = cookieHeader(cookies)
-		if (cookie) {
-			// better-auth's sign-out 415s without a JSON content-type and 400s
-			// without a body — an empty object satisfies it (verified against
-			// the running core, not from the endpoint's docs).
-			const res = await fetch(`${base()}/api/auth/sign-out`, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', origin: url.origin, cookie },
-				body: '{}'
-			})
-			relaySetCookies(cookies, res)
-		}
+	logout: async (event) => {
+		await signOutAll(event)
 		throw redirect(303, '/')
 	}
 } satisfies Actions

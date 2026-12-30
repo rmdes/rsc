@@ -5,7 +5,7 @@ import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 
 // The owner's own projection: the only one that can carry a pending source.
@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 	const { me } = await parent()
 	const isOwner = me?.user.handle === handle
 	// Core hides someone waiting for approval from everybody but themselves.
-	const f = isOwner ? authedFetch(fetch, url.origin, cookieHeader(cookies)) : fetch
+	const f = isOwner ? fetcher({ fetch, url, cookies }) : fetch
 	try {
 		await leaveOldName(fetch, handle, `/following${url.search}`)
 		// The follows list is fetched in parallel with the river.
@@ -88,7 +88,7 @@ export const actions = {
 		const sourceId = String(form.get('sourceId') ?? '').trim()
 		if (!sourceId) return fail(400, { error: 'sourceId is required' })
 		try {
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+			const f = fetcher(event)
 			await unsubscribeSource(f, sourceId, String(form.get('commandId') ?? '') || crypto.randomUUID())
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'unsubscribe failed' })
@@ -99,7 +99,7 @@ export const actions = {
 	find: async (event) => {
 		const sourceId = String((await event.request.formData()).get('sourceId') ?? '')
 		try {
-			const answer = await findFeedAgain(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), sourceId)
+			const answer = await findFeedAgain(fetcher(event), sourceId)
 			return answer ? fail(422, { sourceId, answer }) : { sourceId, works: true }
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'find failed' })
@@ -111,7 +111,7 @@ export const actions = {
 		const sourceId = String(form.get('sourceId') ?? '')
 		const { urls, commandId, typed } = readPicked(form)
 		if (!sourceId || urls.length === 0) return fail(400, { error: 'Tick at least one feed.' })
-		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const f = fetcher(event)
 		const outcomes = await subscribePicked(f, urls, commandId)
 		// Not if the new one waits for review, or if one of them is the old feed itself.
 		if (outcomes.some((o) => !o.error && !o.pending) && !urls.includes(typed) && !outcomes.some((o) => o.sourceId === sourceId)) {
@@ -129,7 +129,7 @@ export const actions = {
 		if (!(file instanceof File)) return fail(400, { error: 'choose an OPML file' })
 		try {
 			// no mint: OPML import is registered-only; a sessionless POST gets core's 401/403
-			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+			const f = fetcher(event)
 			const opml = await file.text()
 			// The load's coreDown catch can drop `commandIds` from the rendered form
 			// (a core blip mid-load); mint one here (mirrors unsubscribe above) when

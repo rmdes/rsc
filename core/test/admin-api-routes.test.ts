@@ -212,16 +212,18 @@ describe('admin.read routes', () => {
     }
   })
 
-  test('GET /admin-api/settings returns the configured site', async () => {
+  test('GET /admin-api/settings answers what /admin/settings answers', async () => {
     const { app, auth, db, repo } = await setup()
-    const { userId } = await registerSession(auth, db, 'admin@x.test')
+    const { userId, cookie } = await registerSession(auth, db, 'admin@x.test')
     const created = await (auth.api as unknown as ApiKeyPluginApi).createApiKey({
       body: { configId: 'admin', userId, name: 'k', permissions: { 'admin.read': ['read'] } },
     })
     await repo.setSetting('site_name', 'River')
     await repo.setSetting('site_image_url', 'https://img.test/a.png')
     const res = await app.request('/admin-api/settings', { headers: { 'x-api-key': created.key } })
-    expect(await res.json()).toMatchObject({ site: { name: 'River', description: null, imageUrl: 'https://img.test/a.png' } })
+    const body = await res.json()
+    expect(body).toMatchObject({ site: { name: 'River', description: null, imageUrl: 'https://img.test/a.png' } })
+    expect(body).toEqual(await (await app.request('/admin/settings', { headers: { cookie } })).json())
   })
 
   test('a key survives its owner staying admin, but 403s once removed from adminEmails', async () => {
@@ -263,11 +265,14 @@ describe('admin.sources write routes', () => {
     const created = await apiKeyApi.createApiKey({
       body: { configId: 'admin', userId, name: 'k', permissions: { 'admin.sources': ['write'] } },
     })
-    const res = await app.request('/admin-api/sources/some-id/approve', {
-      method: 'POST', headers: { 'x-api-key': created.key, 'content-type': 'application/json' },
-      body: JSON.stringify({ commandId: 'c1' }),
-    })
-    expect(res.status).toBe(400)
+    // A complete body: only the verb is wrong.
+    for (const verb of ['approve', 'reject', 'revoke', 'attribution-mode', 'set_attribution_mode', 'constructor']) {
+      const res = await app.request(`/admin-api/sources/some-id/${verb}`, {
+        method: 'POST', headers: { 'x-api-key': created.key, 'content-type': 'application/json' },
+        body: JSON.stringify({ commandId: 'c1', category: 'other', attributionMode: 'aggregate' }),
+      })
+      expect([verb, res.status, await res.json()]).toEqual([verb, 400, { error: 'action invalid' }])
+    }
   })
 
   test('POST /admin-api/sources/:id/:action 404s an unknown source for a named verb', async () => {

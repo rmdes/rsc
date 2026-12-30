@@ -7,6 +7,7 @@
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import HeldPictures from '#lib/HeldPictures.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
+	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
 	import PersonName from '#lib/PersonName.svelte'
@@ -15,15 +16,15 @@
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
+	import RemovePost from '#lib/RemovePost.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
-	import { answeredPage, fetchThread, replyTarget } from '#lib/wedge.ts'
+	import { answeredPage, replyTarget } from '#lib/wedge.ts'
+	import { openThreads } from '#lib/threads.svelte.ts'
 	import { isWeb } from '#lib/link.ts'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
-	import { confirmSubmit } from '#lib/confirm.ts'
 	import { keepEvent } from '#lib/lens.ts'
-	import { AUDIT_CATEGORIES } from '#lib/logical-types.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -109,23 +110,7 @@
 	// Open threads: post id → its flat thread snapshot. Root-only rivers never
 	// show a resolved reply as its own card, so there is nothing to hide — we
 	// iterate `posts` directly. Threads are snapshot-only; reload repairs.
-	let expanded = $state<Record<string, TimelineEntry[]>>({})
-	let loading = $state<Record<string, boolean>>({})
-	async function toggleReplies(id: string) {
-		if (expanded[id]) {
-			delete expanded[id]
-			return
-		}
-		if (loading[id]) return
-		loading[id] = true
-		try {
-			expanded[id] = await fetchThread(id)
-		} catch {
-			// Leave it closed; the href is still a live link to the conversation.
-		} finally {
-			delete loading[id]
-		}
-	}
+	const threads = openThreads()
 </script>
 
 <svelte:head><title>{data.site.name}</title></svelte:head>
@@ -145,14 +130,7 @@
 			<a class="reply-page" href="/reply">Reply to a web page</a>
 			<details class="panel" open={!!form?.url}>
 				<summary>Subscribe to a feed</summary>
-				<form method="POST" action="?tab={data.tab}&/subscribe" class="add-remote">
-					<label class="visually-hidden" for="sub-url">Address of a site or a feed</label>
-					<input id="sub-url" name="url" value={form?.url ?? ''} type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="their-site.com" required />
-					<!-- v2 derives the kind from the feed itself; the id makes a no-JS
-					     resubmit replay the same command instead of subscribing twice. -->
-					<input type="hidden" name="commandId" value={data.subscribeCommandId} />
-					<button>Subscribe</button>
-				</form>
+				<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} />
 			</details>
 		{:else}
 			<p class="auth-note">Register to add feeds.</p>
@@ -247,49 +225,24 @@
 							<ReplyToggle
 								count={post.replyCount}
 								href="/post/{post.id}"
-								expanded={!!expanded[post.id]}
-								busy={!!loading[post.id]}
+								expanded={!!threads.open[post.id]}
+								busy={!!threads.loading[post.id]}
 								aria-describedby="by-{post.id}"
-								onactivate={() => toggleReplies(post.id)}
+								onactivate={() => threads.toggle(post.id)}
 							/>
 						{/if}
 						{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
 							<a class="source" href="/post/{post.id}">Reply</a>
 						{/if}
-						{#if !post.inReplyToPostId && post.replyContextAuthor}
-							<ReplyContext author={post.replyContextAuthor} snippet={post.replyContextSnippet} url={post.inReplyTo?.startsWith('http') ? post.inReplyTo : null} />
-						{:else if post.inReplyTo && !post.inReplyToPostId && post.inReplyTo.startsWith('http')}
-							<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
-						{/if}
+						<ReplyContext {post} />
 						{#if post.source === 'remote' && isWeb(post.url)}<a class="source u-url" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
 						{#if post.source === 'local' && data.me?.user.id === post.author.id}
 							<a class="edit" href="/post/{post.id}/edit">Edit</a>
 						{/if}
-						{#if post.source === 'local' && post.author.id === data.me?.user.id}
-							<!-- Author's own removal: core's DELETE /posts/:id takes no body. -->
-							<form method="POST" action="?tab={data.tab}&/deletePost" use:enhance={confirmSubmit('Remove this post? This can\'t be undone.')}>
-								<input type="hidden" name="id" value={post.id} />
-								<button class="danger-link" type="submit">Remove</button>
-							</form>
-						{:else if post.source === 'local' && data.me?.isAdmin}
-							<!-- Admin removing someone else's post: core's DELETE /admin/posts/:id
-							     REQUIRES {category, note?} — same moderation-category pattern as
-							     admin/items/[id]'s Hide/Restore forms. -->
-							<form method="POST" action="?tab={data.tab}&/deletePost" class="remove-admin" use:enhance={confirmSubmit('Remove this post? This can\'t be undone.')}>
-								<input type="hidden" name="id" value={post.id} />
-								<input type="hidden" name="asAdmin" value="1" />
-								<label class="visually-hidden" for="remove-cat-{post.id}">Moderation category</label>
-								<select id="remove-cat-{post.id}" name="category" required>
-									{#each AUDIT_CATEGORIES as c (c)}<option value={c}>{c.replace(/_/g, ' ')}</option>{/each}
-								</select>
-								<label class="visually-hidden" for="remove-note-{post.id}">Note (optional)</label>
-								<input id="remove-note-{post.id}" name="note" placeholder="note (optional)" />
-								<button class="danger-link" type="submit">Remove</button>
-							</form>
-						{/if}
+						<RemovePost {post} me={data.me} action="?tab={data.tab}&/deletePost" />
 					</div>
-					{#if expanded[post.id]}
-						<ReplyTree thread={expanded[post.id]} parentId={post.id} />
+					{#if threads.open[post.id]}
+						<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
 					{/if}
 				</li>
 			{/each}
@@ -336,7 +289,7 @@
 				<summary>Connected instances</summary>
 				<!-- Approved federation instances only (v2 governance plane) —
 				     instances that thread and interop with us. -->
-				<ul class="peer-list">
+				<ul class="following-list peer-list">
 					{#each peerHosts as p (p.host)}
 						<li>
 							<a href="https://{p.host}/" rel="noreferrer">{p.host}</a>

@@ -1,7 +1,9 @@
 import type { Hono, Context } from 'hono'
-import { streamSSE } from 'hono/streaming'
+import { setImmediate as breathe } from 'node:timers/promises'
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
+import { fixedWindow } from '../../fixed-window.ts'
 import type { EventBus } from '../../domain/bus.ts'
-import type { LogicalStreamSource } from '../../logical/runtime.ts'
+import type { LogicalStreamSource, LogicalV2StreamEvent } from '../../logical/runtime.ts'
 import type { ReadTx } from '../../logical/database.ts'
 import type { ProjectionViewer, LogicalItemDto } from '../../logical/types.ts'
 import type { FeedContext } from '../../domain/feed.ts'
@@ -54,72 +56,79 @@ export interface LogicalStreamDeps {
 const RESET_DATA = JSON.stringify({ model: 'logical-v2', kind: 'reset' })
 const STREAM_BATCH = 200
 
-export function mountLogicalStreamRoute(app: Hono, deps: LogicalStreamDeps): void {
-  const { source, bus, resolveViewer } = deps
-  const pollMs = deps.pollMs ?? 1000
-  const heartbeatMs = deps.heartbeatMs ?? 15000
+// Follows the journal until the client leaves or has to start again (a stored reset, a
+// generation change, or an unsafe reconstruction). `frame` null: nothing to send.
+async function follow(stream: SSEStreamingApi, deps: { source: LogicalStreamSource; bus: EventBus; pollMs?: number; heartbeatMs?: number }, opts: {
+  start: { kind?: 'serve' | 'reset'; afterSequence: number; generation: number }
+  viewer: ProjectionViewer
+  reset: string
+  frame: (event: LogicalV2StreamEvent) => { event: string; data: string } | null
+}): Promise<void> {
+  const { source, bus, pollMs = 1000, heartbeatMs = 15000 } = deps
+  const { start, viewer, reset, frame } = opts
+  if (start.kind === 'reset') return stream.writeSSE({ event: 'reset', data: reset }) // synthesized: no invented id
+  const { generation } = start
+  let after = start.afterSequence
 
+  // Register the wake-up listener BEFORE replay (spec §5.4): a live effect
+  // landing during replay must not be lost. The hint is coalesced (highest
+  // sequence wins) and is only a wake — the pump re-reads the durable journal.
+  let hintHigh = 0
+  stream.onAbort(bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) }))
+
+  // Drain the journal from `after` under current policy. Returns true when a
+  // reset closed the run.
+  const pump = async (): Promise<boolean> => {
+    for (;;) {
+      const b = source.batch({ afterSequence: after, generation, viewer, limit: STREAM_BATCH })
+      for (const f of b.frames) {
+        if (f.control === 'reset') {
+          await stream.writeSSE({ event: 'reset', data: reset, ...(f.id ? { id: f.id } : {}) })
+          return true
+        }
+        const out = frame(f.event)
+        if (out) await stream.writeSSE({ ...out, id: f.id })
+      }
+      if (b.done) return true
+      if (b.lastSequence <= after) return false // caught up
+      after = b.lastSequence
+      // One awaited MACROTASK between batches. `sequence = 0` is serveable against a
+      // journal that is never pruned, and the firehose takes any cursor from anybody:
+      // without this a full-history replay is synchronous reads back-to-back and starves
+      // the event loop. `await writeSSE` does NOT help — promise continuations are
+      // microtasks, which never reach the phase where incoming HTTP callbacks are queued.
+      await breathe()
+    }
+  }
+
+  if (await pump()) return
+
+  let lastHb = Date.now()
+  while (!stream.aborted) {
+    await stream.sleep(pollMs)
+    if (stream.aborted) break
+    const nowMs = Date.now()
+    const heartbeatDue = nowMs - lastHb >= heartbeatMs
+    // Heartbeats are SSE comments AND trigger DB catch-up (spec §5.4): the safety net
+    // between hints, as the bus is never authority.
+    if (heartbeatDue) { await stream.write(': hb\n\n'); lastHb = nowMs }
+    if ((heartbeatDue || hintHigh > after) && (await pump())) return
+  }
+}
+
+// The opaque cursor comes in the Last-Event-ID header (the browser sets it on
+// auto-reconnect and it takes precedence); the initial `?last=` query seeds it.
+const cursorOf = (c: Context): string | null => (c.req.header('Last-Event-ID') ?? c.req.query('last')) || null
+
+export function mountLogicalStreamRoute(app: Hono, deps: LogicalStreamDeps): void {
   app.get('/stream', (c) =>
     streamSSE(c, async (stream) => {
-      const viewer = await resolveViewer(c)
-
-      // Register the wake-up listener BEFORE replay (spec §5.4): a live effect
-      // landing during replay must not be lost. The hint is coalesced (highest
-      // sequence wins) and is only a wake — the pump re-reads the durable journal.
-      let hintHigh = 0
-      const off = bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) })
-      stream.onAbort(off)
-
-      // Core accepts the opaque cursor through the Last-Event-ID header (the
-      // browser sets it on auto-reconnect and it takes precedence); the initial
-      // `?last=` query seeds it. Missing/empty is invalid → reset (Core never
-      // silently starts at current high water).
-      const cursor = c.req.header('Last-Event-ID') ?? c.req.query('last') ?? null
-      const start = source.start(cursor && cursor.length > 0 ? cursor : null)
-      if (start.kind === 'reset') {
-        await stream.writeSSE({ event: 'reset', data: RESET_DATA }) // synthesized: no invented id
-        return // close
-      }
-
-      let after = start.afterSequence
-      const generation = start.generation
-
-      // Drain the journal from `after` under current policy. Returns true when a
-      // reset (stored, generation change, or unsafe reconstruction) closed the run.
-      const pump = async (): Promise<boolean> => {
-        for (;;) {
-          const b = source.batch({ afterSequence: after, generation, viewer, limit: STREAM_BATCH })
-          for (const f of b.frames) {
-            if (f.control === 'reset') {
-              await stream.writeSSE({ event: 'reset', data: RESET_DATA, ...(f.id ? { id: f.id } : {}) })
-              return true
-            }
-            await stream.writeSSE({ event: f.event.kind, id: f.id, data: JSON.stringify(f.event) })
-          }
-          if (b.done) return true
-          if (b.lastSequence <= after) break // caught up
-          after = b.lastSequence
-        }
-        return false
-      }
-
-      if (await pump()) return
-
-      let lastHb = Date.now()
-      while (!stream.aborted) {
-        await stream.sleep(pollMs)
-        if (stream.aborted) break
-        const nowMs = Date.now()
-        const heartbeatDue = nowMs - lastHb >= heartbeatMs
-        // Heartbeats are SSE comments AND trigger DB catch-up (spec §5.4).
-        if (heartbeatDue) { await stream.write(': hb\n\n'); lastHb = nowMs }
-        // A coalesced sequence hint (highest wins) wakes the pump between beats;
-        // the heartbeat is the safety catch-up (the bus is never authority — the
-        // pump always re-reads the durable journal under current policy).
-        if (heartbeatDue || hintHigh > after) {
-          if (await pump()) return
-        }
-      }
+      const viewer = await deps.resolveViewer(c)
+      await follow(stream, deps, {
+        // A missing cursor is invalid → reset (Core never silently starts at current high water).
+        start: deps.source.start(cursorOf(c)), viewer, reset: RESET_DATA,
+        frame: (event) => ({ event: event.kind, data: JSON.stringify(event) }),
+      })
     }),
   )
 }
@@ -151,7 +160,6 @@ export interface PublicFirehoseDeps {
 
 const FIREHOSE_ANON: ProjectionViewer = { localAccountId: null }
 const FIREHOSE_RESET = JSON.stringify({ model: 'firehose-v1', kind: 'reset' })
-const FIREHOSE_BATCH = 200
 
 export function firehoseEntry(item: LogicalItemDto, feeds: FeedContext): Record<string, unknown> {
   const { description, sourceNs } = itemContentFields(item)
@@ -175,37 +183,8 @@ export function firehoseEntry(item: LogicalItemDto, feeds: FeedContext): Record<
   }
 }
 
-// Exported (rather than inlined in the closure below) so it's directly
-// unit-testable: deletes any window entry that has already expired. Without
-// this, connectionAttempts (unlike ipCounts/totalConnections, which
-// release() cleans up) has no eviction path at all — a window entry is only
-// ever overwritten in place once expired, never deleted — so an IP seen
-// exactly once would grow the map by one permanent entry forever. The map
-// key is NOT client-spoofable in either live prod topology (both Caddy and
-// the Cloudron nginx config route only /api/v1/firehose/stream to the web
-// app, and web's proxy — web/src/routes/api/v1/firehose/stream/+server.ts —
-// builds x-forwarded-for server-side from SvelteKit's getClientAddress(),
-// discarding any client-supplied header), so this bounds a real but
-// non-adversarial ceiling: distinct real client IPs seen within the last
-// window, not an attacker-inflatable one. Throttled to run at most once per
-// window (see lastSweep in the route closure below), not once per request —
-// final-review Finding 2: an unthrottled per-request sweep turned an O(1)
-// rejection into an O(n) scan on exactly the flood path this endpoint
-// defends.
-export function sweepExpiredConnectionAttempts(
-  attempts: Map<string, { count: number; windowStart: number }>,
-  now: number,
-  windowMs: number,
-): void {
-  for (const [ip, entry] of attempts) {
-    if (now - entry.windowStart >= windowMs) attempts.delete(ip)
-  }
-}
-
 export function mountPublicFirehoseRoute(app: Hono, deps: PublicFirehoseDeps): void {
-  const { source, bus, feeds } = deps
-  const pollMs = deps.pollMs ?? 1000
-  const heartbeatMs = deps.heartbeatMs ?? 15000
+  const { source, feeds } = deps
   const maxPerIp = deps.maxConnectionsPerIp ?? 5
   // A per-IP cap alone bounds nothing: addresses are free, so N attackers get
   // N*5 streams. This endpoint is anonymous, so the GLOBAL ceiling is the one
@@ -223,42 +202,12 @@ export function mountPublicFirehoseRoute(app: Hono, deps: PublicFirehoseDeps): v
   // connections): those alone don't stop an attacker who opens and closes
   // connections rapidly, each one still triggering a full journal-replay
   // pump before releasing. This bounds connection ATTEMPTS per IP over a
-  // fixed window. ponytail: same single-process in-memory counter
-  // convention as the two above — same accepted ceiling, same reset-on-
-  // restart tradeoff.
-  const connectionWindowMs = deps.connectionRateWindowMs ?? 60_000
-  const maxConnectionsPerWindow = deps.maxConnectionsPerWindow ?? 20
-  const connectionAttempts = new Map<string, { count: number; windowStart: number }>()
-  // Throttles sweepExpiredConnectionAttempts to at most once per window
-  // instead of once per request (final-review Finding 2) — same eviction
-  // guarantee (nothing outlives one window past its expiry), amortized cost.
-  let lastSweep = 0
-
-  // One awaited MACROTASK yield between pump batches. A cursor is unauthenticated
-  // and `sequence = 0` is serveable against a journal that is never pruned, so any
-  // anonymous caller can demand a full-history replay: without this the `for(;;)`
-  // below drains 200-row batches of synchronous db.read + per-row projectItem
-  // back-to-back and starves the event loop. `await writeSSE` does NOT help —
-  // promise continuations resolve as microtasks, which never reach the check phase
-  // where incoming HTTP callbacks are queued (the f612128 poll-tick lesson).
-  const breathe = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve) })
+  // fixed window.
+  const attempts = fixedWindow(deps.connectionRateWindowMs ?? 60_000, deps.maxConnectionsPerWindow ?? 20)
 
   app.get('/firehose/stream', (c) => {
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown'
-    {
-      const now = Date.now()
-      if (now - lastSweep >= connectionWindowMs) {
-        lastSweep = now
-        sweepExpiredConnectionAttempts(connectionAttempts, now, connectionWindowMs)
-      }
-      const attempt = connectionAttempts.get(ip)
-      if (attempt && now - attempt.windowStart < connectionWindowMs) {
-        if (attempt.count >= maxConnectionsPerWindow) return c.json({ error: 'too many connection attempts, slow down' }, 429)
-        attempt.count++
-      } else {
-        connectionAttempts.set(ip, { count: 1, windowStart: now })
-      }
-    }
+    if (!attempts.take(ip)) return c.json({ error: 'too many connection attempts, slow down' }, 429)
     if (totalConnections >= maxGlobal) return c.json({ error: 'firehose at capacity' }, 429)
     {
       const current = ipCounts.get(ip) ?? 0
@@ -279,74 +228,21 @@ export function mountPublicFirehoseRoute(app: Hono, deps: PublicFirehoseDeps): v
     return streamSSE(c, async (stream) => {
       stream.onAbort(release)
       try {
-        let hintHigh = 0
-        const off = bus.onSequenceHint((s) => { hintHigh = Math.max(hintHigh, s) })
-        stream.onAbort(off)
-
-        const cursor = c.req.header('Last-Event-ID') ?? c.req.query('last') ?? null
-        let after: number
-        let generation: number
-        if (cursor && cursor.length > 0) {
-          const start = source.start(cursor)
-          if (start.kind === 'reset') {
-            await stream.writeSSE({ event: 'reset', data: FIREHOSE_RESET })
-            return
-          }
-          after = start.afterSequence
-          generation = start.generation
-        } else {
+        const cursor = cursorOf(c)
+        await follow(stream, deps, {
           // No cursor at all is the NORMAL case here (a fresh curl/EventSource
           // client has nothing to send yet) — unlike /stream, which always has an
-          // SSR-derived cursor and treats "missing" as a real anomaly worth
-          // resetting on, the firehose has no such guarantee. Start tailing from
-          // now instead of reset-and-closing a client that never had a cursor to
-          // send in the first place.
-          const start = source.current()
-          after = start.afterSequence
-          generation = start.generation
-        }
-
-        const pump = async (): Promise<boolean> => {
-          for (;;) {
-            const b = source.batch({ afterSequence: after, generation, viewer: FIREHOSE_ANON, limit: FIREHOSE_BATCH })
-            for (const f of b.frames) {
-              if (f.control === 'reset') {
-                await stream.writeSSE({ event: 'reset', data: FIREHOSE_RESET, ...(f.id ? { id: f.id } : {}) })
-                return true
-              }
-              if (f.event.kind === 'upsert') {
-                if (f.event.item.origin !== 'local') continue
-                await stream.writeSSE({ event: 'upsert', id: f.id, data: JSON.stringify(firehoseEntry(f.event.item, feeds)) })
-              } else if (f.event.kind === 'remove') {
-                // No origin check here, unlike upserts above: a remove frame carries
-                // no content/origin, only an opaque id, so passing it through
-                // unfiltered is safe — a remove for an id whose upsert was filtered
-                // out (a remote item) is a harmless no-op for any consumer that
-                // never saw that id.
-                await stream.writeSSE({ event: 'remove', id: f.id, data: JSON.stringify({ model: 'firehose-v1', kind: 'remove', id: f.event.logicalItemId }) })
-              }
-            }
-            if (b.done) return true
-            if (b.lastSequence <= after) break
-            after = b.lastSequence
-            await breathe() // let HTTP in between batches — see `breathe` above
-          }
-          return false
-        }
-
-        if (await pump()) return
-
-        let lastHb = Date.now()
-        while (!stream.aborted) {
-          await stream.sleep(pollMs)
-          if (stream.aborted) break
-          const nowMs = Date.now()
-          const heartbeatDue = nowMs - lastHb >= heartbeatMs
-          if (heartbeatDue) { await stream.write(': hb\n\n'); lastHb = nowMs }
-          if (heartbeatDue || hintHigh > after) {
-            if (await pump()) return
-          }
-        }
+          // SSR-derived cursor. Start tailing from now instead of
+          // reset-and-closing a client that never had a cursor to send.
+          start: cursor ? source.start(cursor) : source.current(), viewer: FIREHOSE_ANON, reset: FIREHOSE_RESET,
+          frame: (event) => {
+            // No origin check on a remove: it carries only an opaque id, so passing it
+            // through unfiltered is safe — one for an id whose upsert was filtered out
+            // is a harmless no-op for any consumer that never saw that id.
+            if (event.kind === 'remove') return { event: 'remove', data: JSON.stringify({ model: 'firehose-v1', kind: 'remove', id: event.logicalItemId }) }
+            return event.kind === 'upsert' && event.item.origin === 'local' ? { event: 'upsert', data: JSON.stringify(firehoseEntry(event.item, feeds)) } : null
+          },
+        })
       } finally {
         release()
       }

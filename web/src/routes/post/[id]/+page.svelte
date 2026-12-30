@@ -12,6 +12,7 @@
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
+	import RemovePost from '#lib/RemovePost.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -20,8 +21,6 @@
 	import { invalidateAll } from '$app/navigation'
 	import type { SubmitFunction } from '$app/forms'
 	import { restoredText, saveDraft } from '#lib/draft.ts'
-	import { confirmSubmit } from '#lib/confirm.ts'
-	import { AUDIT_CATEGORIES } from '#lib/logical-types.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -93,7 +92,7 @@
 	{:else if parent}
 		<p class="subnav">Replying to <a href="/post/{parent.id}">@{parent.author.handle}</a></p>
 	{:else if viewed && !viewed.inReplyToPostId && viewed.replyContextAuthor}
-		<p class="subnav"><ReplyContext author={viewed.replyContextAuthor} snippet={viewed.replyContextSnippet} url={viewed.inReplyTo?.startsWith('http') ? viewed.inReplyTo : null} /></p>
+		<p class="subnav"><ReplyContext post={viewed} /></p>
 	{:else if viewed?.inReplyTo && !viewed.inReplyToPostId && viewed.inReplyTo.startsWith('http')}
 		<p class="subnav">Replying to <a href={viewed.inReplyTo} rel="noreferrer">↗ {viewed.inReplyTo}</a></p>
 	{/if}
@@ -139,28 +138,7 @@
 				{#if root.source === 'local' && data.me?.user.id === root.author.id}
 					<a class="edit" href="/post/{root.id}/edit">Edit</a>
 				{/if}
-				{#if root.source === 'local' && root.author.id === data.me?.user.id}
-					<!-- Author's own removal: core's DELETE /posts/:id takes no body. -->
-					<form method="POST" action="?/deletePost" use:enhance={confirmSubmit('Remove this post? This can\'t be undone.')}>
-						<input type="hidden" name="id" value={root.id} />
-						<button class="danger-link" type="submit">Remove</button>
-					</form>
-				{:else if root.source === 'local' && data.me?.isAdmin}
-					<!-- Admin removing someone else's post: core's DELETE /admin/posts/:id
-					     REQUIRES {category, note?} — same moderation-category pattern as
-					     admin/items/[id]'s Hide/Restore forms. -->
-					<form method="POST" action="?/deletePost" class="remove-admin" use:enhance={confirmSubmit('Remove this post? This can\'t be undone.')}>
-						<input type="hidden" name="id" value={root.id} />
-						<input type="hidden" name="asAdmin" value="1" />
-						<label class="visually-hidden" for="remove-cat-{root.id}">Moderation category</label>
-						<select id="remove-cat-{root.id}" name="category" required>
-							{#each AUDIT_CATEGORIES as c (c)}<option value={c}>{c.replace(/_/g, ' ')}</option>{/each}
-						</select>
-						<label class="visually-hidden" for="remove-note-{root.id}">Note (optional)</label>
-						<input id="remove-note-{root.id}" name="note" placeholder="note (optional)" />
-						<button class="danger-link" type="submit">Remove</button>
-					</form>
-				{/if}
+				<RemovePost post={root} me={data.me} action="?/deletePost" />
 				<ResponseLines responses={data.responses} postId={root.id} />
 				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} />
 			</li>

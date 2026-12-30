@@ -3,7 +3,7 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { editPost, getPostText } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
-import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies }) => {
 	const { me } = await parent()
@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies
 	})().catch(() => undefined)
 	if (!post) throw error(404, 'no such post')
 	if (post.source !== 'local' || !me || me.user.id !== post.author.id) throw error(403, 'not your post')
-	const text = await getPostText(authedFetch(fetch, url.origin, cookieHeader(cookies)), post.id).catch(() => post.content)
+	const text = await getPostText(fetcher({ fetch, url, cookies }), post.id).catch(() => post.content)
 	// By the address each is shown at.
 	const had = (post.enclosures ?? []).flatMap((e) => {
 		const id = /\/pictures\/([^/]+)\.jpg$/.exec(e.url)?.[1]

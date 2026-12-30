@@ -145,24 +145,4 @@
 		align-items: center;
 		gap: var(--space-xs);
 	}
-
-	.settings-more {
-		margin-top: var(--space-xl);
-		border-top: 2px solid var(--color-divider);
-		padding-top: var(--space-md);
-	}
-	.settings-more h3 {
-		margin: 0 0 var(--space-3);
-	}
-	.settings-more ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: grid;
-		gap: var(--space-md);
-	}
-	.settings-more li > a {
-		display: inline-block;
-		padding: var(--space-xs) 0;
-	}
 </style>

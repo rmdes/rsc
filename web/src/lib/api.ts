@@ -332,19 +332,9 @@ export interface ApiKeySummary {
 	permissions: Record<string, string[]> | null
 }
 
-export async function listApiKeys(f: typeof fetch): Promise<ApiKeySummary[]> {
-	const res = await f(`${base()}/api/auth/api-key/list?configId=user`)
+export async function listApiKeys(f: typeof fetch, configId: 'user' | 'admin' = 'user'): Promise<ApiKeySummary[]> {
+	const res = await f(`${base()}/api/auth/api-key/list?configId=${configId}`)
 	if (!res.ok) throw new Error(await errorMessage(res, `listApiKeys ${res.status}`))
-	const body = (await res.json()) as { apiKeys: ApiKeySummary[] }
-	return body.apiKeys
-}
-
-// Same shape as listApiKeys, filtered to the admin-tier config (phase 4
-// Task 6) — better-auth's list endpoint takes configId as a query param, no
-// separate route needed.
-export async function listAdminApiKeys(f: typeof fetch): Promise<ApiKeySummary[]> {
-	const res = await f(`${base()}/api/auth/api-key/list?configId=admin`)
-	if (!res.ok) throw new Error(await errorMessage(res, `listAdminApiKeys ${res.status}`))
 	const body = (await res.json()) as { apiKeys: ApiKeySummary[] }
 	return body.apiKeys
 }
@@ -359,33 +349,19 @@ export interface CreatedApiKey {
 // request (SERVER_ONLY_PROPERTY; verified against the running server, not
 // from the plugin's docs). Setting permissions only works via an in-process
 // auth.api.createApiKey call, so core exposes this cookie-authed wrapper
-// instead (core/src/api/logical-routes.ts, mountPersonalApiRoutes).
+// instead, and POST /admin/api-keys for admin-tier keys: the path decides the tier.
 // Status is attached to the thrown error (not just folded into the message)
 // so the caller can tell a clean 4xx core rejection (bad name, guest
 // session) apart from a genuine server error — same distinction
 // register/+page.server.ts makes by reading res.status directly, needed
 // here too since this helper is the one that owns the fetch.
-export async function createApiKey(f: typeof fetch, input: { name: string; permissions: Record<string, string[]> }): Promise<CreatedApiKey> {
-	const res = await f(`${base()}/me/api-keys`, {
+export async function createApiKey(f: typeof fetch, input: { name: string; permissions: Record<string, string[]> }, configId: 'user' | 'admin' = 'user'): Promise<CreatedApiKey> {
+	const res = await f(`${base()}${configId === 'admin' ? '/admin' : '/me'}/api-keys`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ name: input.name, permissions: input.permissions })
 	})
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `createApiKey ${res.status}`)), { status: res.status })
-	return (await res.json()) as CreatedApiKey
-}
-
-// Core's OWN POST /admin/api-keys (phase 4 Task 2, cookie-authed, gated by
-// app.ts's requireAdmin() on /admin/*), same shape as createApiKey above —
-// admin-tier keys are minted server-side with configId:'admin' baked in, the
-// caller never sends configId.
-export async function createAdminApiKey(f: typeof fetch, input: { name: string; permissions: Record<string, string[]> }): Promise<CreatedApiKey> {
-	const res = await f(`${base()}/admin/api-keys`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ name: input.name, permissions: input.permissions })
-	})
-	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `createAdminApiKey ${res.status}`)), { status: res.status })
 	return (await res.json()) as CreatedApiKey
 }
 

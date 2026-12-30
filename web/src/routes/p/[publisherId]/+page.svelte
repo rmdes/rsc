@@ -39,7 +39,7 @@
 					<a class="source" href="/post/{post.id}">{post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}</a>
 				{/if}
 				{#if !post.inReplyToPostId && post.replyContextAuthor}
-					<ReplyContext author={post.replyContextAuthor} snippet={post.replyContextSnippet} url={post.inReplyTo?.startsWith('http') ? post.inReplyTo : null} />
+					<ReplyContext {post} />
 				{/if}
 				{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
 			</li>

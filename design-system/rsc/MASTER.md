@@ -240,6 +240,8 @@ tint (operator, 2026-12-30; they were black and white before).
 .btn:hover  { background: var(--color-accent-hover); }
 .btn-secondary { background: transparent; border-color: var(--color-divider); color: var(--color-foreground); }
 .btn-secondary:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
+.outline { background: transparent; color: var(--color-foreground); border: 2px solid var(--color-foreground); }
+                       /* the second choice beside a filled one, in ink; hover as .btn-secondary */
 .btn-ghost { background: none; color: var(--color-accent-text); padding-inline: var(--space-xs); }
 .btn-block { width: 100%; }
 ```

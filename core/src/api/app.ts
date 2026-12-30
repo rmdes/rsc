@@ -5,8 +5,12 @@ import { bodyLimit } from 'hono/body-limit'
 import { sessionAuth, registeredOnly, requireAdmin, bearerAuth } from './auth.ts'
 import type { UserDirectory } from './auth.ts'
 import { createWriteLimits } from './post-limit.ts'
-import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes, readRemovalBody } from './logical-routes.ts'
-import type { LogicalRouteDeps } from './logical-routes.ts'
+import {
+  mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mountAdminApiRoutes,
+  listSources, transitionSource, overview, settings, removePost, deleteOwnPost, unfollow, subscribe, unsubscribe, rename,
+} from './logical-routes.ts'
+import type { AdminApiDeps, LogicalRouteDeps } from './logical-routes.ts'
+import { isString, readJsonBody } from './logical-routes/shared.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountLinkCardRoutes } from '../link-cards/routes.ts'
@@ -23,12 +27,12 @@ import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { mountPictureRoutes, ownPictures } from './picture-routes.ts'
-import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
-import { DomainError, HandleTakenError } from '../domain/types.ts'
-import { MAX_NAME, UNSEEN } from '../domain/profile.ts'
+import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
+import { DomainError } from '../domain/types.ts'
+import { UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
-import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
-import type { Cursor, Refusal, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
+import { decodeCursor, fingerprintRequest } from '../domain/source-repository.ts'
+import type { Cursor, Refusal, SourceRepository } from '../domain/source-repository.ts'
 import type { SourceService } from '../domain/source-service.ts'
 import { MAY_PASS } from '../domain/fetch-reason.ts'
 import type { AttributionMode, AuditCategory, User } from '../domain/types.ts'
@@ -36,21 +40,9 @@ import type { FeedContext } from '../domain/feed.ts'
 import type { Service } from '../domain/service.ts'
 import type { Auth } from '../auth.ts'
 
-function isString(v: unknown, min: number, max: number): v is string {
-  return typeof v === 'string' && v.length >= min && v.length <= max
-}
-
-async function readJsonBody(c: Context): Promise<Record<string, unknown> | null> {
-  try {
-    return await c.req.json()
-  } catch {
-    return null
-  }
-}
-
 // --- source-control plane validators ---
 
-function isAttributionMode(v: unknown): v is AttributionMode {
+export function isAttributionMode(v: unknown): v is AttributionMode {
   return v === 'single_publisher' || v === 'aggregate'
 }
 
@@ -59,34 +51,20 @@ function isAttributionMode(v: unknown): v is AttributionMode {
 // fails typecheck here too.
 const AUDIT_CATEGORIES: ReadonlyArray<AuditCategory> = ['spam', 'abuse', 'illegal_content', 'compromised_source', 'operator_policy', 'other']
 
-// EXPORTED: logical-routes.ts's key-authed POST /admin-api/sources/:id/:action
-// (phase 4 Task 4) imports this under an alias to validate `category` with
-// this EXACT six-value list, matching its cookie-authed sibling below byte
-// for byte. logical-routes.ts also has its own same-named, wider (8-value)
-// isAuditCategory for the V3 moderation routes — the two must never be
-// conflated, hence the alias at the import site rather than a bare re-export.
+// Not the wider eight-value isAuditCategory of logical-routes/shared.ts, which is for moderation.
 export function isAuditCategory(v: unknown): v is AuditCategory {
   return typeof v === 'string' && (AUDIT_CATEGORIES as readonly string[]).includes(v)
 }
 
 // normalizeSourceUrl signals a malformed/credentialed/oversized URL by throwing
 // (Task 3's contract, not a result kind) — every other error still bubbles to
-// app.onError. EXPORTED: logical-routes.ts's key-authed subscribe route (phase
-// 3 task 2b) reuses this exact classifier rather than duplicating a real
-// behavioral check that could drift (this file's own established
-// duplicate-trivial/share-real-logic split — see jsonWrite above for the
-// analogous share).
+// app.onError.
 export function isBadSourceUrl(err: unknown): boolean {
   return err instanceof Error && err.message === 'source URL invalid'
 }
 
 // Blocked, not-subscribable and never-existed are ONE answer: a caller must
-// not be able to tell them apart (design §4). Module-scope (moved here
-// alongside establishFederation's hoist) and exported: the admin-tier
-// key-authed `POST /admin-api/sources/:id/:action` (logical-routes.ts,
-// phase 4 Task 4) reuses these exact objects rather than redeclaring the
-// literals, so its 409 bodies stay byte-identical to this cookie-authed
-// route's.
+// not be able to tell them apart (design §4).
 export const NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 export const IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
 // Why nothing was subscribed. The reason is a code; web writes the sentence.
@@ -186,9 +164,6 @@ export const formLimit = bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOve
 
 // Tab KEYS are hardcoded — core is a separate workspace and cannot import web's
 // TABS; the keys are the contract, the default STRINGS live only in web.
-// Module scope (not inside createApp): readTabOverrides below is the only thing
-// that closes over it, and both are shared with the admin-tier read twin
-// (logical-routes.ts's mountAdminApiRoutes).
 const TAB_KEYS = ['local', 'federated', 'personal', 'public'] as const
 
 export async function readTabOverrides(getSetting: (k: string) => Promise<string | undefined>) {
@@ -311,13 +286,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   }
 
   app.get('/instance/config', async (c) => {
-    const nn = (v: string | undefined) => (v && v !== '' ? v : null)
-    const labels: Record<string, string | null> = {}
-    const subtitles: Record<string, string | null> = {}
-    for (const k of TAB_KEYS) {
-      labels[k] = nn(await service.getSetting(`tab_label_${k}`))
-      subtitles[k] = nn(await service.getSetting(`tab_subtitle_${k}`))
-    }
+    const { tabLabels: labels, tabSubtitles: subtitles } = await readTabOverrides((k) => service.getSetting(k))
     return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), ...(await readSite((k) => service.getSetting(k))), tabs: { labels, subtitles } })
   })
 
@@ -423,26 +392,13 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ post: entry }, 200)
   })
 
-  // Cookie-authed twin of personal.ts's key-authed DELETE /me/posts/:id, same
-  // ownership rule. Admins remove OTHERS' posts via DELETE /admin/posts/:id;
+  // Admins remove OTHERS' posts via DELETE /admin/posts/:id;
   // this route is only ever the author acting on their own post.
-  app.delete('/posts/:id', authed, async (c) => {
-    const me = c.get('coreUser')
-    const post = await service.getPost(c.req.param('id'))
-    if (!post) return c.json({ error: 'unknown post' }, 404)
-    if (post.source !== 'local' || post.authorId !== me.id) return c.json({ error: 'not deletable' }, 403)
-    const result = await service.deletePost(post.id, { kind: 'author' })
-    if ('error' in result) return c.json({ error: result.error === 'unknown' ? 'unknown post' : 'not a local post' }, result.error === 'unknown' ? 404 : 409)
-    return c.json({ ok: true }, 200)
-  })
-
-  async function resolveUser(handleRaw: string): Promise<import('../domain/types.ts').User | undefined> {
-    return service.getUserByHandle(handleRaw.toLowerCase())
-  }
+  app.delete('/posts/:id', authed, deleteOwnPost(service))
 
   // A public lookup that still lets a waiting person find themselves.
   async function resolvePublicUser(c: Context, handleRaw: string): Promise<User | undefined> {
-    const user = await resolveUser(handleRaw)
+    const user = await service.getUserByHandle(handleRaw.toLowerCase())
     if (!user || service.people.isVisible(user.id)) return user
     const session = await deps.auth.api.getSession({ headers: c.req.raw.headers })
     return session && user.authUserId === session.user.id ? user : undefined
@@ -484,11 +440,12 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   // middleware is registration-order dependent (verified live during
   // planning), so a route registered before this gate would never be
   // gated by it, admin-tier or not.
-  mountAdminApiRoutes(app, {
+  const adminDeps: AdminApiDeps = {
     auth: deps.auth, users: deps.users, adminEmails,
     service, sourceRepo: sources.repo, sourceService: sources.service, logicalStore: deps.logical.store,
     feeds, websubMode, pushInEnabled, mailEnabled, pollSeconds,
-  })
+  }
+  mountAdminApiRoutes(app, adminDeps)
 
   // --- logical acquisition admin routes ---
   // Registered here — after the /admin/* gate (so they inherit authed +
@@ -500,63 +457,12 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
 
   // --- source-control plane routes ---
   // Registered after the /admin/* gate, so the admin routes inherit it.
-  // NEUTRAL_UNAVAILABLE/IDEMPOTENCY_CONFLICT are module scope now (above,
-  // beside establishFederation's hoist) — reused here rather than
-  // redeclared.
   const v2 = sources.service
   const v2repo = sources.repo
 
-  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { url, commandId } = body
-    if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
-    if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
-    if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
-    let result
-    try {
-      result = await v2.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
-    } catch (err) {
-      if (isBadSourceUrl(err)) return c.json({ error: 'url invalid' }, 400)
-      throw err
-    }
-    switch (result.kind) {
-      case 'source': {
-        const subscription = result.subscription
-        // Pending answers the neutral payload ONLY — never the owner
-        // projection, which would leak that the source is under review.
-        if (subscription.subscriptionState !== 'active') {
-          return c.json({ subscription: 'pending', message: 'This source is awaiting review.' }, result.created ? 202 : 200)
-        }
-        return c.json({ subscription }, result.created ? 201 : 200)
-      }
-      case 'local':
-        return c.json({ follow: result.follow }, result.created ? 201 : 200)
-      case 'cap':
-        return c.json({ error: 'subscription limit reached' }, 429)
-      case 'conflict':
-        return c.json(IDEMPOTENCY_CONFLICT, 409)
-      case 'waiting':
-        return c.json(NOT_YET, 403)
-      case 'checked':
-      case 'limited':
-        return checkedAnswer(c, result)
-      default:
-        return c.json(NEUTRAL_UNAVAILABLE, 409)
-    }
-  })
+  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2))
 
-  app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body || !isString(body.commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
-    const result = await v2.unsubscribe(c.get('coreUser').id, c.req.param('sourceId') ?? '', body.commandId)
-    if (result.kind === 'unknown') return c.json({ error: 'unknown subscription' }, 404)
-    if (result.kind === 'conflict') return c.json(IDEMPOTENCY_CONFLICT, 409)
-    // sourceRemoved is deliberately NOT surfaced: whether the source row
-    // survived is a function of governance/federation/retention, which an
-    // ordinary DTO never reveals.
-    return c.json({ ok: true }, 200)
-  })
+  app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, unsubscribe(v2))
 
   app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), jsonWrite, async (c) => {
     const result = await v2.findAgain(c.get('coreUser').id, c.req.param('sourceId') ?? '')
@@ -622,15 +528,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.body(buildFollowingOpml(user.displayName, following, feeds.publicUrl), 200, { 'content-type': 'text/xml; charset=utf-8' })
   })
 
-  app.get('/admin/sources', async (c) => {
-    const args = pageArgs(c)
-    if (args instanceof Response) return args
-    const filter = c.req.query('filter')
-    if (filter !== undefined && filter !== 'instance' && filter !== 'feed' && filter !== 'governance' && filter !== 'orphan') return c.json({ error: 'filter invalid' }, 400)
-    const q = c.req.query('q')
-    if (q !== undefined && q.length > 256) return c.json({ error: 'q invalid' }, 400)
-    return c.json(await v2repo.listSourceSummaries(args.cursor, args.limit, filter, q))
-  })
+  app.get('/admin/sources', listSources(v2repo))
 
   app.get('/admin/sources/:id', async (c) => {
     const detail = await v2repo.getSourceDetail(c.req.param('id') ?? '')
@@ -691,75 +589,11 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   const opsActorId = `ops:${createHash('sha256').update(token).digest('hex').slice(0, 16)}`
   app.post('/ops/sources/federation', bearerAuth(token), jsonWrite, (c) => establishFederation(c, opsActorId, 'operator_token', v2))
 
-  app.post('/admin/sources/:id/:action', jsonWrite, async (c) => {
-    // Route segments are hyphenated; only this one differs from its domain
-    // action, every other segment is its action verbatim.
-    const segment = c.req.param('action') ?? ''
-    const action = (segment === 'attribution-mode' ? 'set_attribution_mode' : segment) as SourceTransitionAction
-    // hasOwn, not `in`: `constructor`/`__proto__` are inherited keys.
-    if (!Object.hasOwn(SOURCE_TRANSITIONS, action)) return c.json({ error: 'action invalid' }, 400)
-    const body = await readJsonBody(c)
-    if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { category, note, commandId, attributionMode } = body
-    if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
-    if (category === undefined || category === null) {
-      if (!CATEGORY_OPTIONAL_ACTIONS.has(action)) return c.json({ error: 'category invalid' }, 400)
-    } else if (!isAuditCategory(category)) return c.json({ error: 'category invalid' }, 400)
-    if (note !== undefined && note !== null && !isString(note, 0, 2000)) return c.json({ error: 'note invalid' }, 400)
-    // Required for set_attribution_mode, optional-but-valid everywhere else.
-    if ((attributionMode !== undefined || action === 'set_attribution_mode') && !isAttributionMode(attributionMode)) return c.json({ error: 'attributionMode invalid' }, 400)
+  app.post('/admin/sources/:id/:action', jsonWrite, transitionSource(v2, v2repo))
 
-    // The command runs FIRST, so the ledger answers before anything else: a
-    // replayed command id returns its stored result (spec §11) instead of
-    // being re-judged against state its own first run already changed.
-    const id = c.req.param('id') ?? ''
-    const result = await v2.transition({
-      sourceId: id, action, category: isAuditCategory(category) ? category : null,
-      note: typeof note === 'string' ? note : null,
-      ...(isAttributionMode(attributionMode) ? { attributionMode } : {}),
-      commandId, actorId: c.get('coreUser').id, actorKind: 'administrator',
-    })
-    if (result.kind === 'applied') return c.json({ source: result.source, audit: result.audit }, 200)
-    // An unknown source is ledgered like any other outcome, so this 404 consumes
-    // the commandId: reusing it against a VALID source then conflicts. The admin
-    // UI pins one commandId per (source, action), so only direct API callers can
-    // hit that; the alternative — pre-checking existence outside the command —
-    // is what caused replays of a SUCCESSFUL transition to 409.
-    if (result.kind === 'unknown') return c.json({ error: 'unknown source' }, 404)
-    // The repository collapses an illegal transition and an idempotency
-    // conflict into one {kind:'conflict'}; the exported matrix is what tells
-    // them apart, so ask it here — only now that a replay is ruled out. A
-    // concurrent transition between the command and this read still lands as
-    // 'idempotency conflict' — a mislabel in a race, never a wrong write (the
-    // conflict already wrote nothing).
-    const detail = await v2repo.getSourceDetail(id)
-    if (!detail) return c.json({ error: 'unknown source' }, 404)
-    const axes = { operation: detail.source.operation, governance: detail.source.governance, federation: detail.federationStatus }
-    if (SOURCE_TRANSITIONS[action](axes) === null) return c.json({ error: 'invalid transition' }, 409)
-    return c.json(IDEMPOTENCY_CONFLICT, 409)
-  })
+  app.get('/admin/overview', overview(adminDeps))
 
-  app.get('/admin/overview', (c) => c.json({
-    counts: service.instanceStats(),
-    federation: { websub: websubMode, rssCloud: feeds.rssCloud, pushIn: pushInEnabled, publicUrl: feeds.publicUrl },
-    mailEnabled,
-    adminEmails: [...adminEmails],
-    scheduler: deps.logical.store.schedulerStats({ now: new Date().toISOString(), pollSeconds }),
-  }))
-
-  app.get('/admin/settings', async (c) =>
-    c.json({
-      maxSubsPerUser: Number(await service.getSetting('max_subs_per_user') ?? '500'),
-      // 0 here means "unlimited" -- a different meaning of 0 than maxSubsPerUser above (0 = disabled).
-      maxRemoteItemsPerSource: Number(await service.getSetting('max_remote_items_per_source') ?? '0'),
-      maxRemoteItemAgeDays: Number(await service.getSetting('max_remote_item_age_days') ?? '0'),
-      feedItemLimit: Number(await service.getSetting('feed_item_limit') ?? '50'),
-      fetchHistoryDays: fetchHistoryDays(await service.getSetting('fetch_history_days')),
-      ...(await readPictureLimits((k) => service.getSetting(k)).then((l) => ({ picturesPerPost: l.perPost, pictureMaxMb: l.maxMb, pictureSpaceMb: l.spaceMb }))),
-      ...(await readSwitches((k) => service.getSetting(k))),
-      ...(await readTabOverrides((k) => service.getSetting(k))),
-      ...(await readSite((k) => service.getSetting(k))),
-    }))
+  app.get('/admin/settings', settings(service))
 
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
@@ -811,33 +645,9 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, linkCards }, 200)
   })
 
-  app.delete('/admin/posts/:id', jsonWrite, async (c) => {
-    const b = await readRemovalBody(c)
-    if (b instanceof Response) return b
-    const result = await service.deletePost(c.req.param('id') ?? '', { kind: 'administrator', category: b.category, note: b.note })
-    if ('error' in result) return c.json({ error: result.error === 'unknown' ? 'unknown post' : 'not a local post' }, result.error === 'unknown' ? 404 : 409)
-    return c.json({ ok: true }, 200)
-  })
+  app.delete('/admin/posts/:id', jsonWrite, removePost(service))
 
-  app.patch('/me', authed, limits.renames, jsonWrite, async (c) => {
-    const body = await readJsonBody(c)
-    if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { handle, displayName } = body
-    if (handle !== undefined && !isString(handle, 1, 64)) return c.json({ error: 'handle invalid' }, 400)
-    if (displayName !== undefined && !isString(displayName, 1, MAX_NAME)) return c.json({ error: 'displayName invalid' }, 400)
-    if (handle === undefined && displayName === undefined) return c.json({ error: 'nothing to update' }, 400)
-    try {
-      const user = await service.updateUserProfile(c.get('coreUser').id, {
-        ...(handle !== undefined ? { handle: handle.toLowerCase() } : {}),
-        ...(displayName !== undefined ? { displayName } : {}),
-      }, { isAdmin: c.get('isAdmin') })
-      if (user.handle !== c.get('coreUser').handle) onRename(user.id)
-      return c.json({ user })
-    } catch (err) {
-      if (err instanceof HandleTakenError) return c.json({ error: 'handle already taken' }, 409)
-      throw err
-    }
-  })
+  app.patch('/me', authed, limits.renames, jsonWrite, rename(service, onRename))
 
   app.post('/me/follows', authed, limits.follows, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
@@ -848,12 +658,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ ok: true }, 200)
   })
 
-  app.delete('/me/follows/:target', authed, async (c) => {
-    const target = await resolveUser(c.req.param('target') ?? '')
-    if (!target) return c.json({ error: 'unknown user' }, 404)
-    await service.removeFollow(c.get('coreUser').id, target)
-    return c.json({ ok: true }, 200)
-  })
+  app.delete('/me/follows/:target', authed, unfollow(service))
 
   // Connected instances: approved federation instances from the governance
   // plane. Public read.
@@ -918,7 +723,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.text(r.body, r.status as 200 | 404)
   })
 
-  app.post('/rsscloud/notify', bodyLimit({ maxSize: MAX_FORM_BYTES, onError: rejectOversized }), async (c) => {
+  app.post('/rsscloud/notify', formLimit, async (c) => {
     if (!deps.pushInApi?.rsscloudPing) return c.json({ error: 'not found' }, 404)
     const parsed = await c.req.parseBody()
     const url = typeof parsed.url === 'string' ? parsed.url : ''

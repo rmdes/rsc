@@ -9,7 +9,7 @@ import { createService } from '../src/domain/service.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { createStreamSource, activateLogicalV2 } from '../src/logical/runtime.ts'
-import { mountPublicFirehoseRoute, sweepExpiredConnectionAttempts } from '../src/api/logical-routes.ts'
+import { mountPublicFirehoseRoute } from '../src/api/logical-routes.ts'
 import type { LookupFn } from '../src/domain/push-guard.ts'
 
 type Raw = InstanceType<typeof Database>
@@ -177,63 +177,22 @@ test('a GLOBAL connection cap rejects once the process ceiling is reached, regar
   for (const r of responses) await r.body?.cancel()
 })
 
-// connectionAttempts (the map behind the rate limiter above) has no eviction
-// path other than this sweep: release() only cleans up ipCounts/totalConnections,
-// and an expired window entry is otherwise only ever overwritten in place, never
-// deleted. An IP seen exactly once would otherwise grow the map by one permanent
-// entry forever — a real but bounded ceiling (distinct real client IPs seen
-// within the last window; the key is NOT client-spoofable in prod, see the
-// sweepExpiredConnectionAttempts doc comment), not an attacker-inflatable one.
-// This unit-tests the extracted sweep directly — the exact deletion logic the
-// finding was about — since the map itself is private to
-// mountPublicFirehoseRoute's closure and not otherwise inspectable from a
-// route-level test.
-test('sweepExpiredConnectionAttempts deletes only windows that have already expired', () => {
-  const windowMs = 1000
-  const now = 10_000
-  const attempts = new Map<string, { count: number; windowStart: number }>([
-    ['expired-1', { count: 5, windowStart: now - windowMs }], // exactly at the boundary — expired
-    ['expired-2', { count: 3, windowStart: now - windowMs - 500 }], // well past — expired
-    ['fresh', { count: 2, windowStart: now - windowMs + 1 }], // just inside the window — not expired
-  ])
-  sweepExpiredConnectionAttempts(attempts, now, windowMs)
-  expect([...attempts.keys()]).toEqual(['fresh'])
-})
-
-test('the firehose route sweeps expired attempt windows (throttled to at most once per window) — a fixed pool of IPs does not accumulate stale entries across many expired-window cycles', async () => {
-  // Behavioral proof at the route level (the unit test above proves the sweep
-  // logic itself): drive the SAME small pool of distinct IPs through many
-  // successive windows, well past connectionRateWindowMs each time via fake
-  // timers. Without the sweep, each of these IPs' entries would simply sit in
-  // connectionAttempts forever (harmlessly reused since the `else` branch
-  // already overwrote expired entries in place) — that part was never broken.
-  // What WAS broken (per the finding) is IPs that appear only ONCE, ever: such
-  // an IP still plants a permanent entry with no fix. The sweep is now
-  // throttled to at most once per window (final-review Finding 2) rather than
-  // once per request — irrelevant to this test's assertions, since each cycle
-  // here only issues requests after the window has already elapsed, so the
-  // throttle never suppresses the sweep this test relies on. We can't read
-  // connectionAttempts' size from here (private to the route closure), so
-  // this test demonstrates the mechanism is wired up (the route keeps working
-  // correctly, cycle after cycle, exactly as if each expired entry had been
-  // swept and re-created) rather than asserting the internal map's size — the
-  // unit test above is the direct, exact proof for that.
+test('an address may connect again in the next window', async () => {
   // Fake only Date — the route's async SSE pump uses real setImmediate/setTimeout
-  // internally (breathe(), stream.sleep), so faking those too would hang the
+  // internally (follow(), stream.sleep), so faking those too would hang the
   // response body's background writer; we only need control over Date.now(),
   // which the rate limiter reads synchronously before streamSSE even starts.
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     const { app } = await setup({ maxConnectionsPerIp: 100, maxConnectionsTotal: 100, maxConnectionsPerWindow: 1, connectionRateWindowMs: 1000 })
-    const pool = ['203.0.113.50', '203.0.113.51', '203.0.113.52']
-    for (let cycle = 0; cycle < 20; cycle++) {
-      for (const ip of pool) {
-        const res = await app.request('/firehose/stream', { headers: { 'x-forwarded-for': ip } })
-        expect(res.status).toBe(200)
-        await res.body?.cancel()
-      }
-      vi.advanceTimersByTime(1500) // past connectionRateWindowMs — each IP's window has expired
+    const connect = async () => {
+      const res = await app.request('/firehose/stream', { headers: { 'x-forwarded-for': '203.0.113.50' } })
+      await res.body?.cancel()
+      return res.status
     }
+    expect([await connect(), await connect()]).toEqual([200, 429])
+    vi.advanceTimersByTime(1500)
+    expect(await connect()).toBe(200)
   } finally {
     vi.useRealTimers()
   }

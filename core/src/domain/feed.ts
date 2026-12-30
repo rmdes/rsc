@@ -170,31 +170,31 @@ function finalizeRss(xml: string): string {
     .replace(XML_ILLEGAL, '')
 }
 
-export function renderRssFeed(channel: FeedChannel, items: LogicalItemDto[], ctx: FeedContext): string {
-  const atomLinks: Array<{ href: string; rel: string; type?: string }> = []
-  let cloud
-  if (ctx.publicUrl) {
-    atomLinks.push({ href: feedUrls(ctx.publicUrl, channel.handle).xml, rel: 'self', type: 'application/rss+xml' })
-    if (ctx.hubUrl) atomLinks.push({ href: ctx.hubUrl, rel: 'hub' })
-    if (ctx.rssCloud) {
-      const u = new URL(ctx.publicUrl)
-      cloud = {
-        domain: u.hostname,
-        port: urlPort(u),
-        path: '/rsscloud/pleaseNotify',
-        registerProcedure: '', // feedsmith omits the empty attribute — expected output
-        protocol: 'http-post',
-      }
-    }
+// Where a feed is, and where to register for its changes.
+function channelAddresses(publicUrl: string, self: string, ctx: FeedContext) {
+  const u = new URL(publicUrl)
+  return {
+    atom: { links: [{ href: self, rel: 'self', type: 'application/rss+xml' }, ...(ctx.hubUrl ? [{ href: ctx.hubUrl, rel: 'hub' }] : [])] },
+    // feedsmith omits the empty registerProcedure — expected output
+    ...(ctx.rssCloud ? { cloud: { domain: u.hostname, port: urlPort(u), path: '/rsscloud/pleaseNotify', registerProcedure: '', protocol: 'http-post' } } : {}),
+    sourceNs: { self },
   }
+}
+
+// How many items each feed renders (setting `feed_item_limit`). Not clampLimit, which is
+// for pages of the API and stops at 100.
+export async function feedLimit(settings: { getSetting(key: string): Promise<string | undefined> }): Promise<number> {
+  const n = Number(await settings.getSetting('feed_item_limit') ?? '50')
+  return Number.isInteger(n) && n >= 1 ? n : 50
+}
+
+export function renderRssFeed(channel: FeedChannel, items: LogicalItemDto[], ctx: FeedContext): string {
   return finalizeRss(generateRssFeed(
     {
       title: channel.displayName,
       link: channelLink(ctx, channel.handle),
       description: `Posts by ${channel.displayName}`,
-      ...(atomLinks.length ? { atom: { links: atomLinks } } : {}),
-      ...(cloud ? { cloud } : {}),
-      ...(ctx.publicUrl ? { sourceNs: { self: feedUrls(ctx.publicUrl, channel.handle).xml } } : {}),
+      ...(ctx.publicUrl ? channelAddresses(ctx.publicUrl, feedUrls(ctx.publicUrl, channel.handle).xml, ctx) : {}),
       items: items.map((d) => ({
         ...(d.title !== null ? { title: d.title } : {}), // Textcasting: never synthesize a title
         guid: localGuid(d),
@@ -216,24 +216,12 @@ export function renderRssFeed(channel: FeedChannel, items: LogicalItemDto[], ctx
 // personal feed — the same element our ingest attributes rss.chat items by.
 export function renderFirehoseRss(items: LogicalItemDto[], ctx: FeedContext): string {
   const host = ctx.publicUrl ? new URL(ctx.publicUrl).host : 'rsc.invalid'
-  const atomLinks: Array<{ rel: string; href: string; type?: string }> = []
-  let cloud
-  if (ctx.publicUrl) {
-    atomLinks.push({ rel: 'self', href: firehoseUrl(ctx.publicUrl), type: 'application/rss+xml' })
-    if (ctx.hubUrl) atomLinks.push({ rel: 'hub', href: ctx.hubUrl })
-    if (ctx.rssCloud) {
-      const u = new URL(ctx.publicUrl)
-      cloud = { domain: u.hostname, port: urlPort(u), path: '/rsscloud/pleaseNotify', registerProcedure: '', protocol: 'http-post' }
-    }
-  }
   return finalizeRss(generateRssFeed(
     {
       title: `${host}: all posts`,
       link: ctx.publicUrl ?? 'https://rsc.invalid',
       description: `Posts from all users on ${host}`,
-      ...(atomLinks.length ? { atom: { links: atomLinks } } : {}),
-      ...(cloud ? { cloud } : {}),
-      ...(ctx.publicUrl ? { sourceNs: { self: firehoseUrl(ctx.publicUrl) } } : {}),
+      ...(ctx.publicUrl ? channelAddresses(ctx.publicUrl, firehoseUrl(ctx.publicUrl), ctx) : {}),
       items: items.map((d) => ({
         ...(d.title !== null ? { title: d.title } : {}),
         guid: localGuid(d),

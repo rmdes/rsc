@@ -1,5 +1,5 @@
 import type { Hono, Context } from 'hono'
-import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, injectReplyCounts, feedChannel } from '../../domain/feed.ts'
+import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, injectReplyCounts, feedChannel, feedLimit } from '../../domain/feed.ts'
 import type { LogicalReader } from '../../logical/store.ts'
 import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
@@ -156,18 +156,10 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
 
   // --- feeds (spec §4.6): central projector, no placeholders ---------------
 
-  // Operator-tunable feed rendering size (setting `feed_item_limit`, default
-  // 50). Distinct from clampLimit (API pagination, hard-capped at 100) —
-  // that constant is deliberately untouched by this setting.
-  async function feedLimit(): Promise<number> {
-    const n = Number(await service.getSetting('feed_item_limit') ?? '50')
-    return Number.isInteger(n) && n >= 1 ? n : 50
-  }
-
   // The all-users firehose: origin=local WITHOUT the river predicate (transports
   // local replies). Static route — wins over /users/:handle/feed.xml.
   app.get('/users/rss.xml', async (c) => {
-    const limit = await feedLimit()
+    const limit = await feedLimit(service)
     const items = store.snapshot((tx) => tx.projectLocalActivity({ authorId: null, limit }))
     const xml = injectReplyCounts(renderFirehoseRss(items, feeds), items, feeds)
     return c.body(xml, 200, XML)
@@ -189,7 +181,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   app.get('/users/:handle/feed.xml', async (c) => {
     const r = await feedAccount(c)
     if (r instanceof Response) return r
-    const limit = await feedLimit()
+    const limit = await feedLimit(service)
     const items = store.snapshot((tx) => tx.projectLocalActivity({ authorId: r.id, limit }))
     const channel = feedChannel((c.req.param('handle') ?? '').toLowerCase(), items, c.req.param('handle') ?? '')
     const xml = injectReplyCounts(renderRssFeed(channel, items, feeds), items, feeds)
@@ -199,7 +191,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   app.get('/users/:handle/feed.json', async (c) => {
     const r = await feedAccount(c)
     if (r instanceof Response) return r
-    const limit = await feedLimit()
+    const limit = await feedLimit(service)
     const items = store.snapshot((tx) => tx.projectLocalActivity({ authorId: r.id, limit }))
     const channel = feedChannel((c.req.param('handle') ?? '').toLowerCase(), items, c.req.param('handle') ?? '')
     return c.body(renderJsonFeed(channel, items, feeds), 200, { 'content-type': 'application/feed+json; charset=utf-8' })

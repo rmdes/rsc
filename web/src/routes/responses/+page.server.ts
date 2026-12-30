@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit'
 import { getResponseSettings } from '#lib/api.ts'
-import { fetcher, loadResponses, makeResponseActions, placeOf, saveSettings } from '#lib/server/response-actions.ts'
+import { fetcher } from '#lib/server/session.ts'
+import { loadResponses, makeResponseActions, placeOf, saveSettings } from '#lib/server/response-actions.ts'
 import { hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 

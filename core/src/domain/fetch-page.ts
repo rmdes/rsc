@@ -1,5 +1,5 @@
 import { USER_AGENT } from './user-agent.ts'
-import { fetchBounded, readCappedBytes, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
+import { fetchBounded, readCappedBytes, raceDeadline } from '../logical/acquisition.ts'
 import { NO_ANSWER, type LookupFn } from './push-guard.ts'
 import { MAX_CHARS } from './read-page.ts'
 
@@ -14,6 +14,20 @@ export function typedAddress(v: unknown): string | null {
 }
 
 export const FETCH_HEADERS = { 'user-agent': USER_AGENT, accept: 'text/html, application/xhtml+xml;q=0.9' }
+
+// Not a feed: no aliases, no conditional request, no ownership (as in verification.ts).
+export const NOT_A_FEED = { ownedAliases: new Set<string>(), validators: null, aliasOwner: () => null }
+
+// The signal is aborted on every way out, so an unread response does not keep its connection
+// open. The race also covers a DNS lookup, which has no signal.
+export async function withDeadline<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const done = new AbortController()
+  try {
+    return await raceDeadline(work(done.signal), ms)
+  } finally {
+    done.abort()
+  }
+}
 
 // `why` is for the person who typed the address.
 // Never show them the kind: it tells a private name from one that does not exist.
@@ -51,32 +65,20 @@ export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, dea
   isTombstoned: (url: string) => boolean
   deadlineMs?: number
 }, want: Want = HTML): (url: string) => Promise<PageAnswer> {
-  async function load(url: string): Promise<PageAnswer> {
-    // Aborted on every way out, so an unread response does not keep its connection open.
-    const done = new AbortController()
-    const ctx: FetchCtx = {
-      fetchFn, lookupFn, isTombstoned, signal: AbortSignal.any([done.signal, AbortSignal.timeout(deadlineMs)]), headers: { ...FETCH_HEADERS, accept: want.accept },
-      // Not a feed: no aliases, no conditional request, no ownership (as in verification.ts).
-      sourceId: 'web-page', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
+  async function load(url: string, signal: AbortSignal): Promise<PageAnswer> {
+    const result = await fetchBounded(url, { ...NOT_A_FEED, fetchFn, lookupFn, isTombstoned, signal, headers: { ...FETCH_HEADERS, accept: want.accept }, sourceId: 'web-page' })
+    if (result.kind === 'failure' && result.diagnostic.startsWith('blocked ') && !result.diagnostic.endsWith('does not resolve')) {
+      return { kind: 'refused', why: NO_ANSWER }
     }
-    try {
-      const result = await fetchBounded(url, ctx)
-      if (result.kind === 'failure' && result.diagnostic.startsWith('blocked ') && !result.diagnostic.endsWith('does not resolve')) {
-        return { kind: 'refused', why: NO_ANSWER }
-      }
-      if (result.kind !== 'response') return UNREACHABLE
-      const { res, effectiveUrl } = result
-      if (res.status === 404 || res.status === 410) return { kind: 'gone' }
-      if (!res.ok) return { kind: 'unreachable', why: `that page answered with error ${res.status}` }
-      if (!want.type.test(res.headers.get('content-type') ?? '')) return { kind: 'refused', why: want.not }
-      const bytes = await readCappedBytes(res)
-      const body = bytes && decoded(bytes, res.headers.get('content-type') ?? '')
-      if (body === null || (body.length > want.maxChars && !want.beginning)) return { kind: 'refused', why: 'that page is too large' }
-      return { kind: 'page', html: body.slice(0, want.maxChars), url: effectiveUrl }
-    } finally {
-      done.abort()
-    }
+    if (result.kind !== 'response') return UNREACHABLE
+    const { res, effectiveUrl } = result
+    if (res.status === 404 || res.status === 410) return { kind: 'gone' }
+    if (!res.ok) return { kind: 'unreachable', why: `that page answered with error ${res.status}` }
+    if (!want.type.test(res.headers.get('content-type') ?? '')) return { kind: 'refused', why: want.not }
+    const bytes = await readCappedBytes(res)
+    const body = bytes && decoded(bytes, res.headers.get('content-type') ?? '')
+    if (body === null || (body.length > want.maxChars && !want.beginning)) return { kind: 'refused', why: 'that page is too large' }
+    return { kind: 'page', html: body.slice(0, want.maxChars), url: effectiveUrl }
   }
-  // The signal stops the request; the race also covers a DNS lookup, which has no signal.
-  return (url) => raceDeadline(load(url), deadlineMs).catch(() => UNREACHABLE)
+  return (url) => withDeadline(deadlineMs, (signal) => load(url, signal)).catch(() => UNREACHABLE)
 }

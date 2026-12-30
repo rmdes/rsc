@@ -77,15 +77,13 @@ export function rankAttribution(levels: EvidenceLevel[]): EvidenceLevel | null {
 export interface DeliveryCandidate {
   deliveryId: string
   level: EvidenceLevel
-  eligible: boolean
   arrival: FirstArrival
 }
 
 export function selectDisplayDelivery(candidates: DeliveryCandidate[], current: string | null): string | null {
-  const eligible = candidates.filter((c) => c.eligible)
-  const level = strongestEligibleLevel(eligible.map((c) => c.level))
+  const level = strongestEligibleLevel(candidates.map((c) => c.level))
   if (level === null) return null
-  const atLevel = eligible.filter((c) => c.level === level)
+  const atLevel = candidates.filter((c) => c.level === level)
   if (current !== null && atLevel.some((c) => c.deliveryId === current)) return current
   return atLevel.reduce((a, b) => {
     const byArrival = compareFirstArrival(a.arrival, b.arrival)
@@ -100,15 +98,13 @@ export interface AuthorCandidate {
   claimId: string
   publisherId: string
   level: EvidenceLevel
-  eligible: boolean
   arrival: FirstArrival
 }
 
 export function selectAuthor(candidates: AuthorCandidate[], current: string | null): { publisherId: string; level: EvidenceLevel; observationVersionId: string } | null {
-  const eligible = candidates.filter((c) => c.eligible)
-  const level = strongestEligibleLevel(eligible.map((c) => c.level))
+  const level = strongestEligibleLevel(candidates.map((c) => c.level))
   if (level === null) return null
-  const atLevel = eligible.filter((c) => c.level === level)
+  const atLevel = candidates.filter((c) => c.level === level)
   const retained = current !== null ? atLevel.find((c) => c.publisherId === current) : undefined
   const chosen = retained ?? atLevel.reduce((a, b) => {
     const byArrival = compareFirstArrival(a.arrival, b.arrival)
@@ -142,37 +138,22 @@ export interface NameCandidate {
   name: string
 }
 
-export function selectPublisherName(candidates: NameCandidate[], currentSourceId: string | null): string | null {
-  if (candidates.length === 0) return null
-  // Pick the asserting SOURCE: retain the current source when it still supplies a
-  // valid name at the strongest level; else order by level desc, first valid arrival
-  // tuple asc, source id, claim id (spec §3.6).
+export function selectPublisherName(candidates: NameCandidate[]): string | null {
   const level = strongestEligibleLevel(candidates.map((c) => c.level))
   if (level === null) return null
+  // The asserting SOURCE: strongest level, first valid arrival tuple, source id (spec §3.6).
   const atLevel = candidates.filter((c) => c.level === level)
-  const bySource = new Map<string, NameCandidate[]>()
-  for (const c of atLevel) (bySource.get(c.sourceId) ?? bySource.set(c.sourceId, []).get(c.sourceId)!).push(c)
-  let sourceId = currentSourceId !== null && bySource.has(currentSourceId) ? currentSourceId : null
-  if (sourceId === null) {
-    for (const [sid, cs] of bySource) {
-      if (sourceId === null) { sourceId = sid; continue }
-      const a = earliest(cs)
-      const b = earliest(bySource.get(sourceId)!)
-      const cmp = compareFirstArrival(a, b)
-      if (cmp < 0 || (cmp === 0 && sid < sourceId)) sourceId = sid
-    }
-  }
+  const { sourceId } = atLevel.reduce((a, b) => {
+    const cmp = compareFirstArrival(a.arrival, b.arrival)
+    if (cmp !== 0) return cmp < 0 ? a : b
+    return a.sourceId <= b.sourceId ? a : b
+  })
   // Within the selected source, the latest valid full arrival tuple supplies the name.
-  const within = bySource.get(sourceId!)!
-  return within.reduce((a, b) => {
+  return atLevel.filter((c) => c.sourceId === sourceId).reduce((a, b) => {
     const cmp = compareFirstArrival(a.arrival, b.arrival)
     if (cmp !== 0) return cmp > 0 ? a : b
     return a.claimId >= b.claimId ? a : b
   }).name
-}
-
-function earliest(cs: NameCandidate[]): FirstArrival {
-  return cs.reduce((a, b) => (compareFirstArrival(a.arrival, b.arrival) <= 0 ? a : b)).arrival
 }
 
 // ---- presentation chain (spec §4.4) -----------------------------------------
@@ -263,12 +244,10 @@ export function normalizeUtc(s: string | null): string | null {
 // to the pure comparators only as `current` hints — a stale hint can never change
 // the result. These functions take a ReadTx; the store's snapshot seam binds them.
 //
-// ponytail: the read-time candidate gathering mirrors reconcile.ts's
-// applySelectionHints (which writes the same hints). The pure comparators are the
-// shared authority; the two DB gatherings stay in lockstep (reconcile.ts is not a
-// Task 8 staged path, so it cannot export the gathering without dragging it in).
+// The candidate gathering (eligibleDeliveries, eligibleAuthorClaims) is shared with
+// reconcile.ts's applySelectionHints, which writes those hints.
 
-function evidenceLevelFor(mode: string): EvidenceLevel {
+export function evidenceLevelFor(mode: string): EvidenceLevel {
   return mode === 'aggregate' ? 'aggregate_assertion' : 'bound_single_publisher'
 }
 
@@ -387,10 +366,12 @@ interface PostRow {
   in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null
 }
 
-// The delivery's earliest ordinary-eligible version tuple (reconciled/conflicted
-// jobs only). Mirrors reconcile.ts's earliestEligibleVersion but read-time (no
-// in-flight version), and prepares one statement for all deliveries, as there.
-function earliestEligibleVersion(tx: ReadTx): (deliveryId: string) => FirstArrival | null {
+// The delivery's earliest ordinary-eligible version tuple: earliest by the durable
+// first-arrival tuple among versions whose job is reconciled/conflicted (or
+// currentVersionId, the one reconciliation is working on). One statement for all
+// deliveries of an item: each holds memory until the event loop turns, which a drain does
+// not allow, and a podcast can bring hundreds of deliveries under one link.
+function earliestEligibleVersion(tx: ReadTx, currentVersionId?: string): (deliveryId: string) => FirstArrival | null {
   const versions = tx.prepare(
     `SELECT r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, j.status
      FROM observation_versions_v2 v
@@ -401,22 +382,23 @@ function earliestEligibleVersion(tx: ReadTx): (deliveryId: string) => FirstArriv
   return (deliveryId) => {
     const rows = versions.all(deliveryId) as { committed_at: string; run_id: string; wire_ordinal: number; vid: string; status: string }[]
     const eligible = rows
-      .filter((r) => r.status === 'reconciled' || r.status === 'conflicted')
+      .filter((r) => r.status === 'reconciled' || r.status === 'conflicted' || r.vid === currentVersionId)
       .map((r): FirstArrival => ({ acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }))
     if (eligible.length === 0) return null
     return eligible.reduce((a, b) => (compareFirstArrival(a, b) <= 0 ? a : b))
   }
 }
 
-interface EligibleDelivery { deliveryId: string; level: EvidenceLevel; arrival: FirstArrival; sourceId: string }
+interface EligibleDelivery extends DeliveryCandidate { sourceId: string }
 
 // Ordinary-eligible deliveries of a remote item: identity keys kind='delivery'
 // whose source is currently allowed and has a reconciled/conflicted version.
-function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
+export function eligibleDeliveries(tx: ReadTx, itemId: string, currentVersionId?: string): EligibleDelivery[] {
   const keys = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
   const out: EligibleDelivery[] = []
+  // Prepared once, not per delivery: see earliestEligibleVersion.
   const metaOf = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
-  const earliestOf = earliestEligibleVersion(tx)
+  const earliestOf = earliestEligibleVersion(tx, currentVersionId)
   for (const { key: deliveryId } of keys) {
     const meta = metaOf.get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
     if (!meta || meta.governance !== 'allowed') continue
@@ -430,12 +412,11 @@ function eligibleDeliveries(tx: ReadTx, itemId: string): EligibleDelivery[] {
 // The effective display delivery of a remote item, re-derived (never the raw hint).
 function selectedDeliveryFor(tx: ReadTx, item: Pick<ItemRow, 'id' | 'selected_delivery_id'>): EligibleDelivery | null {
   const cands = eligibleDeliveries(tx, item.id)
-  if (cands.length === 0) return null
-  const chosen = selectDisplayDelivery(cands.map((d) => ({ deliveryId: d.deliveryId, level: d.level, eligible: true, arrival: d.arrival })), item.selected_delivery_id)
+  const chosen = selectDisplayDelivery(cands, item.selected_delivery_id)
   return cands.find((d) => d.deliveryId === chosen) ?? null
 }
 
-function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
+export function eligibleAuthorClaims(tx: ReadTx, itemId: string, currentVersionId?: string): AuthorCandidate[] {
   const rows = tx.prepare(
     `SELECT c.id AS claim_id, c.publisher_id, c.evidence_level,
             r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, s.governance, j.status
@@ -447,8 +428,8 @@ function eligibleAuthorClaims(tx: ReadTx, itemId: string): AuthorCandidate[] {
      WHERE c.logical_item_id = ?`,
   ).all(itemId) as { claim_id: string; publisher_id: string; evidence_level: EvidenceLevel; committed_at: string; run_id: string; wire_ordinal: number; vid: string; governance: string; status: string }[]
   return rows
-    .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted'))
-    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, eligible: true, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
+    .filter((a) => a.governance === 'allowed' && (a.status === 'reconciled' || a.status === 'conflicted' || a.vid === currentVersionId))
+    .map((a) => ({ claimId: a.claim_id, publisherId: a.publisher_id, level: a.evidence_level, arrival: { acquisitionCommittedAt: a.committed_at, runId: a.run_id, wireOrdinal: a.wire_ordinal, observationVersionId: a.vid } }))
 }
 
 // The effective public name of a publisher (spec §3.6): reconciled names from
@@ -466,7 +447,7 @@ function publisherName(tx: ReadTx, publisherId: string): string | null {
   const cands: NameCandidate[] = rows
     .filter((r) => r.governance === 'allowed' && r.normalized_name != null && r.normalized_name !== '')
     .map((r) => ({ level: r.evidence_level, arrival: { acquisitionCommittedAt: r.committed_at, runId: r.run_id, wireOrdinal: r.wire_ordinal, observationVersionId: r.vid }, sourceId: r.source_id, claimId: r.claim_id, name: r.normalized_name as string }))
-  return selectPublisherName(cands, null)
+  return selectPublisherName(cands)
 }
 
 function remoteVisible(tx: ReadTx, itemId: string): boolean {

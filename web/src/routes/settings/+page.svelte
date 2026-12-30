@@ -317,23 +317,4 @@
 		align-self: flex-start;
 		min-height: 44px;
 	}
-	.settings-more {
-		margin-top: var(--space-xl);
-		border-top: 2px solid var(--color-divider);
-		padding-top: var(--space-md);
-	}
-	.settings-more h2 {
-		margin: 0 0 var(--space-3);
-	}
-	.settings-more ul {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: grid;
-		gap: var(--space-md);
-	}
-	.settings-more li > a {
-		display: inline-block;
-		padding: var(--space-xs) 0;
-	}
 </style>

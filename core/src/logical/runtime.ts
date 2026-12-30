@@ -277,7 +277,7 @@ export function createLogicalRuntime(input: {
         if (maxCount > 0 || maxAgeDays > 0) {
           db.write((tx) => {
             const trimNow = now()
-            const { removedItemIds } = trimSourceToCap(tx, { sourceId: id, maxCount, maxAgeDays, now: trimNow })
+            const removedItemIds = trimSourceToCap(tx, { sourceId: id, maxCount, maxAgeDays, now: trimNow })
             // Trim can run on every poll of an over-cap source, so it appends a
             // 'remove' per actually-removed item -- NOT a reset (finding 2): an
             // unconditional reset closes every connected client's stream

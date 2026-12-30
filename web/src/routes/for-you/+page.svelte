@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
-	import type { TimelineEntry } from '#lib/types.ts'
 	import Avatar from '#lib/Avatar.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
@@ -12,7 +11,8 @@
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
-	import { answeredPage, fetchThread } from '#lib/wedge.ts'
+	import { answeredPage } from '#lib/wedge.ts'
+	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -41,23 +41,7 @@
 		}
 	})
 
-	let expanded = $state<Record<string, TimelineEntry[]>>({})
-	let loading = $state<Record<string, boolean>>({})
-	async function toggleReplies(id: string) {
-		if (expanded[id]) {
-			delete expanded[id]
-			return
-		}
-		if (loading[id]) return
-		loading[id] = true
-		try {
-			expanded[id] = await fetchThread(id)
-		} catch {
-			// Leave it closed; the href is still a live link to the conversation.
-		} finally {
-			delete loading[id]
-		}
-	}
+	const threads = openThreads()
 </script>
 
 <svelte:head><title>For you — {data.site.name}</title></svelte:head>
@@ -114,22 +98,18 @@
 						<ReplyToggle
 							count={post.replyCount}
 							href="/post/{post.id}"
-							expanded={!!expanded[post.id]}
-							busy={!!loading[post.id]}
+							expanded={!!threads.open[post.id]}
+							busy={!!threads.loading[post.id]}
 							aria-describedby="by-{post.id}"
-							onactivate={() => toggleReplies(post.id)}
+							onactivate={() => threads.toggle(post.id)}
 						/>
 					{/if}
 					<a class="source" href="/post/{post.id}">Reply</a>
-					{#if !post.inReplyToPostId && post.replyContextAuthor}
-						<ReplyContext author={post.replyContextAuthor} snippet={post.replyContextSnippet} url={post.inReplyTo?.startsWith('http') ? post.inReplyTo : null} />
-					{:else if post.inReplyTo && !post.inReplyToPostId && post.inReplyTo.startsWith('http')}
-						<a class="source" href={post.inReplyTo} rel="noreferrer">in reply to ↗</a>
-					{/if}
+					<ReplyContext {post} />
 					{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
 				</div>
-				{#if expanded[post.id]}
-					<ReplyTree thread={expanded[post.id]} parentId={post.id} />
+				{#if threads.open[post.id]}
+					<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
 				{/if}
 			</li>
 		{:else}

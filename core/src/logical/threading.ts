@@ -3,7 +3,7 @@ import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
 import { isStructuralTombstone } from './projector.ts'
 import { linkKey } from '../domain/same-page.ts'
-import { partOfPage } from './roots.ts'
+import { normalizePermalink, partOfPage } from './roots.ts'
 import { dropCard } from '../link-cards/store.ts'
 import type {
   NormalizedReplyReference, ParentResolutionResult,
@@ -94,15 +94,7 @@ export function resolveInitialParent(
 
   if (!reference) return { state: 'none', parentLogicalItemId: null }
 
-  let candidate: string | null
-  if (reference.kind === 'permalink') {
-    candidate = ownerByLink(tx, reference, logicalItemId)
-  } else if (!reference.scope) {
-    // Unscoped opaque: no global-uniqueness fallback in live v2 (spec §4.1).
-    return ambiguous('ambiguous_reference')
-  } else {
-    candidate = lookupOwner(tx, `opaque:${reference.scope.kind}:${reference.scope.id}`, reference.key)
-  }
+  const candidate = referenceOwner(tx, reference, logicalItemId)
 
   // No owner yet — `missing` stays adoptable later (Task 7), not a conflict.
   if (candidate === null) return { state: 'missing', parentLogicalItemId: null }
@@ -127,26 +119,10 @@ export function resolveInitialParent(
 
 const SUBTREE_NODE_BOUND = 500
 
-// ponytail: local copy of reconcile.ts/acquisition.ts's permalink normalization
-// (hash-strip, http(s)-only). The orphan worker must key EXACTLY as convergence
-// did when it minted the alias, or a missing item never matches its owner. All
-// three copies are the same 6 lines; keep them in sync (a shared export would
-// force reconcile.ts into this task's staged paths).
-function normalizeReferencePermalink(raw: string | null): string | null {
-  if (!raw) return null
-  try {
-    const u = new URL(raw)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
-    u.hash = ''
-    return u.toString()
-  } catch {
-    return null
-  }
-}
-
-function buildReference(inReplyTo: string | null, publisherId: string, near: string): NormalizedReplyReference | null {
+// What a reply answers, by link or by the guid its publisher gave.
+export function replyReference(inReplyTo: string | null, publisherId: string, near: string): NormalizedReplyReference | null {
   if (!inReplyTo) return null
-  const perma = normalizeReferencePermalink(inReplyTo)
+  const perma = normalizePermalink(inReplyTo)
   if (perma) return { kind: 'permalink', key: perma, scope: null, near, raw: inReplyTo }
   return { kind: 'opaque', key: inReplyTo, scope: { kind: 'publisher', id: publisherId }, raw: inReplyTo }
 }
@@ -167,14 +143,13 @@ function awaitedReference(tx: ReadTx, itemId: string): NormalizedReplyReference 
   ).get(itemId) as { publisher_id: string; normalized_json: string; source_id: string; canonical_url: string; link_kind: string | null } | undefined
   if (!row) return null
   const inReplyTo = (JSON.parse(row.normalized_json) as { inReplyTo: string | null }).inReplyTo
-  return buildReference(inReplyTo, row.publisher_id, row.link_kind ?? linkKey(row.canonical_url, row.source_id))
+  return replyReference(inReplyTo, row.publisher_id, row.link_kind ?? linkKey(row.canonical_url, row.source_id))
 }
 
 // The live logical item currently owning a reference's identity key, or null.
 function referenceOwner(tx: ReadTx, ref: NormalizedReplyReference, replyId: string): string | null {
   if (ref.kind === 'permalink') return ownerByLink(tx, ref, replyId)
-  if (!ref.scope) return null // unscoped opaque never resolves in live v2 (§4.1)
-  return lookupOwner(tx, `opaque:${ref.scope.kind}:${ref.scope.id}`, ref.key)
+  return lookupOwner(tx, `opaque:publisher:${ref.scope.id}`, ref.key)
 }
 
 // Bounded proof of an orphan's descendant subtree: the maximum depth below the

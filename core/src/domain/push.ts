@@ -5,8 +5,8 @@ import type { LogicalReader } from '../logical/store.ts'
 import type { LocalPostEvent } from './bus.ts'
 import { checkCallbackUrl } from './push-guard.ts'
 import type { LookupFn } from './push-guard.ts'
-import { feedUrls, firehoseUrl, renderRssFeed, renderJsonFeed, renderFirehoseRss, hubLinkUrl, feedChannel, injectReplyCounts } from './feed.ts'
-import type { User } from './types.ts' // still used by ResolvedTopic
+import { feedUrls, firehoseUrl, renderRssFeed, renderJsonFeed, renderFirehoseRss, hubLinkUrl, feedChannel, feedLimit, injectReplyCounts } from './feed.ts'
+import type { PushProtocol, User } from './types.ts'
 
 const PUSH_TIMEOUT_MS = 10_000
 
@@ -80,6 +80,17 @@ async function verifyWebSub(deps: Required<Pick<PushDeps, 'repo'>> & { fetchFn: 
   }
 }
 
+async function overCap(repo: Repository, protocol: PushProtocol, topic: string, callback: string, callbackHost: string): Promise<RegistrationResult | null> {
+  const now = new Date().toISOString()
+  // A renewal of an existing (protocol, topic, callback) upserts in place —
+  // it cannot increase any count, so the caps must not block it (rssCloud
+  // subscribers register again every day).
+  if ((await repo.listActiveSubscriptions(topic, now)).some((s) => s.protocol === protocol && s.callback === callback)) return null
+  if ((await repo.countActiveSubscriptions({ callbackHost }, now)) >= MAX_SUBS_PER_HOST) return { status: 429, error: 'too many subscriptions for this callback host' }
+  if ((await repo.countActiveSubscriptions({ topic }, now)) >= MAX_SUBS_PER_TOPIC) return { status: 429, error: 'too many subscriptions for this topic' }
+  return null
+}
+
 export async function handleWebSubRequest(deps: PushDeps & { lookupFn?: LookupFn }, form: Record<string, string>): Promise<RegistrationResult> {
   const { repo, config } = deps
   const fetchFn = deps.fetchFn ?? fetch
@@ -94,16 +105,8 @@ export async function handleWebSubRequest(deps: PushDeps & { lookupFn?: LookupFn
   const secret = form['hub.secret'] ?? null
   if (secret !== null && Buffer.byteLength(secret) >= 200) return { status: 400, error: 'hub.secret too long' }
   const leaseSeconds = Math.min(Number(form['hub.lease_seconds']) > 0 ? Math.floor(Number(form['hub.lease_seconds'])) : DEFAULT_LEASE_SECONDS, MAX_LEASE_SECONDS)
-  if (mode === 'subscribe') {
-    const now = new Date().toISOString()
-    // A renewal of an existing (protocol, topic, callback) upserts in place —
-    // it cannot increase any count, so the caps must not block it.
-    const isRenewal = (await repo.listActiveSubscriptions(topic, now)).some((s) => s.protocol === 'websub' && s.callback === callback)
-    if (!isRenewal) {
-      if ((await repo.countActiveSubscriptions({ callbackHost: gate.host }, now)) >= MAX_SUBS_PER_HOST) return { status: 429, error: 'too many subscriptions for this callback host' }
-      if ((await repo.countActiveSubscriptions({ topic }, now)) >= MAX_SUBS_PER_TOPIC) return { status: 429, error: 'too many subscriptions for this topic' }
-    }
-  }
+  const refused = mode === 'subscribe' ? await overCap(repo, 'websub', topic, callback, gate.host) : null
+  if (refused) return refused
   // 202 first, verification decides asynchronously (spec).
   void verifyWebSub({ repo, fetchFn }, mode, topic, callback, gate.host, secret, leaseSeconds)
   return { status: 202 }
@@ -126,14 +129,8 @@ export async function handleRssCloudRequest(deps: PushDeps & { lookupFn?: Lookup
   const callback = `${cloudScheme(port)}://${host}:${port}${path}`
   const gate = await checkCallbackUrl(callback, deps.lookupFn)
   if (!gate.ok) return { status: 400, error: gate.reason }
-  const now = new Date().toISOString()
-  // Same renewal exemption as websub: a daily re-registering rssCloud
-  // subscriber at a full host/topic cap must not be locked out.
-  const isRenewal = (await repo.listActiveSubscriptions(topic, now)).some((s) => s.protocol === 'rsscloud' && s.callback === callback)
-  if (!isRenewal) {
-    if ((await repo.countActiveSubscriptions({ callbackHost: gate.host }, now)) >= MAX_SUBS_PER_HOST) return { status: 429, error: 'too many subscriptions for this callback host' }
-    if ((await repo.countActiveSubscriptions({ topic }, now)) >= MAX_SUBS_PER_TOPIC) return { status: 429, error: 'too many subscriptions for this topic' }
-  }
+  const refused = await overCap(repo, 'rsscloud', topic, callback, gate.host)
+  if (refused) return refused
   void verifyRssCloud({ repo, fetchFn }, topic, callback, gate.host)
   return { status: 202 }
 }
@@ -188,16 +185,11 @@ async function publishPing(hubUrl: string, topic: string, fetchFn: typeof fetch)
   })
 }
 
-// Mirrors read.ts's feedLimit(): the same operator setting, same fallback,
-// so a fat-ping body matches what a pull of the same feed would return.
-async function feedLimit(repo: Repository): Promise<number> {
-  const n = Number((await repo.getSetting('feed_item_limit')) ?? '50')
-  return Number.isInteger(n) && n >= 1 ? n : 50
-}
-
 export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
   const { repo, config, store } = deps
   const fetchFn = deps.fetchFn ?? fetch
+  const subscribers = async (protocol: PushProtocol, topic: string) =>
+    (await repo.listActiveSubscriptions(topic, new Date().toISOString())).filter((s) => s.protocol === protocol)
 
   return {
     // Seam contract (spec H4): this method NEVER rejects. It runs inside a
@@ -210,25 +202,20 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
         if (!config.publicUrl) return
         const pushEnabled = config.websub.mode !== 'off' || config.rssCloud
         if (!pushEnabled) return
-        const topics = feedUrls(config.publicUrl, e.handle)
+        const { xml, json } = feedUrls(config.publicUrl, e.handle)
+        const firehose = firehoseUrl(config.publicUrl)
 
         if (config.websub.mode === 'external') {
-          for (const topic of [topics.xml, topics.json]) {
+          for (const topic of [xml, json, firehose]) {
             try {
               await publishPing(config.websub.hubUrl, topic, fetchFn)
             } catch (err) {
               console.error(`websub publish ping failed for ${topic}:`, err instanceof Error ? err.message : err)
             }
           }
-          try {
-            await publishPing(config.websub.hubUrl, firehoseUrl(config.publicUrl), fetchFn)
-          } catch (err) {
-            console.error(`websub publish ping failed for ${firehoseUrl(config.publicUrl)}:`, err instanceof Error ? err.message : err)
-          }
         }
 
         if (config.websub.mode === 'self') {
-          const now = new Date().toISOString()
           const ctx = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
           // The SAME projector calls and renderers as the pulled routes
           // (api/logical-routes/read.ts), so a fat-ping body is byte-equal to a
@@ -236,14 +223,20 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
           const limit = await feedLimit(repo)
           const items = store.snapshot((tx) => tx.projectLocalActivity({ authorId: e.authorId, limit }))
           const channel = feedChannel(e.handle, items)
-          for (const [format, topic] of [['xml', topics.xml], ['json', topics.json]] as const) {
-            const subs = (await repo.listActiveSubscriptions(topic, now)).filter((s) => s.protocol === 'websub')
+          const RSS = 'application/rss+xml; charset=utf-8'
+          const feeds: [topic: string, contentType: string, render: () => string][] = [
+            [xml, RSS, () => injectReplyCounts(renderRssFeed(channel, items, ctx), items, ctx)],
+            [json, 'application/feed+json; charset=utf-8', () => renderJsonFeed(channel, items, ctx)],
+            [firehose, RSS, () => {
+              const recent = store.snapshot((tx) => tx.projectLocalActivity({ authorId: null, limit }))
+              return injectReplyCounts(renderFirehoseRss(recent, ctx), recent, ctx)
+            }],
+          ]
+          for (const [topic, contentType, render] of feeds) {
+            const subs = await subscribers('websub', topic)
             if (subs.length === 0) continue
-            // Body regenerated ONCE per topic per event; same body (and HMAC input) for every subscriber.
-            const body = format === 'xml'
-              ? injectReplyCounts(renderRssFeed(channel, items, ctx), items, ctx)
-              : renderJsonFeed(channel, items, ctx)
-            const contentType = format === 'xml' ? 'application/rss+xml; charset=utf-8' : 'application/feed+json; charset=utf-8'
+            // Rendered ONCE per topic per event; same body (and HMAC input) for every subscriber.
+            const body = render()
             for (const sub of subs) {
               const headers: Record<string, string> = {
                 'content-type': contentType,
@@ -253,35 +246,14 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
               await deliverOnce(fetchFn, sub.callback, body, headers)
             }
           }
-
-          const fhTopic = firehoseUrl(config.publicUrl)
-          const fhSubs = (await repo.listActiveSubscriptions(fhTopic, now)).filter((s) => s.protocol === 'websub')
-          if (fhSubs.length > 0) {
-            const recent = store.snapshot((tx) => tx.projectLocalActivity({ authorId: null, limit }))
-            const body = injectReplyCounts(renderFirehoseRss(recent, ctx), recent, ctx)
-            for (const sub of fhSubs) {
-              const headers: Record<string, string> = {
-                'content-type': 'application/rss+xml; charset=utf-8',
-                link: `<${fhTopic}>; rel="self", <${ctx.hubUrl}>; rel="hub"`,
-              }
-              if (sub.secret) headers['x-hub-signature'] = 'sha256=' + createHmac('sha256', sub.secret).update(body).digest('hex')
-              await deliverOnce(fetchFn, sub.callback, body, headers)
-            }
-          }
         }
 
         if (config.rssCloud) {
-          const now = new Date().toISOString()
-          const subs = (await repo.listActiveSubscriptions(topics.xml, now)).filter((s) => s.protocol === 'rsscloud')
-          for (const sub of subs) {
-            // Thin ping: subscriber re-fetches the feed itself.
-            await deliverOnce(fetchFn, sub.callback, new URLSearchParams({ url: topics.xml }).toString(), { 'content-type': 'application/x-www-form-urlencoded' })
-          }
-
-          const fhTopic = firehoseUrl(config.publicUrl)
-          const fhCloudSubs = (await repo.listActiveSubscriptions(fhTopic, now)).filter((s) => s.protocol === 'rsscloud')
-          for (const sub of fhCloudSubs) {
-            await deliverOnce(fetchFn, sub.callback, new URLSearchParams({ url: fhTopic }).toString(), { 'content-type': 'application/x-www-form-urlencoded' })
+          for (const topic of [xml, firehose]) {
+            for (const sub of await subscribers('rsscloud', topic)) {
+              // Thin ping: subscriber re-fetches the feed itself.
+              await deliverOnce(fetchFn, sub.callback, new URLSearchParams({ url: topic }).toString(), { 'content-type': 'application/x-www-form-urlencoded' })
+            }
           }
         }
       } catch (err) {

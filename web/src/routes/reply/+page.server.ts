@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
-import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	const to = url.searchParams.get('to')?.trim() ?? ''
 	const page = { to, origin: url.origin, looked: null as LookedUp | null }
 	if (!hasSession(cookies)) return { ...page, who: 'out' as const }
-	const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	const authed = fetcher({ fetch, url, cookies })
 	let { me } = await parent()
 	// The layout does not say whether the session has ended or core did not answer.
 	try {
@@ -55,7 +55,7 @@ export const actions = {
 		const card = String(form.get('card') ?? '')
 		let done: { held: boolean; id: string | null }
 		try {
-			const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+			const f = fetcher({ fetch, url, cookies })
 			done = await createPost(f, { content, pictures: await sendPictures(f, form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
 		} catch (err) {
 			const { status, message, picture } = err as Error & { status?: number; picture?: boolean }

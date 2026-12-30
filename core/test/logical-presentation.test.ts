@@ -34,9 +34,9 @@ test('selectDisplayDelivery takes the strongest evidence level that has an eligi
   // never — only AUTHOR selection (publisher_claims_v2 carries the level directly).
   // Read this as the comparator's contract, not as end-to-end behavior.
   const cands: DeliveryCandidate[] = [
-    { deliveryId: 'd_agg', level: 'aggregate_assertion', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
-    { deliveryId: 'd_bound', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
-    { deliveryId: 'd_ver', level: 'verified_origin', eligible: true, arrival: fa('2026-01-03T00:00:00Z', 'r3', 0, 'v3') },
+    { deliveryId: 'd_agg', level: 'aggregate_assertion', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
+    { deliveryId: 'd_bound', level: 'bound_single_publisher', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
+    { deliveryId: 'd_ver', level: 'verified_origin', arrival: fa('2026-01-03T00:00:00Z', 'r3', 0, 'v3') },
   ]
   expect(selectDisplayDelivery(cands, null)).toBe('d_ver') // verified_origin wins even though it arrived last
   expect(selectDisplayDelivery(cands.slice(0, 2), null)).toBe('d_bound') // without verified, bound still wins
@@ -60,60 +60,45 @@ test('LEVEL_RANK is strongest-first with verified_origin at rank 0 (purely addit
 
 test('selectAuthor prefers a verified_origin claim over bound_single_publisher (additive rung)', () => {
   const cands: AuthorCandidate[] = [
-    { claimId: 'c_bound', publisherId: 'p_b', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
-    { claimId: 'c_ver', publisherId: 'p_v', level: 'verified_origin', eligible: true, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
+    { claimId: 'c_bound', publisherId: 'p_b', level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
+    { claimId: 'c_ver', publisherId: 'p_v', level: 'verified_origin', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
   ]
   expect(selectAuthor(cands, null)).toMatchObject({ publisherId: 'p_v', level: 'verified_origin' })
 })
 
-test('a verified_origin candidate that is ineligible (quarantined) does not participate', () => {
-  const cands: AuthorCandidate[] = [
-    { claimId: 'c_ver', publisherId: 'p_v', level: 'verified_origin', eligible: false, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
-    { claimId: 'c_agg', publisherId: 'p_a', level: 'aggregate_assertion', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
-  ]
-  expect(selectAuthor(cands, null)).toMatchObject({ publisherId: 'p_a', level: 'aggregate_assertion' })
-})
-
 test('selectDisplayDelivery retains the current delivery when it is still eligible at the strongest level', () => {
   const cands: DeliveryCandidate[] = [
-    { deliveryId: 'd_a', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'va') },
-    { deliveryId: 'd_b', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'vb') },
+    { deliveryId: 'd_a', level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'va') },
+    { deliveryId: 'd_b', level: 'bound_single_publisher', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'vb') },
   ]
   expect(selectDisplayDelivery(cands, 'd_b')).toBe('d_b') // retained though d_a is earlier
   expect(selectDisplayDelivery(cands, null)).toBe('d_a') // no current -> earliest tuple
 })
 
-test('selectDisplayDelivery drops the current pointer when it is no longer eligible at the strongest level', () => {
+test('selectDisplayDelivery drops the current pointer when it is no longer a candidate at the strongest level', () => {
   const cands: DeliveryCandidate[] = [
-    { deliveryId: 'd_a', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'va') },
-    { deliveryId: 'd_b', level: 'bound_single_publisher', eligible: false, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'vb') },
+    { deliveryId: 'd_a', level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'va') },
+    { deliveryId: 'd_b', level: 'aggregate_assertion', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'vb') },
   ]
-  expect(selectDisplayDelivery(cands, 'd_b')).toBe('d_a') // d_b ineligible -> earliest eligible
+  expect(selectDisplayDelivery(cands, 'd_b')).toBe('d_a') // d_b is weaker now -> earliest at the strongest level
+  expect(selectDisplayDelivery(cands, 'gone')).toBe('d_a')
+  expect(selectDisplayDelivery([], 'gone')).toBeNull()
 })
 
 test('selectDisplayDelivery breaks a first-arrival tie by the stable lexical delivery id', () => {
   const cands: DeliveryCandidate[] = [
-    { deliveryId: 'd_z', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v') },
-    { deliveryId: 'd_a', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v') },
+    { deliveryId: 'd_z', level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v') },
+    { deliveryId: 'd_a', level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v') },
   ]
   expect(selectDisplayDelivery(cands, null)).toBe('d_a')
-})
-
-test('selectDisplayDelivery ignores quarantined/blocked (ineligible) evidence entirely', () => {
-  const cands: DeliveryCandidate[] = [
-    { deliveryId: 'd_block', level: 'bound_single_publisher', eligible: false, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
-    { deliveryId: 'd_ok', level: 'aggregate_assertion', eligible: true, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
-  ]
-  expect(selectDisplayDelivery(cands, null)).toBe('d_ok') // strongest level with an ELIGIBLE delivery
-  expect(selectDisplayDelivery([], null)).toBeNull()
 })
 
 // ---- author selection is independent (spec §3.2) ----------------------------
 
 test('selectAuthor uses the same level/tuple ordering independently of delivery selection', () => {
   const cands: AuthorCandidate[] = [
-    { claimId: 'c_agg', publisherId: 'p1', level: 'aggregate_assertion', eligible: true, arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
-    { claimId: 'c_bound', publisherId: 'p2', level: 'bound_single_publisher', eligible: true, arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
+    { claimId: 'c_agg', publisherId: 'p1', level: 'aggregate_assertion', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1') },
+    { claimId: 'c_bound', publisherId: 'p2', level: 'bound_single_publisher', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2') },
   ]
   expect(selectAuthor(cands, null)).toMatchObject({ publisherId: 'p2', level: 'bound_single_publisher' })
   expect(selectAuthor([], null)).toBeNull()
@@ -130,13 +115,15 @@ test('normalizePublisherName applies NFC, strips controls/bidi, collapses whites
   expect(normalizePublisherName('x'.repeat(250))?.length).toBe(200)
 })
 
-test('selectPublisherName retains the current source at strongest level; a later invalid name does not erase a prior valid one', () => {
+test('selectPublisherName takes the source that came first at the strongest level, and its latest name', () => {
   const cands: NameCandidate[] = [
     { level: 'bound_single_publisher', arrival: fa('2026-01-01T00:00:00Z', 'r1', 0, 'v1'), sourceId: 's1', claimId: 'c1', name: 'First Name' },
     { level: 'bound_single_publisher', arrival: fa('2026-01-02T00:00:00Z', 'r2', 0, 'v2'), sourceId: 's1', claimId: 'c2', name: 'Latest Name' },
+    { level: 'bound_single_publisher', arrival: fa('2026-01-03T00:00:00Z', 'r3', 0, 'v3'), sourceId: 's0', claimId: 'c3', name: 'Other Source' },
+    { level: 'aggregate_assertion', arrival: fa('2025-01-01T00:00:00Z', 'r0', 0, 'v0'), sourceId: 's2', claimId: 'c0', name: 'Weaker' },
   ]
-  expect(selectPublisherName(cands, 's1')).toBe('Latest Name') // within source, latest tuple supplies the name
-  expect(selectPublisherName([cands[0]], 's1')).toBe('First Name')
+  expect(selectPublisherName(cands)).toBe('Latest Name') // within source, latest tuple supplies the name
+  expect(selectPublisherName([cands[0]])).toBe('First Name')
 })
 
 // ---- presentation chain (spec §4.4) -----------------------------------------

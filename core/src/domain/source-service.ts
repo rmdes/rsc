@@ -47,40 +47,7 @@ function boundXml(xml: string): string {
 // Reads an address before it is saved (check-feed.ts). Without these nothing is checked.
 export interface FeedCheckTools { check: FeedChecker; gate: CheckGate }
 
-export interface SourceService {
-  // `check: false` saves the address unread: somebody chose it from a list, or insists.
-  subscribeByUrl(owner: User, url: string, commandId: string, opts?: { check?: boolean }): Promise<SubscribeResult>
-  // Null: go on and connect. An address RSC already knows gets the answer connecting gives.
-  checkInstance(userId: string, url: string): Promise<Refusal | null>
-  // Reads a followed feed that brings nothing: it works, or this is what its site offers.
-  findAgain(ownerId: string, sourceId: string): Promise<Refusal | { kind: 'works' | 'waiting' | 'unknown' }>
-  importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' | 'waiting' }>
-  ownerFollowing(ownerId: string): Promise<OwnerFollowingView>
-  publicFollowing(ownerId: string): Promise<PublicFollowingEntry[]>
-  unsubscribe(ownerId: string, sourceId: string, commandId: string): Promise<UnsubscribeResult>
-  establishFederation(input: {
-    url: string
-    attributionMode: AttributionMode
-    category: AuditCategory
-    note: string | null
-    commandId: string
-    actorId: string
-    // Widened with the audit vocabulary (V4 §6): the ops-token federation route
-    // ledgers as 'operator_token' under scope 'ops'. Same method, same
-    // transition — no second code path.
-    actorKind: 'administrator' | 'operator_token'
-  }): Promise<EstablishFederationResult>
-  transition(input: {
-    sourceId: string
-    action: SourceTransitionAction
-    category: AuditCategory | null
-    note: string | null
-    attributionMode?: AttributionMode
-    commandId: string
-    actorId: string
-    actorKind: 'administrator' | 'system'
-  }): Promise<SourceTransitionResult>
-}
+export type SourceService = ReturnType<typeof createSourceService>
 
 // The ONE production composition of the v2 source-control plane (server.ts).
 // The `logicalStore` argument is REQUIRED (never optional) so a caller cannot
@@ -108,7 +75,7 @@ export function createSourcePlane(
 // + tombstone_aliases_v2 (the logical store's read-through query). A tombstoned URL resolves to the SAME generic unavailable result
 // an SSRF/invalid URL returns — no oracle distinguishes the two (spec §5.1).
 // `onConnected` is told after a site was connected, by whichever route; it must not throw.
-export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void, tools?: FeedCheckTools): SourceService {
+export function createSourceService(repo: SourceStore, publicUrl: string | null, lookupFn?: LookupFn, isTombstoned?: (url: string) => boolean, onConnected?: () => void, tools?: FeedCheckTools) {
   const UNAVAILABLE: Refusal = { kind: 'checked', check: { kind: 'failed', reason: 'unavailable', status: null } }
   // Every way of not taking an address is one answer, with or without a check.
   const settle = (r: SubscribeResult): SubscribeResult =>
@@ -122,6 +89,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
     ({ kind: 'checked', check: check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => (c.reason ? c : asOwner(c))).filter((c, i, all) => all.findIndex((o) => o.url === c.url) === i) } })
 
   return {
+    // `check: false` saves the address unread: somebody chose it from a list, or insists.
     async subscribeByUrl(owner: User, typed: string, commandId: string, opts: { check?: boolean } = {}): Promise<SubscribeResult> {
       if (!repo.people.isVisible(owner.id)) return { kind: 'waiting' }
       const now = new Date().toISOString()
@@ -165,6 +133,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       return settle(await repo.sources.resolveAndSubscribeSource({ command, ownerId: owner.id, canonicalUrl: target, cap, now }))
     },
 
+    // Null: go on and connect. An address RSC already knows gets the answer connecting gives.
     async checkInstance(userId: string, url: string): Promise<Refusal | null> {
       if (!tools) return null
       const canonicalUrl = normalizeSourceUrl(url)
@@ -173,6 +142,7 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       return r.kind === 'feed' ? null : r.kind === 'limited' ? r : refusal(r)
     },
 
+    // Reads a followed feed that brings nothing: it works, or this is what its site offers.
     async findAgain(ownerId: string, sourceId: string): Promise<Refusal | { kind: 'works' | 'waiting' | 'unknown' }> {
       if (!repo.people.isVisible(ownerId)) return { kind: 'waiting' }
       const url = (await repo.sources.ownerFollowing(ownerId)).sourceSubscriptions.find((s) => s.sourceId === sourceId)?.url

@@ -118,12 +118,33 @@ h4 { font-size: 1.25rem; }
    every pill badge in the app — the local/remote kind, .badge-kind, federation
    status, the reply count, the conversation wedge, admin stat captions. If you
    are reaching for a rounded chip, you want this. */
-.label {
+.label,
+.nav-menu-toggle,
+.site-footer,
+.page-head .kicker,
+.here,
+.badge-kind,
+.post .source,
+.edit,
+.edited,
+.older,
+.lens .subnav,
+.lens-stats .k,
+.wedge,
+.reply-toggle,
+.post .body.clipped:not(.expanded)::after,
+.admin-nav a,
+.stat-card dt,
+.danger-link,
+.composer-dialog-body .kicker {
 	font-family: var(--font-heading);
 	font-size: 0.6875rem;
 	font-weight: var(--font-heading-weight);
 	letter-spacing: 0.1em;
 	text-transform: uppercase;
+}
+
+.label {
 	color: var(--color-secondary);
 }
 
@@ -433,11 +454,6 @@ a {
 	align-items: center;
 	min-height: 44px;
 	padding-left: var(--space-xs);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-foreground);
 	text-decoration: none;
 	background: none;
@@ -618,11 +634,6 @@ a {
 	gap: var(--space-lg);
 	padding: var(--space-lg) var(--space-md);
 	border-top: 2px solid var(--color-divider);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 }
 
 .site-footer a {
@@ -650,11 +661,6 @@ main > .page-head {
 
 .page-head .kicker {
 	display: block;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-accent);
 	margin-bottom: var(--space-sm);
 }
@@ -836,6 +842,17 @@ textarea {
 	background: var(--color-accent-hover);
 }
 
+/* The second choice beside a filled button. */
+.outline {
+	background: transparent;
+	color: var(--color-foreground);
+	border: 2px solid var(--color-foreground);
+}
+
+.outline:hover, .outline:active {
+	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
+}
+
 .btn:disabled, button:disabled {
 	opacity: 0.45;
 	cursor: not-allowed;
@@ -953,24 +970,11 @@ textarea {
 	color: var(--color-accent);
 }
 
-.here {
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-}
-
 /* Every other badge in the app takes the same treatment. */
 .badge-kind {
 	display: inline-block;
 	padding: 0;
 	margin: 0;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-secondary);
 	vertical-align: middle;
 }
@@ -1010,11 +1014,6 @@ textarea {
 .post .source,
 .edit,
 .edited {
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-accent-text);
 	text-decoration: none;
 }
@@ -1054,11 +1053,6 @@ textarea {
 	align-items: center;
 	min-height: 44px;
 	padding: 0;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-accent-text);
 	text-decoration: none;
 }
@@ -1082,11 +1076,6 @@ textarea {
 .lens .subnav {
 	display: flex;
 	gap: var(--space-md);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-secondary);
 }
 
@@ -1126,11 +1115,6 @@ textarea {
 
 .lens-stats .k {
 	order: 2;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-secondary);
 	margin-top: var(--space-xs);
 }
@@ -1344,11 +1328,6 @@ textarea {
 	padding: 0;
 	margin-right: var(--space-md);
 	color: var(--color-accent);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	line-height: 1;
 	text-decoration: none;
 	cursor: pointer;
@@ -1378,11 +1357,6 @@ textarea {
 	padding: 0;
 	margin-right: var(--space-md);
 	color: var(--color-secondary);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	line-height: 1;
 	text-decoration: none;
 	cursor: pointer;
@@ -1465,11 +1439,6 @@ textarea {
 	inset: auto 0 0 0;
 	padding: var(--space-sm) 0 0;
 	text-align: left;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-accent-text);
 	background: var(--color-background);
 	border-top: 1px solid var(--color-border);
@@ -1654,22 +1623,8 @@ img.avatar {
 	height: 0.9375rem;
 }
 
-.peer-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 0;
-}
-
 .peer-list li {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
 	gap: var(--space-sm);
-	padding: var(--space-sm) 0;
-	border-bottom: 1px solid var(--color-border);
 }
 
 /* Second step before something with consequences: a native <details>. */
@@ -1729,11 +1684,6 @@ img.avatar {
 	min-height: 44px;
 	padding: 0;
 	color: var(--color-foreground);
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	text-decoration: none;
 	transition: color 200ms;
 }
@@ -1741,6 +1691,52 @@ img.avatar {
 .admin-nav a:hover,
 .admin-nav a[aria-current='page'] {
 	color: var(--color-accent);
+}
+
+/* Admin records (an item, a feed's runs): sections under a 1px rule, ids in monospace. */
+
+.feed-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.panel-block {
+	padding-top: var(--space-md);
+	margin-top: var(--space-md);
+	border-top: 1px solid var(--color-border);
+}
+
+.mono {
+	font-family: var(--font-mono, monospace);
+	font-size: 0.8125rem;
+	overflow-wrap: anywhere;
+}
+
+/* "More" at the end of the settings pages: links to pages of their own. */
+
+.settings-more {
+	margin-top: var(--space-xl);
+	border-top: 2px solid var(--color-divider);
+	padding-top: var(--space-md);
+}
+
+.settings-more .label {
+	margin: 0 0 var(--space-3);
+}
+
+.settings-more ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: grid;
+	gap: var(--space-md);
+}
+
+.settings-more li > a {
+	display: inline-block;
+	padding: var(--space-xs) 0;
 }
 
 /* Admin overview stats — one ruled row of equal cells, no card borders. */
@@ -1764,11 +1760,6 @@ img.avatar {
 
 .stat-card dt {
 	order: 2;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-secondary);
 	margin-top: var(--space-xs);
 }
@@ -1796,11 +1787,6 @@ img.avatar {
 	background: none;
 	border: 0;
 	padding: 0;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-destructive);
 	cursor: pointer;
 }
@@ -1874,11 +1860,6 @@ dialog.composer-dialog::backdrop {
 
 .composer-dialog-body .kicker {
 	display: block;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-accent);
 	margin-bottom: var(--space-xs);
 }

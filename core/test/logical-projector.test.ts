@@ -6,7 +6,7 @@ import { createDatabaseContext } from '../src/logical/database.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { createLogicalStore } from '../src/logical/store.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
-import { projectItem, projectTimeline, projectHistory, projectLocalActivity, resolvePublisher, itemOrdinaryVisible } from '../src/logical/projector.ts'
+import { eligibleAuthorClaims, projectItem, projectTimeline, projectHistory, projectLocalActivity, resolvePublisher, itemOrdinaryVisible } from '../src/logical/projector.ts'
 import type { ProjectionViewer, TimelineLens, TimelineCursorV2 } from '../src/logical/types.ts'
 import { decodeCursor } from '../src/domain/cursor.ts'
 import type { LookupFn } from '../src/domain/push-guard.ts'
@@ -437,8 +437,10 @@ test('an item whose only source is blocked has no ordinary-eligible delivery and
   await acquire(db, 's1', 'https://feed.test/f', RSS(guidItem('g1')))
   drain(store)
   const id = oneRemoteId(raw)
+  expect(db.read((tx) => eligibleAuthorClaims(tx, id))).toHaveLength(1)
   raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 's1'`).run()
   expect(db.read((tx) => projectItem(tx, id, ANON))).toBeUndefined()
+  expect(db.read((tx) => eligibleAuthorClaims(tx, id))).toEqual([]) // nor does it name an author
   const env = db.read((tx) => projectTimeline(tx, { lens: { kind: 'public' }, before: null, limit: 50, viewer: ANON }))
   expect(env.timeline.length).toBe(0)
 })

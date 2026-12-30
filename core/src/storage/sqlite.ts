@@ -1,7 +1,7 @@
 import { Kysely, SqliteDialect } from 'kysely'
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import type { Repository, AccountDeleter } from '../domain/repository.ts'
+import type { AccountDeleter } from '../domain/repository.ts'
 import type { ListedUser, User, Post, NewLocalUser, NewRemoteUser, Subscription, PushProtocol, FeedType, Page } from '../domain/types.ts'
 import { HandleTakenError } from '../domain/types.ts'
 import type { Cursor } from '../domain/source-repository.ts'
@@ -45,7 +45,7 @@ function rowToSubscription(r: SubscriptionsTable): Subscription {
 // (which backs createLocalUser/createRemoteUser, and through them service
 // ensureLocalUser and auth's guest allocation) and the v1 rename.
 
-export class SqliteRepository implements Repository {
+export class SqliteRepository {
   private db: Kysely<DB>
   private sqlite: InstanceType<typeof Database>
   // The source-control plane, over the same connection.

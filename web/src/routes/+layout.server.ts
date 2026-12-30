@@ -1,6 +1,6 @@
 import type { LayoutServerLoad } from './$types'
 import { getMe, getInstanceConfig } from '#lib/api.ts'
-import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
 import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
 import type { Site } from '#lib/types.ts'
 import { DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
@@ -21,7 +21,7 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) =
 	const commonExtras = { mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
-		const me = await getMe(authedFetch(fetch, url.origin, cookieHeader(cookies)))
+		const me = await getMe(fetcher({ fetch, url, cookies }))
 		return { me, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {
 		return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
