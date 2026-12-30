@@ -17,14 +17,14 @@ test('an entry with a title, its author, summary and picture', () => {
 })
 
 test('a note has no title: its text is the summary, cut at a word', () => {
-  const r = readCard(entry(`${JANE}<p class="e-content p-name">${'word '.repeat(100)}</p>`, og), PAGE)
+  const r = readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content p-name">${'word '.repeat(100)}</p>`, og), PAGE)
   expect(r.title).toBeNull()
   expect(r.summary).toMatch(/^word .*word…$/)
   expect([...r.summary!].length).toBeLessThanOrEqual(300)
 })
 
 test('tags stand in for what the entry does not say, and for a page without one', () => {
-  expect(readCard(entry('<h1 class="p-name">Mine</h1>', og), PAGE)).toMatchObject({ title: 'Mine', summary: 'OG text', picture: 'https://jane.example/og.jpg' })
+  expect(readCard(entry(`<h1 class="p-name">Mine</h1><a class="u-url" href="${PAGE}"></a>`, og), PAGE)).toMatchObject({ title: 'Mine', summary: 'OG text', picture: 'https://jane.example/og.jpg' })
   expect(readCard(`<head><title>Tab</title>${og}<meta name="author" content="Ann"></head><p>x`, PAGE))
     .toMatchObject({ title: 'OG title', author: { name: 'Ann', url: null, photo: null } })
   expect(readCard('<title> Only  this </title><meta name="description" content="About">', PAGE)).toMatchObject({ title: 'Only this', summary: 'About', author: null, picture: null })
@@ -63,19 +63,19 @@ test('pages as WordPress and others make them', () => {
   expect(readCard(entry('<h1 class="p-name">X</h1><div class="e-content">Text</div><a href="/tag/x">x</a>'), PAGE).title).toBe('X')
   // og:title of a note is only its author; an author given on the feed
   expect(readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content">Hi</p>`, '<meta property="og:title" content="Jane Doe">'), PAGE)).toMatchObject({ title: null, summary: 'Hi' })
-  expect(readCard(`<div class="h-feed">${JANE}<article class="h-entry"><h1 class="p-name">X</h1></article></div>`, PAGE).author?.name).toBe('Jane Doe')
+  expect(readCard(`<div class="h-feed">${JANE}<article class="h-entry"><h1 class="p-name">X</h1><a class="u-url" href="${PAGE}"></a></article></div>`, PAGE).author?.name).toBe('Jane Doe')
 })
 
 test('oEmbed is named only without an entry and an author', () => {
   const link = '<link rel="alternate" type="application/json+oembed" href="https://v.example/oembed?url=x">'
   expect(readCard(`<title>V</title>${link}`, PAGE).oembed).toBe('https://v.example/oembed?url=x')
   expect(readCard(`<title>V</title>${link}<meta name="author" content="Ann">`, PAGE).oembed).toBeNull()
-  expect(readCard(entry('<h1 class="p-name">Mine</h1>', link), PAGE).oembed).toBeNull()
+  expect(readCard(entry(`<h1 class="p-name">Mine</h1><a class="u-url" href="${PAGE}"></a>`, link), PAGE).oembed).toBeNull()
   expect(readCard(`<title>V</title>${link.replace('https:', 'javascript:')}`, PAGE).oembed).toBeNull()
 })
 
 test('hidden characters go, bad addresses go, and markup is only text', () => {
-  const r = readCard(entry('<h1 class="p-name">a\u202Eb &lt;b&gt;x&lt;/b&gt;</h1><img class="u-photo" src="javascript:alert(1)">'), PAGE)
+  const r = readCard(entry(`<h1 class="p-name">a\u202Eb &lt;b&gt;x&lt;/b&gt;</h1><a class="u-url" href="${PAGE}"></a><img class="u-photo" src="javascript:alert(1)">`), PAGE)
   expect(r.title).toBe('ab <b>x</b>')
   expect(r.picture).toBeNull()
 })
@@ -95,6 +95,10 @@ test.each([
   ['old comments with a bookmark by fragment', oldComment(5) + oldComment(6)],
   ['a card at a fragment of the page', bob(`${PAGE}#comment-5`)],
   ['a card with an empty address', bob('')],
+  ['a card whose address is only a question mark', bob('?')],
+  ['a card with a link without href', '<div class="h-card"><a class="u-url p-name">Bob Troll</a></div>'],
+  ['a card with an empty picture as address', '<div class="h-card"><span class="p-name">Bob Troll</span><img class="u-url" src=""></div>'],
+  ['an old card with an empty address', '<div class="vcard"><span class="fn">Bob Troll</span><a class="url" href=""></a></div>'],
   ['a linked card with an empty address', '<a class="h-card" href="">Bob Troll</a>'],
   ['a card in a cite', `<div class="h-cite">${bob(PAGE)}<p class="p-content">Buy pills</p></div>`],
   ['a lone comment without address or title', `<div class="h-entry">${BOB}<p class="e-content">Buy pills</p></div>`],
@@ -123,7 +127,7 @@ test.each([
 })
 
 test('a wrapper that is only styled as adr or geo keeps its entry', () => {
-  expect(readCard(`<div class="geo adr">${entry('<h1 class="p-name">Mine</h1>')}</div>`, PAGE).title).toBe('Mine')
+  expect(readCard(`<div class="geo adr">${entry('<h1 class="p-name">Mine</h1><div class="e-content">Text</div>')}</div>`, PAGE).title).toBe('Mine')
 })
 
 test('a heading the text begins with is a title', () => {
@@ -142,4 +146,44 @@ test.each([
 
 test('the title of a drawing is not the page\'s', () => {
   expect(readCard('<svg><title>Logo</title></svg><h1>x</h1>', PAGE).title).toBeNull()
+})
+
+test.each([
+  ['without an address', ''],
+  ['addressed by a fragment alone', '<a class="u-url" href="#c5">#</a>'],
+])('a lone comment whose text is its name is not the page: %s', (_n, link) => {
+  const card = readCard(`<head>${og}</head><div class="h-entry"><a class="p-author h-card" href="https://bob.example/">Bob</a><p class="p-name e-content">Buy pills</p>${link}</div>`, PAGE)
+  expect(card).toMatchObject({ title: 'OG title', summary: 'OG text', author: null })
+  expect(JSON.stringify(card)).not.toMatch(/Bob|pills/)
+})
+
+test('a lone entry without an address counts when its title and text differ', () => {
+  expect(readCard(entry('<h1 class="p-name">Mine</h1><div class="e-content">Text</div>', og), PAGE).title).toBe('Mine')
+})
+
+test.each([
+  '<data class="p-name" value=""></data>',
+  '<data class="p-author" value=""></data>',
+  '<a class="u-author" href=""></a>',
+  '<a class="p-author h-card" href=""></a>',
+])('an empty field is not shown: %s', (field) => {
+  const card = readCard(entry(`${field}<a class="u-url" href="${PAGE}"></a><div class="e-content">Text</div>`), PAGE)
+  expect(card.author).toBeNull()
+  expect(card.title).toBeNull()
+})
+
+test('an author with an empty address has none', () => {
+  const by = '<a class="p-author h-card" href="">Jane</a>'
+  expect(readCard(entry(`${by}<a class="u-url" href="${PAGE}"></a>`), PAGE).author).toEqual({ name: 'Jane', url: null, photo: null })
+})
+
+test('the card of the front page is not that of a page with a query', () => {
+  const card = '<a class="h-card" href="https://jane.example/">Jane Doe</a>'
+  expect(readCard(card, 'https://jane.example/?p=5').author).toBeNull()
+  expect(readCard(`<a rel="me" href="/">me</a>${card}`, 'https://jane.example/?p=5').author?.name).toBe('Jane Doe')
+})
+
+test('the author\'s address is the one that made the card the page\'s', () => {
+  const card = '<div class="h-card"><a class="u-url" href="https://else.example/jane">else</a><a class="u-url p-name" href="https://jane.example/">Jane</a></div>'
+  expect(readCard(card, 'https://jane.example/').author?.url).toBe('https://jane.example/')
 })

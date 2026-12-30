@@ -1,6 +1,6 @@
 // What a page is, for the card above a reply (spec 2026-12-30-reply-to-any-page §2). Runs in
 // the page thread only. Everything returned is plain text or an http(s) address.
-import { html as spec, parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
+import { html as spec, parse } from 'parse5'
 import { cut as cutAtWord } from '@rsc/render/src/card-text.ts'
 import { attr, authorOf, entryIn, RECEIVED, walk } from '../webmentions/read.ts'
 import { baseOf, cardsIn, first, itemsIn, takeOutPrivate, text, webAddress, type Found } from './hcard.ts'
@@ -13,8 +13,8 @@ export interface PageRead { title: string | null; summary: string | null; pictur
 const seen = (v: string | null | undefined): string => [...(v ?? '').slice(0, 20_000)].filter((ch) => !UNSEEN.test(ch) || /\s/.test(ch)).join('').replace(/\s+/g, ' ').trim()
 export const short = (v: string | null | undefined, max: number): string | null => cutAtWord(seen(v), max) || null
 
-// Whether an entry's or a card's address is this page. A page is often opened with a query added
-// (utm_…), but a query in the address (/?p=1) names a page of its own, and a fragment a part of one.
+// Whether an entry's own address is this page. A page is often opened with a query added
+// (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.
 function isPage(own: string, page: string): boolean {
   if (own.includes('#')) return false
   const bare = new URL(page)
@@ -23,28 +23,26 @@ function isPage(own: string, page: string): boolean {
   return key === pageKey(page) || key === pageKey(bare.href)
 }
 
-// Not the p-name of a card or a cite inside the entry. walk has left only real h- classes.
-function inEntryItself(e: Tree.Element): boolean {
-  for (let p = e.parentNode; p && 'attrs' in p; p = p.parentNode) {
-    const root = attr(p, 'class')?.split(' ').filter((c) => c.startsWith('h-') || c === 'vcard' || c === 'hentry') ?? []
-    if (root.length) return root.includes('h-entry') || root.includes('hentry')
-  }
-  return false
-}
+// What can hold the address of a u- property.
+const ADDRESS_ATTRS = new Set(['href', 'src', 'data', 'value', 'poster'])
+const ITEM = /^(?:h-.*|vcard|hentry)$/
 
 export function readCard(html: string, page: string): PageRead {
   const doc = parse(html)
   const tags = new Map<string, string>() // the first of each
   let tab: string | null = null, oembed: string | null = null
   let marked = false // the parser gives an entry without u-url the address of a lone link in it
-  let titled = false // and one without content its whole text as the name, so p-name is looked for
   const bookmarks: string[] = [] // the old hentry's own address
   const { base: found, alone } = walk(doc, (e, own) => {
-    // An empty address is the page itself to the parser, and would make anyone its owner.
-    if (e.tagName !== 'link') for (const a of e.attrs) if ((a.name === 'href' || a.name === 'value') && !a.value.trim()) a.value = '#'
+    // An empty address (or a bare "?") is the page itself to the parser, and would make anyone
+    // its owner. It goes, and with it the u- classes, or the element's text would stand in.
+    e.attrs = e.attrs.filter((a) => (a.name !== 'href' && a.name !== 'src') || !['', '?'].includes(a.value.trim()))
     const classes = attr(e, 'class')?.split(' ') ?? []
-    if (own && classes.includes('u-url')) marked = true
-    if (own && classes.some((c) => c === 'p-name' || c === 'entry-title') && inEntryItself(e)) titled = true
+    if (!classes.some((c) => ITEM.test(c)) && !e.attrs.some((a) => ADDRESS_ATTRS.has(a.name) && !['', '?'].includes(a.value.trim()))) {
+      // Not u-comment and its like: what they hold is taken out below.
+      for (const a of e.attrs) if (a.name === 'class') a.value = classes.filter((c) => c !== 'url' && (!c.startsWith('u-') || RECEIVED.test(c))).join(' ')
+    }
+    if (own && attr(e, 'class')?.split(' ').includes('u-url')) marked = true
     if (own && attr(e, 'rel')?.toLowerCase().split(/\s+/).includes('bookmark')) bookmarks.push(attr(e, 'href') ?? '')
     if (e.tagName === 'meta') {
       const name = (attr(e, 'property') ?? attr(e, 'name') ?? '').toLowerCase(), content = attr(e, 'content')?.trim()
@@ -65,7 +63,9 @@ export function readCard(html: string, page: string): PageRead {
   let said = read.entry?.properties
   const own = [...(marked ? said?.url ?? [] : []).map((u) => webAddress(text(u))), ...bookmarks.map(address)].filter((u) => u !== null)
   // A home page lists posts, and a page comments. An entry without an address of its own is the
-  // page only if it is the only one and has a title.
+  // page only if it is the only one and has a name and a content that differ: the parser makes
+  // a name up only where there is no content, so such a name was marked.
+  const titled = said !== undefined && seen(first(said, 'content')) !== '' && !['', seen(first(said, 'content'))].includes(seen(first(said, 'name')))
   if (own.length > 0 ? !own.some((u) => isPage(u, page)) : !(alone && titled)) said = undefined
 
   let author: CardAuthor | null = null
@@ -78,11 +78,17 @@ export function readCard(html: string, page: string): PageRead {
     // The page's own h-card: not one in an entry or a cite, which may be a commenter's.
     const cards = cardsIn(items, ['h-entry', 'h-cite'])
     const urls = (c: (typeof cards)[number]): string[] => (c.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
-    const front = new URL('/', page).href
-    const isFront = (u: string | null): boolean => u !== null && !u.includes('#') && pageKey(u) === pageKey(front)
-    const card = cards.find((c) => urls(c).some((u) => isPage(u, page)))
-      ?? (marks.relMe.some((u) => isFront(address(u))) ? cards.find((c) => urls(c).some(isFront)) : undefined)
-    if (card) author = { name: short(first(card, 'name'), 100), url: urls(card)[0], photo: webAddress(first(card, 'photo')) }
+    // Here the query counts: the card of the front page is not that of /?p=5.
+    const is = (address: string) => (u: string | null): boolean => u !== null && !u.includes('#') && pageKey(u) === pageKey(address)
+    const find = (ok: (u: string) => boolean): { card: (typeof cards)[number]; url: string } | undefined => {
+      for (const card of cards) {
+        const url = urls(card).find(ok)
+        if (url) return { card, url }
+      }
+    }
+    const isFront = is(new URL('/', page).href)
+    const hit = find(is(page)) ?? (marks.relMe.some((u) => isFront(address(u))) ? find(isFront) : undefined)
+    if (hit) author = { name: short(first(hit.card, 'name'), 100), url: hit.url, photo: webAddress(first(hit.card, 'photo')) }
     else if (tags.has('author')) author = { name: short(tags.get('author'), 100), url: null, photo: null }
   }
   if (author && !author.name && !author.url) author = null
