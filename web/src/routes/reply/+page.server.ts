@@ -50,6 +50,18 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 }
 
 export const actions = {
+	// For the "New post" window (lib/ReplyToPage.svelte), which shows the card itself.
+	look: async ({ request, url, cookies, fetch }) => {
+		const to = String((await request.formData()).get('to') ?? '').trim()
+		if (!to) return fail(400, { error: 'Enter the address of the page.' })
+		if (!hasSession(cookies)) return fail(401, { error: sentence(401, '') })
+		try {
+			return { looked: await lookUpPage(fetcher({ fetch, url, cookies }), to) }
+		} catch (err) {
+			const { status, message } = err as Error & { status?: number }
+			return fail(status ?? 503, { error: sentence(status, message) })
+		}
+	},
 	publish: async ({ request, url, cookies, fetch }) => {
 		const form = await request.formData()
 		const content = String(form.get('content') ?? '').trim()

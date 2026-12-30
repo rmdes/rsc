@@ -136,7 +136,7 @@ mention 10 people.
 
 You can also answer a page that is not on RSC, such as a blog post. You need a registered account.
 
-1. Choose **Reply to a web page**, below the button *New post* or in the menu on a phone.
+1. Press **New post** and choose the tab **Reply to a web page**.
 2. Enter the address of the page and press **Read the page**.
 3. RSC shows a card: the title or first words of the page, its author and a picture, as far as the
    page gives them. Write your reply and press **Publish reply**.

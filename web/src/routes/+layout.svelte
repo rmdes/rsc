@@ -2,7 +2,6 @@
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutData } from './$types';
-	import { tick } from 'svelte';
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
@@ -22,8 +21,8 @@
 	// This layout persists across SvelteKit's client-side navigation, so a
 	// native <details>'s open/closed state otherwise survives a route change —
 	// close it whenever the actual page changes (a river link was clicked).
-	// Keyed on pathname+search, not the full href: opening the mobile composer
-	// only changes the #compose hash on the SAME page and must not close this.
+	// Keyed on pathname+search, not the full href: a #hash on the SAME page must
+	// not close this.
 	let menuOpen = $state(false);
 	const routeKey = $derived(page.url.pathname + page.url.search);
 	$effect(() => {
@@ -41,16 +40,12 @@
 		goto(url, { shallow: true, replace: true });
 	});
 
-	// The New Post link's href="#compose" is a no-JS fallback (the browser's
-	// native fragment-reveal algorithm auto-expands an ancestor <details> —
-	// but that's inconsistently supported and was the "sometimes it just
-	// doesn't open" bug). With JS available, open the menu explicitly instead.
-	async function openComposer(e: MouseEvent) {
-		e.preventDefault();
-		menuOpen = true;
-		await tick();
-		document.getElementById('compose')?.scrollIntoView({ block: 'start' });
-	}
+	// Without JavaScript "New post" leads to the plain form in the menu (#compose). With it, the
+	// link opens the window itself, and the menu does not repeat the form.
+	let js = $state(false);
+	$effect(() => {
+		js = true;
+	});
 </script>
 
 <svelte:head>
@@ -82,12 +77,13 @@
 		{/if}
 	</div>
 	{#if page.url.pathname === '/'}
-		<!-- Mobile-only shortcut: below 768px there's no persistently-visible
-		     composer to jump to, so this opens the mobile menu's own #compose
-		     group directly (see openComposer above). Hidden by CSS at 768px+,
-		     where the .tools sidebar composer is already on-screen — see
-		     .nav .new-post-mobile in app.css. -->
-		<a class="spacer btn new-post-mobile" href="#compose" onclick={openComposer}>New post</a>
+		<!-- Mobile-only: below 768px the rail with the composer is not shown. Hidden by CSS at
+		     768px+, see .nav .new-post-mobile in app.css. -->
+		{#if data.mustLogInToPost}
+			<a class="spacer btn new-post-mobile" href="/login">New post</a>
+		{:else}
+			<ComposerDialog link="#compose" action="?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
+		{/if}
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 
@@ -96,17 +92,15 @@
 			<summary class="nav-menu-toggle">Menu</summary>
 
 			<div class="nav-menu-panel">
-				<div class="nav-menu-group" id="compose">
-					<h6>New post</h6>
-					{#if data.mustLogInToPost}
-						<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
-					{:else}
+				{#if !js && !data.mustLogInToPost}
+					<div class="nav-menu-group" id="compose">
+						<h6>New post</h6>
 						<ComposerDialog action="?tab={data.tab}&/compose" pictures={data.me?.pictures} />
-					{/if}
-					{#if data.me && !data.me.isAnonymous}
-						<div class="nav-menu-list"><a href="/reply">Reply to a web page</a></div>
-					{/if}
-				</div>
+						{#if data.me && !data.me.isAnonymous}
+							<div class="nav-menu-list"><a href="/reply">Reply to a web page</a></div>
+						{/if}
+					</div>
+				{/if}
 				<div class="nav-menu-group">
 					<h6>Subscribe to a feed</h6>
 					{#if data.me && !data.me.isAnonymous}

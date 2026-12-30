@@ -420,7 +420,10 @@ affirmative `.confirm`) and flush-left text at 12px padding-left. Square.
 ```
 
 No blur — Modernist doesn't blur. The dialog header sits above a 2px rule and
-carries a kicker (`LOCAL · @handle`) over the title. The draft badge loses its
+carries a kicker (`LOCAL · @handle`) over the title. For members the "New post" window has two
+tabs in place of the title, 1rem in the heading face, the open one accent with a 2px line on the header's
+rule: "New post" and "Reply to a web page", which has the steps of `/reply` in the window. Changing tabs
+keeps what was written. On a phone the window is 88% of the height. The draft badge loses its
 tinted pill and becomes a trailing muted label, which suits the flush-left
 button.
 
@@ -482,7 +485,8 @@ and the primary action one horizontal line. Delete the `.tabs` block in
 
 **Duplication rule:** a control appears once. "New post" lives in the `.tools`
 rail's composer at 768px and up, and in the nav only below 768px — never both
-at once. The rivers live in the nav, not also as a rail list — the rail
+at once. On a phone one tap on it opens the window; only without JavaScript does it lead to a plain form in
+the menu. The rivers live in the nav, not also as a rail list — the rail
 lists *sources* instead (with OPML import/export), which is the thing that was
 missing. Account/identity content lives in the `AccountMenu` disclosure, not
 also in the mobile menu panel.
@@ -662,8 +666,8 @@ a filled "Publish reply". A page that could not be read has the reason as a `.no
 address. Signed out, guest and no answer from the server are each one sentence and one button. If
 there is no form to put a refused reply back into, its text stands in a read-only field.
 
-The way in is a plain 14px link "Reply to a web page" below the composer, and a row in the
-narrow menu.
+The way in is the second tab of the "New post" window. The page itself serves the bookmark and
+browsers without JavaScript: a plain 14px link "Reply to a web page" below the composer leads there.
 
 ### Auth pages (`login` / `register` / `forgot` / `reset`)
 
@@ -684,8 +688,8 @@ reference, and actions keep their place longer.
 holds four things: brand, New post, `AccountMenu`, `MENU`. The `AccountMenu`
 does not move into the panel — it stays visible in the header at every width,
 since it is the same control on mobile as on desktop. The `MENU` panel's scope
-narrows to what has no other on-page equivalent at this width: the rivers, the
-composer, and subscribing to a feed. The whole tools rail folds in here too;
+narrows to what has no other on-page equivalent at this width: subscribing to a feed, and
+without JavaScript the composer. The whole tools rail folds in here too;
 the river then has to name itself on the page, which it should have been
 doing anyway.
 

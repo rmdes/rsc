@@ -98,3 +98,14 @@ describe('the notice of a new version', () => {
 		expect(body).toMatch(/RSC was updated\.[\s\S]*<button type="button"[^>]*>Reload<\/button>/);
 	});
 });
+
+describe('"New post" on a phone', () => {
+	const member = { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false };
+
+	it('is one link, which without JavaScript leads to the plain form in the menu', () => {
+		const html = layout('/', member).body;
+		expect(html.match(/<a[^>]*class="[^"]*new-post-mobile[^"]*"[^>]*href="#compose"|<a[^>]*href="#compose"[^>]*new-post-mobile/g)).toHaveLength(1);
+		expect(html).toMatch(/id="compose"[\s\S]*<form[^>]*action="\?tab=all&(amp;)?\/compose"/);
+		expect(html.match(/<form[^>]*\/compose"/g)).toHaveLength(1);
+	});
+});

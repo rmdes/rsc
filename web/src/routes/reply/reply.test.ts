@@ -120,3 +120,26 @@ describe('publishing', () => {
 		expect(await publish(down(), { content: 'Yes', card: 'c1' })).toMatchObject({ status: 500, data: { error: 'The server could not be reached. Try again in a moment.', content: 'Yes' } })
 	})
 })
+
+describe('reading a page from the "New post" window', () => {
+	const look = async (fetch: unknown, to: string, cookies: unknown = session) =>
+		actions.look({ fetch, cookies, url: new URL('http://web.test/reply?/look'), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ to }) }) } as never)
+
+	test('gives what core found, in the member\'s name', async () => {
+		const fetch = core({ kind: 'card', card, authorPhoto: null, picture: null })
+		expect(await look(fetch, ' https://jane.example/moving ')).toEqual({ looked: { kind: 'card', card, authorPhoto: null, picture: null } })
+		const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
+		expect([new URL(url).pathname, init.method, JSON.parse(String(init.body))]).toEqual(['/me/page-cards', 'POST', { url: 'https://jane.example/moving' }])
+		expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s')
+	})
+
+	test('says what is wrong in words, and asks nothing without an address or a session', async () => {
+		const fetch = core({ error: 'x' })
+		expect(await look(fetch, ' ')).toMatchObject({ status: 400, data: { error: 'Enter the address of the page.' } })
+		expect(await look(fetch, 'https://jane.example/', { getAll: () => [] })).toMatchObject({ status: 401, data: { error: expect.stringContaining('no longer logged in') } })
+		expect(fetch).not.toHaveBeenCalled()
+		expect(await look(core({ error: 'authentication required' }, 401), 'https://jane.example/')).toMatchObject({ status: 401, data: { error: expect.stringContaining('no longer logged in') } })
+		expect(await look(core({ error: 'registration required' }, 403), 'https://jane.example/')).toMatchObject({ status: 403, data: { error: 'Register to reply to pages on other sites.' } })
+		expect(await look(down(), 'https://jane.example/')).toMatchObject({ status: 503, data: { error: 'The server could not be reached. Try again in a moment.' } })
+	})
+})

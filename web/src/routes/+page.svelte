@@ -126,6 +126,7 @@
 			<ComposerDialog
 				action="?tab={data.tab}&/compose"
 				pictures={data.me?.pictures}
+				member={!!data.me && !data.me.isAnonymous}
 			/>
 		{/if}
 

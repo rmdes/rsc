@@ -234,8 +234,8 @@ a {
 }
 
 /* "New post" is a mobile-only shortcut: mobile has no persistently-visible
-   composer to jump to, unlike desktop, where the .tools sidebar composer is
-   already on-screen. `.nav` prefix needed to outrank .btn's own display (same
+   composer, unlike desktop, where the .tools sidebar has one. It opens the
+   window itself (ComposerDialog.svelte, `link`). `.nav` prefix needed to outrank .btn's own display (same
    specificity, declared later in this file). */
 .nav .new-post-mobile {
 	display: none;
@@ -347,6 +347,7 @@ a {
 	}
 	.nav .new-post-mobile {
 		display: inline-flex;
+		text-decoration: none;
 	}
 	/* .nav-menu sits in the flex row (its summary is the Menu toggle, staying
 	   inline with brand/New post while closed) but its panel must stay
@@ -1886,7 +1887,8 @@ img.avatar {
 	width: 100%;
 }
 
-.composer-open .draft-badge {
+.composer-open .draft-badge,
+.new-post-mobile .draft-badge {
 	margin-left: auto;
 	padding: 0;
 	color: inherit;
@@ -1914,6 +1916,13 @@ dialog.composer-dialog {
 	background: var(--color-surface);
 	color: var(--color-foreground);
 	box-shadow: var(--shadow-lg);
+}
+
+/* So that the card of a web page, the text and the button fit without scrolling. */
+@media (max-width: 767px) {
+	dialog.composer-dialog {
+		height: 88dvh;
+	}
 }
 
 /* No blur — Modernist doesn't blur. */
