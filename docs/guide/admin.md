@@ -1,0 +1,104 @@
+# Look after an RSC site
+
+For admins. You are admin if your account's confirmed email address is in the site's
+[admin setting](configuration.md). **Admin** is then in the menu under your name.
+
+## Approve new people
+
+Posts by new members and guests are hidden until you approve the person. You do that once per
+person, under **Admin > Review**.
+
+1. Read what they wrote. It is shown as plain text, so nothing from a stranger is loaded.
+2. Choose:
+   - **Approve** publishes their waiting posts. Later posts appear at once.
+   - **Delete** removes the person and their posts.
+   - **Delete and ban** also keeps their email address from registering again.
+
+If the person changes their name or posts again while you read, *Approve* is refused and the page
+shows what is new.
+
+While they wait, people can have 10 posts waiting. They cannot add feeds. If the site sends mail,
+admins get at most one message a day while somebody waits.
+
+*Delete all waiting guests*, at the bottom, clears guest spam in one step.
+
+## Connect other RSC sites
+
+Under **Admin > Instances > Add instance**, enter the feed of the whole site:
+
+```
+https://their-site.example/users/rss.xml
+```
+
+Its posts then appear for everyone, in the *federated* and *explore* tabs. If the other site adds
+yours too, members of both can mention each other.
+
+## Feeds and instances
+
+**Admin > Feeds** lists what members subscribed to. Each feed and instance has these actions:
+
+| Action | New posts are fetched | Posts already here | Undo |
+|---|---|---|---|
+| **Pause** | no | stay | Resume |
+| **Quarantine** | yes, but hidden | hidden | Allow |
+| **Block** | no | hidden | Unblock |
+| **Revoke** (instances) | yes | leave the *federated* tab, stay in *explore* | Reconnect |
+| **Delete** | no | deleted | none |
+
+- Nobody can subscribe to a blocked address. New subscriptions to a quarantined feed wait until
+  you allow it.
+- Quarantining or blocking an instance does the same to the feeds of its authors.
+- *Delete* shows first how many posts and followers it affects. Without *Also block this address*,
+  anybody can add the feed again.
+
+*Technical details* has *Refresh now* and the run history, which says why a feed failed.
+
+## Remove a post
+
+- **A member's post:** press **Remove** below it. This cannot be undone.
+- **A post from a feed:** open the feed under **Admin > Feeds**, choose the post under
+  *Recent posts*, then **Hide**. *Restore* brings it back.
+
+Both ask for a reason.
+
+## Users
+
+**Admin > Users** finds people by name. You can delete someone, delete and ban them, or remove only
+their profile (picture, bio and links).
+
+Deleting takes the person's posts, and feeds that nobody else follows. Members cannot delete
+their own account, so they will ask you.
+
+## Stop spam
+
+In order of how much they affect others:
+
+1. **Ban** an address or a whole domain, under **Admin > Bans**. This stops new registrations.
+   It does not touch existing accounts; delete those under **Users**.
+2. Under **Admin > Settings**, turn off **Guests can post**.
+3. Turn off **New accounts can register**.
+
+Keep **New people need approval** on. While it is off, everybody who posts counts as approved, also
+after you turn it on again.
+
+Limits that always apply, per 10 minutes: 5 posts per guest, 30 from all guests together and 30
+per member.
+
+## Responses from other websites
+
+People can answer a post from their own website by
+[webmention](https://www.w3.org/TR/webmention/). Members decide about responses to their own
+posts. **Admin > Webmentions** covers all of them: a member cannot undo what you decide there. You
+can also block a site for everyone or turn responses off.
+
+This is separate from feeds. Blocking a feed does not block responses from that site, or the
+reverse.
+
+## Site settings
+
+Under **Admin > Settings** you also set the site's name, description and preview image, the names
+of the tabs, how many feeds a member may have (500 by default), and how long posts from feeds are
+kept (forever by default).
+
+*API keys*, at the bottom, are for scripts that manage the site. See
+[API.md](../superpowers/documentation/API.md#admin).

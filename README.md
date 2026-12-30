@@ -138,7 +138,9 @@ prefer running against host Node instead of Docker? See
 
 - [Install with Docker](docs/guide/install-docker.md), on any server with a domain
 - [Install on Cloudron](docs/guide/install-cloudron.md)
+- [Look after it](docs/guide/admin.md): approve people, connect other sites, stop spam
 - [Run and maintain it](docs/guide/operate.md): backups, upgrades, going back, problems
+- [Settings](docs/guide/configuration.md)
 
 ## Architecture
 
@@ -250,11 +252,12 @@ for the request shape and its known limitations.
 
 ## Docs
 
+- [Use an RSC site](docs/guide/using.md): reading, posting, following
 - [`docs/guide/`](docs/guide/): installing and running a site
 - [API.md](docs/superpowers/documentation/API.md): the HTTP API. The public firehose needs no key;
   keys for your own account are at `/settings/api-keys`
-- [RUNNING.md](docs/superpowers/documentation/RUNNING.md): development setup, all settings, and how
-  the features work
+- [RUNNING.md](docs/superpowers/documentation/RUNNING.md): development setup, and how the features
+  work
 
 The rest of [`docs/superpowers/`](docs/superpowers/) is the project's work log: designs, plans and
 reviews as they were written. It is not kept up to date.

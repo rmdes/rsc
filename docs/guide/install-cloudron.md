@@ -45,7 +45,9 @@ cloudron restart --app rsc.example.com
 ```
 
 1. Register on the site with that address and confirm it from the mail you receive.
-2. Open `/admin`. If you see "not found", the email is not confirmed or does not match the file.
+2. Log in. Confirming the address does not do that for you.
+3. Open `/admin`. If you see "not found", you are not logged in, the email is not confirmed, or it
+   does not match the file.
 
 For several admins, separate the addresses with commas. New people's posts stay hidden until you
 approve them under **Admin > Review**. You can change this in **Admin > Settings**.
@@ -54,4 +56,6 @@ RSC keeps its own accounts. It does not use Cloudron's users or single sign-on.
 
 ## Next
 
-[operate.md](operate.md) covers backups, upgrades and problems.
+- [admin.md](admin.md): approve people, connect other sites, stop spam
+- [operate.md](operate.md): backups, upgrades and problems
+- [configuration.md](configuration.md): all settings

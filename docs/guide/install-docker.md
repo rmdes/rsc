@@ -61,8 +61,9 @@ curl -I https://rsc.example.com/healthz   # 200
 1. Open the site and register with the admin email from step 2.
 2. Confirm the address. Until you set up real mail, the message is at
    `https://<your domain>/mail` (user `mail`, password from step 2).
-3. Open `/admin`. If you see "not found", the email is not confirmed or does not match
-   `RSC_ADMIN_EMAIL`.
+3. Log in. Confirming the address does not do that for you.
+4. Open `/admin`. If you see "not found", you are not logged in, the email is not confirmed, or
+   it does not match `RSC_ADMIN_EMAIL`.
 
 New people wait for approval by default. Their posts stay hidden until you approve them under
 **Admin > Review**. You can change this in **Admin > Settings**.
@@ -85,7 +86,7 @@ Then run `make prod-up` and register a second account to test it.
 
 ## Next
 
-[operate.md](operate.md) covers backups, upgrades and problems. Make your first backup before
-you invite people. All settings are listed in
-[RUNNING.md](../superpowers/documentation/RUNNING.md#install-and-seed-env-files). On Docker,
-only the ones named in `compose.prod.yaml` reach the app.
+- [admin.md](admin.md): approve people, connect other sites, stop spam
+- [operate.md](operate.md): backups, upgrades and problems. Make your first backup before you
+  invite people
+- [configuration.md](configuration.md): all settings
