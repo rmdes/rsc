@@ -137,8 +137,8 @@ are never read, nor pages for posts that visitors cannot see.
 
 | Limit | |
 |---|---|
-| Pages read in a day, for posts from feeds | 50 for a feed, 400 for all feeds |
-| Pages read in a day, for posts written here | 50 for a member, 100 for the site |
+| Cards tried in a day, for posts from feeds | 50 for a feed, 400 for all feeds |
+| Cards tried in a day, for posts written here | 50 for a member, 100 for the site |
 | Pages read in an hour from one website | 30 |
 | At the same time | 1 |
 

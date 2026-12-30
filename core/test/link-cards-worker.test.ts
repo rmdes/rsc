@@ -331,6 +331,15 @@ test('a feed\'s 51st page of a day is dropped, others go on, and what was droppe
   expect(s.asked()).toEqual(['https://again.example/1'])
 })
 
+test('a copied card costs a place in the feed\'s day too: one page linked by every post is not stored without end', async () => {
+  const s = await setup()
+  const ids = await s.read(NEWS, ...Array.from({ length: 51 }, (_, i) => ({ link: `https://news.example/${i}`, text: `See <a href="https://other.example/">this</a>.` })))
+  s.web['https://other.example/'] = article
+  await s.after(MIN)
+  expect(s.asked()).toEqual(['https://other.example/'])
+  expect(ids.filter((id) => s.card(id))).toHaveLength(50)
+})
+
 test('all feeds together have 400 a day, members 50 each and 100 together, apart from the feeds', async () => {
   const s = await setup()
   for (let f = 0; f < 9; f++) await s.read(`https://feed${f}.example/feed.xml`, ...Array.from({ length: 50 }, (_, i) => ({ link: `https://f${f}-${i}.example/`, title: `T${i}` })))

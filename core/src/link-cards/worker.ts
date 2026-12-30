@@ -48,12 +48,6 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     if (job.sourceId !== null && !store.feedOn(job.sourceId)) return drop()
     const pick = pickPage(item, publicUrl)
     if (!pick) return drop()
-    // ponytail: a page that gave no card leaves no row, so the next post asks it again; and an
-    // `own` row holds no title, nor a summary its own post already said, so each kind reads for
-    // itself. The limits bound both.
-    const had = store.recent(pick.kind, pick.asked, now().toISOString())
-    if (had) return write(job, item, pick.kind, had)
-
     // Its own share first: what is dropped must use up nobody else's.
     const [own, all, key] = job.local ? [member, members, job.authorId ?? ''] as const : [feed, feeds, job.sourceId ?? ''] as const
     if (!own.take(key)) return drop()
@@ -61,6 +55,12 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
       own.release(key)
       return drop()
     }
+    // A copy takes a place too: its picture is stored again. Only the site's hour is not touched.
+    // ponytail: a page that gave no card leaves no row, so the next post asks it again; and an
+    // `own` row holds no title, nor a summary its own post already said, so each kind reads for
+    // itself. The limits bound both.
+    const had = store.recent(pick.kind, pick.asked, now().toISOString())
+    if (had) return write(job, item, pick.kind, had)
     if (!hosts.take(countingHost(siteOf(pick.asked)))) {
       own.release(key)
       all.release()

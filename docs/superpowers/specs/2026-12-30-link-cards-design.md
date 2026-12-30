@@ -60,7 +60,7 @@ Otherwise there is none.
   moment elsewhere never costs a picture and members at a form never wait for it. The page, one
   picture, and oEmbed only if the page has no title or no picture. The author's page is not read:
   link cards name the site, not a person.
-- **Once per page:** the card of another post of the same kind, read for the same address within a day, is copied.
+- **Once per page:** the card of another post of the same kind, read for the same address within a day, is copied. A copy costs a place in the day's limits, because its picture is stored again, but none in the site's hour.
   A page that gave no card is read again; the limits bound that.
 - **Not visible yet** (its feed or its author waits for approval, or it is hidden): put off, without
   using an attempt or a place in a limit, until its day is over.
