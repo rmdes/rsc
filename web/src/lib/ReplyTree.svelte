@@ -2,6 +2,7 @@
 	import type { ThreadResponses, TimelineEntry } from './types'
 	import { childrenOf, replyTarget } from './wedge'
 	import PersonName from './PersonName.svelte'
+	import LinkCard from './LinkCard.svelte'
 	import PostBody from './PostBody.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
@@ -68,6 +69,7 @@
 			{#if reply.title}<h3 class="title" class:p-name={viewed}>{reply.title}</h3>{/if}
 			{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 			<PostBody post={reply} {mf} />
+			<LinkCard post={reply} removable={viewed} />
 			{#if hangingFrom(reply.id) > 0}
 				<ReplyToggle
 					count={hangingFrom(reply.id)}

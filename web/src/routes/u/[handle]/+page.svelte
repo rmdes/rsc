@@ -8,6 +8,7 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { answeredPage, fetchThread, replyTarget } from '#lib/wedge.ts'
@@ -109,6 +110,7 @@
 				{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
 				{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody {post} mf />
+				<LinkCard {post} />
 				{#if post.replyCount}
 					<ReplyToggle
 						count={post.replyCount}
@@ -149,9 +151,10 @@
 						{#each others as p (p.id)}
 							<li>
 								<span class="k"><RelativeTime datetime={p.publishedAt} /></span>
-								<div>
+								<div class="folded">
 									{#if p.title}<h3 class="title">{p.title}</h3>{/if}
 									<PostBody post={p} />
+									<LinkCard post={p} />
 									{#if p.source === 'local' && data.me?.user.id === p.author.id}
 										<a class="edit" href="/post/{p.id}/edit">Edit</a>
 									{/if}
@@ -170,3 +173,8 @@
 		<a class="older" href="/u/{data.handle}?before={encodeURIComponent(data.nextCursor)}">Older posts</a>
 	{/if}
 </div>
+
+<style>
+	/* The other posts are grids with a gap; these are not. */
+	.folded > :global(.page-card) { margin-block: var(--space-3); }
+</style>

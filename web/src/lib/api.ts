@@ -110,11 +110,11 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 // see auth.ts). Typed here so the identity bar's verify-nudge branch (which
 // can never fire yet) is ready without another core change.
 // forYouNew: up to 100; null for guests, and when core could not count.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number } | null> {
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -272,6 +272,7 @@ export interface AdminSettings {
 	guestPosting: boolean
 	registrationOpen: boolean
 	approvalRequired: boolean
+	linkCards: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
 	site: { name: string | null; description: string | null; imageUrl: string | null }
@@ -294,6 +295,7 @@ export async function patchAdminSettings(
 		guestPosting?: boolean
 		registrationOpen?: boolean
 		approvalRequired?: boolean
+		linkCards?: boolean
 		tabLabels?: Record<string, string>
 		tabSubtitles?: Record<string, string>
 		siteName?: string
@@ -545,6 +547,12 @@ export type LookedUp =
 	| { kind: 'refused'; why: string }
 
 export const lookUpPage = (f: typeof fetch, url: string) => call<LookedUp>(f, 'POST', '/me/page-cards', { url })
+
+// --- the cards of pages that posts point to ------------------------------------------
+
+export const removeLinkCard = (f: typeof fetch, id: string, asAdmin = false) => call(f, 'DELETE', `${asAdmin ? '/admin/items' : '/posts'}/${encodeURIComponent(id)}/link-card`)
+export const setLinkCardsShown = (f: typeof fetch, show: boolean) => call(f, 'PUT', '/me/link-cards', { show })
+export const setFeedLinkCards = (f: typeof fetch, sourceId: string, on: boolean) => call(f, 'PUT', `/admin/sources/${encodeURIComponent(sourceId)}/link-cards`, { on })
 
 // --- responses from other sites: the same calls for a member and for the admin ---------
 // Core takes the member from the session; no request here names one.

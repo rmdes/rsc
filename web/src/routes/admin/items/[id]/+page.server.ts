@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit'
 import { authedFetch, cookieHeader } from '#lib/server/session.ts'
 import { getAdminItemDetail, listItemAudit, hideItem, restoreItem } from '#lib/logical-api.ts'
-import { deletePost } from '#lib/api.ts'
+import { deletePost, removeLinkCard } from '#lib/api.ts'
 import { AUDIT_CATEGORIES, type AuditCategory } from '#lib/logical-types.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -83,8 +83,22 @@ async function removeItem(event: Parameters<Actions[string]>[0]) {
 	return { done: 'remove' }
 }
 
+async function removeCard(event: Parameters<Actions[string]>[0]) {
+	const itemId = String((await event.request.formData()).get('itemId') ?? '').trim()
+	if (!itemId) return fail(400, { error: 'itemId is required' })
+	try {
+		await removeLinkCard(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), itemId, true)
+	} catch (err) {
+		const { status, message } = err as Error & { status?: number }
+		// Nothing on this page says whether there is one.
+		return fail(status ?? 502, { error: status === 404 ? 'This post has no card.' : message, kind: 'removeCard' })
+	}
+	return { done: 'removeCard' }
+}
+
 export const actions: Actions = {
 	hide: (event) => moderate(event, 'hide'),
 	restore: (event) => moderate(event, 'restore'),
-	remove: removeItem
+	remove: removeItem,
+	removeCard
 }

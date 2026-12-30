@@ -207,3 +207,32 @@ test('Add instance says why an address is no feed, and which feeds a page has', 
 	expect(await add({ choices: [{ url: 'https://site.test/users/rss.xml', format: 'rss', reason: null }, page] })).toBe('This is a web page. Its feeds: https://site.test/users/rss.xml')
 	expect(await add({ choices: [page] })).toBe('This is a web page, and RSC found no feed on it.')
 })
+
+test('an opened feed or instance has its link card switch, a plain form that shows what is set', async () => {
+	const open = async (page: 'feeds' | 'instances', over: object) => {
+		const { fetch } = core(routes(over))
+		const [mod, Page] = page === 'feeds' ? [feeds, Feeds] : [instances, Instances]
+		const html = render(Page as typeof Feeds, { props: { data: (await load(mod, '?open=a&q=x', fetch)) as never, form: null } }).body
+		return html.match(/<form[^>]*action="\?\/linkCards[\s\S]*?<\/form>/)![0]
+	}
+	const on = await open('feeds', { linkCards: true })
+	expect(on).toContain('action="?/linkCards&amp;q=x&amp;open=a"')
+	expect(on).toContain('Show link cards for this feed')
+	expect(on).toContain('name="id" value="a"')
+	expect(on).toMatch(/<input[^>]*name="linkCards"[^>]*checked/)
+	expect(await open('feeds', { linkCards: false })).not.toContain('checked')
+	expect(await open('instances', { group: 'instance', linkCards: true })).toContain('Show link cards for this instance')
+	const why = 'Off for the whole instance: switch it on there first.'
+	expect(await open('feeds', { linkCards: true, linkCardsOffBy: 'instance' })).toContain(why)
+	for (const over of [{}, { linkCardsOffBy: null }]) expect(await open('feeds', { linkCards: true, ...over })).not.toContain(why)
+})
+
+test('the link card switch of a feed: ticked or not, and nothing for a form without it', async () => {
+	const { fetch, calls } = core({ '/admin/sources/a%2Fb/link-cards': {} })
+	expect(await act(feeds, 'linkCards', [['id', 'a/b'], ['switches', '1'], ['linkCards', 'on']], fetch)).toEqual({ done: true })
+	expect(await act(instances, 'linkCards', [['id', 'a/b'], ['switches', '1']], fetch)).toEqual({ done: true })
+	expect(calls.map((c) => [c[0], body(c)])).toEqual([['PUT /admin/sources/a%2Fb/link-cards', { on: true }], ['PUT /admin/sources/a%2Fb/link-cards', { on: false }]])
+	expect(await act(feeds, 'linkCards', [['id', 'a']], fetch)).toMatchObject({ status: 400 })
+	expect(calls).toHaveLength(2)
+	expect(await act(feeds, 'linkCards', [['id', 'z'], ['switches', '1']], fetch)).toMatchObject({ status: 409, data: { error: 'nope' } })
+})

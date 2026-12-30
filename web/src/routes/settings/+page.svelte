@@ -63,7 +63,7 @@
 			{#if form.field}<a href="#settings-{form.field}">{form.error}</a>{:else}{form.error}{/if}
 		</p>
 	{:else if data.saved && !form}
-		<p class="notice confirm" role="status">Profile saved.</p>
+		<p class="notice confirm" role="status">{data.savedCards ? 'Link cards' : 'Profile'} saved.</p>
 	{/if}
 
 	{#if me?.isAnonymous}
@@ -175,9 +175,20 @@
 		{/if}
 
 		{#if me}
-			<form method="POST" action="?/save" class="auth-form username-form">
+			<form method="POST" action="?/save" class="auth-form small-form">
 				{@render username()}
 				<button>Save username</button>
+			</form>
+			<form method="POST" action="?/linkCards" class="auth-form small-form">
+				<input type="hidden" name="switches" value="1" />
+				<div class="field">
+					<label class="check" for="settings-linkCards">
+						<input type="checkbox" id="settings-linkCards" name="linkCards" checked={me.linkCards !== false} aria-describedby="settings-linkCards-hint" />
+						Show link cards
+					</label>
+					<p class="field-hint" id="settings-linkCards-hint">Picture and first words of the pages that posts link to.</p>
+				</div>
+				<button>Save</button>
 			</form>
 		{/if}
 	{/if}
@@ -293,16 +304,16 @@
 		overflow-wrap: anywhere;
 		user-select: all;
 	}
-	.username-form {
+	.small-form {
 		margin-top: var(--space-xl);
 		border-top: 2px solid var(--color-divider);
 		padding-top: var(--space-md);
 		max-width: none;
 	}
-	.username-form > :global(*) {
+	.small-form > :global(*) {
 		max-width: 24rem;
 	}
-	.username-form button {
+	.small-form button {
 		align-self: flex-start;
 		min-height: 44px;
 	}

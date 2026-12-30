@@ -2,11 +2,12 @@
 	import type { PageCardInfo } from './types'
 	import { isWeb, linkText } from './link'
 
-	// What a post answers, when that is a page elsewhere. Every word is a stranger's: text only.
+	// A page elsewhere: what a post answers (`reply`), the post's own page (`own`, whose title
+	// the post already has), or one it links to (`link`). Every word is a stranger's: text only.
 	// The host stands beside the name, since a page can claim any name. `mf` marks it as the
 	// post's in-reply-to; then `url` is the post's replyAddress. The pictures have an address of
 	// their own only once a post shows the card: until then the caller gives them.
-	let { url, card = null, mf = false, authorSrc, pictureSrc }: { url: string; card?: PageCardInfo | null; mf?: boolean; authorSrc?: string | null; pictureSrc?: string | null } = $props()
+	let { url, kind = 'reply', card = null, mf = false, authorSrc, pictureSrc }: { url: string; kind?: 'reply' | 'own' | 'link'; card?: PageCardInfo | null; mf?: boolean; authorSrc?: string | null; pictureSrc?: string | null } = $props()
 
 	const at = (which: 'author' | 'picture') => (card?.id ? `/page-card/${encodeURIComponent(card.id)}/${which}.jpg` : null)
 	const photo = $derived(card?.authorPhoto ? (authorSrc ?? at('author')) : null)
@@ -17,7 +18,7 @@
 
 <div class={['page-card', mf && 'u-in-reply-to h-cite']}>
 	<div class="said">
-		<span class="label">In reply to</span>
+		{#if kind !== 'own'}<span class="label">{kind === 'link' ? 'Link' : 'In reply to'}</span>{/if}
 		{#if card}
 			<div class="who">
 				{#if card.author?.name}
@@ -29,14 +30,21 @@
 				{/if}
 				<span class="site">{card.site}</span>
 			</div>
-			<!-- A note's text is not a title, so it does not look like one either. -->
-			<a class={['headline', !card.title && 'note', mf && 'u-url', mf && (card.title || !card.summary ? 'p-name' : 'p-content')]} href={url} rel="nofollow noopener">{card.title ?? card.summary ?? address}</a>
-			{#if card.title && card.summary}<p class="summary">{card.summary}</p>{/if}
+			{#if kind === 'own'}
+				{#if card.summary}<p class="summary own">{card.summary}</p>{/if}
+			{:else}
+				<!-- A note's text is not a title, so it does not look like one either. -->
+				<a class={['headline', !card.title && 'note', mf && 'u-url', mf && (card.title || !card.summary ? 'p-name' : 'p-content')]} href={url} rel="nofollow noopener">{card.title ?? card.summary ?? address}</a>
+				{#if card.title && card.summary}<p class="summary">{card.summary}</p>{/if}
+			{/if}
 		{:else}
 			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{address}</a>
 		{/if}
 	</div>
-	{#if picture}<img class="picture grayscale" src={picture} alt="" width="112" height="112" loading="lazy" />{/if}
+	{#snippet image()}<img class="picture grayscale" src={picture} alt="" width="112" height="112" loading="lazy" />{/snippet}
+	{#if picture && kind === 'own'}
+		<a class="through" href={url} rel="nofollow noopener" aria-label="Open the page at {card?.site}">{@render image()}</a>
+	{:else if picture}{@render image()}{/if}
 </div>
 
 <style>
@@ -51,6 +59,9 @@
 	.headline.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
 	.headline:hover { color: var(--color-accent-text); }
 	.summary { margin: 0; color: var(--color-secondary); font-size: 0.875rem; line-height: 1.5; }
+	/* Nothing stands above it that it could be secondary to. */
+	.summary.own { color: var(--color-foreground); }
+	.through { flex: none; }
 	.picture { flex: none; display: block; object-fit: cover; }
 	@media (max-width: 767px) { .picture { width: 80px; height: 80px; } }
 </style>

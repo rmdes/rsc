@@ -4,6 +4,7 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
+	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
@@ -107,6 +108,7 @@
 				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
 				{#if page}<PageCard url={page} card={post.pageCard} />{/if}
 				<PostBody {post} />
+				<LinkCard {post} />
 				<div class="actions">
 					{#if post.replyCount}
 						<ReplyToggle

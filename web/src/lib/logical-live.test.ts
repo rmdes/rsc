@@ -40,6 +40,34 @@ describe('applyLiveEvent — upsert on a river lens', () => {
 	})
 })
 
+describe('applyLiveEvent — link cards never appear under a reader', () => {
+	const linkCard = { kind: 'link' as const, url: 'https://a.example/', site: 'a.example', title: 'A', summary: null, picture: null }
+	const after = (before: Partial<TimelineEntry>, now: Partial<TimelineEntry>) =>
+		applyLiveEvent(empty(), upsert(e('p', 't', now)), ctx([e('p', 't', before)])).edited.p.linkCard
+
+	it('one that came meanwhile waits for the next load, however many updates follow', () => {
+		expect(after({ linkCard: null }, { linkCard })).toBeNull()
+		expect(after({}, { linkCard })).toBeNull()
+		const once = applyLiveEvent(empty(), upsert(e('p', 't', { linkCard })), ctx([e('p', 't')]))
+		expect(applyLiveEvent(once, upsert(e('p', 't', { linkCard })), ctx([once.edited.p])).edited.p.linkCard).toBeNull()
+	})
+	it('one that is shown is brought up to date, and goes when it is gone', () => {
+		expect(after({ linkCard }, { linkCard: { ...linkCard, title: 'B' } })?.title).toBe('B')
+		expect(after({ linkCard }, { linkCard: null })).toBeNull()
+		expect(after({ linkCard }, {})).toBeNull()
+	})
+	it('a new post brings its own, and keeps it when an update follows', () => {
+		const r = applyLiveEvent(empty(), upsert(e('n', 't', { linkCard })), ctx([]))
+		expect(r.live[0].linkCard).toEqual(linkCard)
+		const next = applyLiveEvent(r, upsert(e('n', 't', { title: 'edited', linkCard })), { posts: r.live, pageIds: new Set(), keep: true })
+		expect(next.edited.n).toMatchObject({ title: 'edited', linkCard })
+	})
+	it('a new reply count leaves the card alone', () => {
+		const r = applyLiveEvent(empty(), upsert(e('r', 't', { inReplyToPostId: 'p' }), { rootReplyCount: 2, threadRootId: 'p' }), ctx([e('p', 't', { linkCard })]))
+		expect(r.edited.p).toMatchObject({ replyCount: 2, linkCard })
+	})
+})
+
 describe('applyLiveEvent — river reply exclusion + the replyCounts overlay', () => {
 	const roots = [e('root', 't', { replyCount: 1 })]
 	const reply = (over = {}) => e('rep', 't2', { inReplyToPostId: 'root', threadRootId: 'root', ...over })

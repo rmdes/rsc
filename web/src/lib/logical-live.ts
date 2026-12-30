@@ -69,7 +69,10 @@ export function applyLiveEvent(state: LiveState, ev: LiveEvent, ctx: LiveCtx): L
 	// A root/unresolved reply the lens keeps. Already loaded → replace in place;
 	// otherwise insert at immutable order.
 	if (ctx.pageIds.has(ev.entry.id) || state.live.some((p) => p.id === ev.entry.id)) {
-		return { ...state, edited: { ...state.edited, [ev.entry.id]: ev.entry } }
+		// A link card that came meanwhile waits for the next load: nothing grows under a reader.
+		const shown = ctx.posts.find((p) => p.id === ev.entry.id)
+		const entry = { ...ev.entry, linkCard: shown?.linkCard ? (ev.entry.linkCard ?? null) : null }
+		return { ...state, edited: { ...state.edited, [entry.id]: entry } }
 	}
 	if (!ctx.keep) return state
 	return { ...state, live: insertSorted(state.live, ev.entry) }

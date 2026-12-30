@@ -58,6 +58,12 @@
 		<label class="switch"><input name="registrationOpen" type="checkbox" checked={data.settings.registrationOpen} /> New accounts can register</label>
 		<p class="field-hint">Covers email sign-up and first-time login links.</p>
 	</div>
+	<h3>Link cards</h3>
+	<input type="hidden" name="linkCardsSwitch" value="1" />
+	<div class="field">
+		<label class="switch"><input name="linkCards" type="checkbox" checked={data.settings.linkCards} aria-describedby="link-cards-hint" /> Show link cards</label>
+		<p class="field-hint" id="link-cards-hint">RSC reads the pages that posts link to and shows picture and first words below them. Off: nothing is read, and no card is shown.</p>
+	</div>
 	<h3>Site and link previews</h3>
 	<p class="field-hint">Shown in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
 	<div class="field">

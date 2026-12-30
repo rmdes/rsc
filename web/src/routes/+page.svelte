@@ -12,6 +12,7 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
@@ -249,6 +250,7 @@
 					{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
 					{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 					<PostBody {post} mf />
+					<LinkCard {post} />
 					<div class="actions">
 						{#if post.replyCount}
 							<ReplyToggle

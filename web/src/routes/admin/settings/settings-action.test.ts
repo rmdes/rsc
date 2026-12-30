@@ -78,3 +78,14 @@ test('save forwards the site fields when the form has them, and only then', asyn
 	await actions.save(saveEvent({ ...numeric }, without) as never)
 	expect(patchBody(without)).not.toHaveProperty('siteName')
 })
+
+test('link cards have a mark of their own: a form from before the box existed leaves them as they are', async () => {
+	const sent = async (fields: Record<string, string>) => {
+		const fetch = okFetch()
+		await actions.save(saveEvent({ ...numeric, ...fields }, fetch) as never)
+		return patchBody(fetch).linkCards
+	}
+	expect(await sent({ linkCardsSwitch: '1', linkCards: 'on' })).toBe(true)
+	expect(await sent({ linkCardsSwitch: '1' })).toBe(false)
+	expect(await sent({ switches: '1' })).toBeUndefined()
+})

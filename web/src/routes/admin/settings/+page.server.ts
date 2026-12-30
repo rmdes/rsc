@@ -62,6 +62,8 @@ export const actions: Actions = {
 				feedItemLimit,
 				...(history === null ? {} : { fetchHistoryDays: Number(history) }),
 				...(form.has('switches') ? { guestPosting: form.has('guestPosting'), registrationOpen: form.has('registrationOpen'), approvalRequired: form.has('approvalRequired') } : {}),
+				// A mark of its own: a page opened before this box existed must not switch cards off.
+				...(form.has('linkCardsSwitch') ? { linkCards: form.has('linkCards') } : {}),
 				...(Object.keys(tabLabels).length ? { tabLabels } : {}),
 				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {}),
 				...Object.fromEntries(['siteName', 'siteDescription', 'siteImageUrl'].filter((k) => form.has(k)).map((k) => [k, String(form.get(k))])),

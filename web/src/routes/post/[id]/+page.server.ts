@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { createPost, deletePost } from '#lib/api.ts'
+import { createPost, deletePost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import type { AuditCategory } from '#lib/logical-types.ts'
 import { postMeta } from '#lib/server/meta.ts'
@@ -71,5 +71,15 @@ export const actions = {
 		// This page may be gone now (a deleted post without replies is a 410).
 		if (id === event.params.id) redirect(303, '/')
 		return { removed: true }
+	},
+	removeCard: async (event) => {
+		const id = String((await event.request.formData()).get('id') ?? '').trim()
+		if (!id) return fail(400, { error: 'id required' })
+		try {
+			await removeLinkCard(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), id)
+		} catch (err) {
+			return fail((err as { status?: number }).status ?? 502, { error: err instanceof Error ? err.message : 'remove failed' })
+		}
+		return { cardRemoved: true }
 	}
 } satisfies Actions

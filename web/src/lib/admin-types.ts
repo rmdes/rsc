@@ -14,6 +14,8 @@ export interface AdminSource {
 export interface DeleteCounts { posts: number; followers: number; authors: number; keptAuthors: number }
 export interface AdminSourceDetail extends AdminSource {
 	deletePreview: (DeleteCounts & { ifBlocked: DeleteCounts }) | null
+	linkCards: boolean // this feed's own switch
+	linkCardsOffBy?: 'instance' | null // on here, but its instance's is off
 }
 
 export const VERB_LABEL: Record<string, string> = {

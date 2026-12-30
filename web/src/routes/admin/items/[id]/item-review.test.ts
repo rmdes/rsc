@@ -234,3 +234,16 @@ test('the item-review page introduces NO second sanitize path and NO {@html}', (
 	expect(svelte).not.toMatch(/server\/render/) // raw evidence is escaped text, never routed through the sanitize twin
 	expect(svelte).not.toContain('sanitize')
 })
+
+test('"Remove card" asks core once, says when there was none, and refuses a form without an item', async () => {
+	const { actions } = await import('./+page.server.ts')
+	const run = (fields: Record<string, string>, fetch: ReturnType<typeof vi.fn>) => actions.removeCard(formEvent('removeCard', fields, fetch) as never)
+	const ok = vi.fn(async (..._a: unknown[]) => new Response('{"ok":true}'))
+	expect(await run({ itemId: 'a/b' }, ok)).toEqual({ done: 'removeCard' })
+	expect(urlsOf(ok)).toHaveLength(1)
+	expect(urlsOf(ok)[0]).toMatch(/\/admin\/items\/a%2Fb\/link-card$/)
+	expect((ok.mock.calls[0][1] as RequestInit).method).toBe('DELETE')
+	expect(await run({ itemId: 'li1' }, vi.fn(async () => new Response('{"error":"no card"}', { status: 404 })))).toMatchObject({ status: 404, data: { error: 'This post has no card.' } })
+	expect(await run({}, ok)).toMatchObject({ status: 400 })
+	expect(ok).toHaveBeenCalledTimes(1)
+})

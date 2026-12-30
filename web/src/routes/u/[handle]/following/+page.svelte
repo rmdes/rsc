@@ -11,6 +11,7 @@
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { answeredPage, fetchThread } from '#lib/wedge.ts'
@@ -179,6 +180,7 @@
 					{#if post.title}<h3 class="title">{post.title}</h3>{/if}
 					{#if page}<PageCard url={page} card={post.pageCard} />{/if}
 					<PostBody {post} />
+					<LinkCard {post} />
 					{#if post.replyCount}
 						<ReplyToggle
 							count={post.replyCount}

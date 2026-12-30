@@ -53,3 +53,14 @@ test('actions.deletePost: asAdmin field absent falls back to the self-serve rout
 	await actions.deletePost(event as never)
 	expect(fetch.mock.calls[0][0]).not.toContain('/admin/')
 })
+
+test('actions.removeCard: the author\'s own route, and core\'s reason when it refuses', async () => {
+	const fetch = vi.fn(async (..._a: unknown[]) => new Response('{"ok":true}'))
+	expect(await actions.removeCard(sessionedEvent({ id: 'a/b' }, fetch) as never)).toEqual({ cardRemoved: true })
+	const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
+	expect([new URL(url).pathname, init.method]).toEqual(['/posts/a%2Fb/link-card', 'DELETE'])
+	const refused = vi.fn(async () => new Response('{"error":"not your post"}', { status: 403 }))
+	expect(await actions.removeCard(sessionedEvent({ id: 'p1' }, refused) as never)).toMatchObject({ status: 403, data: { error: 'not your post' } })
+	expect(await actions.removeCard(sessionedEvent({}, fetch) as never)).toMatchObject({ status: 400 })
+	expect(fetch).toHaveBeenCalledTimes(1)
+})

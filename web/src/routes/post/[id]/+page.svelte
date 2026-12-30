@@ -9,6 +9,7 @@
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
@@ -97,6 +98,7 @@
 
 	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+	{#if form && 'cardRemoved' in form}<p class="notice confirm" role="status">Card removed.</p>{/if}
 
 	<ul class="timeline">
 		{#if root?.placeholder}
@@ -130,6 +132,7 @@
 				{#if root.title}<h2 class="title" class:p-name={isRoot}>{root.title}</h2>{/if}
 				{#if page}<PageCard url={page} card={root.pageCard} mf={isRoot} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody post={root} mf={isRoot} />
+				<LinkCard post={root} removable={isRoot} />
 				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
 				{#if root.source === 'local' && data.me?.user.id === root.author.id}
 					<a class="edit" href="/post/{root.id}/edit">Edit</a>

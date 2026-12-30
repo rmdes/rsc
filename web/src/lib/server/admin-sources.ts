@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit'
 import type { Cookies, RequestEvent } from '@sveltejs/kit'
 import { authedFetch, base, cookieHeader } from './session'
 import { listSourceItems, listTombstones, refreshSource, unblockTombstone } from '#lib/logical-api.ts'
+import { setFeedLinkCards } from '#lib/api.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import type { AdminSource, AdminSourceDetail } from '#lib/admin-types.ts'
 import type { FeedAnswer } from '#lib/types.ts'
@@ -109,6 +110,16 @@ export const sourceActions = (page: SourcePage) => ({
 		const outcome = await refreshSource(fetcher(event), String(form.get('id') ?? ''), String(form.get('commandId') ?? ''))
 		if (outcome.kind === 'refused') return fail(400, { error: 'This source can’t be refreshed right now.' })
 		if (outcome.kind === 'conflict') return fail(409, { error: 'Already asked. Reload the page to refresh again.' })
+		return { done: true }
+	},
+	linkCards: async (event: RequestEvent) => {
+		const form = await event.request.formData()
+		if (!form.has('switches')) return fail(400, { error: 'Nothing was changed.' })
+		try {
+			await setFeedLinkCards(fetcher(event), String(form.get('id') ?? ''), form.has('linkCards'))
+		} catch (err) {
+			return fail((err as { status?: number }).status ?? 502, { error: err instanceof Error ? err.message : 'save failed' })
+		}
 		return { done: true }
 	},
 	unblockAddress: async (event: RequestEvent) => {

@@ -17,6 +17,8 @@ export interface TimelineEntry {
 	replyAddress?: string | null
 	// What RSC read there, when that is a page elsewhere and not a post.
 	pageCard?: PageCardInfo | null
+	// What RSC read on the page it points to.
+	linkCard?: LinkCardInfo | null
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null
@@ -43,7 +45,7 @@ export interface TimelineEntry {
 
 // The page a post answers, as RSC read it (core's PageCardDto). Every word is a stranger's.
 export interface PageCardInfo {
-	id: string
+	id: string | null // null: its pictures are not at /page-card
 	url: string
 	site: string
 	title: string | null
@@ -51,6 +53,17 @@ export interface PageCardInfo {
 	author: { name: string | null; url: string | null } | null
 	authorPhoto: boolean
 	picture: boolean
+}
+
+// The page a post points to (core's LinkCardDto). own: the post's own page; link: the first
+// link in it. picture: its version, null without one. Every word is a stranger's.
+export interface LinkCardInfo {
+	kind: 'own' | 'link'
+	url: string
+	site: string
+	title: string | null
+	summary: string | null
+	picture: string | null
 }
 
 // Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and

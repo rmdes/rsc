@@ -116,3 +116,16 @@ test('says that a ticked "Remove picture" wins over the address', () => {
 	expect(hint({ error: 'no', values })).toContain('Saving removes your picture');
 	expect(hint({ error: 'no', values: { ...values, removePicture: false } })).not.toContain('Saving removes');
 });
+
+test('members choose whether link cards are shown, in a form of its own; guests are not asked', () => {
+	const form = (me: object) => html({ me: { user, isAnonymous: false, ...me } }).match(/<form[^>]*action="\?\/linkCards"[\s\S]*?<\/form>/)?.[0] ?? ''
+	expect(form({ linkCards: true })).toMatch(/<input [^>]*name="linkCards"[^>]*checked/)
+	expect(form({})).toContain('checked')
+	expect(form({ linkCards: false })).toContain('name="linkCards"')
+	expect(form({ linkCards: false })).not.toContain('checked')
+	expect(form({})).toContain('<input type="hidden" name="switches" value="1"')
+	expect(form({})).toContain('Picture and first words of the pages that posts link to.')
+	expect(form({ isAnonymous: true })).toBe('')
+	expect(html({ saved: true, savedCards: true })).toContain('Link cards saved.')
+	expect(html({ saved: true, savedCards: true })).not.toContain('Profile saved.')
+})

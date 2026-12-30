@@ -153,6 +153,16 @@
 			<ul class="rows">{#each data.posts as i (i.id)}<li><a href="/admin/items/{encodeURIComponent(i.id)}">{i.text}</a><RelativeTime datetime={i.at} /></li>{:else}<li>None.</li>{/each}</ul>
 
 			{#key d.source.id}
+			<h3 class="label">Link cards</h3>
+			<!-- reset:false, or the box jumps back to what it was when the page came. -->
+			<form class="link-cards" method="POST" action="?/linkCards{qs}" use:enhance={() => async ({ update }) => update({ reset: false })}>
+				<!-- An unchecked box submits nothing, so this marks the form as carrying it. -->
+				<input type="hidden" name="switches" value="1" /><input type="hidden" name="id" value={d.source.id} />
+				<label><input type="checkbox" name="linkCards" checked={d.linkCards} aria-describedby={d.linkCardsOffBy === 'instance' || one === 'instance' ? 'link-cards-hint' : undefined} /> Show link cards for this {one}</label>
+				{#if d.linkCardsOffBy === 'instance'}<p class="field-hint" id="link-cards-hint">Off for the whole instance: switch it on there first.</p>
+				{:else if one === 'instance'}<p class="field-hint" id="link-cards-hint">Counts for all its authors.</p>{/if}
+				<button class="btn-secondary">Save</button>
+			</form>
 			<details>
 				<summary>Technical details</summary>
 				<form method="POST" action="?/refresh{qs}" use:enhance>
@@ -172,3 +182,7 @@
 		{/if}
 	</section>
 </div>
+
+<style>
+	.link-cards label { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; }
+</style>

@@ -9,7 +9,7 @@
 	// not narrow cleanly across fail vs. success).
 	type ModForm = { done?: string; kind?: string; commandId?: string; error?: string }
 	const f = $derived(form as ModForm | null)
-	const DONE_LABEL: Record<string, string> = { hide: 'Item hidden.', restore: 'Item restored.', remove: 'Item removed.' }
+	const DONE_LABEL: Record<string, string> = { hide: 'Item hidden.', restore: 'Item restored.', remove: 'Item removed.', removeCard: 'Card removed.' }
 
 	// Command-id retention (design §11): a re-render after a failed submit reuses the
 	// SUBMITTED id for THAT form, so a resubmit replays the original command.
@@ -171,6 +171,12 @@
 				<button aria-label="Remove item {d.logicalItemId}">Remove</button>
 			</form>
 		{/if}
+		<form method="POST" action="?/removeCard" class="source-action" use:enhance>
+			<input type="hidden" name="itemId" value={d.logicalItemId} />
+			<span class="action-name">Link card</span>
+			<p class="consequence">Removes picture and first words of the linked page from this post, and they stay away. The post stays as it is.</p>
+			<button aria-label="Remove card from item {d.logicalItemId}">Remove card</button>
+		</form>
 	</div>
 </section>
 

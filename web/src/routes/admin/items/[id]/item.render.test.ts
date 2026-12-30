@@ -54,3 +54,13 @@ test('a remote item has no Remove form at all (core refuses non-local removal)',
 	expect(body).not.toContain('id="remove-cat"')
 	expect(body).not.toContain('action="?/remove"')
 })
+
+test('a post from here or from a feed offers "Remove card" as a plain form', () => {
+	for (const origin of ['local', 'remote'] as const) {
+		const { body } = render(Page, { props: { data: baseData({ detail: detail({ origin }) }), form: null } } as never)
+		const form = body.match(/<form[^>]*action="\?\/removeCard"[\s\S]*?<\/form>/)![0]
+		expect(form).toContain('name="itemId" value="p1"')
+		expect(form).toContain('Remove card')
+	}
+	expect(render(Page, { props: { data: baseData(), form: { done: 'removeCard' } } } as never).body).toContain('Card removed.')
+})

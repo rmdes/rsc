@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit'
-import { getMe, getOwnProfile, importProfile, saveOwnProfile, updateProfile } from '#lib/api.ts'
+import { getMe, getOwnProfile, importProfile, saveOwnProfile, setLinkCardsShown, updateProfile } from '#lib/api.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import type { ProfileInput } from '#lib/types.ts'
 
@@ -36,7 +36,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!hasSession(event.cookies)) throw redirect(303, '/')
 	const { me } = await event.parent()
 	const own = me && !me.isAnonymous ? await getOwnProfile(fetcher(event)).catch(() => null) : null
-	return { me, profile: own?.profile ?? null, picture: own?.picture ?? null, origin: event.url.origin, saved: event.url.searchParams.has('saved') }
+	return { me, profile: own?.profile ?? null, picture: own?.picture ?? null, origin: event.url.origin, saved: event.url.searchParams.has('saved'), savedCards: event.url.searchParams.get('saved') === 'cards' }
 }
 
 function typedProfile(form: FormData): ProfileValues {
@@ -151,6 +151,18 @@ export const actions = {
 		const form = await event.request.formData()
 		const { website, tried } = typedProfile(form)
 		return website && website !== tried ? runImport(event, form) : runSave(event, form)
+	},
+	linkCards: async (event) => {
+		const form = await event.request.formData()
+		// An unchecked box submits nothing: the mark tells it from a form without the box.
+		if (!form.has('switches')) return fail<Answer>(400, { error: 'Nothing was changed.' })
+		try {
+			await setLinkCardsShown(fetcher(event), form.has('linkCards'))
+		} catch (err) {
+			const { status, error } = refusal(err)
+			return fail<Answer>(status, { error })
+		}
+		throw redirect(303, '/settings?saved=cards')
 	},
 	save: async (event) => {
 		const form = await event.request.formData()
