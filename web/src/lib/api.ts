@@ -493,11 +493,11 @@ async function call<T>(f: typeof fetch, method: string, path: string, body?: unk
 
 export const getHeldPosts = async (f: typeof fetch) => (await call<{ posts: HeldPost[] }>(f, 'GET', '/me/held-posts')).posts
 export const deleteHeldPost = (f: typeof fetch, id: string) => call(f, 'DELETE', `/me/held-posts/${encodeURIComponent(id)}`)
-export const getReview = (f: typeof fetch, o: { cursor?: string; who?: string; limit?: number } = {}) => {
+export const getReview = (f: typeof fetch, o: { cursor?: string; who?: string; count?: boolean } = {}) => {
 	const q = new URLSearchParams()
 	if (o.cursor) q.set('cursor', o.cursor)
 	if (o.who === 'registered') q.set('who', 'registered')
-	if (o.limit) q.set('limit', String(o.limit))
+	if (o.count) q.set('count', '1') // only the total
 	return call<{ items: ReviewEntry[]; nextCursor: string | null; total: number }>(f, 'GET', `/admin/review?${q}`)
 }
 export const approvePerson = (f: typeof fetch, { id, ...seen }: SeenPerson) =>
