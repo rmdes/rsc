@@ -7,6 +7,7 @@ import { createSqliteRepository, MIGRATIONS } from '../src/storage/sqlite.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { countForYou, projectForYou } from '../src/logical/projector.ts'
+import { NetworkStore } from '../src/networks/store.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
 import { purge } from './purge-helper.ts'
 
@@ -152,6 +153,42 @@ test('someone waiting appears once approved, as new', async () => {
   expect((await t.service.approvePerson({ userId: 'newbie', handle: 'newbie', displayName: 'newbie', postIds: [held.id], profileUpdatedAt: null })).kind).toBe('approved')
   expect(all(t).map((e) => e.why)).toEqual(['reply'])
   expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(1)
+})
+
+// Answers from Mastodon, as reading them stores them.
+function there(t: Site, postId: string, id: string, minute: number, parentId: string | null = null) {
+  t.repo.raw.prepare(`INSERT INTO network_answers (id, post_id, network, kind, remote_id, parent_id, person, name, handle, profile, text, url, published_at, state, changed_at)
+    VALUES (@id, @postId, 'mastodon', 'answer', @id, @parentId, 'mia@m.test', 'Mia', 'mia@m.test', 'https://m.test/@mia', 'hm', 'https://m.test/1', @at, 'shown', @at)`).run({ id, postId, parentId, at: at(minute) })
+}
+
+test('answers from other networks to one\'s own posts, once they are shown; no likes and shares', async () => {
+  const t = await site()
+  const net = new NetworkStore(t.repo.raw)
+  const mine = await write(t, 'paul', 'my post', 1), hers = await write(t, 'ann', 'her post', 2)
+  const reply = await write(t, 'ann', 'an answer', 4, mine)
+  there(t, mine, 'a', 3); there(t, mine, 'b', 5, 'a'); there(t, hers, 'c', 6); there(t, mine, 'l', 7)
+  t.repo.raw.prepare(`UPDATE network_answers SET kind = 'like', text = NULL, url = NULL WHERE id = 'l'`).run()
+  const ids = () => all(t).map((e) => e.there?.key ?? e.item!.id)
+  expect(ids()).toEqual(['b', reply, 'a'])
+  expect(page(t).entries[0]).toEqual({
+    why: 'reply', arrivedAt: at(5), item: null, response: null, yours: { id: mine, text: 'my post' },
+    there: { key: 'b', network: 'mastodon', parentKey: 'a', name: 'Mia', handle: 'mia@m.test', profile: 'https://m.test/@mia', text: 'hm', url: 'https://m.test/1', publishedAt: at(5), postId: mine },
+  })
+  seen(t, 5)
+  net.act('paul', 'a', 'remove', at(6))
+  expect(ids()).toEqual(['b', reply])
+  expect(page(t).entries[0].there!.parentKey).toBeNull()
+  net.act('paul', 'a', 'show', at(8)) // it arrives when it is shown
+  expect(ids()).toEqual(['a', 'b', reply])
+  expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(1)
+  net.act(null, 'a', 'remove', at(9))
+  expect(ids()).toEqual(['b', reply])
+  net.setMode('paul', 'off')
+  expect(ids()).toEqual([reply])
+  net.setMode('paul', 'hold')
+  expect(ids()).toEqual(['b', reply])
+  t.store.deleteLocalPost({ postId: mine, actor: { kind: 'author' }, now: at(9) })
+  expect(ids()).toEqual([])
 })
 
 test('by arrival, then by date: a post that comes late is on top', async () => {

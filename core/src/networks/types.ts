@@ -1,5 +1,11 @@
 // Copies of posts on Mastodon and Bluesky (docs/superpowers/specs/2026-12-30-other-networks-design.md).
 export type Network = 'mastodon' | 'bluesky'
+// An answer that came back to a copy, for everybody. parentKey: of the answer it answers, if that is shown.
+export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string }
+export interface FromNetworks {
+  lines: { network: Network; kind: 'like' | 'share'; count: number; people: { key: string; name: string; profile: string }[] }[]
+  answers: ThereAnswer[]
+}
 // One connection in one browser. `server`: origin of the Mastodon server, or of the Bluesky PDS.
 export interface Link { memberId: string; network: Network; browser: string; accountId: string; address: string; server: string; limit: number; ticked: boolean }
 // What is sealed. mastodon: { token, clientId, clientSecret }; bluesky: the package's session.

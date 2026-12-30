@@ -1,0 +1,246 @@
+import { expect, test, vi } from 'vitest'
+import { render } from 'svelte/server'
+import { actions as home, load as homeLoad } from './+page.server.ts'
+import { actions as post, load as postLoad } from './post/[id]/+page.server.ts'
+import { actions as page } from './reply/+page.server.ts'
+import { load as forYouLoad } from './for-you/+page.server.ts'
+import { actions as settings, load as settingsLoad } from './settings/networks/+page.server.ts'
+import { actions as admin, load as adminLoad } from './admin/networks/+page.server.ts'
+
+vi.mock('$app/env', () => ({ browser: false }))
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, afterNavigate: () => {}, goto: () => {}, invalidate: () => {}, invalidateAll: () => {} }))
+vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/admin/networks') } }))
+const { default: Home } = await import('./+page.svelte')
+const { default: Post } = await import('./post/[id]/+page.svelte')
+const { default: ForYou } = await import('./for-you/+page.svelte')
+const { default: Settings } = await import('./settings/networks/+page.svelte')
+const { default: Admin } = await import('./admin/networks/+page.svelte')
+const { default: AdminMenu } = await import('./admin/+layout.svelte')
+
+const T = '2026-12-30T10:00:00.000Z'
+const ann = { user: { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' }, isAnonymous: false }
+const bob = { user: { ...ann.user, id: 'u2' }, isAnonymous: false }
+const site = { name: 'RSC', description: '', imageUrl: null }
+type Core = (path: string, init?: RequestInit) => Response | void
+function event(o: { fields?: [string, string][]; core?: Core; url?: string; me?: object | null } = {}) {
+	return {
+		fetch: vi.fn(async (u: unknown, init?: RequestInit) => o.core?.(new URL(String(u)).pathname, init) ?? Response.json({ ok: true })),
+		params: { id: 'p1' }, locals: {}, isDataRequest: false, url: new URL(o.url ?? 'http://x/post/p1'),
+		request: new Request('http://x/', { method: 'POST', body: new URLSearchParams(o.fields ?? []) }),
+		cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }], get: () => undefined, set: vi.fn(), delete: vi.fn() },
+		parent: async () => ({ me: o.me === undefined ? ann : o.me, tab: 'local', site })
+	}
+}
+const asked = (e: ReturnType<typeof event>) => e.fetch.mock.calls.map(([u, i]) => `${i?.method ?? 'GET'} ${String(u).replace(/^https?:\/\/[^/]+/, '')}${i?.body ? ` ${i.body}` : ''}`)
+const goes = (p: unknown) => Promise.resolve(p).then((r) => r, (e) => e.location ?? Promise.reject(e))
+const html = (c: unknown, data: object, form: object | null = null) => render(c as never, { props: { data: { site, ...data }, form } } as never).body.replace(/<!--.*?-->/g, '')
+const words = (s: string) => s.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([.,:])/g, '$1').trim()
+
+const dto = (id: string, over = {}) => ({
+	kind: 'logical_item', id, origin: 'local', parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
+	selectedAuthor: ann.user, title: null, content: 'My ferns', contentMarkdown: null, permalink: `/post/${id}`,
+	sourceLink: null, replyContext: null, enclosures: [], publishedAt: T, updatedAt: null, updatedAtProvenance: null,
+	directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false }, ...over
+})
+const answer = (key: string, over = {}) => ({ key, network: 'bluesky', parentKey: null, name: 'Mia Fern', handle: 'mia.example', profile: 'https://bsky.app/profile/mia', text: 'Nice\nferns', url: `https://bsky.app/${key}`, publishedAt: T, ...over })
+const thread = (fromNetworks: unknown, more: object[] = []): Core => (path) =>
+	path === '/post/p1/thread' ? Response.json({ model: 'logical-v2', requestedLogicalItemId: 'p1', rootId: 'p1', nodes: [dto('p1'), ...more].map((item) => ({ kind: 'item', item })), truncated: {}, fromNetworks }) : Response.json({ copies: [] })
+async function shown(fromNetworks: unknown, o: { me?: object | null; url?: string; form?: object; more?: object[] } = {}) {
+	const me = o.me === undefined ? null : o.me
+	const data = (await postLoad(event({ core: thread(fromNetworks, o.more), me, url: o.url }) as never)) as Record<string, any>
+	const body = html(Post, { ...data, me }, o.form)
+	return { data, body, part: /<section[^>]*id="there"[\s\S]*?<\/section>/.exec(body)?.[0] ?? '' }
+}
+const like = { network: 'mastodon', kind: 'like', count: 16, people: [{ key: 'l1', name: 'Jo', profile: 'https://garden.example/@jo' }, { key: 'l2', name: 'Ben', profile: 'javascript:alert(1)' }] }
+
+test('post: nothing there, nothing new; malformed is nothing and never costs the page', async () => {
+	const plain = (await shown(null)).body
+	expect(plain).not.toContain('id="there"')
+	for (const odd of [undefined, 5, {}, { lines: [], answers: [] }, { lines: [{ ...like, network: 'evil' }, { ...like, kind: 'x' }, { ...like, count: '5' }], answers: [answer('a', { network: 'constructor' }), answer('b', { publishedAt: 'never' }), { key: 'c' }] }]) expect((await shown(odd)).body).toBe(plain)
+})
+
+test('post: a line for each kind and network, names linked and the rest a number', async () => {
+	const { part } = await shown({ lines: [like, { ...like, kind: 'share', count: 1, people: [] }], answers: [] })
+	expect(words(part)).toContain('From Mastodon Liked on Mastodon by Jo, Ben and 14 more Shared on Mastodon by 1 person')
+	expect(part).toMatch(/<a href="https:\/\/garden\.example\/@jo" rel="nofollow noopener"/)
+	expect(part).not.toContain('javascript:')
+	expect(words((await shown({ lines: [like], answers: [answer('a')] })).part)).toContain('From Mastodon and Bluesky')
+})
+
+test('post: an answer is plain text, linked to its place there, without microformats', async () => {
+	const evil = '<img src=x onerror=alert(1)> **bold** [x](https://evil.example)\nsecond line'
+	const { part, body } = await shown({ lines: [], answers: [answer('a', { text: evil, name: '<b>Mia</b>' }), answer('b', { url: 'javascript:alert(1)', profile: 'data:text/html,x' })] })
+	expect(part).toContain('&lt;img src=x onerror=alert(1)> **bold** [x](https://evil.example)\nsecond line')
+	expect(part).not.toMatch(/<img|<b>|javascript:|data:|href="https:\/\/evil/)
+	expect(part).toMatch(/<a class="permalink[^"]*" href="https:\/\/bsky\.app\/a" rel="nofollow noopener"/)
+	expect(words(part)).toMatch(/From Bluesky .*@mia\.example on Bluesky/)
+	expect(part).not.toMatch(/class="[^"]*\b(h|p|u|dt|e)-[a-z]/)
+	// Outside the post's own h-entry.
+	expect(body.indexOf('id="there"')).toBeGreaterThan(body.lastIndexOf('</ul>', body.indexOf('id="there"')))
+})
+
+test('post: answers stand under what they answer, only so deep; a long one is folded', async () => {
+	const deep = Array.from({ length: 8 }, (_, i) => answer(`d${i}`, { parentKey: i ? `d${i - 1}` : null, text: `deep ${i}` }))
+	const { part } = await shown({ lines: [], answers: [answer('a', { text: 'first' }), answer('b', { text: 'last', network: 'mastodon' }), answer('c', { parentKey: 'a', name: 'Cy' }), answer('x', { parentKey: 'gone', text: 'orphan' }), ...deep] })
+	expect([...part.matchAll(/--level: ?(\d)/g)].map((m) => m[1]).join('')).toBe('0100' + '01234444')
+	expect(part.indexOf('Cy')).toBeLessThan(part.indexOf('last'))
+	expect(words(part)).toContain('answers Mia Fern')
+	const long = (await shown({ lines: [], answers: [answer('a', { text: 'word '.repeat(4000) })] })).part
+	expect(long).toMatch(/<details[\s\S]*Show the whole text/)
+})
+
+const both = { lines: [like], answers: [answer('a')] }
+const verbs = (s: string) => [...s.matchAll(/name="do" value="(\w+)"/g)].map((m) => m[1])
+test('post: Remove and Block for the author as a member, for another admin for all members, for nobody else', async () => {
+	const as = async (me: object | null) => (await shown(both, { me })).part
+	for (const who of [null, bob, { ...ann, isAnonymous: true }]) expect(await as(who)).not.toContain('<form')
+	for (const own of [await as(ann), await as({ ...ann, isAdmin: true })]) {
+		expect(verbs(own)).toEqual(['remove', 'block'])
+		expect(own).toMatch(/<details class="confirm-gate[\s\S]*Block Mia Fern\? Everything from them disappears below all your posts[\s\S]*value="block"/)
+		expect(own).not.toContain('name="as"')
+	}
+	const other = await as({ ...bob, isAdmin: true })
+	expect(verbs(other)).toEqual(['remove', 'block'])
+	expect(other).toContain('name="as" value="admin"')
+	expect(words(other)).toContain('for all members')
+})
+
+test('Remove, Block and Show go to the member’s or the admin’s address in core, and a refusal is said in words', async () => {
+	const act = (fields: [string, string][], core?: Core, actions = post as Record<string, any>) => { const e = event({ fields, core }); return goes(actions.answer(e)).then((out) => ({ out: out as any, asked: asked(e) })) }
+	expect(await act([['key', 'a/../b'], ['do', 'remove']])).toMatchObject({ asked: ['POST /me/networks/answers/a%2F..%2Fb {"do":"remove"}'], out: { there: { done: expect.stringContaining('Removed') } } })
+	expect((await act([['key', 'a'], ['do', 'block'], ['as', 'admin']])).asked).toEqual(['POST /admin/networks/answers/a {"do":"block"}'])
+	expect((await act([['key', 'a'], ['do', 'show']], undefined, settings)).asked).toEqual(['POST /me/networks/answers/a {"do":"show"}'])
+	expect((await act([['key', 'a'], ['do', 'show'], ['as', 'admin']], undefined, admin)).asked).toEqual(['POST /admin/networks/answers/a {"do":"show"}'])
+	for (const what of ['', 'constructor']) expect(await act([['key', 'a'], ['do', what]])).toMatchObject({ asked: [], out: { status: 400 } })
+	for (const [error, status, said] of [['by-admin', 409, /administrator/], ['blocked', 409, /blocked/i], ['by-member', 409, /member removed/], ['unknown answer', 404, /no longer/], ['constructor', 500, /Try again later/]] as const)
+		expect(await act([['key', 'a'], ['do', 'show']], () => Response.json({ error }, { status }))).toMatchObject({ out: { status, data: { there: { error: expect.stringMatching(said) } } } })
+	expect((await act([['key', 'a'], ['do', 'remove']], () => Response.json({}, { status: 401 }))).out).toBe('/login')
+})
+
+test('post: what came of it stands in the part, also when that was the last answer, and only once', async () => {
+	const { part, body } = await shown(null, { me: ann, form: { there: { at: 'list', done: 'Removed.' } } })
+	expect(part).toMatch(/id="said"[^>]*role="status"[^>]*>Removed\./)
+	expect(body.match(/Removed\./g)).toHaveLength(1)
+})
+
+test('Reply opens the editor for the post with whom it answers, without JavaScript; an unknown one leaves the ordinary form', async () => {
+	const { part } = await shown({ lines: [], answers: [answer('at://a b')] })
+	expect(part).toContain('href="/post/p1?answer=at%3A%2F%2Fa%20b#reply"')
+	const { body } = await shown(both, { url: 'http://x/post/p1?answer=a' })
+	expect(words(body)).toContain('Answering Mia Fern on Bluesky Cancel')
+	expect(body).toMatch(/<input type="hidden" name="answerThere" value="a"/)
+	expect(body).toContain('action="?answer=a&amp;/reply"')
+	for (const url of ['http://x/post/p1?answer=other', 'http://x/post/p1']) expect((await shown(both, { url })).body).not.toContain('answerThere')
+	const e = event({ fields: [['content', 'hi'], ['answerThere', 'a']] })
+	await goes(post.reply(e as never))
+	expect(JSON.parse(String(e.fetch.mock.calls.at(-1)![1]?.body))).toEqual({ content: 'hi', inReplyTo: 'p1', answerThere: 'a' })
+	const plain = event({ fields: [['content', 'hi']] })
+	await goes(post.reply(plain as never))
+	expect(JSON.parse(String(plain.fetch.mock.calls.at(-1)![1]?.body))).not.toHaveProperty('answerThere')
+})
+
+test('the post it becomes says whom it answers there', async () => {
+	const reply = (answersThere: object) => dto('r1', { parentResolutionState: 'resolved', parentLogicalItemId: 'p1', threadRootId: 'p1', answersThere })
+	const said = (await shown(null, { more: [reply({ network: 'bluesky', name: 'Mia Fern', url: 'https://bsky.app/a' })] })).body
+	expect(said).toMatch(/Answering <a href="https:\/\/bsky\.app\/a" rel="nofollow noopener"[^>]*>Mia Fern<\/a> on Bluesky/)
+	expect((await shown(null, { more: [reply({ network: 'bluesky', name: 'Mia', url: 'javascript:x' })] })).body).not.toContain('javascript:')
+})
+
+test('For you: who answered where, to which post, and what they wrote', async () => {
+	const there = { ...answer('a', { text: '<i>hi</i>' }), postId: 'p1' }
+	const load = async (entry: object) => (await forYouLoad(event({ core: () => Response.json({ entries: [{ why: 'reply', arrivedAt: T, item: null, response: null, yours: { id: 'p1', text: 'My ferns' }, there, ...entry }], nextCursor: null, asOf: T, seenAt: null }) }) as never)) as Record<string, any>
+	const body = html(ForYou, await load({}))
+	expect(words(body)).toContain('new Mia Fern answered on Bluesky You wrote: My ferns')
+	expect(body).toContain('&lt;i>hi&lt;/i>')
+	for (const href of ['/post/p1"', '/post/p1?answer=a#reply"', 'https://bsky.app/a"']) expect(body).toContain(`href="${href}`)
+	expect(body).not.toContain('value="remove"')
+	expect(await load({ there: { ...there, postId: 5 } })).toMatchObject({ coreDown: true })
+})
+
+const listed = (key: string, over = {}) => ({ ...answer(key), parentKey: undefined, kind: 'answer', postId: 'p1', postText: 'My ferns', byAdmin: false, ...over })
+const EMPTY = { mode: 'show', waiting: [], shown: [], removed: [], blocked: [] }
+const net = (here: object | null = null) => [{ network: 'mastodon', here, elsewhere: null }, { network: 'bluesky', here: null, elsewhere: null }]
+async function mine(answers: object, here: object | null = null, form: object | null = null) {
+	const data = (await settingsLoad(event({ url: 'http://x/settings/networks', core: (path) => Response.json(path === '/me/networks' ? { available: true, networks: net(here), open: [] } : { ...EMPTY, ...answers }) }) as never)) as object
+	return html(Settings, data, form)
+}
+const BLOCK = { id: 7, network: 'mastodon', person: 'spam@garden.example', name: '<b>Cheap</b>', createdAt: T }
+
+test('settings: nothing about answers without a connection or anything there', async () => {
+	expect(await mine({})).not.toContain('name="mode"')
+	for (const body of [await mine({}, { address: 'ann@garden.example', ticked: false }), await mine({ mode: 'off' }), await mine({ blocked: [BLOCK] }), await mine({ shown: [listed('s')] })]) expect(body).toContain('name="mode"')
+	expect(await mine({ mode: 'hold' })).toMatch(/<option value="hold" selected[^>]*>Hold until I approve/)
+	const guest = event({ me: { ...ann, isAnonymous: true } })
+	await settingsLoad(guest as never)
+	expect(guest.fetch).not.toHaveBeenCalled()
+})
+
+test('settings: what waits, what was removed, who is blocked, each with only what can be done', async () => {
+	const waits = await mine({ waiting: [listed('w'), listed('l', { kind: 'like', text: null, url: null })] })
+	expect(verbs(waits)).toEqual(['show', 'remove', 'block', 'show', 'remove', 'block'])
+	expect(words(waits)).toMatch(/Mia Fern @mia\.example liked on Bluesky/)
+	const shown = await mine({ shown: [listed('s'), listed('l', { kind: 'like', text: null, url: null })] })
+	expect(verbs(shown)).toEqual(['remove', 'block', 'remove', 'block'])
+	expect(shown).toMatch(/<details class="panel[^"]*">\s*<summary[^>]*>Shown \(2\)<\/summary>/)
+	const gone = await mine({ removed: [listed('r'), listed('b', { byAdmin: true })] })
+	expect(verbs(gone)).toEqual(['show'])
+	expect(words(gone)).toContain('Removed by an administrator')
+	const blocked = await mine({ blocked: [BLOCK] }, null, { there: { at: 'list', done: 'Lifted.' } })
+	expect(blocked).toContain('&lt;b>Cheap&lt;/b>')
+	expect(blocked).toMatch(/action="\?\/lift#said"[\s\S]*name="id" value="7"[\s\S]*Lift/)
+	expect(blocked).toMatch(/id="said"[^>]*>Lifted\./)
+})
+
+test('settings: the choice and the lifting go to core', async () => {
+	const mode = event({ fields: [['mode', 'hold']] })
+	expect(await settings.mode(mode as never)).toMatchObject({ there: { done: 'Saved.' } })
+	expect(asked(mode)).toEqual(['PUT /me/networks/mode {"mode":"hold"}'])
+	const lift = event({ fields: [['id', '7']] })
+	expect(await settings.lift(lift as never)).toMatchObject({ there: { done: expect.stringContaining('Lifted') } })
+	expect(asked(lift)).toEqual(['DELETE /me/networks/blocks/7'])
+	const all = event({ fields: [['id', '7']] })
+	await admin.lift(all as never)
+	expect(asked(all)).toEqual(['DELETE /admin/networks/blocks/7'])
+})
+
+test('admin: the newest of all members, with whose post it is, and older pages', async () => {
+	const rows = [listed('s', { state: 'shown' }), listed('w', { state: 'waiting' }), listed('a', { state: 'removed', byAdmin: true }), listed('m', { state: 'removed' })].map((r) => ({ ...r, owner: 'ann' }))
+	const e = event({ url: 'http://x/admin/networks?before=c~1&x=2', core: () => Response.json({ answers: rows, nextCursor: 'c~2', blocked: [BLOCK] }) })
+	const body = html(Admin, (await adminLoad(e as never)) as object)
+	expect(asked(e)).toEqual(['GET /admin/networks?before=c~1'])
+	expect(verbs(body)).toEqual(['remove', 'block', 'remove', 'block', 'show', 'block', 'block'])
+	expect(body).toContain('href="/u/ann"')
+	expect(words(body)).toContain('Removed by the member')
+	expect(words(body)).toContain('Block for all')
+	expect(body).toContain('href="?before=c~2"')
+	expect(body).toContain('action="?before=c~1&amp;/answer#said"')
+	const menu = render(AdminMenu as never, { props: { data: { waiting: 0 }, children: () => {} } } as never).body
+	expect(words(menu)).toContain('Webmentions Other networks')
+})
+
+test('a ticked copy that did not go out is told after the redirect, on all three ways to post', async () => {
+	const core = (body: object, status = 201): Core => () => Response.json(body, { status })
+	const missed = { post: { id: 'n' }, missed: ['bluesky', 'evil', 'mastodon'] }
+	const go = (act: any, body: object, url?: string, status?: number) => goes(act(event({ fields: [['content', 'hi']], core: core(body, status), url })))
+	expect(await go(home.compose, missed, 'http://x/?tab=local&/compose')).toBe('/?tab=local&missed=bluesky&missed=mastodon')
+	expect(await go(home.compose, { held: true, missed: ['bluesky'] }, 'http://x/', 202)).toBe('/?held=1&missed=bluesky')
+	expect(await go(home.compose, { post: { id: 'n' }, missed: [] }, 'http://x/')).toBe('/')
+	expect(await go(post.reply, missed)).toBe('/post/p1?missed=bluesky&missed=mastodon')
+	expect(await go(page.publish, missed)).toBe('/post/n?replied=1&missed=bluesky&missed=mastodon')
+})
+
+test('?missed= names only the two networks, and only to a member', async () => {
+	const at = async (query: string, me: object | null = ann) => {
+		const here = html(Post, { ...((await postLoad(event({ core: thread(null), me, url: `http://x/post/p1${query}` }) as never)) as object), me })
+		const river: Core = (path) => path === '/timeline' ? Response.json({ model: 'logical-v2', timeline: [], nextCursor: null, journalCursor: 'c', lens: {} }) : Response.json({ posts: [], peers: [] })
+		const there = html(Home, { tabLabels: {}, tabSubtitles: {}, ...((await homeLoad(event({ core: river, me, url: `http://x/${query}` }) as never)) as object), me })
+		return [here, there].map((b) => /<p class="notice missed[\s\S]*?<\/p>/.exec(b)?.[0] ?? '')
+	}
+	for (const said of await at('?missed=mastodon&missed=%3Cb%3Eevil&missed=constructor')) {
+		expect(words(said)).toBe('No copy went to Mastodon: this browser is no longer connected to your account there. Connect it again')
+		expect(said).toContain('href="/settings/networks"')
+	}
+	expect(words((await at('?missed=bluesky&missed=mastodon&missed=bluesky'))[0])).toContain('Mastodon and Bluesky')
+	for (const none of [await at('?missed=evil'), await at(''), await at('?missed=mastodon', null), await at('?missed=mastodon', { ...ann, isAnonymous: true })]) expect(none).toEqual(['', ''])
+})

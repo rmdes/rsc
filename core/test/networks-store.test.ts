@@ -460,6 +460,40 @@ test('nothing from a blocked person is shown: blocked by the member or by an adm
   expect(new Set(s.stored().map((a) => a[2]))).toEqual(new Set(['removed']))
 })
 
+test('the time of the state changes with the state, and only then', async () => {
+  const s = await withCopy()
+  const at = (n: number) => later(n * DAY).toISOString()
+  const time = () => s.net.cameBack(s.post).items[0].changedAt
+  const found = { answers: [answer('1')] }
+  s.save(found)
+  const [{ key }] = s.net.cameBack(s.post).items
+  const times: string[] = []
+  const then = (work: () => unknown) => { work(); times.push(time()) }
+  then(() => s.net.act(s.ann.id, key, 'remove', at(1)))
+  then(() => s.net.act(s.ann.id, key, 'remove', at(2)))
+  then(() => s.net.act(s.ann.id, key, 'show', at(3)))
+  then(() => s.net.act(s.ann.id, key, 'show', at(4)))
+  then(() => s.net.act(null, key, 'block', at(5)))
+  then(() => s.save(found, at(6)))
+  s.net.liftBlock(null, s.net.blocked(null)[0].id)
+  then(() => s.net.act(null, key, 'show', at(7)))
+  s.block(mia.person)
+  then(() => s.save(found, at(8)))
+  then(() => s.save(found, at(9)))
+  s.block(mia.person, null)
+  then(() => s.save(found, at(10)))
+  expect(times).toEqual([1, 1, 3, 3, 5, 5, 7, 8, 8, 10].map(at))
+})
+
+test('answers stand oldest first, but never before what they answer, whatever a server says', async () => {
+  const s = await withCopy()
+  const say = (id: string, parentId: string, day: number) => answer(id, { parentId, publishedAt: later(day * DAY).toISOString() })
+  s.save({ answers: [say('late', '7', 5), say('child', 'late', 1), say('first', '7', 0), say('a', 'b', 6), say('b', 'a', 7), say('self', 'self', 8), say('lost', 'nowhere', 9)] })
+  const { answers } = s.net.fromNetworks(s.post)!
+  const name = new Map(answers.map((a) => [a.key, a.text.slice(5)]))
+  expect(answers.map((a) => [name.get(a.key), a.parentKey && name.get(a.parentKey)])).toEqual([['first', null], ['late', null], ['child', 'late'], ['b', null], ['a', 'b'], ['self', null], ['lost', null]])
+})
+
 test('copies of posts here are left out, also of deleted ones, and also when they were stored before', async () => {
   const s = await withCopy()
   const [url, other] = ['https://m.example/@bob/8', 'https://m.example/@bob/9']

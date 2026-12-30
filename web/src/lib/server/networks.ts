@@ -1,6 +1,6 @@
 import { fail, redirect, type RequestEvent } from '@sveltejs/kit'
-import { doWithCopy, finishConnecting, getConnections, getOwnCopies, type CopiesInput } from '#lib/api.ts'
-import { NETWORK_NAMES, copyRefused, isNetwork, type CopyChoice, type LeftCopy, type Network, type OwnCopy } from '#lib/networks.ts'
+import { actOnAnswer, doWithCopy, finishConnecting, getConnections, getOwnCopies, liftAnswerBlock, setAnswersMode, type CopiesInput } from '#lib/api.ts'
+import { NETWORK_NAMES, answerRefused, copyRefused, isNetwork, type AnswersMode, type CopyChoice, type LeftCopy, type Network, type OwnCopy, type ThereSaid } from '#lib/networks.ts'
 import { fetcher } from './session.ts'
 import { unlockOf, withUnlock } from './unlock.ts'
 
@@ -26,6 +26,11 @@ export function readCopies(form: FormData): CopiesInput | undefined {
 	const id = form.get('copies')
 	return id === null ? undefined : { to: form.getAll('copy').map(String), form: String(id), member: String(form.get('copiesFor') ?? '') }
 }
+
+// After posting: which ticked networks got no copy goes along in the address (MissedCopies.svelte).
+export const tellMissed = (to: string, missed: Network[]): string => missed.reduce((at, n) => `${at}${at.includes('?') ? '&' : '?'}missed=${n}`, to)
+// Anybody can write an address, so only the two names come out of it.
+export const missedOf = (url: URL): Network[] => Object.keys(NETWORK_NAMES).filter(isNetwork).filter((n) => url.searchParams.getAll('missed').includes(n))
 
 // For the author of a post. Never a reason not to show the page.
 export const ownCopies = (event: Event, postId: string): Promise<OwnCopy[]> => getOwnCopies(withUnlock(event, fetcher(event)), postId).catch(() => [])
@@ -76,4 +81,37 @@ export async function actOnCopy(event: RequestEvent) {
 		return fail(status ?? 503, { error: copyRefused(network, message, status) })
 	}
 	return { copy: DONE[what](NETWORK_NAMES[network]) }
+}
+
+const ANSWER_DONE: Record<string, string> = {
+	show: 'Shown below the post.',
+	remove: 'Removed. Under Other networks it can be shown again.',
+	block: 'Blocked. Under Other networks the block can be lifted.'
+}
+const nothing = () => fail(400, { there: { at: 'list', error: 'Nothing was done. Press one of the buttons.' } as ThereSaid })
+
+async function say(work: Promise<unknown>, done: string) {
+	try {
+		await work
+	} catch (err) {
+		const { status, message } = err as Error & { status?: number }
+		if (status === 401) redirect(303, '/login')
+		return fail(status ?? 503, { there: { at: 'list', error: answerRefused(message) } as ThereSaid })
+	}
+	return { there: { at: 'list', done } as ThereSaid }
+}
+
+// The answer to AnswerActions.svelte: below a post, in the settings and in the admin's list. `as`
+// only picks the address in core, which checks both itself.
+export async function onAnswer(event: RequestEvent) {
+	const form = await event.request.formData()
+	const what = String(form.get('do') ?? '')
+	if (!Object.hasOwn(ANSWER_DONE, what)) return nothing()
+	return say(actOnAnswer(fetcher(event), form.get('as') === 'admin', String(form.get('key') ?? ''), what), ANSWER_DONE[what])
+}
+export const liftBlock = (admin: boolean) => async (event: RequestEvent) =>
+	say(liftAnswerBlock(fetcher(event), admin, String((await event.request.formData()).get('id') ?? '')), 'Lifted. What was removed stays removed until it is shown again.')
+export async function saveMode(event: RequestEvent) {
+	const mode = String((await event.request.formData()).get('mode') ?? '')
+	return ['show', 'hold', 'off'].includes(mode) ? say(setAnswersMode(fetcher(event), mode as AnswersMode), 'Saved.') : nothing()
 }

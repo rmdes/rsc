@@ -3,7 +3,7 @@ import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnPro
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
-import type { Connections, LeftCopy, Network, OwnCopy } from './networks.ts'
+import { isNetwork, type AnswersMode, type BlockedThere, type Connections, type LeftCopy, type ListedForAdmin, type MemberAnswers, type Network, type OwnCopy } from './networks.ts'
 import type { PersonCard } from './person-card.ts'
 
 export async function errorMessage(res: Response, fallback: string): Promise<string> {
@@ -74,16 +74,17 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 export interface PictureRef { id: string; alt: string }
 // Which networks get a copy. member: who opened the form; form: its id, one copy for each.
 export interface CopiesInput { to: string[]; form: string; member: string }
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null }> {
+// missed: ticked, but this browser is no longer connected to that network.
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null; missed: Network[] }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `createPost ${res.status}`)), { status: res.status })
-	if (res.status === 202) return { held: true, id: null }
-	const body = (await res.json().catch(() => null)) as { post?: { id?: string } } | null
-	return { held: false, id: body?.post?.id ?? null }
+	const body = (await res.json().catch(() => null)) as { post?: { id?: string }; missed?: unknown } | null
+	const missed = Array.isArray(body?.missed) ? body.missed.filter(isNetwork) : []
+	return res.status === 202 ? { held: true, id: null, missed } : { held: false, id: body?.post?.id ?? null, missed }
 }
 
 export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[]): Promise<void> {
@@ -573,3 +574,11 @@ export const finishConnecting = (f: typeof fetch, network: Network, body: Record
 export const disconnectNetwork = (f: typeof fetch, network: Network) => call(f, 'DELETE', `/me/networks/${network}`)
 export const getOwnCopies = async (f: typeof fetch, postId: string) => (await call<{ copies: OwnCopy[] }>(f, 'GET', `/me/posts/${encodeURIComponent(postId)}/copies`)).copies
 export const doWithCopy = (f: typeof fetch, postId: string, network: Network, what: string) => call(f, 'POST', `/me/copies/${encodeURIComponent(postId)}/${network}`, { do: what })
+
+// What came back to them. `admin`: for all members.
+const answersBase = (admin: boolean) => (admin ? '/admin/networks' : '/me/networks')
+export const getMyAnswers = (f: typeof fetch) => call<MemberAnswers>(f, 'GET', '/me/networks/answers')
+export const getAllAnswers = (f: typeof fetch, before: string | null) => call<{ answers: ListedForAdmin[]; nextCursor: string | null; blocked: BlockedThere[] }>(f, 'GET', `/admin/networks${before ? `?before=${encodeURIComponent(before)}` : ''}`)
+export const actOnAnswer = (f: typeof fetch, admin: boolean, key: string, what: string) => call(f, 'POST', `${answersBase(admin)}/answers/${encodeURIComponent(key)}`, { do: what })
+export const setAnswersMode = (f: typeof fetch, mode: AnswersMode) => call(f, 'PUT', '/me/networks/mode', { mode })
+export const liftAnswerBlock = (f: typeof fetch, admin: boolean, id: string) => call(f, 'DELETE', `${answersBase(admin)}/blocks/${encodeURIComponent(id)}`)

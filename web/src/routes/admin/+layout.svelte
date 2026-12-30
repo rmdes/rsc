@@ -11,6 +11,7 @@
 		{ href: '/admin/users', label: 'Users' },
 		{ href: '/admin/bans', label: 'Bans' },
 		{ href: '/admin/webmentions', label: 'Webmentions' },
+		{ href: '/admin/networks', label: 'Other networks' },
 		{ href: '/admin/about', label: 'About page' },
 		{ href: '/admin/settings', label: 'Settings' }
 	])

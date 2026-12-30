@@ -1,5 +1,5 @@
 import type { EnclosureDto } from './logical-types.ts'
-import type { Network } from './networks.ts'
+import type { AnsweredThere, Network } from './networks.ts'
 export interface TimelineEntry {
 	id: string
 	title: string | null
@@ -22,6 +22,7 @@ export interface TimelineEntry {
 	linkCard?: LinkCardInfo | null
 	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
 	copies?: { network: Network; url: string }[]
+	answersThere?: AnsweredThere | null
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null

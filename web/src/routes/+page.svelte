@@ -19,6 +19,7 @@
 	import PageCard from '#lib/PageCard.svelte'
 	import RemovePost from '#lib/RemovePost.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
+	import MissedCopies from '#lib/MissedCopies.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -164,6 +165,7 @@
 		{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
 		{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 		<LeftCopies left={form && 'left' in form ? form.left : data.left} />
+		<MissedCopies missed={data.missedCopies} />
 		{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 		{#if data.held?.length}
 			<section class="held" aria-labelledby="held-h">

@@ -3,6 +3,7 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
+	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import PersonName from '#lib/PersonName.svelte'
@@ -13,6 +14,7 @@
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ResponseReply from '#lib/ResponseReply.svelte'
 	import { answeredPage } from '#lib/wedge.ts'
+	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
 
@@ -64,11 +66,11 @@
 	</div>
 
 	<ul class="timeline">
-		{#each data.entries as { why, arrivedAt, yours, post, response } ((post ?? response)?.id)}
+		{#each data.entries as { why, arrivedAt, yours, post, response, there } (there?.key ?? (post ?? response)?.id)}
 			{#snippet reason()}
 				<div class="why">
 					{#if arrivedAt > since}<span class="new-mark">new</span>{/if}
-					<span>{why === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'}</span>
+					<span>{there ? `${there.name} answered on ${NETWORK_NAMES[there.network]}` : why === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'}</span>
 				</div>
 			{/snippet}
 			{#snippet written()}
@@ -76,7 +78,11 @@
 					<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
 				{/if}
 			{/snippet}
-			{#if response}
+			{#if there}
+				<NetworkAnswer answer={there} postId={there.postId}>
+					{#snippet head()}{@render reason()}{@render written()}{/snippet}
+				</NetworkAnswer>
+			{:else if response}
 				<ResponseReply {response} answerable={why === 'reply'}>
 					{#snippet head()}{@render reason()}{@render written()}{/snippet}
 				</ResponseReply>

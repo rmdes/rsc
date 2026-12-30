@@ -2,11 +2,11 @@
 // §2, §4, §5), and what comes back to them (§6). A connection's keys enter and leave this file open, and the database sealed.
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import { personVisibleSql } from '../storage/person-visible.ts'
 import { webUrl } from '../webmentions/rules.ts'
 import { MAX_ANSWERS, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
-import type { Link, Network, Outcome, Sealed, Sent, Session } from './types.ts'
+import { member, shownSql, takesAnswers } from './shown.ts'
+import type { FromNetworks, Link, Network, Outcome, Sealed, Sent, Session, ThereAnswer } from './types.ts'
 
 // refused: surely not there. unclear: it may be there.
 export type CopyState = 'waiting' | 'sending' | 'sent' | 'refused' | 'unclear'
@@ -32,16 +32,32 @@ export interface CameBack extends Person {
   state: 'shown' | 'waiting' | 'removed'; changedAt: string // changedAt: of the state
 }
 
+// For the lists of a member and of the admins. No words and no address: a like or a share.
+export interface Listed extends Omit<ThereAnswer, 'parentKey' | 'text' | 'url'> {
+  kind: CameBack['kind']; text: string | null; url: string | null
+  postId: string; content: string; contentMarkdown: string | null; byAdmin: boolean
+}
+export interface Blocked { id: number; network: Network; person: string; name: string; createdAt: string }
+export type Mode = 'show' | 'hold' | 'off'
+export type Act = 'show' | 'remove' | 'block'
+export type Acted = 'ok' | 'unknown' | 'blocked' | 'by-admin' | 'by-member'
+
 const FIRST_READ_MS = 5 * 60_000, DAY_MS = 86_400_000
 
 const LINK = `member_id AS memberId, network, browser, account_id AS accountId, address, server, char_limit AS "limit", ticked`
 const COPY = `post_id AS postId, network, member_id AS memberId, account_id AS accountId, server, state, why, remote_id AS remoteId, url, sent_at AS sentAt, edited, reply_to AS replyTo, answers`
+const STATE = `CASE by_admin WHEN 1 THEN 'removed' ELSE state END`
+// Removed here and gone there: only kept so that it does not come back.
+const HAS_WORDS = `(a.kind <> 'answer' OR a.text IS NOT NULL)`
+const MAX_LISTED = 100
+const ADMIN_PAGE = 50
+// The start of the post is enough for one line of text.
+const LISTED = `a.id AS key, a.network, a.kind, a.name, a.handle, a.profile, a.text, a.url, a.published_at AS publishedAt, a.by_admin AS byAdmin,
+  p.id AS postId, substr(p.content, 1, 1000) AS content, substr(p.content_markdown, 1, 1000) AS contentMarkdown`
+const toListed = <T extends Listed>(r: unknown): T => ({ ...(r as T), byAdmin: (r as { byAdmin: number }).byAdmin === 1 })
 const toLink = (r: unknown): Link => ({ ...(r as Link), ticked: (r as { ticked: number }).ticked === 1 })
 const toCopy = <T extends Copy>(r: unknown): T => ({ ...(r as T), edited: (r as { edited: number }).edited === 1 })
 
-// A registered member others may see.
-const member = (id: string): string =>
-  `EXISTS (SELECT 1 FROM users u JOIN user a ON a.id = u.auth_user_id WHERE u.id = ${id} AND u.kind = 'local' AND a.isAnonymous IS NOT 1 AND ${personVisibleSql('u')})`
 // Mastodon servers number their accounts, so two of them have the same number. On Bluesky an
 // account keeps its id when it moves to another server.
 const sameAccount = (a: string, b: string): string => `(${a}.account_id = ${b}.account_id AND (${a}.network = 'bluesky' OR ${a}.server = ${b}.server))`
@@ -275,20 +291,23 @@ export class NetworkStore {
       // What was removed keeps its row, without the words: a person can switch their account off
       // and on again, and it must not come back as shown.
       const theirs = `post_id = ? AND network = ? AND kind = 'answer' AND remote_id IN (SELECT value FROM json_each(?))`
-      this.raw.prepare(`DELETE FROM network_answers WHERE state <> 'removed' AND ${theirs}`).run(postId, network, JSON.stringify(gone))
+      this.raw.prepare(`DELETE FROM network_answers WHERE state <> 'removed' AND by_admin = 0 AND ${theirs}`).run(postId, network, JSON.stringify(gone))
       this.raw.prepare(`UPDATE network_answers SET text = NULL WHERE ${theirs}`).run(postId, network, JSON.stringify(gone))
 
-      const blocked = new Set(this.raw.prepare(`SELECT person FROM network_blocks WHERE network = ? AND (member_id IS NULL OR member_id = ?)`).pluck().all(network, owner.id))
+      const blocks = (memberId: string) => new Set(this.raw.prepare(`SELECT person FROM network_blocks WHERE network = ? AND ifnull(member_id, '') = ?`).pluck().all(network, memberId))
+      const byMember = blocks(owner.id), byAdmin = blocks('')
       // What is there keeps its state, so what was removed stays removed. A blocked person's
       // things are kept as removed: lifting the block shows nothing by itself.
       const put = this.raw.prepare(
-        `INSERT INTO network_answers (id, post_id, network, kind, remote_id, parent_id, person, name, handle, profile, text, url, published_at, state, changed_at)
-         VALUES (@key, @postId, @network, @kind, @id, @parentId, @person, @name, @handle, @profile, @text, @url, @publishedAt, @state, @now)
+        `INSERT INTO network_answers (id, post_id, network, kind, remote_id, parent_id, person, name, handle, profile, text, url, published_at, state, by_admin, changed_at)
+         VALUES (@key, @postId, @network, @kind, @id, @parentId, @person, @name, @handle, @profile, @text, @url, @publishedAt, @state, @byAdmin, @now)
          ON CONFLICT (post_id, network, kind, remote_id) DO UPDATE SET parent_id = excluded.parent_id, person = excluded.person, name = excluded.name, handle = excluded.handle,
-           profile = excluded.profile, text = excluded.text, url = excluded.url, state = CASE excluded.state WHEN 'removed' THEN 'removed' ELSE state END`,
+           profile = excluded.profile, text = excluded.text, url = excluded.url,
+           state = CASE excluded.state WHEN 'removed' THEN 'removed' ELSE state END, by_admin = max(by_admin, excluded.by_admin),
+           changed_at = CASE WHEN (excluded.state = 'removed' AND state <> 'removed') OR excluded.by_admin > by_admin THEN excluded.changed_at ELSE changed_at END`,
       )
       const store = (kind: CameBack['kind'], a: Omit<CameBack, 'key' | 'network' | 'kind' | 'state' | 'changedAt'>): void => {
-        put.run({ ...a, key: randomUUID(), postId, network, kind, now, state: blocked.has(a.person) ? 'removed' : owner.mode === 'hold' ? 'waiting' : 'shown' })
+        put.run({ ...a, key: randomUUID(), postId, network, kind, now, byAdmin: byAdmin.has(a.person) ? 1 : 0, state: byMember.has(a.person) ? 'removed' : owner.mode === 'hold' ? 'waiting' : 'shown' })
       }
 
       const had = new Set(this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer'`).pluck().all(postId, network))
@@ -298,7 +317,7 @@ export class NetworkStore {
         store('answer', a)
       }
       const drop = this.raw.prepare(
-        `DELETE FROM network_answers WHERE post_id = ? AND network = ? AND kind = ? AND state <> 'removed' AND remote_id NOT IN (SELECT value FROM json_each(?))`,
+        `DELETE FROM network_answers WHERE post_id = ? AND network = ? AND kind = ? AND state <> 'removed' AND by_admin = 0 AND remote_id NOT IN (SELECT value FROM json_each(?))`,
       )
       for (const [kind, of] of [['like', found.likes], ['share', found.shares]] as const) {
         if (!of) continue
@@ -316,10 +335,133 @@ export class NetworkStore {
   cameBack(postId: string): { items: CameBack[]; counts: { network: Network; likes: number; shares: number }[] } {
     return {
       items: this.raw.prepare(
-        `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, text, url, published_at AS publishedAt, state, changed_at AS changedAt
+        `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, text, url, published_at AS publishedAt, ${STATE} AS state, changed_at AS changedAt
          FROM network_answers WHERE post_id = ? ORDER BY kind, published_at, rowid`,
       ).all(postId) as CameBack[],
       counts: this.raw.prepare(`SELECT network, likes, shares FROM network_reads WHERE post_id = ? ORDER BY network DESC`).all(postId) as { network: Network; likes: number; shares: number }[],
     }
   }
+
+  // Below a post, for everybody. Null: nothing to show.
+  fromNetworks(postId: string): FromNetworks | null {
+    const mode = this.raw.prepare(
+      `SELECT ifnull((SELECT mode FROM network_modes WHERE member_id = p.author_id), 'show') FROM posts p WHERE p.id = ? AND ${takesAnswers('p.author_id')}`,
+    ).pluck().get(postId) as Mode | undefined
+    if (!mode) return null
+    const { items, counts } = this.cameBack(postId)
+    const lines: FromNetworks['lines'] = []
+    for (const { network, likes, shares } of counts) {
+      for (const [kind, told] of [['like', likes], ['share', shares]] as const) {
+        const known = items.filter((a) => a.network === network && a.kind === kind)
+        const shown = known.filter((a) => a.state === 'shown')
+        // The network may know of more than it names. On hold those wait too.
+        const count = mode === 'hold' ? shown.length : Math.max(shown.length, told - (known.length - shown.length))
+        if (count) lines.push({ network, kind, count, people: shown.slice(0, 5).map(({ key, name, profile }) => ({ key, name, profile })) })
+      }
+    }
+    const answers = inOrder(items.filter((a) => a.kind === 'answer' && a.state === 'shown'))
+    return lines.length || answers.length ? { lines, answers } : null
+  }
+
+  // Which of these posts reply to an answer from there, while it is shown.
+  answersThere(postIds: string[]): Map<string, { network: Network; name: string; url: string }> {
+    const rows = this.raw.prepare(
+      `SELECT r.post_id AS postId, a.network, a.name, a.url FROM network_replies r JOIN network_answers a ON a.id = r.answer JOIN posts p ON p.id = a.post_id
+       WHERE r.post_id IN (SELECT value FROM json_each(?)) AND ${shownSql('a', 'p.author_id')}`,
+    ).all(JSON.stringify(postIds)) as { postId: string; network: Network; name: string; url: string }[]
+    return new Map(rows.map(({ postId, ...a }) => [postId, a]))
+  }
+
+  // Notes that this post replies to that answer, if it is a reply to the answer's post.
+  noteAnswer(postId: string, key: string): void {
+    this.raw.prepare(
+      `INSERT INTO network_replies (post_id, answer) SELECT r.id, a.id FROM network_answers a JOIN posts p ON p.id = a.post_id JOIN posts r ON r.in_reply_to_post_id = p.id
+       WHERE r.id = ? AND a.id = ? AND a.kind = 'answer' AND ${shownSql('a', 'p.author_id')}`,
+    ).run(postId, key)
+  }
+
+  // --- moderating: a member on their own posts, an admin (owner: null) on all ---
+
+  mode(memberId: string): Mode {
+    return (this.raw.prepare(`SELECT mode FROM network_modes WHERE member_id = ?`).pluck().get(memberId) as Mode | undefined) ?? 'show'
+  }
+
+  setMode(memberId: string, mode: Mode): void {
+    this.raw.prepare(`INSERT INTO network_modes (member_id, mode) VALUES (?, ?) ON CONFLICT DO UPDATE SET mode = excluded.mode`).run(memberId, mode)
+  }
+
+  // Of the member's own posts, what changed last first.
+  listOwn(memberId: string, state: CameBack['state']): Listed[] {
+    return this.raw.prepare(
+      `SELECT ${LISTED} FROM posts p CROSS JOIN network_answers a ON a.post_id = p.id
+       WHERE p.author_id = ? AND ${STATE} = ? AND ${HAS_WORDS} ORDER BY a.changed_at DESC, a.rowid DESC LIMIT ${MAX_LISTED}`,
+    ).all(memberId, state).map((r) => toListed(r))
+  }
+
+  // In the order they arrived, so that acting on one does not move it to another page.
+  listAll(before: number | null): { answers: (Listed & { state: CameBack['state']; owner: string })[]; nextCursor: string | null } {
+    const rows = this.raw.prepare(
+      `SELECT ${LISTED}, ${STATE} AS state, u.handle AS owner, a.rowid AS nth FROM network_answers a CROSS JOIN posts p ON p.id = a.post_id JOIN users u ON u.id = p.author_id
+       WHERE a.rowid < ? AND ${HAS_WORDS} ORDER BY a.rowid DESC LIMIT ${ADMIN_PAGE + 1}`,
+    ).all(before ?? Number.MAX_SAFE_INTEGER).map((r) => toListed<Listed & { state: CameBack['state']; owner: string; nth: number }>(r))
+    const page = rows.slice(0, ADMIN_PAGE)
+    return { answers: page.map(({ nth: _, ...a }) => a), nextCursor: rows.length > ADMIN_PAGE ? String(page[ADMIN_PAGE - 1].nth) : null }
+  }
+
+  blocked(owner: string | null): Blocked[] {
+    return this.raw.prepare(
+      `SELECT id, network, person, name, created_at AS createdAt FROM network_blocks WHERE ifnull(member_id, '') = ifnull(@owner, '') ORDER BY id DESC LIMIT iif(@owner IS NULL, -1, ${MAX_LISTED})`,
+    ).all({ owner }) as Blocked[]
+  }
+
+  // Shows nothing by itself.
+  liftBlock(owner: string | null, id: number): boolean {
+    return this.raw.prepare(`DELETE FROM network_blocks WHERE id = ? AND ifnull(member_id, '') = ifnull(?, '')`).run(id, owner).changes === 1
+  }
+
+  act(owner: string | null, key: string, what: Act, now: string): Acted {
+    return this.raw.transaction(() => {
+      const row = this.raw.prepare(
+        `SELECT a.network, a.person, a.name, a.state, a.by_admin AS byAdmin FROM network_answers a JOIN posts p ON p.id = a.post_id
+         WHERE a.id = @key AND ${HAS_WORDS} AND (@owner IS NULL OR p.author_id = @owner)`,
+      ).get({ key, owner }) as { network: Network; person: string; name: string; state: CameBack['state']; byAdmin: number } | undefined
+      if (!row) return 'unknown'
+      const at = { owner, key, now, network: row.network, person: row.person, name: row.name }
+      if (what === 'show') {
+        if (owner !== null && row.byAdmin) return 'by-admin'
+        if (this.raw.prepare(`SELECT 1 FROM network_blocks WHERE ifnull(member_id, '') = ifnull(@owner, '') AND network = @network AND person = @person`).get(at)) return 'blocked'
+        // An admin takes back what an admin did. What the member removed or has not approved is the member's.
+        if (owner === null && !row.byAdmin && row.state !== 'shown') return 'by-member'
+        const shown = owner === null ? 'by_admin = 0' : `state = 'shown'`
+        this.raw.prepare(`UPDATE network_answers SET ${shown}, changed_at = @now WHERE NOT ${shown} AND id = @key`).run(at)
+        return 'ok'
+      }
+      if (what === 'block') {
+        this.raw.prepare(`INSERT INTO network_blocks (member_id, network, person, name, created_at) VALUES (@owner, @network, @person, @name, @now) ON CONFLICT DO NOTHING`).run(at)
+      }
+      const removed = owner === null ? 'by_admin = 1' : `state = 'removed'`
+      const which = what === 'remove' ? 'id = @key' : `network = @network AND person = @person AND (@owner IS NULL OR post_id IN (SELECT id FROM posts WHERE author_id = @owner))`
+      this.raw.prepare(`UPDATE network_answers SET ${removed}, changed_at = @now WHERE NOT ${removed} AND ${which}`).run(at)
+      return 'ok'
+    }).immediate()
+  }
+}
+
+// Oldest first, but none before what it answers. Two that say they answer each other: one of
+// them then answers nothing, or both would hang in the air.
+function inOrder(shown: CameBack[]): ThereAnswer[] {
+  const idOf = (network: Network, id: string | null): string => `${network} ${id}`
+  const byId = new Map(shown.map((a) => [idOf(a.network, a.id), a]))
+  const begun = new Set<CameBack>(), done = new Set<CameBack>(), list: ThereAnswer[] = []
+  const add = (a: CameBack): void => {
+    if (begun.has(a)) return
+    begun.add(a)
+    const parent = byId.get(idOf(a.network, a.parentId))
+    if (parent) add(parent)
+    const { key, network, name, handle, profile, text, url, publishedAt } = a
+    list.push({ key, network, parentKey: parent && done.has(parent) ? parent.key : null, name, handle, profile, text: text!, url: url!, publishedAt })
+    done.add(a)
+  }
+  shown.forEach(add)
+  return list
 }

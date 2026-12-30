@@ -1,0 +1,46 @@
+<script lang="ts">
+	import AnswerActions from './AnswerActions.svelte'
+	import AnswerText from './AnswerText.svelte'
+	import RelativeTime from './RelativeTime.svelte'
+	import { isWeb } from './link'
+	import { NETWORK_NAMES, accountName, verbsFor, type Listed, type ListedForAdmin, type ListedState } from './networks.ts'
+
+	// What came back from other networks, for the member (`state`: which list) or, of all members, for the admin.
+	let { action, ...list }: { action: string } & ({ items: Listed[]; state: ListedState } | { items: ListedForAdmin[]; state?: undefined }) = $props()
+	const admin = $derived(list.state === undefined)
+	const rows = $derived(list.state === undefined ? list.items.map((a) => ({ ...a, owner: a.owner as string | null })) : list.items.map((a) => ({ ...a, state: list.state, owner: null })))
+	const DID = { answer: 'answered', like: 'liked', share: 'shared' }
+	const note = (state: ListedState, byAdmin: boolean) =>
+		state === 'shown' ? null : state === 'waiting' ? (admin ? 'Waits for the member' : null) : byAdmin ? 'Removed by an administrator' : admin ? 'Removed by the member' : null
+</script>
+
+{#snippet link(address: string | null, text: string)}{#if isWeb(address)}<a href={address} rel="nofollow noopener">{text}</a>{:else}{text}{/if}{/snippet}
+
+<ul>
+	<!-- Another state is another row: a question that was open closes. -->
+	{#each rows as a (`${a.key} ${a.state}`)}
+		{@const said = note(a.state, a.byAdmin)}
+		{@const verbs = verbsFor(a.state, a.byAdmin, admin)}
+		<li>
+			<p class="who"><strong>{@render link(a.profile, a.name)}</strong> <span class="handle">{accountName(a.handle)}</span></p>
+			<p class="about">
+				{@render link(a.url, DID[a.kind])} on {NETWORK_NAMES[a.network]} · <RelativeTime datetime={a.publishedAt} /> · to {#if a.owner}<a href="/u/{encodeURIComponent(a.owner)}">@{a.owner}</a>:{' '}{/if}<a href="/post/{encodeURIComponent(a.postId)}">{a.postText || 'a post without text'}</a>
+			</p>
+			{#if a.text}<AnswerText text={a.text} name={a.name} />{/if}
+			{#if said}<p class="label">{said}</p>{/if}
+			{#if verbs.length}<AnswerActions item={a} {verbs} {action} {admin} />{/if}
+		</li>
+	{/each}
+</ul>
+
+<style>
+	ul { list-style: none; margin: 0; padding: 0; }
+	li { padding: var(--space-sm) 0; overflow-wrap: anywhere; }
+	li + li { border-top: 1px solid var(--color-border); }
+	p { margin: 0; }
+	.handle, .about { color: var(--color-secondary); font-size: 0.8125rem; }
+	.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-sm); }
+	.who a { display: inline-block; line-height: 44px; }
+	li :global(form) { margin-top: var(--space-sm); }
+	.label { margin-top: var(--space-sm); }
+</style>

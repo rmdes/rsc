@@ -1,5 +1,9 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
+	import { enhance } from '$app/forms'
+	import AnswerList from '#lib/AnswerList.svelte'
+	import BlockedPeople from '#lib/BlockedPeople.svelte'
+	import Said from '#lib/Said.svelte'
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import { NETWORK_NAMES, accountName, type Connection } from '#lib/networks.ts'
 
@@ -87,6 +91,50 @@
 			<p class="field-hint">Forget takes a copy off this list and changes nothing on the other network.</p>
 		</section>
 	{/if}
+
+	{#if data.answers}
+		{@const { mode, waiting, shown, removed, blocked } = data.answers}
+		<section aria-labelledby="back-h">
+			<h3 id="back-h">From Mastodon and Bluesky</h3>
+			<p class="field-hint">Likes, shares and answers to your copies, shown below your posts.</p>
+			<Said answer={(form && 'there' in form && form.there) || null} at="list" />
+			<!-- reset:false, or the field would jump back to what the page was loaded with. -->
+			<form method="POST" action="?/mode#said" class="auth-form" use:enhance={() => async ({ update }) => update({ reset: false })}>
+				<div class="field">
+					<label for="mode">When somebody likes, shares or answers a copy</label>
+					<select id="mode" name="mode" value={mode}>
+						<option value="show">Show at once</option>
+						<option value="hold">Hold until I approve</option>
+						<option value="off">Off</option>
+					</select>
+					<p class="field-hint">Off shows nothing from there, also not what was shown before.</p>
+				</div>
+				<button>Save</button>
+			</form>
+			{#if waiting.length}
+				<h4>Waiting</h4>
+				<AnswerList items={waiting} state="waiting" action="?/answer" />
+			{/if}
+			{#if shown.length}
+				<details class="panel">
+					<summary>Shown ({shown.length})</summary>
+					<AnswerList items={shown} state="shown" action="?/answer" />
+				</details>
+			{/if}
+			{#if removed.length}
+				<details class="panel">
+					<summary>Removed ({removed.length})</summary>
+					<AnswerList items={removed} state="removed" action="?/answer" />
+				</details>
+			{/if}
+			{#if blocked.length}
+				<details class="panel">
+					<summary>Blocked people ({blocked.length})</summary>
+					<BlockedPeople people={blocked} action="?/lift" />
+				</details>
+			{/if}
+		</section>
+	{/if}
 {/if}
 
 <style>
@@ -96,7 +144,9 @@
 	h3, .account { margin: 0; }
 	.account, .post-link { overflow-wrap: anywhere; }
 	.error { margin: 0; }
-	.auth-form :is(input:not([type='hidden']), button) { min-height: 44px; }
+	h4 { margin: var(--space-md) 0 0; }
+	.panel { margin-top: var(--space-md); }
+	.auth-form :is(input:not([type='hidden']), select, button) { min-height: 44px; }
 	summary { min-height: 44px; align-content: center; }
 	.field-hint { max-width: 68ch; margin-bottom: var(--space-sm); font-size: 0.8125rem; }
 	.post-link { padding-block: 11px; font-size: 0.875rem; }

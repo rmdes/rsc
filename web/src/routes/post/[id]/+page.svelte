@@ -17,6 +17,9 @@
 	import RemovePost from '#lib/RemovePost.svelte'
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
+	import MissedCopies from '#lib/MissedCopies.svelte'
+	import FromNetworks from '#lib/FromNetworks.svelte'
+	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -63,7 +66,7 @@
 	// Somebody may have closed it before choosing "Reply" on a response.
 	let replyOpen = $state(true)
 	$effect(() => {
-		if (data.answerTo) replyOpen = true
+		if (data.answerTo || data.answerThere) replyOpen = true
 	})
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
@@ -80,6 +83,9 @@
 	const parent = $derived(
 		viewed?.inReplyToPostId ? posts.find((p) => p.id === viewed.inReplyToPostId) : undefined
 	)
+	// The author decides as a member, also when that is an administrator: the admin's own page is for everybody.
+	const moderates = $derived(!data.me || data.me.isAnonymous || !viewed ? null : viewed.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null)
+	const replyAction = $derived(data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : data.answerThere ? `?answer=${encodeURIComponent(data.answerThere.key)}&/reply` : '?/reply')
 	// "Jane (jane.example)": anybody can claim a name, so the site stands beside it.
 	const named = (r: { authorName: string; site: string }) => `${r.authorName} (${linkText(`https://${r.site}`)})`
 </script>
@@ -107,8 +113,9 @@
 		<p class="subnav">Replying to <a href={viewed.inReplyTo} rel="noreferrer">↗ {viewed.inReplyTo}</a></p>
 	{/if}
 
+	<MissedCopies missed={data.missedCopies} />
 	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
-	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+	{#if form && 'error' in form}<p class="error" role="alert">{form.error}</p>{/if}
 	{#if form && 'cardRemoved' in form}<p class="notice confirm" role="status">Card removed.</p>{/if}
 	{#if form && 'copy' in form}<p class="notice confirm" role="status">{form.copy}</p>{/if}
 	{#if form && 'left' in form}<LeftCopies left={form.left} />{/if}
@@ -159,6 +166,8 @@
 		{/if}
 	</ul>
 
+	<FromNetworks from={data.there} postId={data.postId} {moderates} said={form && 'there' in form ? form.there : null} />
+
 	{#if posts.length > 0 && !viewed?.placeholder}
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
 		     a placeholder that only holds its replies together (the server refuses). -->
@@ -168,10 +177,13 @@
 			<details class="panel" id="reply" bind:open={replyOpen}>
 				<summary>Reply</summary>
 				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
-				<form method="POST" action={data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : '?/reply'} class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submitReply}>
+				<form method="POST" action={replyAction} class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submitReply}>
 					{#if data.answerTo}
 						<p class="reply-context">Answering {named(data.answerTo)} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
 						<input type="hidden" name="answers" value={data.answerTo.id} />
+					{:else if data.answerThere}
+						<p class="reply-context">Answering {data.answerThere.name} on {NETWORK_NAMES[data.answerThere.network]} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
+						<input type="hidden" name="answerThere" value={data.answerThere.key} />
 					{/if}
 					<MarkdownComposer placeholder="write a reply" bind:value={content} />
 					{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}

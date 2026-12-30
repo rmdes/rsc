@@ -69,3 +69,52 @@ export function editNote({ network, state, edit }: OwnCopy): string {
 	if (edit === 'no') return `The copy on ${name} can no longer be changed. It links to this post, where your new text will be.`
 	return network === 'mastodon' ? `The copy on ${name} changes too.` : `The text of the copy on ${name} changes too, once, if you save within five minutes of posting. Its pictures stay.`
 }
+
+// What came back to the copies. Every word and address is a stranger's: text only, links through isWeb.
+export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string }
+export interface ThereLine { network: Network; kind: 'like' | 'share'; count: number; people: { key: string; name: string; profile: string }[] }
+export interface FromThere { lines: ThereLine[]; answers: ThereAnswer[] }
+// The answer from there that a post of ours replies to.
+export interface AnsweredThere { network: Network; name: string; url: string }
+
+// In the lists of the member and of the admin.
+export type ListedState = 'shown' | 'waiting' | 'removed'
+export interface Listed extends Omit<ThereAnswer, 'parentKey' | 'text' | 'url'> { text: string | null; url: string | null; kind: 'answer' | 'like' | 'share'; postId: string; postText: string; byAdmin: boolean }
+export type ListedForAdmin = Listed & { state: ListedState; owner: string }
+export interface BlockedThere { id: number; network: Network; person: string; name: string; createdAt: string }
+export type AnswersMode = 'show' | 'hold' | 'off'
+export interface MemberAnswers { mode: AnswersMode; waiting: Listed[]; shown: Listed[]; removed: Listed[]; blocked: BlockedThere[] }
+// What came of a button there; the shape Said.svelte shows.
+export interface ThereSaid { at: 'list'; done?: string; error?: string }
+
+export type Verb = 'show' | 'remove' | 'block'
+// Only what can work: whoever removed something is the one who can show it again.
+export function verbsFor(state: ListedState, byAdmin: boolean, admin: boolean): Verb[] {
+	if (state === 'removed') return [...(byAdmin === admin ? ['show' as const] : []), ...(admin ? ['block' as const] : [])]
+	return [...(state === 'waiting' && !admin ? ['show' as const] : []), 'remove', 'block']
+}
+
+// In reading order, each with how deep it stands. An answer whose parent is not here stands at the top.
+export function inOrder(answers: ThereAnswer[]): { answer: ThereAnswer; level: number; parent: ThereAnswer | null }[] {
+	const byKey = new Map(answers.map((a) => [a.key, a]))
+	const out: ReturnType<typeof inOrder> = []
+	const add = (list: ThereAnswer[], level: number, parent: ThereAnswer | null) => {
+		for (const answer of list) {
+			out.push({ answer, level, parent })
+			add(answers.filter((a) => a.parentKey === answer.key), level + 1, answer)
+		}
+	}
+	add(answers.filter((a) => a.parentKey === null || !byKey.has(a.parentKey)), 0, null)
+	return out
+}
+
+export function answerRefused(code: string): string {
+	const texts: Record<string, string> = {
+		'unknown answer': 'That is no longer there.',
+		'unknown block': 'That block is already gone.',
+		'by-admin': 'An administrator removed this, so you cannot show it again.',
+		'by-member': 'The member removed this, so it stays away.',
+		blocked: 'This person is blocked. Lift the block first.'
+	}
+	return Object.hasOwn(texts, code) ? texts[code] : TRY_LATER
+}

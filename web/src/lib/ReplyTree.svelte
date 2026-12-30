@@ -6,6 +6,7 @@
 	import LinkCard from './LinkCard.svelte'
 	import CopiesLine from './CopiesLine.svelte'
 	import PostBody from './PostBody.svelte'
+	import ReplyContext from './ReplyContext.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
 	import ResponseLines from './ResponseLines.svelte'
@@ -72,6 +73,7 @@
 			</div>
 			{#if reply.title}<h3 class="title" class:p-name={viewed}>{reply.title}</h3>{/if}
 			{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+			<ReplyContext post={reply} />
 			<PostBody post={reply} {mf} />
 			<LinkCard post={reply} removable={viewed} />
 			<CopiesLine post={reply} {mf} />

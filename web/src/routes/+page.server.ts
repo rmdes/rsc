@@ -5,7 +5,7 @@ import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { withUnlock } from '#lib/server/unlock.ts'
-import { leftOf, readCopies } from '#lib/server/networks.ts'
+import { leftOf, missedOf, readCopies, tellMissed } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
@@ -40,7 +40,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	// A post was deleted on its own page (remove-post.ts): what core says is left of it elsewhere.
 	const gone = url.searchParams.get('left')
 	const left = gone && me && !me.isAnonymous ? await leftOf({ fetch, url, cookies }, gone) : undefined
-	const waiting = { left, heldFlash: url.searchParams.get('held') === '1', held }
+	const missedCopies = me && !me.isAnonymous ? missedOf(url) : undefined
+	const waiting = { left, missedCopies, heldFlash: url.searchParams.get('held') === '1', held }
 	try {
 		// The PRIMARY home river validates + maps the logical envelope. A malformed
 		// envelope FAILS CLOSED (spec §5.6 carve 2) by throwing LogicalContractError,
@@ -84,15 +85,15 @@ export const actions = {
 		const form = await event.request.formData()
 		const content = String(form.get('content') ?? '').trim()
 		if (!content) return fail(400, { error: 'content is required' })
-		let held: boolean
+		let done: Awaited<ReturnType<typeof createPost>>
 		try {
 			const f = await ensureSessionFetch(event)
-			held = (await createPost(withUnlock(event, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form) })).held
+			done = await createPost(withUnlock(event, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form) })
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'createPost failed' })
 		}
 		const home = tabHome(event.url)
-		throw redirect(303, held ? `${home}${home.includes('?') ? '&' : '?'}held=1` : home)
+		throw redirect(303, tellMissed(done.held ? `${home}${home.includes('?') ? '&' : '?'}held=1` : home, done.missed))
 	},
 	deleteHeld: async (event) => {
 		const id = String((await event.request.formData()).get('id') ?? '').trim()

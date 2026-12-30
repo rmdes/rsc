@@ -24,7 +24,7 @@ export interface LogicalReadDeps {
   service: Service
   feeds: FeedContext
   webmentions?: WebmentionRouteDeps
-  networks?: Pick<NetworkStore, 'of'>
+  networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'fromNetworks'>
 }
 
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
@@ -77,11 +77,22 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     return u ? u.id : null
   }
 
-  // Where a local post is too, on other networks. Only here, for the pages: feeds, the firehose and
+  // Where a local post is too, on other networks, and which answer from there it replies to. Only here, for the pages: feeds, the firehose and
   // the key-authed API take their items from the projector.
   function withCopies(items: LogicalItemDto[]) {
-    const found = networks?.of(items.filter((i) => i.origin === 'local').map((i) => i.id))
-    return (item: LogicalItemDto) => (found?.has(item.id) ? { ...item, copies: found.get(item.id) } : item)
+    const local = items.filter((i) => i.origin === 'local').map((i) => i.id)
+    const found = networks?.of(local), answered = networks?.answersThere(local)
+    return (item: LogicalItemDto) => ({ ...item, ...(found?.has(item.id) && { copies: found.get(item.id) }), answersThere: answered?.get(item.id) ?? null })
+  }
+
+  // Beside the thread, like `responses`. If it cannot be read, the page is shown without it.
+  function fromNetworks({ requestedLogicalItemId: id, nodes }: LogicalThreadEnvelope) {
+    try {
+      return networks && nodes.some((n) => n.kind === 'item' && n.item.id === id && n.item.origin === 'local') ? networks.fromNetworks(id) : null
+    } catch (err) {
+      console.error(err)
+      return null
+    }
   }
 
   // --- GET /timeline (spec §3.5) ------------------------------------------
@@ -154,7 +165,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     if (!env) return c.json(NOT_FOUND, 404)
     const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
     const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
-    return c.json({ ...env, nodes, ...responsesTo(env) }, env.deleted ? 410 : 200)
+    return c.json({ ...env, nodes, ...responsesTo(env), fromNetworks: fromNetworks(env) }, env.deleted ? 410 : 200)
   })
 
   // --- GET /posts/:id/revisions — history (spec §4.5) ----------------------

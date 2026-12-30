@@ -593,6 +593,20 @@ Below an editor, before its button: "Also post to" in weight 600, a plain checkb
 connected to. A post that has copies says "Also on Mastodon and Bluesky" in one 13px line in secondary, below
 its link card. Beside Remove stands that the copies go too.
 
+### What comes back from other networks (`FromNetworks.svelte`, `AnswerList.svelte`)
+
+Below a post's conversation, under a 2px rule: "From Mastodon and Bluesky" at 20px, naming only the networks that
+have something. One 13px secondary line for each kind and network, "Liked on Mastodon by Jo, Mia Fern and 14 more",
+then the answers as remote rows (`NetworkAnswer.svelte`): the letter tile, never a picture; the name; handle and
+network; the time, which leads there; the text plain, with its line breaks, folded after about 1,000 characters;
+then Reply. Rows are indented by 24px a level, 12px on a phone, and no further than four levels. No microformats.
+Author and admins also have Remove and Block; Block asks first in a `confirm-gate`, and for an admin says "for all".
+For you shows the same row.
+
+The lists in Settings and Admin → Other networks are ruled rows: name and handle, one line with what, where, when and
+the post, the text, the buttons. Show is outlined in ink. What is shown, what was removed and who is blocked are closed rail sections
+in the settings. After posting, `MissedCopies.svelte` is a `.notice` with the network that got no copy.
+
 ### New version (`+layout.svelte`)
 
 One line below the menu on a 2px accent rule, sticky: "RSC was updated. **Reload** to get the new version."

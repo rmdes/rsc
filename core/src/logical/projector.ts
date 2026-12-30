@@ -16,6 +16,8 @@ import { personVisibleSql } from '../storage/person-visible.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
+import { shownSql } from '../networks/shown.ts'
+import type { ThereAnswer } from '../networks/types.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { cut } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
@@ -984,9 +986,10 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
 export interface ForYouEntry {
   why: 'reply' | 'mention'
   arrivedAt: string
-  // One of the two: a post, or what another website sent by webmention.
+  // One of the three: a post, what another website sent by webmention, or an answer to a copy.
   item: LogicalItemDto | null
   response: PublicResponse | null // `answers` stays empty
+  there: (ThereAnswer & { postId: string }) | null
   yours: { id: string; text: string } | null // the post that was answered: how it starts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
@@ -999,7 +1002,8 @@ const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me
 // are read from `posts`: a deleted one has left it, while its logical row stays and looks
 // visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
 // item that answers and mentions is a reply, with the reply's arrival. Kinds 2 and 3 are
-// webmentions, by when they were last changed or approved: the only time that is stored.
+// webmentions, by when they were last changed or approved: the only time that is stored. Kind 4 is
+// an answer from Mastodon or Bluesky, by when it was shown.
 // CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
 const FOR_YOU_SQL = `
   SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
@@ -1023,6 +1027,10 @@ const FOR_YOU_SQL = `
       FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
         AND w.state = 'shown' AND w.published_at <> '' AND NOT ${OWN_WEBSITE} AND NOT ${SEEN_BY_FEED}
+    UNION ALL
+    SELECT a.id, 4, a.changed_at, a.published_at
+      FROM posts mine CROSS JOIN network_answers a ON a.post_id = mine.id
+      WHERE mine.author_id = @me AND mine.source = 'local' AND a.kind = 'answer' AND ${shownSql('a', '@me')}
   ) GROUP BY id`
 
 function forYouSeenAt(tx: ReadTx, userId: string): string | null {
@@ -1038,20 +1046,29 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   const rows = tx.prepare(
     `SELECT * FROM (${FOR_YOU_SQL}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
      ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
-  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1 | 2 | 3; arrived: string; sort_at: string }[]
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1 | 2 | 3 | 4; arrived: string; sort_at: string }[]
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
+    if (r.kind === 4) {
+      const there = tx.prepare(
+        `SELECT a.id AS key, a.network, a.name, a.handle, a.profile, a.text, a.url, a.published_at AS publishedAt, a.post_id AS postId,
+           (SELECT b.id FROM network_answers b WHERE b.post_id = a.post_id AND b.network = a.network AND b.kind = 'answer' AND b.remote_id = a.parent_id AND b.state = 'shown' AND b.by_admin = 0) AS parentKey
+         FROM network_answers a WHERE a.id = ?`,
+      ).get(r.id) as NonNullable<ForYouEntry['there']>
+      entries.push({ why: 'reply', arrivedAt: r.arrived, item: null, response: null, there, yours: startOf(tx, there.postId) })
+      continue
+    }
     if (r.kind > 1) {
       const response = tx.prepare(
         `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt FROM webmentions WHERE id = ?`,
       ).get(r.id) as Omit<PublicResponse, 'answers'>
-      entries.push({ why: r.kind === 2 ? 'reply' : 'mention', arrivedAt: r.arrived, item: null, response: { ...response, answers: [] }, yours: startOf(tx, response.postId) })
+      entries.push({ why: r.kind === 2 ? 'reply' : 'mention', arrivedAt: r.arrived, item: null, response: { ...response, answers: [] }, there: null, yours: startOf(tx, response.postId) })
       continue
     }
     const item = projectItem(tx, r.id, { localAccountId: userId })
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
-    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
+    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }
   const last = page[page.length - 1]
   return {

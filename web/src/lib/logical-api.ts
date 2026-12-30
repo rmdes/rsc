@@ -4,8 +4,9 @@
 
 import { base } from '#lib/server/session.ts'
 import { isWeb } from './link.ts'
+import type { FromThere } from './networks.ts'
 import type { AnsweredResponse, ThreadReply, ThreadResponses, TimelineEntry } from './types.ts'
-import { asLogicalTimeline, asLogicalThread, asLogicalHistory, asForYou, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type ForYouEntryDto, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
+import { asLogicalTimeline, asLogicalThread, asLogicalHistory, asForYou, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, fromThere, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type ForYouEntryDto, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
 
 // Exactly one lens selector (spec §3.5). Built with encodeURIComponent, never
 // URLSearchParams (the cursor wire format `<ts>~<id>` mangles under form-encoding).
@@ -72,6 +73,7 @@ export interface V2Thread {
 	responses: ThreadResponses
 	webmentionEndpoint: string | null
 	answering: AnsweredResponse | null
+	there: FromThere | null
 }
 
 export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2Thread | null> {
@@ -93,7 +95,8 @@ export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2T
 		rootId: env.rootId, entries, deleted,
 		responses: threadResponses(env.responses),
 		webmentionEndpoint: typeof endpoint === 'string' && isWeb(endpoint) ? endpoint : null,
-		answering: answeredResponse(env.answering)
+		answering: answeredResponse(env.answering),
+		there: fromThere(env.fromNetworks)
 	}
 }
 
@@ -106,7 +109,7 @@ export async function getLogicalHistory(f: typeof fetch, id: string): Promise<Lo
 
 // The member's own page: `f` carries the session. The status is for who may not read it.
 export interface ForYouPage {
-	entries: (Pick<ForYouEntryDto, 'why' | 'arrivedAt' | 'yours'> & { post: TimelineEntry | null; response: ThreadReply | null })[]
+	entries: (Pick<ForYouEntryDto, 'why' | 'arrivedAt' | 'yours' | 'there'> & { post: TimelineEntry | null; response: ThreadReply | null })[]
 	nextCursor: string | null
 	asOf: string | null
 	seenAt: string | null

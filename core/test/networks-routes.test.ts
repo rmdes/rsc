@@ -7,9 +7,9 @@ import { BlueskyLoginError, blueskyClientKey, createBluesky } from '../src/netwo
 import { browserOf } from '../src/networks/keys.ts'
 import { MastodonLoginError, type MastodonPending } from '../src/networks/mastodon.ts'
 import { createOut } from '../src/networks/out.ts'
-import { NetworkStore } from '../src/networks/store.ts'
-import type { Network, Outcome, Outgoing, Sealed, Sent, Session } from '../src/networks/types.ts'
-import { createAnswers } from '../src/networks/answers.ts'
+import { NetworkStore, type Found } from '../src/networks/store.ts'
+import type { FromNetworks, Network, Outcome, Outgoing, Sealed, Sent, Session } from '../src/networks/types.ts'
+import { createAnswers, type NetworkAnswer } from '../src/networks/answers.ts'
 import { createNetworkWorker } from '../src/networks/worker.ts'
 import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
 import { uniqueIp } from './auth-helper.ts'
@@ -228,13 +228,15 @@ test('who may do it: registered, and approved where something is connected or co
   const s = await setup()
   const guest = { cookie: await s.guest(), unlock: newKey() }, waits = await s.person('new@x.test', false)
   const connecting = [['POST', '/me/networks/mastodon/start'], ['POST', '/me/networks/bluesky/start'], ['POST', '/me/networks/mastodon/finish'], ['POST', '/me/networks/bluesky/finish']]
-  const all = [...connecting, ['GET', '/me/networks'], ['DELETE', '/me/networks/mastodon'], ['POST', '/me/copies/x/mastodon'], ['GET', '/me/posts/x/copies']]
+  const all = [...connecting, ['GET', '/me/networks'], ['DELETE', '/me/networks/mastodon'], ['POST', '/me/copies/x/mastodon'], ['GET', '/me/posts/x/copies'],
+    ['GET', '/me/networks/answers'], ['POST', '/me/networks/answers/x'], ['PUT', '/me/networks/mode'], ['DELETE', '/me/networks/blocks/1']]
   for (const [method, path] of all) {
     const body = method === 'POST' ? { do: 'again', server: 'm.example', handle: 'ann.example' } : undefined
     expect((await s.call(method, path, {}, body)).status, path).toBe(401)
     expect((await s.call(method, path, guest, body)).status, path).toBe(403)
   }
   for (const [method, path] of connecting) expect(await s.call(method, path, waits, { server: 'm.example', handle: 'ann.example' })).toMatchObject({ status: 403, body: { error: 'available once your account is approved' } })
+  for (const [method, path] of all.slice(-4)) expect((await s.call(method, path, waits, method === 'GET' ? undefined : {})).status, path).toBe(403)
   expect((await s.call('GET', '/me/networks', waits)).status).toBe(200)
   expect([s.mastodon.begin, s.bluesky.begin].some((f) => f.mock.calls.length)).toBe(false)
 })
@@ -266,7 +268,7 @@ test('a post goes where the ticks say, and the choice is kept also when it is em
   const open = vi.spyOn(s.net, 'openSession')
   const post = await s.publish(['mastodon'])
   expect(post.status).toBe(201)
-  expect(Object.keys(post.body)).toEqual(['post'])
+  expect([Object.keys(post.body), post.body.missed]).toEqual([['post', 'missed'], []])
   expect(s.rows(post.id)).toEqual({ mastodon: 'sent' })
   expect(open.mock.calls.map((c) => c[1])).toEqual(['mastodon'])
   expect(await ticks()).toEqual([true, false])
@@ -427,6 +429,257 @@ test('everybody sees where a post is too, with one question for a whole list, an
   const { nodes } = (await s.call('GET', `/post/${post.id}/thread`, {})).body
   expect(nodes[0].item.copies).toEqual(copies)
   for (const path of ['/users/rss.xml', `/post/${post.id}/comments.xml`]) expect((await s.call('GET', path, {})).text).not.toContain('m.example')
+})
+
+// ---- what comes back -----------------------------------------------------------------
+
+const mia = { person: 'mia@fern.example', name: 'Mia', handle: 'Mia@fern.example', profile: 'https://fern.example/@Mia' }
+const tom = { person: 'tom@m.example', name: 'Tom', handle: 'tom@m.example', profile: `${SERVER}/@tom` }
+const answer = (id: string, over: Partial<NetworkAnswer> = {}): NetworkAnswer =>
+  ({ id, parentId: '7', ...mia, text: `text ${id}`, url: `https://fern.example/@Mia/${id}`, publishedAt: '2026-12-30T00:00:00.000Z', ...over })
+const NOBODY = { cookie: '' }
+
+async function withAnswers() {
+  const s = await setup()
+  s.connect('mastodon')
+  const { id } = await s.publish(['mastodon'])
+  const save = (found: Partial<Found>, postId = id) => {
+    s.repo.raw.prepare(`INSERT OR IGNORE INTO network_reads (post_id, network, asked_at, due_at) VALUES (?, 'mastodon', '', '')`).run(postId)
+    return s.net.saveRead({ postId, network: 'mastodon', accountId: '1', server: SERVER, remoteId: '7', likes: 0, shares: 0 }, { answers: [], gone: [], ...found }, new Date().toISOString())
+  }
+  const boss = { cookie: await s.admin() }
+  const thread = async (postId = id) => (await s.call('GET', `/post/${postId}/thread`, NOBODY)).body
+  const below = async (postId = id) => (await thread(postId)).fromNetworks as FromNetworks | null
+  const texts = async () => (await below())?.answers.map((a) => a.text) ?? []
+  const key = (remote: string, kind = 'answer') => s.net.cameBack(id).items.find((a) => a.id === remote && a.kind === kind)!.key
+  const act = (what: string, remote: string, who: { cookie?: string } = s.ann, kind?: string) =>
+    s.call('POST', `${who === boss ? '/admin' : '/me'}/networks/answers/${key(remote, kind)}`, who, { do: what })
+  const lists = async () => (await s.call('GET', '/me/networks/answers', s.ann)).body
+  const adminLists = async (query = '') => (await s.call('GET', `/admin/networks${query}`, boss)).body
+  return { ...s, id, save, boss, thread, below, texts, key, act, lists, adminLists }
+}
+const OK = { status: 200, body: { ok: true } }
+const no = (error: string, status = 409) => ({ status, body: { error } })
+
+test('below the post: likes and shares in lines, and answers, for everybody; in no feed, timeline or number', async () => {
+  const s = await withAnswers()
+  expect(await s.below()).toBeNull()
+  const people = Array.from({ length: 7 }, (_, i) => ({ ...tom, person: `p${i}@x`, name: `P${i}` }))
+  s.save({ answers: [answer('1')], likes: { count: 9, people }, shares: { count: 1, people: [tom] } })
+  const key = s.key('1')
+  expect(await s.below()).toEqual({
+    lines: [
+      { network: 'mastodon', kind: 'like', count: 9, people: people.slice(0, 5).map((p) => ({ key: s.key(p.person, 'like'), name: p.name, profile: tom.profile })) },
+      { network: 'mastodon', kind: 'share', count: 1, people: [{ key: s.key(tom.person, 'share'), name: 'Tom', profile: tom.profile }] },
+    ],
+    answers: [{ key, network: 'mastodon', parentKey: null, name: 'Mia', handle: mia.handle, profile: mia.profile, text: 'text 1', url: 'https://fern.example/@Mia/1', publishedAt: '2026-12-30T00:00:00.000Z' }],
+  })
+  const reply = (await s.call('POST', '/posts', s.ann, { content: 'x', inReplyTo: s.id })).body.post.id
+  expect(await s.below(reply)).toBeNull() // of the post that was asked for only
+  expect((await s.thread()).nodes[0].item.directReplyCount).toBe(1)
+  for (const path of ['/timeline', `/post/${s.id}`, '/users/rss.xml', `/post/${s.id}/comments.xml`]) expect((await s.call('GET', path, NOBODY)).text).not.toContain('text 1')
+  expect((await s.call('GET', `/post/${await feedItem(s, 'https://feed.test/rss', 'https://feed.test/1')}/thread`, NOBODY)).body.fromNetworks).toBeNull()
+})
+
+test('if it cannot be read, the page is shown without it', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1')] })
+  vi.spyOn(s.net, 'fromNetworks').mockImplementation(() => { throw new Error('no') })
+  expect(await s.thread()).toMatchObject({ fromNetworks: null, requestedLogicalItemId: s.id })
+})
+
+test('a deleted post, a member nobody sees and "off" show nothing', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1')], likes: { count: 1, people: [tom] } })
+  const reply = await s.publish(undefined, s.ann)
+  s.repo.raw.prepare(`INSERT INTO network_replies VALUES (?, ?)`).run(reply.id, s.key('1'))
+  const label = () => s.net.answersThere([reply.id]).size
+  const mode = (m: string) => s.call('PUT', '/me/networks/mode', s.ann, { mode: m })
+  expect(await mode('never')).toMatchObject({ status: 400 })
+  expect(await mode('off')).toMatchObject(OK)
+  expect([await s.below(), label(), (await s.lists()).mode]).toEqual([null, 0, 'off'])
+  await mode('show')
+  expect([await s.texts(), label()]).toEqual([['text 1'], 1])
+  s.repo.raw.prepare('UPDATE users SET approved_at = NULL WHERE id = ?').run(s.ann.id)
+  expect([s.net.fromNetworks(s.id), label()]).toEqual([null, 0])
+  s.repo.people.stampApproved(s.ann.id, new Date().toISOString())
+  await s.call('DELETE', `/posts/${s.id}`, s.ann)
+  expect([s.net.fromNetworks(s.id), label()]).toEqual([null, 0])
+})
+
+test('a member removes, shows again and blocks on own posts only', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1'), answer('2', { parentId: '1', ...tom })], likes: { count: 3, people: [mia, tom] } })
+  const eve = await s.person('eve@x.test')
+  expect(await s.act('remove', '1', eve)).toMatchObject(no('unknown answer', 404))
+  expect((await s.act('hide', '1')).status).toBe(400)
+  expect(await s.act('remove', '1')).toMatchObject(OK)
+  expect((await s.below())!.answers).toMatchObject([{ text: 'text 2', parentKey: null }])
+  const { postId, postText, byAdmin, kind } = (await s.lists()).removed[0]
+  expect([postId, postText, byAdmin, kind]).toEqual([s.id, 'Hello there', false, 'answer'])
+  expect(await s.act('show', '1')).toMatchObject(OK)
+  expect((await s.below())!.answers).toMatchObject([{ text: 'text 1' }, { text: 'text 2', parentKey: s.key('1') }])
+  // Also likes. The number goes down with them.
+  expect(await s.act('block', '1')).toMatchObject(OK)
+  expect(await s.texts()).toEqual(['text 2'])
+  expect((await s.below())!.lines).toMatchObject([{ count: 2, people: [{ name: 'Tom' }] }])
+  const lists = await s.lists()
+  expect(lists.removed.map((a: { kind: string; text: string | null; url: string | null }) => [a.kind, a.text, a.url]).sort()).toEqual([['answer', 'text 1', 'https://fern.example/@Mia/1'], ['like', null, null]])
+  expect(lists.blocked).toMatchObject([{ network: 'mastodon', person: mia.person, name: 'Mia' }])
+  expect(await s.act('show', '1')).toMatchObject(no('blocked'))
+  const lift = (who: { cookie?: string }) => s.call('DELETE', `/me/networks/blocks/${lists.blocked[0].id}`, who)
+  expect(await lift(eve)).toMatchObject(no('unknown block', 404))
+  expect(await lift(s.ann)).toMatchObject(OK)
+  expect(await s.texts()).toEqual(['text 2']) // shows nothing by itself
+  expect(await s.act('show', '1')).toMatchObject(OK)
+  expect(await s.texts()).toEqual(['text 1', 'text 2'])
+})
+
+test('the member\'s lists: what is shown, waits and was removed, newest first, at most 100 of each, of own posts', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1')], likes: { count: 1, people: [mia] }, shares: { count: 1, people: [tom] } })
+  const kinds = async () => { const l = await s.lists(); return ['shown', 'waiting', 'removed'].map((k) => l[k].map((a: { kind: string }) => a.kind)) }
+  expect(await kinds()).toEqual([['share', 'like', 'answer'], [], []])
+  expect((await s.lists()).shown[0]).toEqual({
+    key: s.key(tom.person, 'share'), network: 'mastodon', kind: 'share', name: 'Tom', handle: tom.handle, profile: tom.profile, text: null, url: null,
+    publishedAt: expect.any(String), postId: s.id, postText: 'Hello there', byAdmin: false,
+  })
+  await s.act('remove', mia.person, s.boss, 'like') // the member's side still says shown
+  expect(await kinds()).toEqual([['share', 'answer'], [], ['like']])
+  await s.act('block', tom.person, s.ann, 'share') // somebody who only shared
+  expect(await kinds()).toEqual([['answer'], [], ['share', 'like']])
+  expect((await s.call('GET', '/me/networks/answers', await s.person('eve@x.test'))).body).toEqual({ mode: 'show', shown: [], waiting: [], removed: [], blocked: [] })
+  s.save({ answers: Array.from({ length: 120 }, (_, i) => answer(`n${i}`)) })
+  expect((await kinds()).map((k) => k.length)).toEqual([100, 0, 2])
+})
+
+test('on hold nothing is seen before the member shows it, not even the number', async () => {
+  const s = await withAnswers()
+  await s.call('PUT', '/me/networks/mode', s.ann, { mode: 'hold' })
+  s.save({ answers: [answer('1')], likes: { count: 3, people: [mia, tom] } })
+  expect([await s.below(), (await s.lists()).waiting.length]).toEqual([null, 3])
+  expect(await s.act('show', '1', s.boss)).toMatchObject(no('by-member'))
+  await s.act('show', '1'); await s.act('show', tom.person, s.ann, 'like')
+  expect(await s.below()).toMatchObject({ lines: [{ count: 1, people: [{ name: 'Tom' }] }], answers: [{ text: 'text 1' }] })
+  // An admin's removal and its end leave the member's choice as it was.
+  await s.act('remove', mia.person, s.boss, 'like')
+  expect((await s.lists()).waiting).toHaveLength(0)
+  await s.act('show', mia.person, s.boss, 'like')
+  expect((await s.lists()).waiting).toHaveLength(1)
+})
+
+test('what an admin removed the member cannot show; what the member removed an admin cannot', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1'), answer('2')] })
+  expect(await s.act('remove', '1', s.boss)).toMatchObject(OK)
+  expect((await s.lists()).removed).toMatchObject([{ byAdmin: true }])
+  expect(await s.act('show', '1')).toMatchObject(no('by-admin'))
+  await s.act('remove', '2')
+  expect(await s.act('show', '2', s.boss)).toMatchObject(no('by-member'))
+  // Both: the admin's end leaves the member's.
+  await s.act('remove', '1')
+  expect(await s.act('show', '1', s.boss)).toMatchObject(OK)
+  expect((await s.lists()).removed.map((a: { byAdmin: boolean }) => a.byAdmin)).toEqual([false, false])
+  expect(await s.texts()).toEqual([])
+  await s.act('show', '1'); await s.act('show', '2')
+  expect(await s.texts()).toEqual(['text 1', 'text 2'])
+})
+
+test('an admin blocks a person on all posts; with both blocks, lifting one leaves the other', async () => {
+  const s = await withAnswers()
+  const eve = await s.person('eve@x.test')
+  s.connect('mastodon', eve, { accountId: '9' })
+  const other = await s.publish(['mastodon'], eve)
+  s.save({ answers: [answer('1')] }); s.save({ answers: [answer('5')] }, other.id)
+  expect(await s.act('block', '1')).toMatchObject(OK) // Ann's own
+  expect((await s.below(other.id))!.answers).toHaveLength(1)
+  expect(await s.act('block', '1', s.boss)).toMatchObject(OK)
+  expect(await s.act('block', '1', s.boss)).toMatchObject(OK)
+  expect(await s.below(other.id)).toBeNull()
+  s.save({ answers: [answer('6')] }, other.id)
+  expect(await s.below(other.id)).toBeNull()
+  const { blocked: [block] } = await s.adminLists(), { blocked: [own] } = await s.lists()
+  expect((await s.lists()).blocked).toHaveLength(1)
+  expect(await s.act('show', '1', s.boss)).toMatchObject(no('blocked'))
+  expect((await s.call('DELETE', `/me/networks/blocks/${block.id}`, s.ann)).status).toBe(404)
+  expect((await s.call('DELETE', `/admin/networks/blocks/${own.id}`, s.boss)).status).toBe(404)
+  expect(await s.call('DELETE', `/admin/networks/blocks/${block.id}`, s.boss)).toMatchObject(OK)
+  expect(await s.act('show', '1')).toMatchObject(no('by-admin'))
+  expect(await s.act('show', '1', s.boss)).toMatchObject(OK)
+  expect(await s.act('show', '1')).toMatchObject(no('blocked'))
+  s.save({ answers: [answer('1')] })
+  expect([await s.texts(), await s.below(other.id)]).toEqual([[], null])
+})
+
+test('the admins see everything, 50 at a time, and nobody else does', async () => {
+  const s = await withAnswers()
+  s.save({ answers: Array.from({ length: 60 }, (_, i) => answer(`${i}`)) })
+  await s.act('remove', '58')
+  const first = await s.adminLists()
+  expect([first.answers.length, first.answers[0].text, first.answers[1]]).toMatchObject([50, 'text 59', { state: 'removed', byAdmin: false, owner: (await s.me(s.ann.cookie)).user.handle, postText: 'Hello there', kind: 'answer' }])
+  expect(Object.keys(first.answers[0])).not.toContain('content')
+  const second = await s.adminLists(`?before=${first.nextCursor}`)
+  expect([second.answers.map((a: { text: string }) => a.text), second.nextCursor]).toEqual([Array.from({ length: 10 }, (_, i) => `text ${9 - i}`), null])
+  expect((await s.call('GET', '/admin/networks?before=x', s.boss)).status).toBe(400)
+  for (const [method, path] of [['GET', '/admin/networks'], ['POST', '/admin/networks/answers/x'], ['DELETE', '/admin/networks/blocks/1']]) expect((await s.call(method, path, s.ann, method === 'GET' ? undefined : {})).status).toBe(403)
+})
+
+test('without its words a removed answer is in no list and cannot be shown', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1'), answer('2')] })
+  await s.act('remove', '1'); await s.act('remove', '2', s.boss)
+  s.save({ gone: ['1', '2'] })
+  // A like that is taken back keeps an admin's decision too.
+  s.save({ likes: { count: 1, people: [tom] } })
+  await s.act('remove', tom.person, s.boss, 'like')
+  s.save({ likes: { count: 0, people: [] } })
+  expect(s.net.cameBack(s.id).items.map((a) => a.state)).toEqual(['removed', 'removed', 'removed'])
+  s.repo.raw.prepare(`DELETE FROM network_answers WHERE kind = 'like'`).run()
+  expect([(await s.lists()).removed, (await s.adminLists()).answers]).toEqual([[], []])
+  expect(await s.act('show', '1')).toMatchObject(no('unknown answer', 404))
+  expect(await s.act('show', '2', s.boss)).toMatchObject(no('unknown answer', 404))
+  s.save({ answers: [answer('1'), answer('2')] }) // back again: still removed
+  expect([(await s.lists()).removed.length, await s.texts()]).toEqual([2, []])
+})
+
+test('a reply to an answer from there says so, and its copy is a real reply to it', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1'), answer('2')] })
+  await s.act('remove', '2')
+  const { id: elsewhere } = await s.publish(undefined)
+  const reply = async (answerThere: unknown, inReplyTo: string | undefined = s.id) => {
+    const res = await s.call('POST', '/posts', s.ann, { content: 'yes', inReplyTo, answerThere, copies: { to: ['mastodon'], form: crypto.randomUUID(), member: s.ann.id } })
+    await s.settled()
+    expect(res.status).toBe(201)
+    return [s.net.answersThere([res.body.post.id]).size, s.mastodon.send.mock.lastCall![1].replyTo, res.body.post.id]
+  }
+  const own = `${SERVER}/@ann/7`, there = { network: 'mastodon', name: 'Mia', url: 'https://fern.example/@Mia/1' }
+  const [size, replyTo, id] = await reply(s.key('1'))
+  expect([size, replyTo]).toEqual([1, there.url])
+  // Unknown, not shown, of another post, no key at all.
+  for (const key of ['x', s.key('2'), 5, null]) expect((await reply(key)).slice(0, 2)).toEqual([0, own])
+  expect((await reply(s.key('1'), elsewhere))[0]).toBe(0)
+  const asked = vi.spyOn(s.net, 'answersThere')
+  const items = async () => Object.fromEntries((await s.thread()).nodes.map((n: { item: { id: string; answersThere: unknown } }) => [n.item.id, n.item.answersThere]))
+  expect(await items()).toMatchObject({ [id as string]: there, [s.id]: null })
+  expect(asked).toHaveBeenCalledTimes(1)
+  await s.act('remove', '1')
+  expect((await items())[id as string]).toBeNull()
+})
+
+test('the post does not wait for its note, and says which ticked network is not connected any more', async () => {
+  const s = await withAnswers()
+  s.save({ answers: [answer('1')] })
+  s.connect('bluesky')
+  expect((await s.publish(['mastodon', 'bluesky'])).body.missed).toEqual([])
+  s.net.drop(s.ann.id, 'mastodon')
+  expect((await s.publish(['mastodon', 'bluesky'])).body.missed).toEqual(['mastodon'])
+  expect((await s.publish(['bluesky'], { ...s.ann, unlock: '' })).body.missed).toEqual(['bluesky'])
+  vi.spyOn(s.net, 'noteAnswer').mockImplementation(() => { throw new Error('SECRET') })
+  const res = await s.call('POST', '/posts', s.ann, { content: 'x', inReplyTo: s.id, answerThere: s.key('1'), copies: { to: ['bluesky'], form: 'last', member: s.ann.id } })
+  await s.settled()
+  expect([res.status, res.body.missed, s.rows(res.body.post.id)]).toEqual([201, [], { bluesky: 'sent' }])
+  expect(String(said)).not.toContain('SECRET')
 })
 
 // ---- the unlocking key ----------------------------------------------------------

@@ -1,8 +1,8 @@
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { disconnectNetwork, startConnecting } from '#lib/api.ts'
+import { disconnectNetwork, getMyAnswers, startConnecting } from '#lib/api.ts'
 import { NETWORK_NAMES, accountName, connectProblem, isNetwork } from '#lib/networks.ts'
-import { PAGE, STATE, actOnCopy, connections, statePath } from '#lib/server/networks.ts'
+import { PAGE, STATE, actOnCopy, connections, liftBlock, onAnswer, saveMode, statePath } from '#lib/server/networks.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { ensureUnlock, withUnlock } from '#lib/server/unlock.ts'
 
@@ -11,7 +11,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!hasSession(event.cookies) || !me) redirect(303, '/login')
 	if (me.isAnonymous) return { who: 'guest' as const }
 	if (me.isWaiting) return { who: 'waiting' as const }
-	const found = await connections(event).catch(() => error(503, "Can't load this page right now — try again shortly."))
+	const [found, answers] = await Promise.all([connections(event), getMyAnswers(fetcher(event))]).catch(() => error(503, "Can't load this page right now — try again shortly."))
 	// Anybody can write an address, so it only says what is so.
 	const asked = (name: string) => {
 		const network = event.url.searchParams.get(name)
@@ -21,6 +21,8 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		who: 'member' as const,
 		...found,
+		// Null for a member who has nothing to do with this.
+		answers: answers.mode !== 'show' || answers.waiting.length || answers.shown.length || answers.removed.length || answers.blocked.length || found.networks.some((n) => n.here || n.elsewhere) ? answers : null,
 		done: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address)}.`
 			: gone?.now && !gone.now.here && !gone.now.elsewhere ? `Disconnected from ${NETWORK_NAMES[gone.network]}.`
 			: null,
@@ -59,5 +61,8 @@ export const actions = {
 		}
 		redirect(303, `${PAGE}?disconnected=${network}`)
 	},
-	copy: actOnCopy
+	copy: actOnCopy,
+	answer: onAnswer,
+	mode: saveMode,
+	lift: liftBlock(false)
 } satisfies Actions

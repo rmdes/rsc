@@ -46,8 +46,8 @@ test('createPost surfaces the core error message', async () => {
 
 test('createPost names the new post, or says that it waits', async () => {
 	const answer = (body: unknown, status: number) => createPost(vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch, { content: 'x' })
-	expect(await answer({ post: { id: 'p1' } }, 201)).toEqual({ held: false, id: 'p1' })
-	expect(await answer({ held: true }, 202)).toEqual({ held: true, id: null })
+	expect(await answer({ post: { id: 'p1' } }, 201)).toEqual({ held: false, id: 'p1', missed: [] })
+	expect(await answer({ held: true }, 202)).toEqual({ held: true, id: null, missed: [] })
 })
 
 test('getMe returns null on 401 instead of throwing', async () => {

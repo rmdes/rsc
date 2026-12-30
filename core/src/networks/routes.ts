@@ -14,7 +14,7 @@ import { fixedWindow } from '../fixed-window.ts'
 import { BlueskyLoginError, type Bluesky } from './bluesky.ts'
 import { browserOf, isUnlock } from './keys.ts'
 import { MastodonLoginError, mastodonServer, type MastodonClient, type MastodonPending } from './mastodon.ts'
-import type { Copy, NetworkStore } from './store.ts'
+import type { Act, Copy, Listed, Mode, NetworkStore } from './store.ts'
 import type { Link, Network, Sealed, Session } from './types.ts'
 import type { NetworkWorker } from './worker.ts'
 
@@ -30,6 +30,8 @@ export interface NetworkRouteDeps {
 }
 
 const NETWORKS: Network[] = ['mastodon', 'bluesky']
+const ACTS: readonly unknown[] = ['show', 'remove', 'block'] satisfies Act[]
+const MODES: readonly unknown[] = ['show', 'hold', 'off'] satisfies Mode[]
 const HOUR_MS = 60 * 60_000
 const STARTS_PER_HOUR = 10
 const WAIT_MS = 10 * 60_000
@@ -58,18 +60,30 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
   const there = (postId: string): Network[] => store!.copiesOf(postId).filter((x) => x.state === 'sent').map((x) => x.network)
 
   return {
-    // Only for a post that is published. asked: `copies` as the form sent it.
-    published(c: Context, postId: string, asked: unknown): void {
+    // Only for a post that is published. asked: `copies` as the form sent it. answerThere: the key of
+    // the answer it replies to, noted first, so that a copy becomes a real reply there. Gives the
+    // networks that were ticked but are not connected in this browser any more.
+    published(c: Context, postId: string, asked: unknown, answerThere: unknown): Network[] {
+      if (!store) return []
+      try {
+        if (isString(answerThere, 1, 64)) store.noteAnswer(postId, answerThere)
+      } catch {
+        failed('noting what a post answers')
+      }
       const unlock = unlockOf(c), { id } = c.get('coreUser')
       const { to, form, member } = Object(asked) as Record<string, unknown>
       // Another member: the account was changed after the form was opened.
-      if (!store || !on || !unlock || c.get('sessionIsAnonymous') !== false || member !== id || !Array.isArray(to) || !isString(form, 1, 64)) return
+      if (!on || c.get('sessionIsAnonymous') !== false || member !== id || !Array.isArray(to) || !isString(form, 1, 64)) return []
+      const wanted = NETWORKS.filter((n) => to.includes(n))
+      if (!unlock) return wanted
       try {
-        const wanted = NETWORKS.filter((n) => to.includes(n))
         store.tick(id, browserOf(unlock, id), wanted)
-        on.worker.sendCopies(postId, form, sessions(c, wanted))
+        const open = sessions(c, wanted)
+        on.worker.sendCopies(postId, form, open)
+        return wanted.filter((n) => !open.some((s) => s.link.network === n))
       } catch {
         failed('copying a post')
+        return []
       }
     },
 
@@ -117,7 +131,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     return unlock ? browserOf(unlock, c.get('coreUser').id) : ''
   }
   const linksHere = (c: Context): Link[] => store.mine(c.get('coreUser').id, browser(c))
-  const textOf = (post: Post): string => cut(plaintext(renderPostHtml({ content: post.content, contentMarkdown: post.contentMarkdown, source: 'local' })), 100)
+  const textOf = (post: Pick<Post, 'content' | 'contentMarkdown'>): string => cut(plaintext(renderPostHtml({ content: post.content, contentMarkdown: post.contentMarkdown, source: 'local' })), 100)
 
   app.get('/me/networks', ...member, safely('reading the connections', async (c) => {
     const { id } = c.get('coreUser')
@@ -155,6 +169,52 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
       }),
     })
   }))
+
+  // ---- what came back: a member on their own posts, an admin on all ----
+
+  // Many stand below the same post, whose text is made once.
+  function withPostText<T extends Listed>(list: T[]) {
+    const texts = new Map<string, string>()
+    return list.map(({ content, contentMarkdown, ...a }) => {
+      if (!texts.has(a.postId)) texts.set(a.postId, textOf({ content, contentMarkdown }))
+      return { ...a, postText: texts.get(a.postId)! }
+    })
+  }
+
+  app.get('/me/networks/answers', ...member, approved, safely('reading what came back', (c) => {
+    const { id } = c.get('coreUser')
+    const list = (state: 'shown' | 'waiting' | 'removed') => withPostText(store.listOwn(id, state))
+    return c.json({ mode: store.mode(id), shown: list('shown'), waiting: list('waiting'), removed: list('removed'), blocked: store.blocked(id) })
+  }))
+
+  app.put('/me/networks/mode', ...member, approved, jsonWrite, safely('choosing what is shown', async (c) => {
+    const mode = (await readJsonBody(c))?.mode
+    if (!MODES.includes(mode)) return c.json({ error: 'mode invalid' }, 400)
+    store.setMode(c.get('coreUser').id, mode as Mode)
+    return c.json({ ok: true })
+  }))
+
+  // Behind the gate of /admin/*.
+  app.get('/admin/networks', safely('reading what came back', (c) => {
+    const before = c.req.query('before')
+    if (before !== undefined && !/^\d{1,15}$/.test(before)) return c.json({ error: 'cursor invalid' }, 400)
+    const { answers, nextCursor } = store.listAll(before === undefined ? null : Number(before))
+    return c.json({ answers: withPostText(answers), nextCursor, blocked: store.blocked(null) })
+  }))
+
+  // The owner comes from the session, never from the request. `on`: it takes a list of gates.
+  function mountActs(base: string, gate: MiddlewareHandler[], ownerOf: (c: Context) => string | null): void {
+    app.on('POST', [`${base}/answers/:key`], ...gate, jsonWrite, safely('acting on an answer', async (c) => {
+      const what = (await readJsonBody(c))?.do
+      if (!ACTS.includes(what)) return c.json({ error: 'do invalid' }, 400)
+      const end = store.act(ownerOf(c), c.req.param('key') ?? '', what as Act, new Date().toISOString())
+      return end === 'ok' ? c.json({ ok: true }) : end === 'unknown' ? c.json({ error: 'unknown answer' }, 404) : c.json({ error: end }, 409)
+    }))
+    app.on('DELETE', [`${base}/blocks/:id`], ...gate, safely('lifting a block', (c) =>
+      store.liftBlock(ownerOf(c), Number(c.req.param('id'))) ? c.json({ ok: true }) : c.json({ error: 'unknown block' }, 404)))
+  }
+  mountActs('/me/networks', [...member, approved, limit], (c) => c.get('coreUser').id)
+  mountActs('/admin/networks', [], () => null)
 
   if (!on) return
   const { publicUrl, mastodon, bluesky, worker } = on

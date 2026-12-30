@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
-import { readCopies } from '#lib/server/networks.ts'
+import { readCopies, tellMissed } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { withUnlock } from '#lib/server/unlock.ts'
@@ -55,7 +55,7 @@ export const actions = {
 		const content = String(form.get('content') ?? '').trim()
 		if (!content) return fail(400, { error: 'Write something first.', content, again: false })
 		const card = String(form.get('card') ?? '')
-		let done: { held: boolean; id: string | null }
+		let done: Awaited<ReturnType<typeof createPost>>
 		try {
 			const f = fetcher({ fetch, url, cookies })
 			done = await createPost(withUnlock({ cookies }, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
@@ -67,6 +67,6 @@ export const actions = {
 			return fail(status && status < 500 ? 400 : 500, { error: sentence(status, message, picture), content, again: false })
 		}
 		// The mark lets the layout forget the draft.
-		redirect(303, done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1')
+		redirect(303, tellMissed(done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1', done.missed))
 	}
 } satisfies Actions

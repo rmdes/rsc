@@ -1064,6 +1064,7 @@ export const MIGRATIONS: string[][] = [
   // Migration 42 (2026-12-30, spec other-networks §6 and §7): likes, shares and answers of the copies.
   // Apart from the webmention tables on purpose. network_reads is a table of its own, not columns of
   // post_copies: a column cannot be added a second time after going back.
+  // state: the member's side. by_admin: an admin removed it, which hides it whatever the state is.
   [
     `CREATE TABLE IF NOT EXISTS network_answers (
       id TEXT PRIMARY KEY,
@@ -1080,6 +1081,7 @@ export const MIGRATIONS: string[][] = [
       url TEXT,
       published_at TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('shown', 'waiting', 'removed')),
+      by_admin INTEGER NOT NULL DEFAULT 0,
       changed_at TEXT NOT NULL,
       UNIQUE (post_id, network, kind, remote_id)
     )`,
