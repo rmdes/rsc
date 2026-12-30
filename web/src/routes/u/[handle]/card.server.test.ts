@@ -112,3 +112,10 @@ test('a handle cannot leave the path either', async () => {
 	expect(status).toBe(404)
 	expect(fetch).not.toHaveBeenCalled()
 })
+
+test('a name somebody gave up shows the person, and never a button for yourself', async () => {
+	// core forwards /users/anna/profile to the present name
+	const old = { '/users/ann/profile': () => json({ handle: 'annie', displayName: 'Annie', profile }) }
+	expect((await card({ answers: { ...old, '/me/following': () => json({ localFollows: [{ handle: 'annie' }], sourceSubscriptions: [] }) } })).body).toMatchObject({ handle: 'annie', following: true })
+	expect((await card({ answers: { ...old, '/me': () => json({ ...member, user: { handle: 'annie' } }) } })).body.following).toBeNull()
+})

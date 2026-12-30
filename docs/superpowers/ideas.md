@@ -753,8 +753,7 @@ lands on — at the cost of markup redundant with the DOM nesting.
 
 ## Handle history — your old address keeps working  *(Tantek-lens round)*
 
-**Status:** candidate (Tantek-lens — durability; *also fixes a real defect*:
-rename breaks every link + opens impersonation).
+**Status:** ✅ built (2026-12-30), on the `retired_handles` table; up to 10 old names per account.
 
 **Mechanism.** *Cool handles don't 404.* When a local user renames (`PATCH /me`,
 `alice`→`alice-smith`), the old handle silently dies today: `/u/alice`,
@@ -2489,7 +2488,7 @@ The fix that made it work: verification-minted per-author sources won display
 selection but were never polled, so **no remote edit had ever propagated**.
 They are now schedulable when an active approved-federated instance governs them.
 
-### Open — guests federate; they should not
+### Done — guests do not federate (migration 24, `local_only`)
 
 **Decided (operator, 2026-08-18): guest accounts are LOCAL ONLY. A guest's posts
 federate only once they join as a real user.** This removes the dead-feed

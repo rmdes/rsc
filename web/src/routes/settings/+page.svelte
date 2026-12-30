@@ -49,7 +49,7 @@
 		<label for="settings-handle">Username</label>
 		<input id="settings-handle" name="handle" placeholder="handle" value={form?.handle ?? me?.user.handle ?? ''} aria-invalid={invalid('handle')} aria-describedby={described('handle', true)} />
 		<p class="field-hint" id="settings-handle-hint">
-			Your unique @name in timelines, links, and feeds. Lowercase; changing it updates your addresses.
+			Your unique @name in timelines, links, and feeds. Lowercase. If you change it, your old addresses forward to the new ones.
 		</p>
 		{@render problem('handle')}
 	</div>

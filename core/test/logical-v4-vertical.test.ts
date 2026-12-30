@@ -169,7 +169,7 @@ async function cutOver() {
       rsscloudPing: (url: string) => runtime.push.rsscloudPing(url),
     },
   })
-  mountLogicalHandleRoute(app, { raw })
+  mountLogicalHandleRoute(app, { raw, movedTo: () => null })
   return { repo, raw, store, app }
 }
 

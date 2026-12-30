@@ -9,7 +9,7 @@ import type { User, CommandEnvelope, PushProtocol } from '../domain/types.ts'
 import type { PushRowV2 } from './push.ts'
 import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './journal.ts'
 import { HandleTakenError } from '../domain/types.ts'
-import { assertHandleUnreserved } from './schema.ts'
+import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
@@ -448,6 +448,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
       return db.write((tx) => {
         if (patch.handle !== undefined) {
           assertHandleUnreserved(tx, patch.handle, userId)
+          keepOldHandle(tx, userId, patch.handle)
           // Websites link to the old address: a new handle starts with no marks.
           tx.prepare(
             `UPDATE profile_links SET verified_at = NULL, checked_at = NULL

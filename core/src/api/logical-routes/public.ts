@@ -22,12 +22,15 @@ import { MODEL, NEUTRAL_404 } from './shared.ts'
 // (schema.ts), so a hit here does NOT promise the publisher still exists —
 // after a purge the redirect still fires and /p/:publisherId 404s through the
 // ordinary not-found path (spec WP5). No post-purge branch exists, here or in web.
-export function mountLogicalHandleRoute(app: Hono, deps: { raw: ReadTx }): void {
+export function mountLogicalHandleRoute(app: Hono, deps: { raw: ReadTx; movedTo: (handle: string) => string | null }): void {
   app.get('/handles/:handle', (c) => {
     const handle = (c.req.param('handle') ?? '').toLowerCase()
     // ponytail: one indexed primary-key lookup — no snapshot needed for a single
     // statement, and the reservation is immutable once written.
     const row = deps.raw.prepare(`SELECT publisher_id FROM handle_reservations_v2 WHERE handle = ?`).get(handle) as { publisher_id: string } | undefined
+    // A member who changed their name: web forwards to the new page.
+    const movedTo = row ? null : deps.movedTo(handle)
+    if (movedTo) return c.json({ movedTo })
     if (!row) return c.json(NEUTRAL_404, 404)
     return c.json({ model: MODEL, handle, reserved: true, publisherId: row.publisher_id })
   })
