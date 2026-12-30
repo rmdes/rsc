@@ -1,9 +1,12 @@
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
-import type { NewCard } from '../src/storage/page-cards-sqlite.ts'
+import { SqlitePageCards, type NewCard } from '../src/storage/page-cards-sqlite.ts'
+import { createAcquisition } from '../src/logical/acquisition.ts'
+import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
+import { createVerificationRunner } from '../src/logical/verification.ts'
 import { itemsAt } from '../src/webmentions/store.ts'
 import { sweepHousekeeping } from '../src/housekeeping.ts'
 import { loadConfig } from '../src/config.ts'
@@ -100,8 +103,8 @@ test('a waiting post keeps the address and the card, and approval publishes them
   expect(await s.service.submitPost(eve, 'plain')).toEqual({ kind: 'held' })
   const held = s.repo.people.listHeld(eve.id)
   expect(held.map((h) => h.page)).toEqual([
-    { url: PAGE, card: c, authorPhoto: `data:image/jpeg;base64,${JPEG.toString('base64')}`, picture: null },
-    { url: PAGE, card: null, authorPhoto: null, picture: null },
+    { url: PAGE, card: c },
+    { url: PAGE, card: null },
     null,
   ])
   expect(s.repo.people.approve({ userId: eve.id, handle: eve.handle, displayName: eve.displayName, postIds: held.map((h) => h.id), profileUpdatedAt: s.service.profiles.get(eve.id).updatedAt, now: T, publicUrl: PUB }))
@@ -111,6 +114,46 @@ test('a waiting post keeps the address and the card, and approval publishes them
   expect(by.get('bare')).toMatchObject({ replyAddress: PAGE, pageCard: null })
   expect(by.get('plain')).toMatchObject({ replyAddress: null, pageCard: null })
   expect(s.count('held_page_replies')).toBe(0)
+})
+
+test('the pictures of a waiting post are read where it is looked at, once a card, and nowhere else', async () => {
+  const s = await setup()
+  const eve = await s.member('eve', false)
+  const c = s.cards.add(eve.id, card(), T)
+  for (const text of ['one', 'two']) await s.service.submitPost(eve, text, undefined, undefined, { url: PAGE, cardId: c.id })
+  await s.service.submitPost(eve, 'bare', undefined, undefined, { url: PAGE, cardId: null })
+  await s.service.submitPost(eve, 'plain')
+  const admin = await s.admin()
+  const read = vi.spyOn(SqlitePageCards.prototype, 'pictures')
+  const withCard = { url: PAGE, card: c, authorPhoto: `data:image/jpeg;base64,${JPEG.toString('base64')}`, picture: null }
+  const pages = [withCard, withCard, { url: PAGE, card: null, authorPhoto: null, picture: null }, null]
+  try {
+    const mine = (await (await s.send('GET', '/me/held-posts', eve.cookie)).json()) as { posts: { page: unknown }[] }
+    expect(mine.posts.map((h) => h.page)).toEqual(pages)
+    expect(read).toHaveBeenCalledTimes(1)
+    const review = (await (await s.send('GET', '/admin/review', admin)).json()) as { items: { id: string; posts: { page: unknown }[] }[] }
+    expect(review.items.find((e) => e.id === eve.id)!.posts.map((h) => h.page)).toEqual(pages)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect((await s.send('GET', `/admin/people/${eve.id}`, admin)).status).toBe(200)
+    const postIds = s.repo.people.listHeld(eve.id).map((h) => h.id)
+    expect((await s.send('POST', `/admin/review/${eve.id}/approve`, admin, { handle: eve.handle, displayName: eve.displayName, postIds, profileUpdatedAt: null })).status).toBe(200)
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    read.mockRestore()
+  }
+})
+
+test('a waiting post whose card is gone keeps its address and is published with it', async () => {
+  const s = await setup()
+  const eve = await s.member('eve', false)
+  const c = s.cards.add(eve.id, card(), T)
+  await s.service.submitPost(eve, 'hi', undefined, undefined, { url: PAGE, cardId: c.id })
+  s.repo.raw.prepare(`DELETE FROM page_cards WHERE id = ?`).run(c.id)
+  const [held] = s.repo.people.listHeld(eve.id)
+  expect(held!.page).toEqual({ url: PAGE, card: null })
+  expect(s.repo.people.approve({ userId: eve.id, handle: eve.handle, displayName: eve.displayName, postIds: [held!.id], profileUpdatedAt: null, now: T, publicUrl: PUB }))
+    .toEqual({ kind: 'approved', published: 1, dropped: 0 })
+  expect((await s.items()).find((i) => i.content === 'hi')).toMatchObject({ replyAddress: PAGE, pageCard: null })
 })
 
 test('the sweep removes day-old cards that no post and no waiting post uses', async () => {
@@ -152,18 +195,28 @@ test('deleting the reader\'s account leaves no card and no link to one', async (
   expect(s.repo.raw.pragma('foreign_key_check')).toEqual([])
 })
 
-test('itemsAt finds an item by its permalink in another spelling, and not one from another host\'s feed', async () => {
+test('itemsAt finds an item by its permalink in another spelling, once, and not one from another host\'s feed', async () => {
   const s = await setup()
   const raw = s.repo.raw
-  const key = (kind: string, k: string, id: string) => {
-    raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES (?, 'remote', ?, 'none', ?)`).run(id, T, T)
-    raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(kind, k, id)
+  const lookupFn = async () => [{ address: '93.184.216.34' }]
+  // Through the real fetch and reconciliation; gives the new item's id.
+  const follow = async (feedUrl: string, link: string): Promise<string> => {
+    const fetchFn = (async () => new Response(`<rss version="2.0"><channel><title>T</title><item><guid isPermaLink="false">${link}</guid><link>${link}</link><description>${link}</description></item></channel></rss>`)) as unknown as typeof fetch
+    raw.prepare(
+      `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`,
+    ).run(feedUrl, feedUrl, T)
+    expect(await createAcquisition({ db: s.db, lookupFn, fetchFn }).acquireSource(feedUrl, { kind: 'scheduled' }, undefined)).toMatchObject({ outcome: 'parsed' })
+    const { runVerificationBatch } = createVerificationRunner({ db: s.db, store: s.store, lookupFn, fetchFn })
+    const now = () => new Date().toISOString()
+    await drainReconciliationAsync({ store: s.store, now, runVerificationBatch: ({ claim, now }) => runVerificationBatch(claim, now) })
+    return (await s.items()).find((i) => i.permalink === link)!.id
   }
-  key('permalink', 'http://www.jane.example/a', 'own')
-  // A copy of another site's post has no permalink key (claimAddress in reconcile.ts).
-  key('opaque:x', 'https://jane.example/b', 'copy')
-  expect(itemsAt(raw, PAGE)).toEqual(['own'])
+  const own = await follow('https://www.jane.example/feed.xml', 'http://www.jane.example/a')
+  await follow('https://planet.example/feed.xml', 'https://jane.example/b')
+  expect(itemsAt(raw, PAGE)).toEqual([own])
   expect(itemsAt(raw, 'https://jane.example/b')).toEqual([])
+  raw.prepare(`INSERT INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('permalink', ?, ?)`).run(PAGE, own)
+  expect(itemsAt(raw, PAGE)).toEqual([own])
 })
 
 // RUNNING.md, "Going back".

@@ -411,7 +411,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
-  app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.listHeld(c.get('coreUser').id) }))
+  app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.showHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 

@@ -17,9 +17,11 @@ export const MAX_HELD = 10
 export const MAX_HELD_CHARS = 10_000
 
 export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; answers: string | null; page: HeldPage | null } // answers: a response's id
-// The web page a waiting post answers. Pictures as data: URIs: before approval they have no address.
-export interface HeldPage { url: string; card: PageCardDto | null; authorPhoto: string | null; picture: string | null }
-export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[]; profile: ReviewProfile }
+export interface HeldPage { url: string; card: PageCardDto | null } // the web page a waiting post answers
+// Pictures as data: URIs: before approval they have no address.
+interface HeldPictures { authorPhoto: string | null; picture: string | null }
+export interface ShownHeldPost extends HeldPost { page: (HeldPage & HeldPictures) | null }
+export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: ShownHeldPost[]; profile: ReviewProfile }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
 
@@ -86,13 +88,22 @@ export class SqlitePeople {
        FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id LEFT JOIN held_page_replies p ON p.held_post_id = h.id
        WHERE h.author_id = ? ORDER BY h.created_at, h.rowid`,
     ).all(authorId) as (Omit<HeldPost, 'page'> & { pageUrl: string | null; cardId: string | null })[]
-    return rows.map(({ pageUrl, cardId, ...h }) => ({ ...h, page: pageUrl === null ? null : this.heldPage(pageUrl, cardId) }))
+    return rows.map(({ pageUrl, cardId, ...h }) => ({ ...h, page: pageUrl === null ? null : { url: pageUrl, card: cardId ? cardDto(this.raw, cardId) : null } }))
   }
 
-  private heldPage(url: string, cardId: string | null): HeldPage {
-    const card = cardId ? cardDto(this.raw, cardId) : null
-    const pictures = card ? this.pageCards.pictures(card.id) : undefined
-    return { url, card, authorPhoto: pictures?.author ? jpegUri(pictures.author) : null, picture: pictures?.picture ? jpegUri(pictures.picture) : null }
+  // With the pictures, for a page that shows the posts. Several posts may answer with one card.
+  showHeld(authorId: string): ShownHeldPost[] {
+    const read = new Map<string, HeldPictures>()
+    const picturesOf = (cardId: string): HeldPictures => {
+      let found = read.get(cardId)
+      if (!found) {
+        const p = this.pageCards.pictures(cardId)
+        found = { authorPhoto: p?.author ? jpegUri(p.author) : null, picture: p?.picture ? jpegUri(p.picture) : null }
+        read.set(cardId, found)
+      }
+      return found
+    }
+    return this.listHeld(authorId).map((h) => ({ ...h, page: h.page && { ...h.page, ...(h.page.card ? picturesOf(h.page.card.id) : { authorPhoto: null, picture: null }) } }))
   }
 
   deleteHeld(authorId: string, id: string): boolean {
@@ -116,7 +127,7 @@ export class SqlitePeople {
     return {
       items: page.map((r) => ({
         id: r.id, handle: r.handle, displayName: r.displayName, createdAt: r.created_at,
-        isGuest: r.anon === 1, email: r.anon === 1 ? null : r.email, posts: this.listHeld(r.id),
+        isGuest: r.anon === 1, email: r.anon === 1 ? null : r.email, posts: this.showHeld(r.id),
         banDomain: r.anon === 1 ? null : bannableDomain(r.email), profile: this.profiles.forReview(r.id),
       })),
       nextCursor,

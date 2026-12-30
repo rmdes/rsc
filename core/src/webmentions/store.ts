@@ -52,7 +52,7 @@ const copyWhere = (cond: string): string =>
 // The items whose permalink this page is, under the usual spellings.
 export function itemsAt(raw: Database.Database, page: string): string[] {
   return raw.prepare(
-    `SELECT k.logical_item_id FROM (SELECT ? AS page) w JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${SPELLINGS})`,
+    `SELECT DISTINCT k.logical_item_id FROM (SELECT ? AS page) w JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${SPELLINGS})`,
   ).pluck().all(page) as string[]
 }
 // `id` hangs somewhere below `from`: as far as a thread goes (threading.ts, MAX_DEPTH).
