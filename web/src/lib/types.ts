@@ -15,6 +15,8 @@ export interface TimelineEntry {
 	inReplyToRef?: string | null
 	// The address it answers, http(s), as the webmention names it.
 	replyAddress?: string | null
+	// What RSC read there, when that is a page elsewhere and not a post.
+	pageCard?: PageCardInfo | null
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null
@@ -37,6 +39,18 @@ export interface TimelineEntry {
 	// The bounded enclosure list (audio/video/image attachments, MASTER.md "text
 	// first, enclosures second"); absent on placeholder entries.
 	enclosures?: EnclosureDto[]
+}
+
+// The page a post answers, as RSC read it (core's PageCardDto). Every word is a stranger's.
+export interface PageCardInfo {
+	id: string
+	url: string
+	site: string
+	title: string | null
+	summary: string | null
+	author: { name: string | null; url: string | null } | null
+	authorPhoto: boolean
+	picture: boolean
 }
 
 // Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and

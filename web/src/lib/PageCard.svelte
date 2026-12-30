@@ -1,0 +1,53 @@
+<script lang="ts">
+	import type { PageCardInfo } from './types'
+	import { isWeb, linkText } from './link'
+
+	// What a post answers, when that is a page elsewhere. Every word is a stranger's: text only.
+	// The host stands beside the name, since a page can claim any name. `mf` marks it as the
+	// post's in-reply-to; then `url` is the post's replyAddress. The pictures have an address of
+	// their own only once a post shows the card: until then the caller gives them.
+	let { url, card = null, mf = false, authorSrc, pictureSrc }: { url: string; card?: PageCardInfo | null; mf?: boolean; authorSrc?: string | null; pictureSrc?: string | null } = $props()
+
+	const at = (which: 'author' | 'picture') => (card?.id ? `/page-card/${encodeURIComponent(card.id)}/${which}.jpg` : null)
+	const photo = $derived(card?.authorPhoto ? (authorSrc ?? at('author')) : null)
+	const picture = $derived(card?.picture ? (pictureSrc ?? at('picture')) : null)
+	const title = $derived(card?.title ?? null)
+</script>
+
+<div class={['page-card', mf && 'u-in-reply-to h-cite']}>
+	<div class="said">
+		<span class="label">In reply to</span>
+		{#if card}
+			<div class="who">
+				{#if card.author?.name}
+					<span class={['by', mf && 'p-author h-card']}>
+						{#if photo}<img class={['avatar', 'grayscale', mf && 'u-photo']} src={photo} alt="" width="28" height="28" loading="lazy" />{/if}
+						<strong class={mf ? 'p-name' : undefined}>{card.author.name}</strong>
+						{#if mf && isWeb(card.author.url)}<a class="u-url" href={card.author.url} hidden>{card.author.name}</a>{/if}
+					</span>
+				{/if}
+				<span class="site">{card.site}</span>
+			</div>
+			<!-- A note's text is not a title, so it does not look like one either. -->
+			<a class={['title', !title && 'note', mf && 'u-url', mf && (title || !card.summary) && 'p-name']} href={url} rel="nofollow noopener">{title ?? card.summary ?? linkText(url)}</a>
+			{#if title && card.summary}<p class="summary">{card.summary}</p>{/if}
+		{:else}
+			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{linkText(url)}</a>
+		{/if}
+	</div>
+	{#if picture}<img class="picture grayscale" src={picture} alt="" width="112" height="112" loading="lazy" />{/if}
+</div>
+
+<style>
+	.page-card { display: flex; gap: var(--space-md); align-items: flex-start; padding: var(--space-md); background: var(--color-surface); }
+	.said { flex: 1 1 0; min-width: 0; display: grid; gap: var(--space-sm); overflow-wrap: anywhere; }
+	.who, .by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
+	.who strong { font-weight: var(--font-heading-weight); }
+	.site { color: var(--color-secondary); font-size: 0.8125rem; }
+	.title { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
+	.title.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
+	.title:hover { color: var(--color-accent-text); }
+	.summary { margin: 0; color: var(--color-secondary); font-size: 0.875rem; line-height: 1.5; }
+	.picture { flex: none; display: block; object-fit: cover; }
+	@media (max-width: 767px) { .picture { width: 80px; height: 80px; } }
+</style>

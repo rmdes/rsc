@@ -4,7 +4,7 @@
 // stream event carries `model: 'logical-v2'`; Web VALIDATES each one here and
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
-import { LINE_KINDS, type AnsweredResponse, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
+import { LINE_KINDS, type AnsweredResponse, type PageCardInfo, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -37,6 +37,7 @@ export type LogicalItemDto = {
 	permalink: string | null
 	inReplyToRef?: string | null
 	replyAddress?: string | null
+	pageCard?: PageCardInfo | null
 	sourceLink: string | null
 	replyContext: ReplyContextDto | null
 	enclosures: EnclosureDto[]
@@ -258,6 +259,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		inReplyToPostId: resolved ? dto.parentLogicalItemId : null,
 		inReplyToRef: dto.inReplyToRef ?? null,
 		replyAddress: dto.replyAddress ?? null,
+		pageCard: dto.pageCard ?? null,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
 		replyContextSnippet: dto.replyContext?.snippet ?? null,
 		threadRootId: dto.threadRootId,

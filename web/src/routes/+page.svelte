@@ -148,6 +148,7 @@
 		{/if}
 
 		{#if data.me && !data.me.isAnonymous}
+			<a class="reply-page" href="/reply">Reply to a web page</a>
 			<details class="panel">
 				<summary>Subscribe to a feed</summary>
 				<form method="POST" action="?tab={data.tab}&/subscribe" class="add-remote">
@@ -349,6 +350,8 @@
 </div>
 
 <style>
+	/* Closer to the composer than to the next section, and 44px to hit. */
+	.reply-page { margin-block: calc(-1 * var(--space-md)); padding-block: 11px; font-size: 0.875rem; }
 	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
 	.held .source { color: var(--color-accent-text); font-size: 0.8125rem; }

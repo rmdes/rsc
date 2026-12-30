@@ -1,0 +1,91 @@
+import { expect, test, vi } from 'vitest'
+import { render } from 'svelte/server'
+
+vi.mock('$app/env', () => ({ browser: false }))
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
+vi.mock('$app/state', () => ({ page: {} }))
+const { default: Page } = await import('./+page.svelte')
+const { default: PageCard } = await import('#lib/PageCard.svelte')
+
+const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving', summary: 'Ten years', author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
+const read = { kind: 'card', card, authorPhoto: 'data:image/jpeg;base64,QQ==', picture: 'data:image/jpeg;base64,Qg==' }
+const page = (data: object, form: unknown = null) =>
+	render(Page, { props: { data: { site: { name: 'RSC' }, origin: 'http://web.test', who: 'member', to: '', looked: null, ...data }, form } } as never).body.replace(/<!--.*?-->/g, '')
+const fields = (html: string) => [...html.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map((m) => m[1])
+const cardOf = (props: object) => render(PageCard, { props: { url: card.url, ...props } }).body.replace(/<!--.*?-->/g, '')
+
+test('the address field has a label and what was given, and asks for a real page load', () => {
+	const html = page({ to: 'https://jane.example/"x"' })
+	expect(html).toMatch(/<label for="to"[^>]*>Address of the page<\/label>/)
+	expect(html).toMatch(/<input id="to" name="to"[^>]* value="https:\/\/jane\.example\/&quot;x&quot;"/)
+	expect(html).toMatch(/<form method="GET" action="\/reply" data-sveltekit-reload/)
+	expect(html).not.toContain('Reply on RSC') // JavaScript only
+})
+
+test('a refused address says why, tied to the field', () => {
+	const html = page({ to: 'x', looked: { kind: 'refused', why: 'That is not a web address.' } })
+	const id = /<p id="([^"]+)"[^>]*role="alert"[^>]*>That is not a web address\./.exec(html)?.[1]
+	expect(id).toBeTruthy()
+	expect(html).toMatch(new RegExp(`<input id="to"[^>]*aria-describedby="[^"]*\\b${id}\\b`))
+	expect(html).not.toContain('Publish reply')
+})
+
+test('visitors and guests are told what to do, and have no form', () => {
+	const out = page({ who: 'out' })
+	expect(out).toMatch(/<a[^>]* href="\/login" target="_blank" rel="noopener"/)
+	expect(page({ who: 'guest' })).toContain('href="/register"')
+	for (const who of ['out', 'guest']) expect(page({ who })).not.toContain('<form')
+})
+
+test('the card, its pictures inside the page, and a form that carries only its id', () => {
+	const html = page({ to: 'https://jane.example/moving?a=1&b=2', looked: read })
+	expect(html).toMatch(/<strong[^>]*>Jane<\/strong>[\s\S]*jane\.example<\/span>/)
+	expect(html).toContain(read.authorPhoto)
+	expect(html).toContain(read.picture)
+	expect(html).toContain('action="?to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2&amp;/publish"')
+	expect(fields(html)).toEqual(['card', 'content'])
+	expect(html).toContain('If jane.example takes webmentions')
+})
+
+test('a page that could not be read: why, its address, and a form with it', () => {
+	const html = page({ to: 'https://jane.example/x', looked: { kind: 'bare', url: 'https://jane.example/x', why: 'There is no page at that address.' } })
+	expect(html).toContain('There is no page at that address. You can still publish: the address is shown.')
+	expect(html).toMatch(/<a[^>]* href="https:\/\/jane\.example\/x"[^>]*>jane\.example\/x<\/a>/)
+	expect(html).not.toContain('read this page once')
+	expect(fields(html)).toEqual(['url', 'content'])
+})
+
+test('after an error the text is there again, also when there is no form to put it in', () => {
+	const form = { error: 'That page has to be read again. Look at the card, then publish.', content: 'My <b>words' }
+	const again = page({ looked: read }, form)
+	expect(again).toContain('That page has to be read again')
+	expect(again).toMatch(/<textarea[^>]*name="content"[^>]*>My &lt;b>words<\/textarea>/)
+	for (const o of [{ looked: { kind: 'refused', why: 'x' } }, { who: 'out' }]) {
+		const html = page(o, form)
+		expect(html).toMatch(/<textarea[^>]*readonly[^>]*>My &lt;b>words<\/textarea>/)
+		expect(html).toContain(form.error)
+	}
+})
+
+test('a stranger\'s words stay text, and only web addresses become links', () => {
+	const html = cardOf({ mf: true, card: { ...card, title: '<img src=x onerror=alert(1)>', summary: '**b** <script>x</script>', author: { name: '<b>Jane</b>', url: 'javascript:alert(1)' } } })
+	expect(html).not.toMatch(/<script|<b>|onerror=alert\(1\)>(?!<)|javascript:/)
+	expect(html).toContain('&lt;img src=x')
+	expect(html).toContain('**b**')
+})
+
+test('the pictures of a published card come from their own addresses', () => {
+	const html = cardOf({ card })
+	expect(html).toContain('src="/page-card/c1/author.jpg"')
+	expect(html).toContain('src="/page-card/c1/picture.jpg"')
+	expect(cardOf({ card: { ...card, authorPhoto: false, picture: false } })).not.toContain('<img')
+})
+
+test('marked up only where asked; a note without a title shows its text once', () => {
+	expect(cardOf({ card })).not.toMatch(/u-|p-|h-c/)
+	expect(cardOf({ card, mf: true })).toMatch(/u-in-reply-to h-cite[\s\S]*p-author h-card[\s\S]*u-url p-name/)
+	const note = cardOf({ card: { ...card, title: null }, mf: true })
+	expect(note.match(/Ten years/g)).toHaveLength(1)
+	expect(cardOf({ mf: true })).toMatch(/<a class="u-url p-name[^"]*" href="https:\/\/jane\.example\/moving" rel="nofollow noopener">jane\.example\/moving<\/a>/)
+})

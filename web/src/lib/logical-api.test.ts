@@ -105,6 +105,11 @@ describe('logicalToEntry maps the DTO onto the render shape (reuse the TimelineE
 		expect(e.url).toBe('https://ex.com/i1')
 		expect(e.replyCount).toBe(2) // conversation count drives the root affordance
 	})
+	test('the card of the page a post answers comes along; an older core sends none', () => {
+		const pageCard = { id: 'c1', url: 'https://jane.example/', site: 'jane.example', title: null, summary: null, author: null, authorPhoto: false, picture: false }
+		expect(logicalToEntry(dto({ pageCard })).pageCard).toEqual(pageCard)
+		expect(logicalToEntry(dto()).pageCard).toBeNull()
+	})
 	test('a non-navigable publisher (source-scoped fallback) exposes no /p link', () => {
 		const e = logicalToEntry(
 			dto({

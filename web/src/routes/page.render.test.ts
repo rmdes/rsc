@@ -109,3 +109,9 @@ test('other sites read the timeline as one feed of its posts', () => {
 	expect(html).not.toContain('javascript:')
 	expect(discoverFeed(read([post()]), 'https://rsc.test/').hentries).toHaveLength(1)
 })
+
+test('registered members find the way to reply to a web page below the composer', () => {
+	const shown = (isAnonymous: boolean) => render(Page, { props: { data: baseData({ me: { user: post().author, isAnonymous } }), form: null } } as never).body
+	expect(shown(false)).toMatch(/<a[^>]* href="\/reply"[^>]*>Reply to a web page<\/a>/)
+	expect(shown(true)).not.toContain('/reply"')
+})

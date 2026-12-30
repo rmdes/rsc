@@ -41,6 +41,13 @@ test('createPost posts content (identity comes from the session, not the body)',
 test('createPost surfaces the core error message', async () => {
 	const f = vi.fn(async () => new Response(JSON.stringify({ error: 'content invalid' }), { status: 400 }))
 	await expect(createPost(f as unknown as typeof fetch, { content: '' })).rejects.toThrow('content invalid')
+	await expect(createPost(f as unknown as typeof fetch, { content: '' })).rejects.toMatchObject({ status: 400 })
+})
+
+test('createPost names the new post, or says that it waits', async () => {
+	const answer = (body: unknown, status: number) => createPost(vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch, { content: 'x' })
+	expect(await answer({ post: { id: 'p1' } }, 201)).toEqual({ held: false, id: 'p1' })
+	expect(await answer({ held: true }, 202)).toEqual({ held: true, id: null })
 })
 
 test('getMe returns null on 401 instead of throwing', async () => {

@@ -90,6 +90,9 @@
 					{:else}
 						<ComposerDialog draftKey="compose" action="?tab={data.tab}&/compose" title="New post" submitLabel="Post" placeholder="what's happening?" />
 					{/if}
+					{#if data.me && !data.me.isAnonymous}
+						<div class="nav-menu-list"><a href="/reply">Reply to a web page</a></div>
+					{/if}
 				</div>
 				<div class="nav-menu-group">
 					<h6>Subscribe to a feed</h6>

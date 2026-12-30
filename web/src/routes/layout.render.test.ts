@@ -57,3 +57,9 @@ describe('"responses" in the menu', () => {
 		expect(entry({ waitingResponses: 2, isAnonymous: true })).toBeUndefined();
 	});
 });
+
+it('the mobile menu leads registered members to "Reply to a web page"', () => {
+	const user = { id: 'u1', handle: 'ann', displayName: 'Ann' };
+	expect(layout('/', { user, isAnonymous: false }).body).toContain('href="/reply"');
+	expect(layout('/', { user, isAnonymous: true }).body).not.toContain('href="/reply"');
+});

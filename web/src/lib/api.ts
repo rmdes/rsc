@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { NamedPerson, OwnerFollowingView, OwnProfile, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { NamedPerson, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -69,14 +69,16 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `removeFollow ${res.status}`)), { status: res.status })
 }
 
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string }): Promise<{ held: boolean }> {
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string } }): Promise<{ held: boolean; id: string | null }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `createPost ${res.status}`))
-	return { held: res.status === 202 }
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `createPost ${res.status}`)), { status: res.status })
+	if (res.status === 202) return { held: true, id: null }
+	const body = (await res.json().catch(() => null)) as { post?: { id?: string } } | null
+	return { held: false, id: body?.post?.id ?? null }
 }
 
 export async function editPost(f: typeof fetch, id: string, content: string): Promise<void> {
@@ -520,6 +522,17 @@ export const liftBan = (f: typeof fetch, kind: string, value: string) => call(f,
 export const getOwnProfile = (f: typeof fetch) => call<{ profile: OwnProfile; picture: string | null }>(f, 'GET', '/me/profile')
 export const saveOwnProfile = (f: typeof fetch, input: ProfileInput) => call<{ profile: OwnProfile }>(f, 'PUT', '/me/profile', input)
 export const importProfile = (f: typeof fetch, url: string) => call<{ draft: ProfileDraft; found: 'card' | 'links' }>(f, 'POST', '/me/profile/import', { url })
+
+// --- replies to pages elsewhere ----------------------------------------------------
+
+// The pictures of a card are data: URIs here; they get an address once a post uses it.
+export type LookedUp =
+	| { kind: 'post'; id: string }
+	| { kind: 'card'; card: PageCardInfo; authorPhoto: string | null; picture: string | null }
+	| { kind: 'bare'; url: string; why: string }
+	| { kind: 'refused'; why: string }
+
+export const lookUpPage = (f: typeof fetch, url: string) => call<LookedUp>(f, 'POST', '/me/page-cards', { url })
 
 // --- responses from other sites: the same calls for a member and for the admin ---------
 // Core takes the member from the session; no request here names one.

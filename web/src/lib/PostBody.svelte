@@ -40,7 +40,8 @@
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="body" class:e-content={mf} onclick={toggleClamp} use:markClipped {@attach names}>
+		<!-- Nothing is loaded for pointing at a link: a stranger chose where it leads. -->
+		<div class="body" class:e-content={mf} data-sveltekit-preload-data="off" onclick={toggleClamp} use:markClipped {@attach names}>
 			<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
 			{#if post.contentHtml !== undefined}
 				{@html post.contentHtml}

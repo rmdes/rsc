@@ -9,3 +9,7 @@ export function linkText(link: string): string {
 
 // The same for a small space. The host is never cut, its end says whose it is; a long path is.
 export const shortLink = (link: string) => linkText(link).replace(/^([^/]*\/.{24}).+$/, '$1…')
+
+// For the bookmarks bar: opens /reply with the page one is on. `void`, or a browser may show
+// the value of the assignment as a page.
+export const bookmarklet = (origin: string) => `javascript:void(location.href=${JSON.stringify(`${origin}/reply?to=`)}+encodeURIComponent(location.href))`
