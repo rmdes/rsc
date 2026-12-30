@@ -1,24 +1,44 @@
 import { fail, redirect } from '@sveltejs/kit'
-import { createPost, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
+const TOO_LONG = 'That is too long. A reply can have at most 100,000 characters.'
+
+// Core's own words are for programs.
+function sentence(status: number | undefined, message: string): string {
+	if (!status) return NO_ANSWER
+	if (status >= 500) return 'Something went wrong on the server. Try again in a moment.'
+	if (status === 401) return 'You are no longer logged in. Log in in another tab, then publish again.'
+	if (status === 413 || message === 'content invalid') return TOO_LONG
+	if (message === 'replyPage invalid') return 'RSC cannot reply to that address. Use another one.'
+	if (message === 'registration required') return 'Register to reply to pages on other sites.'
+	return message
+}
 
 // Reads a page someone else may have chosen, just by being opened. Hence only for members,
 // and core counts it against their hour. Pointing at a link to here makes a data request:
 // that only fills in the address, wherever on the site a stranger's link stands.
-export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest }) => {
+export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest, request }) => {
 	const to = url.searchParams.get('to')?.trim() ?? ''
-	const page = { to, origin: url.origin, looked: null as Exclude<LookedUp, { kind: 'post' }> | null }
+	const page = { to, origin: url.origin, looked: null as LookedUp | null }
 	if (!hasSession(cookies)) return { ...page, who: 'out' as const }
-	const { me } = await parent()
+	const authed = authedFetch(fetch, url.origin, cookieHeader(cookies))
+	let { me } = await parent()
+	// The layout does not say whether the session has ended or core did not answer.
+	try {
+		me ??= await getMe(authed)
+	} catch {
+		return { ...page, who: 'down' as const }
+	}
 	if (!me) return { ...page, who: 'out' as const }
 	if (me.isAnonymous) return { ...page, who: 'guest' as const }
 	if (!to || isDataRequest) return { ...page, who: 'member' as const }
-	const looked = await lookUpPage(authedFetch(fetch, url.origin, cookieHeader(cookies)), to)
+	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
-	if (looked.kind === 'post') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
+	// After a refused reply its text is only in the answer to this request.
+	if (looked.kind === 'post' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
 	return { ...page, who: 'member' as const, looked }
 }
 
@@ -26,7 +46,7 @@ export const actions = {
 	publish: async ({ request, url, cookies, fetch }) => {
 		const form = await request.formData()
 		const content = String(form.get('content') ?? '').trim()
-		if (!content) return fail(400, { error: 'Write something first.', content })
+		if (!content) return fail(400, { error: 'Write something first.', content, again: false })
 		const card = String(form.get('card') ?? '')
 		let done: { held: boolean; id: string | null }
 		try {
@@ -34,10 +54,11 @@ export const actions = {
 		} catch (err) {
 			const { status, message } = err as Error & { status?: number }
 			// 409 also says that ten posts wait already. The form is a plain one, so this load
-			// runs again and reads the page anew.
-			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again. Look at the card, then publish.', content })
-			return fail(status && status < 500 ? 400 : 500, { error: status ? message : NO_ANSWER, content })
+			// runs again and reads the page anew; what comes next depends on what it finds.
+			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', content, again: true })
+			return fail(status && status < 500 ? 400 : 500, { error: sentence(status, message), content, again: false })
 		}
-		redirect(303, done.id ? `/post/${encodeURIComponent(done.id)}` : '/?held=1')
+		// The mark lets the layout forget the draft.
+		redirect(303, done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1')
 	}
 } satisfies Actions

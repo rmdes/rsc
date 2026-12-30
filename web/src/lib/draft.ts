@@ -1,6 +1,7 @@
 // Compose drafts in localStorage: closing the dialog (backdrop, Esc, reload)
 // never loses writing. Callers clear on confirmed submit success only.
-export type Draft = { content?: string }
+// `sent`: a plain form with it is on its way (reply/+page.svelte).
+export type Draft = { content?: string; sent?: string }
 
 const PREFIX = 'rsc:draft:'
 

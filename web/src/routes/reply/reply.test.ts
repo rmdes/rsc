@@ -8,9 +8,9 @@ const core = (body: unknown, status = 200) => vi.fn(async (..._: unknown[]) => n
 const down = () => vi.fn(async (..._: unknown[]): Promise<Response> => { throw new TypeError('fetch failed') })
 const location = (p: unknown) => Promise.resolve(p).then(() => null, (e) => (isRedirect(e) ? [e.status, e.location] : Promise.reject(e)))
 
-const open = (fetch: unknown, query = '', o: { me?: object | null; cookies?: unknown; isDataRequest?: boolean } = {}) =>
+const open = (fetch: unknown, query = '', o: { me?: object | null; cookies?: unknown; isDataRequest?: boolean; method?: string } = {}) =>
 	load({
-		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/reply${query}`), isDataRequest: o.isDataRequest ?? false,
+		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/reply${query}`), isDataRequest: o.isDataRequest ?? false, request: { method: o.method ?? 'GET' },
 		parent: async () => ({ me: o.me === undefined ? { isAnonymous: false } : o.me })
 	} as never)
 const TO = '?to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2'
@@ -19,11 +19,20 @@ describe('opening the page', () => {
 	test('core is asked nothing for visitors, guests, and without an address', async () => {
 		const fetch = core({ kind: 'card', card })
 		expect(await open(fetch, TO, { cookies: { getAll: () => [] } })).toMatchObject({ who: 'out', to: 'https://jane.example/moving?a=1&b=2', looked: null })
-		expect(await open(fetch, TO, { me: null })).toMatchObject({ who: 'out', looked: null })
 		expect(await open(fetch, TO, { me: { isAnonymous: true } })).toMatchObject({ who: 'guest', looked: null })
 		expect(await open(fetch)).toMatchObject({ who: 'member', to: '', looked: null, origin: 'http://web.test' })
 		expect(await open(fetch, '?to=%20')).toMatchObject({ to: '', looked: null })
 		expect(fetch).not.toHaveBeenCalled()
+	})
+
+	test('a session that has ended is told to log in; one that core could not look at is not', async () => {
+		expect(await open(core({ error: 'authentication required' }, 401), TO, { me: null })).toMatchObject({ who: 'out', looked: null })
+		expect(await open(core({ error: 'x' }, 500), TO, { me: null })).toMatchObject({ who: 'down', looked: null })
+		expect(await open(down(), TO, { me: null })).toMatchObject({ who: 'down', to: 'https://jane.example/moving?a=1&b=2', looked: null })
+	})
+
+	test('after a refused reply nothing leads away: the text is only on this page', async () => {
+		expect(await open(core({ kind: 'post', id: 'p1' }), TO, { method: 'POST' })).toMatchObject({ who: 'member', looked: { kind: 'post', id: 'p1' } })
 	})
 
 	test('pointing at a link to here only fills in the address', async () => {
@@ -63,7 +72,7 @@ describe('publishing', () => {
 
 	test('sends the text and the card\'s id, never what the card says, and goes to the post', async () => {
 		const fetch = core({ post: { id: 'p1' } }, 201)
-		expect(await location(publish(fetch, { content: ' Yes ', card: 'c1', url: 'https://other.example/', title: 'Forged' }))).toEqual([303, '/post/p1'])
+		expect(await location(publish(fetch, { content: ' Yes ', card: 'c1', url: 'https://other.example/', title: 'Forged' }))).toEqual([303, '/post/p1?replied=1'])
 		expect(sent(fetch)).toEqual({ content: 'Yes', replyPage: { card: 'c1' } })
 	})
 
@@ -74,7 +83,7 @@ describe('publishing', () => {
 	})
 
 	test('a reply that waits for approval', async () => {
-		expect(await location(publish(core({ held: true }, 202), { content: 'Yes', card: 'c1' }))).toEqual([303, '/?held=1'])
+		expect(await location(publish(core({ held: true }, 202), { content: 'Yes', card: 'c1' }))).toEqual([303, '/?held=1&replied=1'])
 	})
 
 	test('an empty text is not sent', async () => {
@@ -84,11 +93,20 @@ describe('publishing', () => {
 	})
 
 	test.each([
-		[409, 'that page has to be read again', 409, 'That page has to be read again. Look at the card, then publish.'],
+		[409, 'that page has to be read again', 409, 'That page has to be read again.'],
 		[409, 'You already have 10 posts waiting for review.', 400, 'You already have 10 posts waiting for review.'],
-		[500, 'internal error', 500, 'internal error']
+		[400, 'replyPage invalid', 400, 'RSC cannot reply to that address. Use another one.'],
+		[400, 'content invalid', 400, 'That is too long. A reply can have at most 100,000 characters.'],
+		[401, 'authentication required', 400, 'You are no longer logged in. Log in in another tab, then publish again.'],
+		[403, 'registration required', 400, 'Register to reply to pages on other sites.'],
+		[500, 'internal error', 500, 'Something went wrong on the server. Try again in a moment.']
 	])('core answers %i "%s": the text is kept', async (status, error, shown, says) => {
 		expect(await publish(core({ error }, status), { content: 'Yes', card: 'c1' })).toMatchObject({ status: shown, data: { error: says, content: 'Yes' } })
+	})
+
+	test('a text too large for core to read says so', async () => {
+		const fetch = vi.fn(async () => new Response('payload too large', { status: 413 }))
+		expect(await publish(fetch, { content: 'Yes', card: 'c1' })).toMatchObject({ status: 400, data: { error: 'That is too long. A reply can have at most 100,000 characters.', content: 'Yes' } })
 	})
 
 	test('core unreachable: the text is kept', async () => {

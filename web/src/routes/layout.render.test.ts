@@ -3,10 +3,12 @@ import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 
 const route = vi.hoisted(() => ({ id: '/' as string }));
+const nav = vi.hoisted(() => ({ arrived: (() => {}) as (n: object) => void, goto: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { route, url: new URL('http://web.test/'), data: {}, params: {} }, navigating: {} }));
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }));
 vi.mock('$app/env', () => ({ browser: false }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn(), beforeNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afterNavigate: (f: typeof nav.arrived) => void (nav.arrived = f), beforeNavigate: vi.fn() }));
+import { loadDraft, saveDraft } from '#lib/draft.ts';
 const { default: Layout } = await import('./+layout.svelte');
 
 const layout = (id: string, me: unknown = null) => {
@@ -62,4 +64,26 @@ it('the mobile menu leads registered members to "Reply to a web page"', () => {
 	const user = { id: 'u1', handle: 'ann', displayName: 'Ann' };
 	expect(layout('/', { user, isAnonymous: false }).body).toContain('href="/reply"');
 	expect(layout('/', { user, isAnonymous: true }).body).not.toContain('href="/reply"');
+});
+
+it('the draft of a reply to a web page goes only when it was sent and has arrived', () => {
+	const store = new Map<string, string>();
+	vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+	layout('/');
+	const arrive = (path: string) => nav.arrived({ to: { url: new URL(path, 'http://web.test') } });
+
+	saveDraft('reply-page', { content: 'words', sent: '1' });
+	arrive('/post/p1'); // the request may have failed
+	expect(loadDraft('reply-page').content).toBe('words');
+
+	saveDraft('reply-page', { content: 'words' });
+	arrive('/post/p1?replied=1'); // anybody can write such a link
+	expect(loadDraft('reply-page').content).toBe('words');
+
+	saveDraft('reply-page', { content: 'words', sent: '1' });
+	arrive('/?held=1&replied=1');
+	expect(loadDraft('reply-page')).toEqual({});
+	expect(String(nav.goto.mock.lastCall![0])).toBe('http://web.test/?held=1');
+	expect(nav.goto).toHaveBeenLastCalledWith(expect.anything(), { shallow: true, replace: true });
+	vi.unstubAllGlobals();
 });

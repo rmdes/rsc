@@ -2,23 +2,35 @@
 	import { untrack } from 'svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PageCard from '#lib/PageCard.svelte'
+	import { loadDraft, saveDraft } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import type { PageData, ActionData } from './$types'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
 	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
-	const found = $derived(data.looked && data.looked.kind !== 'refused' ? data.looked : null)
+	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
+	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
 
-	// A refused reply comes back with its text.
-	let content = $state(untrack(() => form?.content ?? ''))
+	const next = $derived(!form?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
 
-	// Set once mounted: without JavaScript the bookmark could do nothing.
+	// One draft, whatever the address. A refused reply comes back with its text, which goes first.
+	const refusedText = untrack(() => form?.content)
+	let content = $state(refusedText ?? '')
+	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
+		content = refusedText ?? loadDraft('reply-page').content ?? ''
 		js = true
 	})
+	$effect(() => {
+		if (js) saveDraft('reply-page', { content })
+	})
+	// The layout forgets a draft that was sent, once the reply is published: this form gives no answer here.
+	const sent = () => saveDraft('reply-page', { content, sent: '1' })
+
+	let told = $state(false)
 </script>
 
 <svelte:head><title>Reply to a web page — {data.site.name}</title></svelte:head>
@@ -30,7 +42,7 @@
 	</header>
 
 	<div class="page">
-		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+		{#if form?.error}<p id="reply-error" class="error" role="alert">{form.error} {next}</p>{/if}
 		{#if form?.content && !found}
 			<!-- The session or the server went away: no form here, but the text must not be lost. -->
 			<div class="field">
@@ -42,9 +54,14 @@
 		{#if data.who === 'out'}
 			<p>Log in first, then open this page again.</p>
 			<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>
+		{:else if data.who === 'down'}
+			{#if !form?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
+			<p><a class="btn" href="/reply?to={encodeURIComponent(data.to)}" data-sveltekit-reload>Try again</a></p>
 		{:else if data.who === 'guest'}
 			<p>Register to reply to pages on other sites.</p>
 			<p><a class="btn" href="/register">Register</a></p>
+		{:else if nowPost}
+			<p>RSC has that page as a post now. <a href="/post/{encodeURIComponent(nowPost)}#reply">Reply to it there</a></p>
 		{:else if found}
 			<div class="answered">
 				{#if found.kind === 'card'}
@@ -60,11 +77,11 @@
 			</div>
 
 			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
-			<form method="POST" action="?to={encodeURIComponent(data.to)}&/publish" class="composer">
+			<form method="POST" action="?to={encodeURIComponent(data.to)}&/publish" class="composer" onsubmit={sent}>
 				{#if found.kind === 'card'}<input type="hidden" name="card" value={found.card.id} />{:else}<input type="hidden" name="url" value={url} />{/if}
-				<div class="write" role="group" aria-labelledby="your-reply">
+				<div class="write">
 					<span id="your-reply" class="name">Your reply</span>
-					<MarkdownComposer placeholder="write a reply" bind:value={content} />
+					<MarkdownComposer placeholder="write a reply" labelledby="your-reply" describedby={form?.error ? 'reply-error' : undefined} bind:value={content} />
 				</div>
 				<div class="send">
 					<button>Publish reply</button>
@@ -72,6 +89,7 @@
 				</div>
 			</form>
 		{:else}
+			{#if js && content.trim()}<p class="notice confirm">Your unfinished reply is kept. It is there again when RSC has read the page.</p>{/if}
 			<!-- Reload: only a real page load reads the page, see load. -->
 			<form method="GET" action="/reply" data-sveltekit-reload class="ask">
 				<div class="row">
@@ -89,7 +107,8 @@
 				<section>
 					<h2>Reply from any page you are reading</h2>
 					<p class="hint">Drag this button to your bookmarks bar. Click it on any page, and you arrive here with that page filled in.</p>
-					<a class="bookmark" href={bookmarklet(data.origin)} onclick={(e) => e.preventDefault()}>Reply on RSC</a>
+					<a class="bookmark" href={bookmarklet(data.origin)} onclick={(e) => { e.preventDefault(); told = true }}>Reply on RSC</a>
+					<p class="hint" role="status">{told ? 'This works from your bookmarks bar. Drag it there, or bookmark this link from its context menu.' : ''}</p>
 				</section>
 			{/if}
 		{/if}
@@ -116,5 +135,7 @@
 	section h2 { font-size: 1.25rem; }
 	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border: 1px solid var(--color-foreground); color: var(--color-foreground); font-weight: var(--font-heading-weight); text-decoration: none; }
 	.bookmark:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
+	/* Nothing to drag to there. */
+	@media (hover: none) { section { display: none; } }
 	@media (max-width: 767px) { .lens h1 { font-size: 1.875rem; } }
 </style>

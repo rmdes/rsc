@@ -148,6 +148,7 @@ All settings are listed in [configuration.md](../../guide/configuration.md). For
 | Variable | Required | Notes |
 |---|---|---|
 | `CORE_API_URL` | yes | Base URL of core, e.g. `http://localhost:8787`. |
+| `BODY_SIZE_LIMIT` | for the built app | Largest form web accepts. Set it to `1M`: the longest post (100,000 characters) is about 900 KB as a form, and the default is `512K`. Docker and Cloudron set it. |
 
 Web no longer needs a shared token — it forwards the visitor's own session
 cookie to core instead. Nothing core-related is marked `PUBLIC_*` — the
@@ -720,10 +721,10 @@ OPML routes (import requires a registered session; export is public):
 | `POST` | `/me/follows/opml` | Import OPML. Registered session required (403 for anonymous — each imported feed is a new one). Core accepts up to 1 MB, flattens nested outlines, skips duplicates and non-`http(s)` feed URLs. |
 
 **Web import upload size:** the browser import form POSTs through the
-SvelteKit server, whose body limit (`BODY_SIZE_LIMIT`, ~512 KB by default
-under `adapter-node`) can be smaller than core's 1 MB. Raise it on the web
-host if operators need to import very large OPML files through the UI;
-posting OPML directly to the core route is unaffected.
+SvelteKit server, whose body limit (`BODY_SIZE_LIMIT`) is `1M` on Docker and
+Cloudron and `512K` where it is not set. An upload carries a little more than
+the file, so one of almost 1 MB needs a higher limit; posting OPML directly
+to the core route is unaffected.
 
 ## Replies & conversations
 

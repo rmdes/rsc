@@ -52,6 +52,8 @@ export PORT="3000"
 export ORIGIN="${CLOUDRON_APP_ORIGIN}"
 export ADDRESS_HEADER="X-Forwarded-For"
 export XFF_DEPTH="2"
+# The longest post is about 900 KB as a form; the default of 512K would refuse it.
+export BODY_SIZE_LIMIT="1M"
 
 
 chown -R cloudron:cloudron /app/data

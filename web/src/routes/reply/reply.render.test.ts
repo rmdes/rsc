@@ -57,15 +57,43 @@ test('a page that could not be read: why, its address, and a form with it', () =
 })
 
 test('after an error the text is there again, also when there is no form to put it in', () => {
-	const form = { error: 'That page has to be read again. Look at the card, then publish.', content: 'My <b>words' }
+	const form = { error: 'No.', content: 'My <b>words', again: false }
 	const again = page({ looked: read }, form)
-	expect(again).toContain('That page has to be read again')
+	expect(again).toMatch(/<p id="reply-error"[^>]*role="alert"[^>]*>No\./)
 	expect(again).toMatch(/<textarea[^>]*name="content"[^>]*>My &lt;b>words<\/textarea>/)
-	for (const o of [{ looked: { kind: 'refused', why: 'x' } }, { who: 'out' }]) {
+	for (const o of [{ looked: { kind: 'refused', why: 'x' } }, { who: 'out' }, { who: 'down' }, { looked: { kind: 'post', id: 'p1' } }]) {
 		const html = page(o, form)
 		expect(html).toMatch(/<textarea[^>]*readonly[^>]*>My &lt;b>words<\/textarea>/)
 		expect(html).toContain(form.error)
 	}
+})
+
+test('the editor is named, and tied to the error while there is one', () => {
+	const area = (form: unknown) => /<textarea[^>]*name="content"[^>]*>/.exec(page({ looked: read }, form))![0]
+	expect(page({ looked: read })).toMatch(/id="your-reply"[^>]*>Your reply</)
+	expect(area(null)).toContain('aria-labelledby="your-reply"')
+	expect(area(null)).not.toContain('aria-describedby')
+	expect(area({ error: 'No.', content: 'x', again: false })).toContain('aria-describedby="reply-error"')
+})
+
+test('a card that is gone: what to do next depends on what was read now', () => {
+	const form = { error: 'That page has to be read again.', content: 'x', again: true }
+	expect(page({ looked: read }, form)).toContain('That page has to be read again. Look at the card, then publish.')
+	expect(page({ looked: { kind: 'bare', url: 'https://jane.example/x', why: 'Too slow.' } }, form)).toContain('That page has to be read again. You can still publish: the address is shown.')
+	expect(page({ looked: { kind: 'refused', why: 'x' } }, form)).toMatch(/has to be read again\.\s*</)
+})
+
+test('a page that has become a post here: the way to its reply form', () => {
+	const html = page({ looked: { kind: 'post', id: 'a/b' } }, { error: 'No.', content: 'x', again: false })
+	expect(html).toContain('href="/post/a%2Fb#reply"')
+	expect(html).not.toContain('Publish reply')
+})
+
+test('without an answer from the server nobody is told to log in', () => {
+	const html = page({ who: 'down', to: 'https://jane.example/' })
+	expect(html).toContain('The server could not be reached.')
+	expect(html).toContain('href="/reply?to=https%3A%2F%2Fjane.example%2F"')
+	expect(html).not.toContain('Log in')
 })
 
 test('a stranger\'s words stay text, and only web addresses become links', () => {

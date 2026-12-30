@@ -8,6 +8,8 @@
 	import { TABS } from '#lib/tabs.ts'
 	import MetaTags from '#lib/MetaTags.svelte'
 	import { page } from '$app/state'
+	import { afterNavigate, goto } from '$app/navigation'
+	import { loadDraft, saveDraft } from '#lib/draft.ts'
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
@@ -26,6 +28,16 @@
 	$effect(() => {
 		routeKey;
 		menuOpen = false;
+	});
+
+	// A reply to a web page was published (reply/+page.server.ts). Anybody can write a link with
+	// the mark, so only a draft that was sent goes.
+	afterNavigate(({ to }) => {
+		if (!to?.url.searchParams.has('replied')) return;
+		if (loadDraft('reply-page').sent) saveDraft('reply-page', {});
+		const url = new URL(to.url);
+		url.searchParams.delete('replied');
+		goto(url, { shallow: true, replace: true });
 	});
 
 	// The New Post link's href="#compose" is a no-JS fallback (the browser's

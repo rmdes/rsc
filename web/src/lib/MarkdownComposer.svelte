@@ -7,11 +7,16 @@
 		placeholder = '',
 		required = true,
 		post,
+		// The ids of what names the field and of an error about it.
+		labelledby,
+		describedby,
 		// Bindable so parents can seed from / persist to a draft store.
 		// One value binds BOTH branches: whatever was typed pre-enhancement seeds
 		// the editor; Carta's own textarea then carries the form semantics.
 		value = $bindable('')
-	}: { name?: string; placeholder?: string; required?: boolean; post?: string; value?: string } = $props()
+	}: { name?: string; placeholder?: string; required?: boolean; post?: string; labelledby?: string; describedby?: string; value?: string } = $props()
+
+	const aria = $derived({ ...(labelledby && { 'aria-labelledby': labelledby }), ...(describedby && { 'aria-describedby': describedby }) })
 
 	// Post-mount flag (H4): never gate on `browser` — SSR and the first client
 	// render must both show the plain textarea or hydration mismatches. The
@@ -81,7 +86,7 @@
 
 {#if editor}
 	{@const MarkdownEditor = editor.MarkdownEditor}
-	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name, required }} bind:value />
+	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name, required, ...aria }} bind:value />
 {:else}
-	<textarea {name} {placeholder} {required} bind:value></textarea>
+	<textarea {name} {placeholder} {required} {...aria} bind:value></textarea>
 {/if}
