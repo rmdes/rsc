@@ -12,6 +12,7 @@ import type { Page, User } from '../domain/types.ts'
 import { createLocalPost } from '../logical/local.ts'
 import { itemOrdinaryVisible } from '../logical/projector.ts'
 import { WebmentionStore } from '../webmentions/store.ts'
+import { noteAnswer } from '../networks/shown.ts'
 
 export const MAX_HELD = 10
 // Lower than an approved person's 100,000: a waiting post is text nobody has vetted yet.
@@ -78,7 +79,7 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; answerThere?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
@@ -87,6 +88,7 @@ export class SqlitePeople {
       this.raw.prepare(`INSERT INTO held_posts (id, author_id, content, in_reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)`)
         .run(id, input.authorId, input.content, input.replyToId, input.now)
       if (input.answers) this.raw.prepare(`INSERT INTO held_answers (held_post_id, webmention_id) VALUES (?, ?)`).run(id, input.answers)
+      if (input.answerThere) this.raw.prepare(`INSERT INTO held_network_replies (held_post_id, answer) VALUES (?, ?)`).run(id, input.answerThere)
       if (input.replyPage) this.raw.prepare(`INSERT INTO held_page_replies (held_post_id, url, card_id) VALUES (?, ?, ?)`).run(id, input.replyPage.url, input.replyPage.cardId)
       if (input.pictures?.length) setPictures(this.raw, input.authorId, { held: id }, input.pictures)
       return 'held'
@@ -170,7 +172,9 @@ export class SqlitePeople {
         // Free for the post to take; what a dropped post had goes with the waiting list.
         const pictures = this.pictures.ofHeld(h.id)
         this.raw.prepare(`UPDATE post_pictures SET held_id = NULL WHERE held_id = ?`).run(h.id)
-        createLocalPost({ tx: this.raw, pictures, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
+        const post = createLocalPost({ tx: this.raw, pictures, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
+        const there = this.raw.prepare(`SELECT answer FROM held_network_replies WHERE held_post_id = ?`).pluck().get(h.id) as string | undefined
+        if (there) noteAnswer(this.raw, post.id, there) // no longer shown: an ordinary reply
         published++
       }
       this.raw.prepare(`DELETE FROM held_posts WHERE author_id = ?`).run(u.id)

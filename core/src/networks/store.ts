@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3'
 import { webUrl } from '../webmentions/rules.ts'
 import { MAX_ANSWERS, MAX_READ, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
-import { member, shownSql, takesAnswers } from './shown.ts'
+import { member, noteAnswer, shownSql, takesAnswers } from './shown.ts'
 import type { FromNetworks, Link, Network, Outcome, Sealed, Sent, Session, ThereAnswer } from './types.ts'
 
 // refused: surely not there. unclear: it may be there.
@@ -378,12 +378,8 @@ export class NetworkStore {
     return new Map(rows.map(({ postId, ...a }) => [postId, a]))
   }
 
-  // Notes that this post replies to that answer, if it is a reply to the answer's post.
   noteAnswer(postId: string, key: string): void {
-    this.raw.prepare(
-      `INSERT INTO network_replies (post_id, answer) SELECT r.id, a.id FROM network_answers a JOIN posts p ON p.id = a.post_id JOIN posts r ON r.in_reply_to_post_id = p.id
-       WHERE r.id = ? AND a.id = ? AND a.kind = 'answer' AND ${shownSql('a', 'p.author_id')}`,
-    ).run(postId, key)
+    noteAnswer(this.raw, postId, key)
   }
 
   // --- moderating: a member on their own posts, an admin (owner: null) on all ---

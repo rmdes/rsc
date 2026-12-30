@@ -55,7 +55,18 @@ test('Mastodon: the copy and what stands below it, asked at the member\'s server
       { id: '902', parentId: '901', person: 'tom@social.example', name: 'tom', handle: 'tom@social.example', profile: `${M}/@tom`, text: '902', url: `${M}/users/tom/902`, publishedAt: T },
     ],
   })
-  expect(s.asked.map((u) => u.href)).toEqual([`${M}/api/v1/statuses/900`, `${M}/api/v1/statuses/900/context`])
+  expect(s.asked.map((u) => u.href)).toEqual([`${M}/api/v1/statuses/900`, `${M}/api/v1/statuses/900/context`, `${M}/api/v2/instance`])
+})
+
+test('Mastodon: one name for a person, whichever server tells of them, and never a guessed one', async () => {
+  const local = { ...mia, acct: 'mia', url: `${M}/@mia` }
+  let up = false
+  const s = onMastodon([status('901', { account: local })], {}, { '/api/v2/instance': () => (up ? json({ domain: 'Example.com' }) : json({}, 503)), '900/favourited_by': () => json([local]), 901: () => json(status('901', { account: local })) })
+  expect([await s.mastodon.thread(masto), await s.mastodon.one(masto, '901'), await s.mastodon.people(masto, 'like')]).toEqual([null, null, null])
+  up = true
+  expect((await s.mastodon.thread(masto))!.answers[0]).toMatchObject({ person: 'mia@example.com', handle: 'mia@Example.com' })
+  expect((await s.mastodon.people(masto, 'like'))![0].person).toBe('mia@example.com')
+  expect(s.asked.filter((u) => u.pathname === '/api/v2/instance')).toHaveLength(4) // known from then on
 })
 
 test('Bluesky: the thread at any depth, asked in public', async () => {
@@ -122,7 +133,7 @@ test('the names of likes and shares, at most 100', async () => {
   const m = setup({ '900/favourited_by': () => json([{ ...mia, id: '1' }, ...accounts]), '900/reblogged_by': () => json([mia, null, { acct: 'no address' }]) })
   expect(await m.mastodon.people(masto, 'like')).toHaveLength(100)
   expect(await m.mastodon.people(masto, 'share')).toEqual([{ person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia' }])
-  expect(m.asked.map((u) => u.search)).toEqual(['?limit=80', '?limit=80'])
+  expect(m.asked.map((u) => u.search).filter(Boolean)).toEqual(['?limit=80', '?limit=80'])
   const b = setup({ [`getRepostedBy ${bsky.remoteId}`]: () => json({ repostedBy: [author(MIA, 'handle.invalid', { displayName: '\u200B ' })] }) })
   expect(await b.bluesky.people(bsky, 'share')).toEqual([{ person: MIA, name: MIA, handle: MIA, profile: `https://bsky.app/profile/${MIA}` }])
   expect(b.asked[0].searchParams.get('limit')).toBe('100')
