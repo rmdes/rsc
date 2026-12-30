@@ -119,8 +119,9 @@ export function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
   return {}
 }
 
-// Null: the page has no link to the post. `post` is its plain address.
-export function readResponse(html: string, page: string, post: string): Omit<ReadResponse, 'site'> | null {
+// Null: the page has no link to the post. `post` is its plain address, `answers` the page that
+// the post itself replies to.
+export function readResponse(html: string, page: string, post: string, answers: string | null = null): Omit<ReadResponse, 'site'> | null {
   const doc = parse(html)
   const links: [string, boolean][] = []
   const { base: found, entry } = walk(doc, (e, own) => {
@@ -141,11 +142,17 @@ export function readResponse(html: string, page: string, post: string): Omit<Rea
   const read = entry ? entryIn(itemsIn(doc, base)) : {}
   const first = read.entry?.properties
   // A property is an address, or an item (h-cite) with its own.
-  const holds = (name: string): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && isPost(s)))
-  // An entry that does not link the post itself says nothing about it: nobody is its author.
-  const kind = held ? KINDS.find(([name]) => holds(name))?.[1] : undefined
-  const said = held ? first ?? {} : {}
-  const author = authorOf(said.author?.[0] ?? (held ? read.feed?.properties?.author?.[0] : undefined))
+  const holds = (name: string, is = isPost): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && is(s)))
+  // Micro.blog shows a whole conversation, where every answer replies to the first post and names
+  // who it is for by a link to their site. It is for our post if that post replies to the same page.
+  const ourHost = new URL(post).hostname
+  const toUs = !held && answers !== null && URL.canParse(answers)
+    && links.some(([href, own]) => own && resolve(href, base)?.hostname === ourHost)
+    && holds('in-reply-to', (v) => resolve(v, base)?.href === new URL(answers).href)
+  // Any other entry that does not link the post says nothing about it: nobody is its author.
+  const kind = toUs ? 'reply' : held ? KINDS.find(([name]) => holds(name))?.[1] : undefined
+  const said = held || toUs ? first ?? {} : {}
+  const author = authorOf(said.author?.[0] ?? (held || toUs ? read.feed?.properties?.author?.[0] : undefined))
   const now = Date.now()
   const published = Date.parse(text(said.published?.[0]) ?? '')
   return {

@@ -53,7 +53,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     }
     let read
     try {
-      read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`)
+      read = await readPageResponse(answer.html, page.href, `${publicUrl}/post/${job.postId}`, { answers: store.outgoing(job.postId)?.replyAddress })
     } catch (err) {
       if (unreadable(err)) return true
       throw err
