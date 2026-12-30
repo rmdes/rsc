@@ -2,7 +2,7 @@
 // §2, §3). Nothing here writes a journal entry.
 import type Database from 'better-sqlite3'
 import type { ReadTx, WriteTx } from '../logical/database.ts'
-import { approvedInstanceFor } from '../logical/membership.ts'
+import { instancePrefix } from '../logical/membership.ts'
 import { normalizeUtc } from '../logical/projector.ts'
 import type { LinkCardDto } from '../logical/types.ts'
 import { siteOf } from '../webmentions/rules.ts'
@@ -21,14 +21,18 @@ const plus = (at: string, ms: number): string => new Date(Date.parse(at) + ms).t
 
 const siteOn = (tx: ReadTx): boolean => tx.prepare(`SELECT 1 FROM instance_settings WHERE key = 'link_cards' AND value = 'off'`).get() === undefined
 
-// A member of an instance often shows through a feed of their own: the instance's switch covers it.
+// A member of an instance often shows through a feed of their own: the instance's switch covers
+// it. From the few feeds that are off, never through all feeds of a host: every card asks.
 function isOff(tx: ReadTx, sourceId: string): boolean {
-  if (tx.prepare(`SELECT 1 FROM link_cards_off LIMIT 1`).get() === undefined) return false
-  const off = tx.prepare(`SELECT 1 FROM link_cards_off WHERE source_id = ?`)
-  if (off.get(sourceId) !== undefined) return true
+  const off = tx.prepare(
+    `SELECT o.source_id AS id, s.canonical_url AS url, EXISTS (SELECT 1 FROM federation_relationships_v2 f WHERE f.source_id = o.source_id AND f.status = 'approved') AS approved
+     FROM link_cards_off o JOIN remote_sources_v2 s ON s.id = o.source_id`,
+  ).all() as { id: string; url: string; approved: 0 | 1 }[]
+  if (off.some((o) => o.id === sourceId)) return true
+  const prefixes = off.flatMap((o) => (o.approved && instancePrefix(o.url)) || [])
+  if (prefixes.length === 0) return false
   const url = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string | undefined
-  const instance = url === undefined ? null : approvedInstanceFor(tx, url)
-  return instance !== null && off.get(instance.id) !== undefined
+  return url !== undefined && prefixes.some((p) => url.startsWith(p))
 }
 
 // What was read before stays in the row, for the case that it is the same page again.
@@ -57,9 +61,12 @@ export function queueFeedCard(tx: WriteTx, itemId: string, versionId: string, no
   if (!v || v.sortAt < plus(now, -RECENT_MS) || isOff(tx, v.sourceId)) return
   const date = normalizeUtc((JSON.parse(v.raw) as { published?: string | null }).published ?? null)
   const dated = date !== null && date < v.startedAt // an undated h-feed entry carries the time of the read
-  // A refused or oversized answer brought nothing, so the one after it is still the first.
+  // A refused or oversized answer brought nothing, so the one after it is still the first. Nor
+  // does the run that verification writes for a single post count: it alone starts and ends at
+  // the same moment, while a real one asks the network in between.
   const readBefore = (): boolean => tx.prepare(
-    `SELECT 1 FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated') AND acquisition_committed_at < ? LIMIT 1`,
+    `SELECT 1 FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated', 'not_modified')
+       AND started_at < acquisition_committed_at AND acquisition_committed_at < ? LIMIT 1`,
   ).get(v.sourceId, v.readAt) !== undefined
   if (dated || readBefore()) queueCard(tx, itemId, now)
 }

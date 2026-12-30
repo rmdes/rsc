@@ -11,7 +11,7 @@ import { deleteSource } from '../src/logical/delete-source.ts'
 import { trimSourceToCap } from '../src/logical/tombstones.ts'
 import { sweepHousekeeping } from '../src/housekeeping.ts'
 import { loadConfig } from '../src/config.ts'
-import type { CardJob, Result } from '../src/link-cards/store.ts'
+import { linkCardOf, type CardJob, type Result } from '../src/link-cards/store.ts'
 import type { LogicalItemDto } from '../src/logical/types.ts'
 import { makeTestApp } from './approval-helper.ts'
 import { purge } from './purge-helper.ts'
@@ -51,9 +51,9 @@ async function setup() {
   }
   const runner = createVerificationRunner({ db: t.db, store: t.store, ...net })
   // Fetches the feed and reconciles all it brought, as the scheduler does.
-  const read = async (url: string, body: string) => {
+  const read = async (url: string, body: string, id = url) => {
     pages[url] = body
-    const run = await createAcquisition({ db: t.db, ...net, now: clock }).acquireSource(url, { kind: 'scheduled' }, undefined)
+    const run = await createAcquisition({ db: t.db, ...net, now: clock }).acquireSource(id, { kind: 'scheduled' }, undefined)
     await drainReconciliationAsync({ store: t.store, now: clock, runVerificationBatch: ({ claim, now }) => runner.runVerificationBatch(claim, now) })
     return 'outcome' in run ? run.outcome : run
   }
@@ -74,7 +74,7 @@ async function setup() {
     return found
   }
   const show = (id: string, over: Partial<Result> = {}) => cards.finish(job(id), result(over))
-  return { ...t, raw, cards, ann, cookie, source, read, write, edit, row, waiting, count, remote, project, card, site, job, show }
+  return { ...t, raw, cards, pages, ann, cookie, source, read, write, edit, row, waiting, count, remote, project, card, site, job, show }
 }
 const PAGE = 'https://jane.example/a'
 const result = (over: Partial<Result> = {}): Result => ({ kind: 'link', asked: PAGE, url: PAGE, title: 'A title', summary: 'A summary', picture: JPEG, readAt: ago(0), ...over })
@@ -526,7 +526,7 @@ test('back to version 33 and forward again keeps the cards and the switches', as
   const first = await createSqliteRepository(file)
   const now = clock()
   first.raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(now)
-  first.raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES ('i', 'local', ?, 'none', ?)`).run(now, now)
+  first.raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES ('i', 'remote', ?, 'none', ?)`).run(now, now)
   first.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at) VALUES ('i', 'waiting', ?, ?)`).run(now, now)
   first.linkCards.setShownTo('ann', false)
   expect(first.linkCards.finish(first.linkCards.next(now)!, result())).toBe(true)
@@ -536,5 +536,91 @@ test('back to version 33 and forward again keeps the cards and the switches', as
   expect(again.raw.pragma('user_version', { simple: true })).toBe(34)
   expect(again.linkCards.picture('i')).toEqual(JPEG)
   expect(again.linkCards.shownTo('ann')).toBe(false)
+  again.raw.close()
+})
+
+test('a verified post is no reading of the author\'s feed: its first poll brings the past without dates, and none of it waits', async () => {
+  const s = await setup()
+  s.source(FIREHOSE, { mode: 'aggregate', approvedInstance: true })
+  const post = { link: 'https://peer.example/post/1' }
+  const past = Array.from({ length: 5 }, (_, i) => item({ link: `https://peer.example/post/old-${i}`, date: null }))
+  s.pages[BOB] = rss(item(post), ...past)
+  await s.read(FIREHOSE, rss(item({ ...post, source: BOB })))
+  const [id] = s.remote()
+  const bob = s.raw.prepare(`SELECT id FROM remote_sources_v2 WHERE canonical_url = ?`).pluck().get(BOB) as string
+  expect(s.job(id).sourceId).toBe(bob) // verified
+  await s.read(BOB, s.pages[BOB], bob)
+  expect(s.remote()).toHaveLength(6)
+  expect(s.waiting()).toEqual([id])
+  await s.read(BOB, rss(item({ link: 'https://peer.example/post/new', date: null }), item(post), ...past), bob)
+  expect(s.waiting()).toHaveLength(2)
+})
+
+test('an answer "not modified" shows that a feed was read before, also when the log of that reading is gone', async () => {
+  const s = await setup()
+  const url = s.source()
+  const run = (outcome: string) => s.raw.prepare(`INSERT INTO acquisition_runs_v2 (id, source_id, reason, status, started_at, acquisition_committed_at, completed_at, outcome, counters_json) VALUES (?, ?, 'scheduled', 'terminal', ?, ?, ?, ?, '{}')`).run(outcome, url, clock(), clock(), clock(), outcome)
+  run('not_modified')
+  await s.read(url, rss(item({ date: null })))
+  expect(s.waiting()).toHaveLength(1)
+})
+
+test('two approved feeds on one host: the switch of either counts, for the author feeds and not for each other\'s host', async () => {
+  const s = await setup()
+  const older = s.source(FIREHOSE, { approvedInstance: true })
+  const newer = s.source('https://peer.example/blog.xml', { approvedInstance: true })
+  const [bob, elsewhere] = [s.source(BOB), s.source('https://peer.example.org/feed.xml')]
+  for (const one of [older, newer]) {
+    s.cards.setFeed(one, false)
+    expect([s.cards.feedOn(one), s.cards.feedOn(bob), s.cards.feedOn(elsewhere)]).toEqual([false, false, true])
+    s.cards.setFeed(one, true)
+    expect(s.cards.feedOn(bob)).toBe(true)
+  }
+  s.cards.setFeed(bob, false) // no instance: only itself
+  expect([s.cards.feedOn(bob), s.cards.feedOn(older), s.cards.feedOn(newer)]).toEqual([false, true, true])
+})
+
+test('an unrelated feed that is off changes nothing, and no card looks through the feeds of its host', async () => {
+  const s = await setup()
+  s.source(FIREHOSE, { mode: 'aggregate', approvedInstance: true })
+  s.source(BOB)
+  const add = s.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'origin_verification', ?)`)
+  s.raw.transaction(() => { for (let i = 0; i < 100; i++) add.run(`m${i}`, `https://peer.example/users/m${i}/feed.xml`, clock()) })()
+  await s.read(BOB, rss(item({ link: 'https://peer.example/post/1' })))
+  const [id] = s.remote()
+  s.show(id)
+  s.cards.setFeed(s.source(), false)
+  expect(s.card(id)).not.toBeNull()
+  const prepare = vi.spyOn(s.raw, 'prepare')
+  s.db.read((tx) => linkCardOf(tx, id, BOB))
+  const asked = prepare.mock.calls.map(([sql]) => sql)
+  prepare.mockRestore()
+  const plans = asked.flatMap((sql) => s.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split('?').length - 1).fill('x')) as { detail: string }[]).map((p) => p.detail)
+  expect(plans.filter((p) => /canonical_url>|SCAN (?!o\b|link_cards_off)/.test(p))).toEqual([])
+})
+
+test('after a time back at version 33: no card of a post deleted or edited then; what was removed stays removed', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
+  const first = await createSqliteRepository(file)
+  const T = '2026-12-30T10:00:00.000Z', before = '2026-12-30T09:00:00.000Z', after = '2026-12-30T11:00:00.000Z'
+  const { raw } = first
+  raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(T)
+  const add = (id: string, o: { origin?: string; post?: boolean; edited?: string | null; state?: string }) => {
+    raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES (?, ?, ?, 'none', ?)`).run(id, o.origin ?? 'local', T, T)
+    if (o.post !== false) raw.prepare(`INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at, edited_at) VALUES (?, 'ann', 'local', ?, 'x', ?, ?, ?)`).run(id, id, T, T, o.edited ?? null)
+    raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at) VALUES (?, ?, ?, ?)`).run(id, o.state ?? 'shown', T, T)
+  }
+  add('kept', {})
+  add('edited-before', { edited: before })
+  add('edited-as-queued', { edited: T })
+  add('edited-after', { edited: after })
+  add('edited-removed', { edited: after, state: 'removed' })
+  add('deleted', { post: false })
+  add('deleted-removed', { post: false, state: 'removed' })
+  add('remote', { origin: 'remote', post: false })
+  raw.pragma('user_version = 33')
+  raw.close()
+  const again = await createSqliteRepository(file)
+  expect(again.raw.prepare(`SELECT logical_item_id FROM link_cards ORDER BY 1`).pluck().all()).toEqual(['edited-as-queued', 'edited-before', 'edited-removed', 'kept', 'remote'])
   again.raw.close()
 })

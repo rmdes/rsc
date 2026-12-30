@@ -963,6 +963,10 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS link_cards_asked_idx ON link_cards(asked, read_at)`,
     `CREATE TABLE IF NOT EXISTS link_cards_off (source_id TEXT PRIMARY KEY REFERENCES remote_sources_v2(id) ON DELETE CASCADE)`,
     `CREATE TABLE IF NOT EXISTS link_cards_hidden (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE)`,
+    // For a second run: the version before knows no cards, so what it deleted or edited here
+    // still has the old one. A removed card stays removed after an edit.
+    `DELETE FROM link_cards WHERE logical_item_id IN (SELECT id FROM logical_items_v2 WHERE origin = 'local') AND logical_item_id NOT IN (SELECT id FROM posts)`,
+    `DELETE FROM link_cards WHERE state <> 'removed' AND EXISTS (SELECT 1 FROM posts p WHERE p.id = logical_item_id AND p.edited_at > queued_at)`,
   ],
 ]
 
