@@ -5,7 +5,8 @@ import { linksIn } from '../src/webmentions/send.ts'
 
 const page = (inner: string) => `<html><body>${inner}</body></html>`
 const entry = (text: string) => page(`<div class="h-entry"><a class="u-url" href="/1">x</a><p class="e-content">${text}</p></div>`)
-// The two shapes measured to block for longer than any deadline.
+// Two shapes that hold a thread up. Deep nesting takes a fast machine less than half a second,
+// hence the short limits.
 const nested = page('<div>'.repeat(300_000))
 const links = page(Array.from({ length: 60_000 }, (_, i) => `<a rel="me" href="/${i}">x</a>`).join(''))
 
@@ -18,14 +19,14 @@ test.each([['deep nesting', nested], ['many links', links]])('a page that is slo
   let ticks = 0
   const timer = setInterval(() => { ticks++ }, 10)
   const started = performance.now()
-  await expect(readPage(html, 'https://a.test/', { limitMs: 400 })).rejects.toThrow('took too long')
+  await expect(readPage(html, 'https://a.test/', { limitMs: 100 })).rejects.toThrow('took too long')
   clearInterval(timer)
   expect(performance.now() - started).toBeLessThan(2000)
-  expect(ticks).toBeGreaterThan(15) // the event loop was never held
+  expect(ticks).toBeGreaterThan(3) // the event loop was never held
 })
 
 test('pages are read one at a time, and a bad one does not stop the next', async () => {
-  const bad = readPage(nested, 'https://a.test/', { limitMs: 300 }).catch((e: Error) => e.message)
+  const bad = readPage(nested, 'https://a.test/', { limitMs: 100 }).catch((e: Error) => e.message)
   const good = readPage(entry('after'), 'https://a.test/')
   expect(await bad).toContain('took too long')
   expect((await good).hentries[0].content).toBe('after')
@@ -51,7 +52,7 @@ test('reads a profile in the same way', async () => {
 test('profiles have the same limits, and wait in the same line as feeds', async () => {
   await expect(readPageProfile(page('x'.repeat(2 * 1024 * 1024)), 'https://a.test/')).rejects.toThrow('too large')
   const done: string[] = []
-  const slow = readPageProfile(nested, 'https://a.test/', { limitMs: 300 }).catch((e: Error) => { done.push(e.message) })
+  const slow = readPageProfile(nested, 'https://a.test/', { limitMs: 100 }).catch((e: Error) => { done.push(e.message) })
   const feed = readPage(entry('after'), 'https://a.test/').then(() => { done.push('feed') })
   await Promise.all([slow, feed])
   expect(done).toEqual(['web page took too long to read', 'feed'])
@@ -59,7 +60,7 @@ test('profiles have the same limits, and wait in the same line as feeds', async 
 
 test('a page the parser fails on gives a sentence, not its raw message', async () => {
   await expect(readPageProfile(page('<p class="h-card"><b class="p-constructor">x</b></p>'), 'https://a.test/')).rejects.toThrow(/^That page could not be read$/)
-  await expect(readPageProfile(nested, 'https://a.test/', { limitMs: 300 })).rejects.toThrow('took too long')
+  await expect(readPageProfile(nested, 'https://a.test/', { limitMs: 100 })).rejects.toThrow('took too long')
   expect(await readPage(page('<p class="h-card"><b class="p-constructor">x</b></p>'), 'https://a.test/')).toEqual({ feedUrl: null, hentries: [] })
 })
 

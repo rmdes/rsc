@@ -355,9 +355,9 @@ const nested = html('<div>'.repeat(300_000))
 const links = entry(LINK + Array.from({ length: 60_000 }, (_, i) => `<a rel="me" href="/${i}">x</a>`).join(''))
 
 test.each([
-  ['a response, deep nesting', () => readPageResponse(nested, PAGE, POST, { limitMs: 400 })],
-  ['a response, many links', () => readPageResponse(links, PAGE, POST, { limitMs: 400 })],
-  ['an endpoint, deep nesting', () => readPageEndpoint(nested, PAGE, { limitMs: 400 })],
+  ['a response, deep nesting', () => readPageResponse(nested, PAGE, POST, { limitMs: 100 })],
+  ['a response, many links', () => readPageResponse(links, PAGE, POST, { limitMs: 100 })],
+  ['an endpoint, deep nesting', () => readPageEndpoint(nested, PAGE, { limitMs: 100 })],
 ])('a hostile page is given up: %s', async (_n, job) => {
   const started = performance.now()
   await expect(job()).rejects.toThrow('took too long')
