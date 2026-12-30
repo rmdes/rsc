@@ -52,7 +52,9 @@ A link "Reply to a web page" stands below the composer, in the tools column and 
 Looking a page up is a request to an address someone else may have chosen, made by opening a
 link. It publishes nothing, takes only registered members, and counts against their limit.
 **Pointing at a link must not be enough:** SvelteKit loads pages on hover (`web/src/app.html`),
-so `PostBody` turns that off for links in posts and responses.
+and strangers' links stand in many places. So only a real page load reads the page; a request
+from hovering, or from a link inside RSC, only fills in the address. `PostBody` also turns
+loading on hover off for the links in posts.
 
 ## 2. Reading a page
 
@@ -62,15 +64,16 @@ addresses, never HTML.
 
 **The page's entry** is found with the walk that reads webmentions (`webmentions/read.ts`),
 so comments and other posts on the page are not taken for it. An entry whose own `u-url` is
-another page is not this page's: a home page lists posts. It is then left out.
+another page is not this page's: a home page lists posts. It is then left out. So is one without
+an address when the page has several entries.
 What the page shows of others (`u-comment`, `u-like`, `u-repost`) is taken out before anything is read.
 
 | Part | First that has it |
 |---|---|
-| Title | the entry's `p-name`; `og:title`; `<title>` |
+| Title | the entry's `p-name`; `og:title`, unless it only names the author; `<title>` |
 | Summary | the entry's `p-summary`; its content, when it has no title of its own; `og:description`; `meta description` |
 | Picture | the entry's `u-featured`, then `u-photo`; `og:image`; oEmbed `thumbnail_url` |
-| Author | the entry's `p-author`; the page's own h-card; oEmbed; `meta author` |
+| Author | the entry's `p-author`, or that of the feed around it; the page's own h-card; oEmbed; `meta author` |
 | Site | the host that answered. Never a name the page gives |
 
 - **A note without a title.** The parser gives such an entry its whole text as a name. A name
