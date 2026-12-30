@@ -287,6 +287,9 @@ Hacker News feed shows its own entry about a page, next to the page's own post i
 site too. So a story can appear once for each feed that has it, and a site read through two of
 its own feeds (its blog and its podcast, say) shows a post in both twice.
 
+A feed is stored and read once, however many members follow it. That also holds when they enter
+another address of the same site that permanently forwards to it, by hand or in an OPML import.
+
 Nothing in another site's feed can change a post, remove it or mention people with it. If the
 address of a `/users/…` feed starts to forward to another site, the posts that are here stay as
 they were. A reply goes below the post it names if both came by feeds of the same site, or if
