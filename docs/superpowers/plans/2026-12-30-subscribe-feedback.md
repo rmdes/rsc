@@ -4,6 +4,8 @@
 
 **Goal:** RSC reads an address before subscribing, shows a website's feeds to choose from, and says why a feed cannot be read, when subscribing and later.
 
+**Status:** rev 2. An independent review ran the code of Tasks 1 to 4 in a copy; its ten findings are folded in.
+
 **Spec:** `docs/superpowers/specs/2026-12-30-subscribe-feedback-design.md` (rev 2, approved). It wins where this plan is silent.
 
 **Architecture:** A new `checkFeed` in core reads an address through the existing guarded fetch and stores nothing. `subscribeByUrl` calls it as one step, after the ledger and the guards. The background fetcher records the same reason codes; web turns codes into sentences.
@@ -17,10 +19,12 @@ The code of Tasks 1 and 2 was run as a prototype on 2026-12-30: its tests pass, 
 - User agent everywhere: `Mozilla/5.0 (compatible; RSC/0.1; +https://github.com/rmdes/rsc)`.
 - `Accept` of the check and of the poller is the same constant, without `application/json`.
 - A private address, an unknown name, a blocked, deleted or connected feed: one answer, `unavailable`, without a request.
+- That one answer also holds with `check: false`, inside the list, in *Find the feed again*, and on the following page.
 - Never send `diagnostic` text to a member. Only the code and the HTTP status.
 - Pages from strangers are parsed only through `core/src/domain/read-page.ts`.
 - No TypeScript parameter properties in `core/src`. No raw hex in components.
 - Core tests run on the host: `npm test -w core -- test/<file>`, then `npm run typecheck -w core`. Web: `npm test -w web -- <path>`, then `npm run check -w web`. If the dev stack is up, see `docs/superpowers/documentation/TESTING.md`.
+- `core/test/read-page.test.ts` ("deep nesting", "profiles have the same limits") fails now and then on unchanged code: timing. Run it alone before calling it a regression.
 - Any route work: `hono` skill first. Any page or component: `ui-ux-pro-max:ui-ux-pro-max` and `design-system/rsc/MASTER.md` first.
 - Commit with `GRAPHIFY_SKIP_HOOK=1 git commit`, explicit paths, no attribution lines.
 
@@ -167,7 +171,7 @@ Change the pinned expectations that this renames: `logical-acquisition.test.ts:3
 
 ### Task 2: Read an address before subscribing
 
-**Files:** create `core/src/domain/check-feed.ts`, `core/test/check-feed.test.ts`; modify `core/src/domain/discovery.ts`, `core/src/domain/ingest.ts`.
+**Files:** create `core/src/domain/check-feed.ts`, `core/test/check-feed.test.ts`; modify `core/src/domain/discovery.ts`, `core/src/domain/ingest.ts`, `core/test/read-page.test.ts:63` (its expected value gains `feeds: []`).
 
 **Consumes:** Task 1. **Produces:** `createFeedChecker({ fetchFn?, lookupFn?, isRefused, deadlineMs?, pageMs? }): FeedChecker`, `FeedCheck`, `FeedChoice`, `createCheckGate(clock?): CheckGate`, `isCommentFeed`.
 
@@ -229,7 +233,7 @@ test('a feed of comments typed directly is shown, not subscribed', async () => {
 test('a page that names no feed: the usual addresses are tried, and one feed behind two of them is shown once', async () => {
   const { check, asked } = setup({ 'https://a.test/blog': page(''), 'https://a.test/feed/': redirect('https://a.test/rss.xml'), 'https://a.test/rss.xml': rss('Ann', POSTS) })
   const r = await check('https://a.test/blog')
-  expect(r).toMatchObject({ kind: 'choices', choices: [{ url: 'https://a.test/feed/', landedOn: 'https://a.test/rss.xml', picked: true }] })
+  expect(r).toMatchObject({ kind: 'choices', choices: [{ url: 'https://a.test/feed/', landedOn: 'https://a.test/rss.xml', hops: ['https://a.test/rss.xml'], picked: true }] })
   expect(r.kind === 'choices' && r.choices).toHaveLength(1)
   expect(asked()).toContain('https://a.test/index.xml')
 })
@@ -238,6 +242,8 @@ test('posts on the page itself: picked without a feed if there are two, offered 
   const bare = setup({ 'https://a.test/': page('', entry(1) + entry(2)), 'https://b.test/': page('', entry(1)) })
   expect(await bare.check('https://a.test/')).toMatchObject({ choices: [{ url: 'https://a.test/', format: 'hfeed', posts: 2, picked: true, reason: null }] })
   expect(await bare.check('https://b.test/')).toMatchObject({ choices: [{ format: 'hfeed', posts: 1, picked: false }] })
+  const undated = setup({ 'https://a.test/': page('', '<div class="h-entry"><p class="e-content">x</p></div>') })
+  expect(await undated.check('https://a.test/')).toMatchObject({ choices: [{ posts: 1, newestAt: null }] })
   const both = setup({ 'https://a.test/': page(link('/f'), entry(1) + entry(2)), 'https://a.test/f': rss('Ann', POSTS) })
   expect(await both.check('https://a.test/')).toMatchObject({ choices: [{ format: 'rss', picked: true }, { format: 'hfeed', picked: false, samePosts: true }] })
 })
@@ -423,6 +429,7 @@ import type { Discovered } from './discovery.ts'
 export interface FeedChoice {
   url: string // what to subscribe to
   landedOn: string // after redirects
+  hops: string[] // every address it was sent on to
   format: 'rss' | 'atom' | 'json' | 'hfeed' | null // null: could not be read
   title: string | null
   posts: number
@@ -455,7 +462,7 @@ export function isCommentFeed(feed: { url: string; names: (string | null)[]; ite
 }
 
 type Failed = { reason: FetchReason; status: number | null }
-type Loaded = { body: string | null; cut: boolean; res: Response; landedOn: string }
+type Loaded = { body: string | null; cut: boolean; res: Response; landedOn: string; hops: string[] }
 type Read = Failed | { choice: FeedChoice; links: Set<string> }
 
 export type FeedChecker = (url: string) => Promise<FeedCheck>
@@ -477,7 +484,7 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
       if (r.kind === 'failure') return { reason: signal.aborted ? 'timeout' : reasonForFailure(r.diagnostic), status: null }
       if (r.kind === 'loop') return { reason: 'redirects', status: null }
       if (r.kind !== 'response') return { reason: 'no_answer', status: null } // a 304 nobody asked for
-      return { ...(await readBody(r.res)), res: r.res, landedOn: r.effectiveUrl }
+      return { ...(await readBody(r.res)), res: r.res, landedOn: r.effectiveUrl, hops: r.redirects.map((h) => h.toEvidence) }
     } catch {
       return { reason: signal.aborted ? 'timeout' : 'no_answer', status: null }
     }
@@ -501,14 +508,14 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
     return {
       links: new Set(feed.items.flatMap((i) => i.url ?? [])),
       choice: {
-        url, landedOn: page.landedOn, format: feed.format, title: feed.title?.trim() || label, posts: feed.items.length, newestAt: dates.at(-1) ?? null,
+        url, landedOn: page.landedOn, hops: page.hops, format: feed.format, title: feed.title?.trim() || label, posts: feed.items.length, newestAt: dates.at(-1) ?? null,
         comments: isCommentFeed({ url: page.landedOn, names: [label, feed.title], items: feed.items }), samePosts: false, picked: false, reason: null, status: null,
       },
     }
   }
 
   const blank = (url: string, title: string | null): FeedChoice =>
-    ({ url, landedOn: url, format: null, title, posts: 0, newestAt: null, comments: false, samePosts: false, picked: false, reason: null, status: null })
+    ({ url, landedOn: url, hops: [], format: null, title, posts: 0, newestAt: null, comments: false, samePosts: false, picked: false, reason: null, status: null })
 
   return async (url) => {
     const done = new AbortController()
@@ -525,6 +532,7 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
       if ('choice' in self) return self.choice.comments ? { kind: 'choices', choices: [self.choice], more: false } : { kind: 'feed', choice: self.choice }
       if (self.reason !== 'not_a_feed' || page.body === null) return { kind: 'failed', ...self }
 
+      const started = new Date().toISOString()
       const read: Discovered = await raceDeadline(readPage(page.body, page.landedOn).catch(() => ({ feedUrl: null, feeds: [], hentries: [] })), Math.max(0, end - Date.now()))
       const named = read.feeds.filter((f) => f.url !== page.landedOn && f.url !== url)
       const guessing = named.length === 0
@@ -549,10 +557,10 @@ export function createFeedChecker({ fetchFn = fetch, lookupFn, isRefused, deadli
         list.push(f)
       }
       if (read.hentries.length > 0) {
-        const dates = read.hentries.map((h) => h.publishedAt).filter((d) => d < new Date().toISOString()).sort()
+        const dates = read.hentries.map((h) => h.publishedAt).filter((d) => d < started).sort()
         list.push({
           links: new Set(read.hentries.flatMap((h) => h.url ?? [])),
-          choice: { ...blank(url, null), landedOn: page.landedOn, format: 'hfeed', posts: read.hentries.length, newestAt: dates.at(-1) ?? null },
+          choice: { ...blank(url, null), landedOn: page.landedOn, hops: page.hops, format: 'hfeed', posts: read.hentries.length, newestAt: dates.at(-1) ?? null },
         })
       }
       if (list.length === 0) return { kind: 'failed', reason: 'not_a_feed', status: null }
@@ -592,7 +600,7 @@ export function createCheckGate(clock?: () => number): CheckGate {
 }
 ```
 
-- [ ] **Step 4:** `npm test -w core -- test/check-feed.test.ts test/discovery.test.ts test/ingest.test.ts test/threading.test.ts` and typecheck pass.
+- [ ] **Step 4:** `npm test -w core -- test/check-feed.test.ts test/discovery.test.ts test/ingest.test.ts test/threading.test.ts test/read-page.test.ts` and typecheck pass.
 - [ ] **Step 5:** commit `feat(core): find the feeds behind an address`.
 
 ---
@@ -611,15 +619,17 @@ test('a feed subscribes at once; a website answers 422 with its feeds and stores
 //   422 body: { reason: null, canForce: false, more: false, choices: [{ url, format: 'rss', picked: true, … }] }
 //   and raw `SELECT count(*) FROM remote_sources_v2` is 0
 test('check: false saves without a request, with the command id of the refused try')
-test('one answer, status and body, for a private address, an unknown name, a blocked, a deleted and a connected feed')
+test.each([true, false])('check: %s: one answer, status and body, for a private address, an unknown name, a blocked, a deleted, a connected feed, another address of a blocked feed, and a person here who is hidden')
 //   compare the five JSON bodies with toEqual; all 422 { reason: 'unavailable', status: null, canForce: false, choices: [], more: false }
-//   and fetchFn was not called
+//   and fetchFn was not called. Then the same command id with a good address works after each of them
+test('in a list, another address of a blocked feed looks like a private one: its url stays as the page wrote it')
 test('somebody waiting for approval causes no request and no name lookup')   // 403, fetchFn and lookupFn untouched
 test('a repeated submit gets its first answer while the site is down')        // second fetchFn throws; still 200/201 with the same sourceId
-test('an address that forwards to a feed already here joins that feed')       // one row in remote_sources_v2, subscription on it
+test('an address that forwards to a feed already here joins that feed, also when that feed is a stop in between')  // A → B → C with B here: one row, subscription on B
 test('a choice that forwards to a feed already here carries that feed\'s address')
 test('a timeout may be forced, a 404 may not')                                 // canForce true / false
 test('the 31st check in an hour answers 429')
+test('an OPML import counts everything it could not subscribe to in one number')
 test('Add instance refuses a page and names its feeds; a feed connects; an instance already here answers as before')
 test('the ops route and /admin-api/sources make no request')
 ```
@@ -660,18 +670,22 @@ Write each body in full, in the style of `subscriptions-api.test.ts`; assert on 
 
 ```ts
   const UNAVAILABLE = { kind: 'checked', check: { kind: 'failed', reason: 'unavailable', status: null } } as const
-  // A choice that forwards to a feed already here is that feed.
+  // The feed here that an address was sent on to. The poller stops at the first such stop,
+  // so an address saved in front of it would never bring anything.
+  const ownerOf = (choice: FeedChoice) => choice.hops.map((h) => repo.sources.sourceAt(h)).find((o) => o !== null) ?? null
+  const asOwner = (choice: FeedChoice): FeedChoice => ({ ...choice, url: ownerOf(choice)?.canonicalUrl ?? choice.url })
+  // A refused choice keeps the address the page wrote: a changed one would show that RSC knows it.
   const withOwners = (check: Exclude<FeedCheck, { kind: 'feed' }>): typeof check =>
-    check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => ({ ...c, url: repo.sources.sourceAt(c.landedOn)?.canonicalUrl ?? c.url })) }
+    check.kind === 'failed' ? check : { ...check, choices: check.choices.map((c) => (c.reason ? c : asOwner(c))) }
+  // Every way of not taking an address is one answer, with or without a check.
+  const settle = (r: SubscribeResult): SubscribeResult =>
+    tools && (r.kind === 'unavailable' || r.kind === 'not_subscribable') ? UNAVAILABLE : r
 ```
 
-The remote half of `subscribeByUrl`:
+In the local half of `subscribeByUrl`, the return for a hidden person becomes `settle({ kind: 'unavailable' })`. The remote half:
 
 ```ts
       const canonicalUrl = normalizeSourceUrl(url)
-      const checking = tools !== undefined && opts.check !== false
-      const settle = (r: SubscribeResult): SubscribeResult =>
-        checking && (r.kind === 'unavailable' || r.kind === 'not_subscribable') ? UNAVAILABLE : r
       // The fingerprint is of what was typed, so a repeat replays even when the feed is saved
       // under the address of another source.
       const command = { actorScope: 'owner' as const, actorId: owner.id, commandId, requestFingerprint: fingerprintRequest([OPERATION, canonicalUrl]) }
@@ -680,17 +694,20 @@ The remote half of `subscribeByUrl`:
       if (before.kind === 'conflict') return { kind: 'conflict' }
       const guard = await checkCallbackUrl(canonicalUrl, lookupFn)
       if (!guard.ok || isTombstoned?.(canonicalUrl)) return settle({ kind: 'unavailable' })
+      // Before anything is stored: an answer kept for a blocked feed only would show in a reused command id.
+      if (tools && repo.sources.sourceAt(canonicalUrl)?.subscribable === false) return UNAVAILABLE
       let target = canonicalUrl
-      if (checking) {
-        if (repo.sources.sourceAt(canonicalUrl)?.subscribable === false) return UNAVAILABLE
+      if (tools && opts.check !== false) {
         const r = await tools.gate(owner.id, () => tools.check(canonicalUrl))
         if (r.kind === 'limited') return r
         if (r.kind !== 'feed') return { kind: 'checked', check: withOwners(r) }
-        target = repo.sources.sourceAt(r.choice.landedOn)?.canonicalUrl ?? canonicalUrl
+        target = asOwner(r.choice).url
       }
       const cap = Number((await repo.getSetting('max_subs_per_user')) ?? '500')
       return settle(await repo.sources.resolveAndSubscribeSource({ command, ownerId: owner.id, canonicalUrl: target, cap, now }))
 ```
+
+`importOpml` returns `notSubscribable` added to `unavailable`, and 0 for itself, for the same reason; update the tests that pin the two numbers.
 
 `checkInstance`, also in the interface:
 
@@ -714,7 +731,7 @@ export function checkedAnswer(c: Context, r: { kind: 'checked'; check: Exclude<F
   const { check } = r
   return check.kind === 'failed'
     ? c.json({ error: 'this address cannot be subscribed to', reason: check.reason, status: check.status, canForce: MAY_PASS.has(check.reason), choices: [], more: false }, 422)
-    : c.json({ error: 'choose a feed', reason: null, status: null, canForce: false, choices: check.choices.map(({ landedOn: _, ...choice }) => choice), more: check.more }, 422)
+    : c.json({ error: 'choose a feed', reason: null, status: null, canForce: false, choices: check.choices.map(({ landedOn: _, hops: __, ...choice }) => choice), more: check.more }, 422)
 }
 ```
 
@@ -746,9 +763,9 @@ const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeer
 
 ### Task 4: What is wrong with a feed, and finding it again
 
-**Files:** modify `core/src/domain/types.ts`, `source-repository.ts`, `core/src/storage/source-sqlite.ts`, `core/src/domain/source-service.ts`, `core/src/api/app.ts`; create `core/test/feed-problem.test.ts`.
+**Files:** modify `core/src/logical/fetch-history.ts`, `core/test/fetch-history.test.ts`, `core/src/domain/types.ts`, `source-repository.ts`, `core/src/storage/source-sqlite.ts`, `core/src/domain/source-service.ts`, `core/src/api/app.ts`; create `core/test/feed-problem.test.ts`.
 
-**Produces:** `SourceProblem = { reason: FetchReason | 'forwards' | null; status: number | null; lastReadAt: string | null }` (`reason: null`: failed before reasons were recorded); optional `problem` on `OwnerSourceFollow` and on `SourceSummary`; `POST /me/subscriptions/:sourceId/find` → `200 { works: true }`, the 422 and 429 of Task 3, or 404.
+**Produces:** `SourceProblem = { reason: FetchReason | 'forwards' | null; status: number | null; lastReadAt: string | null }` (`reason: null`: failed before reasons were recorded); optional `problem` on `OwnerSourceFollow` and on `SourceSummary`; `POST /me/subscriptions/:sourceId/find` → `200 { works: true }`, the 422 and 429 of Task 3, 403 while waiting for approval, or 404. One find can take two checks: up to 40 seconds and 18 addresses on one of the 30 slots.
 
 - [ ] **Step 1: failing tests.** `core/test/feed-problem.test.ts`, seeding `acquisition_runs_v2` and `source_health_v2` directly as `logical-scheduler.test.ts:462` does. Each its own test, written in full:
 
@@ -758,12 +775,18 @@ test('a feed never read has a problem after its first failure, with lastReadAt n
 test('the status comes from "HTTP 403"; other diagnostic text never leaves core')  // JSON.stringify(view) must not contain 'private'
 test('an interrupted run is passed over for the failed one before it')
 test('an old failure category gives reason null')
-test('a newest run that ended in redirect_conflict gives "forwards", although health calls it a success')
+test('a pushed document, a policy change or a check of an author after a failure does not hide its reason')
+test('a newest run that ended in redirect_conflict gives "forwards", although health calls it a success, with the date it was last really read')
+test('redirect_conflict with a blocked or a connected feed gives "unavailable", like a private address')
+test('the newest failed run is not pruned')   // in fetch-history.test.ts
 test('GET /users/:handle/follows of another person has no "problem" key')
 test('find: the same address works → works: true, consecutive_failures 0, nothing subscribed')
 test('find: the address fails, the front page names a feed → 422 with that feed')
 test('find: both fail → the reason of the feed address, not of the front page')
 test('find: forwards to a feed here → 422 with that one feed, picked')
+test('find: a page followed for its own posts, and a feed of comments, work again too')
+test('find: the feed is on the front page itself → one check, not two')
+test('find: somebody waiting for approval → 403 without a request')
 test('find: a feed I do not follow → 404 without a request')
 ```
 
@@ -774,14 +797,24 @@ test('find: a feed I do not follow → 404 without a request')
   // What a member is told about a feed that brings nothing. Health decides whether; the newest
   // failed run says why. Runs cut off by a restart say nothing about the feed.
   private problemFor(sourceId: string): SourceProblem | null {
-    const run = this.raw.prepare(
-      `SELECT outcome, failure_category AS category, diagnostic FROM acquisition_runs_v2
+    const newest = this.raw.prepare(
+      `SELECT id, outcome FROM acquisition_runs_v2
        WHERE source_id = ? AND status = 'terminal' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
-    ).get(sourceId) as { outcome: string; category: string | null; diagnostic: string | null } | undefined
-    if (run?.outcome === 'redirect_conflict') return { reason: 'forwards', status: null, lastReadAt: null }
+    ).get(sourceId) as { id: string; outcome: string } | undefined
+    if (newest?.outcome === 'redirect_conflict') {
+      const landed = this.raw.prepare(`SELECT json_extract(evidence_json, '$.collidedUrl') FROM acquisition_findings_v2 WHERE run_id = ? AND kind = 'redirect_ownership_conflict'`)
+        .pluck().get(newest.id) as string | undefined
+      // Health counts this outcome as a success, so its date is no help.
+      const lastReadAt = (this.raw.prepare(`SELECT max(completed_at) FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated')`).pluck().get(sourceId) as string | null) ?? null
+      return { reason: landed && this.sourceAt(landed)?.subscribable ? 'forwards' : 'unavailable', status: null, lastReadAt }
+    }
     const h = this.raw.prepare(`SELECT last_success_at AS lastReadAt, consecutive_failures AS failures FROM source_health_v2 WHERE source_id = ?`)
       .get(sourceId) as { lastReadAt: string | null; failures: number } | undefined
     if (!h || h.failures < (h.lastReadAt ? 3 : 1)) return null
+    const run = this.raw.prepare(
+      `SELECT failure_category AS category, diagnostic FROM acquisition_runs_v2
+       WHERE source_id = ? AND outcome = 'operational_failure' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
+    ).get(sourceId) as { category: string | null; diagnostic: string | null } | undefined
     const status = /^HTTP (\d{3})$/.exec(run?.diagnostic ?? '')?.[1]
     return { reason: isFetchReason(run?.category) ? run.category : null, status: status ? Number(status) : null, lastReadAt: h.lastReadAt }
   }
@@ -793,30 +826,37 @@ test('find: a feed I do not follow → 404 without a request')
 
 In `ownerFollowing`, for active subscriptions only, and in `summaryOf`: `...(problem && { problem })`, so the key is absent when there is none. `publicFollowing` stays as it is.
 
+`fetch-history.ts`: one more kept run in `pruneFetchHistory`, and its comment: `AND r.id IS NOT (${newest} AND outcome = 'operational_failure' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1)`.
+
 `source-service.ts`:
 
 ```ts
     async findAgain(ownerId: string, sourceId: string) {
+      if (!repo.people.isVisible(ownerId)) return { kind: 'waiting' as const }
       const mine = (await repo.sources.ownerFollowing(ownerId)).sourceSubscriptions.find((s) => s.sourceId === sourceId)
       if (!mine || !tools) return { kind: 'unknown' as const }
-      const only = (choice: FeedChoice) => ({ kind: 'checked' as const, check: { kind: 'choices' as const, choices: [{ ...choice, picked: true }], more: false } })
+      const { url } = mine
+      const answer = (check: Exclude<FeedCheck, { kind: 'feed' }>) => ({ kind: 'checked' as const, check: withOwners(check) })
+      const only = (choice: FeedChoice) => answer({ kind: 'choices', choices: [{ ...choice, picked: true }], more: false })
+      const isMine = (choice: FeedChoice) => choice.url === url && !choice.reason && (ownerOf(choice)?.id ?? sourceId) === sourceId
       return tools.gate(ownerId, async () => {
-        const first = await tools.check(mine.url)
-        if (first.kind === 'feed') {
-          const owner = repo.sources.sourceAt(first.choice.landedOn)
-          if (owner && owner.id !== sourceId) return only({ ...first.choice, url: owner.canonicalUrl })
+        const first = await tools.check(url)
+        // A page followed for its own posts, or a feed of comments, comes back as a list.
+        const found = first.kind === 'feed' ? [first.choice] : first.kind === 'choices' ? first.choices : []
+        if (found.some(isMine)) {
           repo.sources.resetFailures(sourceId)
           return { kind: 'works' as const }
         }
-        if (first.kind === 'choices') return { kind: 'checked' as const, check: withOwners(first) }
-        const home = await tools.check(new URL('/', mine.url).href)
-        if (home.kind === 'feed') return only(home.choice)
-        return { kind: 'checked' as const, check: home.kind === 'choices' ? withOwners(home) : first }
+        if (first.kind === 'feed') return only(first.choice)
+        const front = new URL('/', url).href
+        if (first.kind === 'choices' || front === url) return answer(first)
+        const home = await tools.check(front)
+        return home.kind === 'feed' ? only(home.choice) : answer(home.kind === 'choices' ? home : first)
       })
     },
 ```
 
-Route in `app.ts`, beside the DELETE: `app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), …)`; `unknown` → 404 `{ error: 'unknown subscription' }`, `works` → `{ works: true }`, else `checkedAnswer`.
+Route in `app.ts`, beside the DELETE: `app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), …)`; `waiting` → 403 `NOT_YET`, `unknown` → 404 `{ error: 'unknown subscription' }`, `works` → `{ works: true }`, else `checkedAnswer`.
 
 - [ ] **Step 4:** whole core suite and typecheck pass. Tests that compare a whole summary may only change where a seeded source really failed.
 - [ ] **Step 5:** commit `feat(core): say what is wrong with a feed, and find it again`.
@@ -825,7 +865,7 @@ Route in `app.ts`, beside the DELETE: `app.post('/me/subscriptions/:sourceId/fin
 
 ### Task 5: The list and the reasons when subscribing (web)
 
-**Files:** create `web/src/lib/feed-reasons.ts`, `web/src/lib/feed-reasons.test.ts`, `web/src/lib/FeedChoices.svelte`, `web/src/lib/FeedChoices.test.ts`; modify `web/src/lib/api.ts`, `web/src/lib/types.ts`, `web/src/routes/+page.server.ts`, `web/src/routes/+page.svelte`, `web/src/routes/page.actions.test.ts`, `page.render.test.ts`.
+**Files:** create `web/src/lib/feed-reasons.ts`, `web/src/lib/feed-reasons.test.ts`, `web/src/lib/FeedChoices.svelte`, `web/src/lib/FeedChoices.test.ts`; modify `web/src/lib/api.ts`, `web/src/lib/types.ts`, `web/src/routes/+page.server.ts`, `web/src/routes/+page.svelte`, `web/src/routes/+layout.svelte` (the mobile subscribe form), `web/src/routes/page.actions.test.ts`, `page.render.test.ts`.
 
 **Produces:** `reasonText(reason, status)`; types `FeedChoice`, `FeedAnswer = { reason: string | null; status: number | null; canForce: boolean; choices: FeedChoice[]; more: boolean }`; `subscribeToSource(f, { url, commandId, check? })` with the new outcome `{ kind: 'answer'; answer: FeedAnswer }`; `subscribePicked(f, urls, commandId)` in `web/src/lib/server/subscribe-picked.ts` → `{ url: string; error: string | null; pending: boolean }[]`; `<FeedChoices answer url commandId action sourceId? />`.
 
@@ -851,7 +891,7 @@ export const reasonText = (reason: string | null, status: number | null): string
 	(reason && Object.hasOwn(TEXT, reason) ? TEXT[reason] : () => 'RSC could not read this feed.')(status ? ` (error ${status})` : '')
 ```
 
-- [ ] **Step 2: api and actions, tests first** (`page.actions.test.ts`): a 422 with choices makes `subscribe` return `fail(422, { answer, url })`; `subscribePicked` posts each ticked address with `check: false`; the same form gives the same command ids whatever else is ticked; one success redirects to `/?tab=personal&sub=added`; a mix returns the outcome of each; nothing ticked returns "Tick at least one feed.".
+- [ ] **Step 2: api and actions, tests first** (`page.actions.test.ts`): a 422 with choices makes `subscribe` return `fail(422, { answer, url })`; `subscribePicked` posts each ticked address with `check: false`; the same form gives the same command ids whatever else is ticked; one success redirects to `/?tab=personal&sub=added`; a mix returns the outcome of each; a 422 for a ticked address counts as failed, with its sentence; nothing ticked returns "Tick at least one feed.".
 
 `api.ts`: in `subscribeToSource`, before the generic error: `if (res.status === 422) { const { error: _, ...answer } = await res.json(); return { kind: 'answer', answer } }`.
 
@@ -860,6 +900,7 @@ export const reasonText = (reason: string | null, status: number | null): string
 ```ts
 import { createHash } from 'node:crypto'
 import { subscribeToSource } from '#lib/api.ts'
+import { reasonText } from '#lib/feed-reasons.ts'
 
 // One command per address, from the form's id: sending the form twice does nothing twice,
 // also when other boxes were ticked the second time.
@@ -870,7 +911,9 @@ export async function subscribePicked(f: typeof fetch, urls: string[], commandId
 	for (const url of new Set(urls)) {
 		try {
 			const r = await subscribeToSource(f, { url, commandId: idFor(commandId, url), check: false })
-			results.push({ url, error: null, pending: r.kind === 'pending' })
+			results.push(r.kind === 'answer'
+				? { url, error: reasonText(r.answer.reason, r.answer.status), pending: false }
+				: { url, error: null, pending: r.kind === 'pending' })
 		} catch (err) {
 			results.push({ url, error: err instanceof Error ? err.message : 'subscribe failed', pending: false })
 		}
@@ -882,7 +925,7 @@ export async function subscribePicked(f: typeof fetch, urls: string[], commandId
 `+page.server.ts` action `subscribePicked`: read `url` with `getAll`, mint a command id if missing, answer as the tests say. "Subscribe anyway" is the same action with one hidden `url`.
 
 - [ ] **Step 3: component, render test first.** `FeedChoices.svelte` is one `<form method="POST">` with a `<fieldset>`: legend "`<host>` has N feeds" ("has a feed" for one); per choice a label with checkbox `name="url"`, title (h-feed: "Posts on the page"), format (RSS, Atom, JSON, h-feed), "25 posts", "newest" with `RelativeTime`; the notes "Same posts as a feed above. Ticking both shows each post twice." and "Comments, not posts."; an unreadable one has `disabled` and its `reasonText`; `more` adds "This page names more feeds. RSC read the first 8.". Without choices it shows `reasonText`, and with `canForce` a form with the button **Subscribe anyway**. Titles are strangers' text: `{title}`, never `{@html}`; addresses are shown as text. Minimum 44 px targets, labels tied to boxes, `role="alert"` on a reason and `role="status"` on the list.
-- [ ] **Step 4:** show it on the home page above the timeline when `form?.answer`, with `form.url` put back into the subscribe fields; per-address outcomes as the `bulk-outcomes` list Admin uses.
+- [ ] **Step 4:** show it on the home page above the timeline when `form?.answer`, with the address put back into the subscribe fields: `form?.url` on the page, `page.form?.url` in the layout, which gets no `form` prop; per-address outcomes as the `bulk-outcomes` list Admin uses.
 - [ ] **Step 5:** `npm test -w web && npm run check -w web`, commit `feat(web): choose a feed, or read why not`.
 
 ---
