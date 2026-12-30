@@ -178,7 +178,7 @@ export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null):
 export class LinkCardStore {
   siteOn(): boolean
   next(now: string): CardJob | undefined
-  recent(asked: string, now: string): Omit<Result, 'kind'> | undefined
+  recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined
   finish(job: CardJob, result: Result | null): boolean   // null: no card. False: something else happened meanwhile
   putOff(job: CardJob, until: string, attempt: boolean): void
   remove(itemId: string): boolean
@@ -267,7 +267,7 @@ export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null):
   return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture: r.picture ? r.readAt : null }
 }
 ```
-`next(now)`: `WHERE state = 'waiting' AND due_at <= ?`, joined to `logical_items_v2` and left to `posts`, `ORDER BY (li.origin = 'local') DESC, li.timeline_sort_at DESC, li.id LIMIT 1`. `finish(job, null)` deletes and `finish(job, result)` updates `… WHERE logical_item_id = ? AND state = 'waiting' AND queued_at = ?`, returning `changes > 0`. `recent`: `asked = ? AND read_at > now − 1 day`, any state, newest. `putOff` moves `due_at` (and `attempts + 1` if asked) under the same condition. `remove`: `UPDATE … SET state = 'removed', title = NULL, summary = NULL, url = NULL, asked = NULL, read_at = NULL, has_picture = 0, picture = NULL`; false if there is no row. `sweep`: `UPDATE … SET picture = NULL, has_picture = 0 WHERE has_picture = 1 AND read_at < now − 90 days`.
+`next(now)`: `WHERE state = 'waiting' AND due_at <= ?`, joined to `logical_items_v2` and left to `posts`, `ORDER BY (li.origin = 'local') DESC, li.timeline_sort_at DESC, li.id LIMIT 1`. `finish(job, null)` deletes and `finish(job, result)` updates `… WHERE logical_item_id = ? AND state = 'waiting' AND queued_at = ?`, returning `changes > 0`. `recent`: `kind = ? AND asked = ? AND read_at > now − 1 day`, any state, newest. `putOff` moves `due_at` (and `attempts + 1` if asked) under the same condition. `remove`: `UPDATE … SET state = 'removed', title = NULL, summary = NULL, url = NULL, asked = NULL, read_at = NULL, has_picture = 0, picture = NULL`; false if there is no row. `sweep`: `UPDATE … SET picture = NULL, has_picture = 0 WHERE has_picture = 1 AND read_at < now − 90 days`.
 
 - [ ] **Step 5: Hooks.**
   - `local.ts`: `createLocalPost` after `materializeLocalItem`: `if (!isGuest && !page) queueCard(tx, id, now)`. `editLocalPost`, when the content changed: `if (!cur.local_only && firstLink(html(cur.content), here) !== firstLink(html(content), here)) queueCard(tx, postId, now)`, `here = [site of publicUrl]`, not for a reply to a page. `terminallyDelete`: `dropCard` beside the delete from `mentions`.
@@ -297,7 +297,7 @@ export function createLinkCardWorker(deps: {
 }): { runDue(): Promise<number>; start(): void; stop(): Promise<void> }
 ```
 
-- [ ] **Step 1: Failing tests** (real store, real page thread, `vi.fn` fetchers by address, a clock): a news item ends with an `own` card, a note with a `link` card; a second post with the same address within a day makes no request; not visible → put off ten minutes, no attempt, no limit used, and it gets its card once the feed is approved, or goes after a day; `gone`, `refused`, nothing worth showing → the row goes; `unreachable` twice → goes; a page that cannot be parsed → goes; a page that answers from this site → goes; picture fails → card without; oEmbed only when title or picture is missing; edit, removal, deletion and the site switch during the fetch: nothing is written; limits: the 51st of a feed that day dropped while another feed's and a member's go on, the 31st of one site in an hour put off to the end of the window; `stop()` during a fetch waits and leaves the job waiting; a job that throws does not stop the loop and does not come back at once.
+- [ ] **Step 1: Failing tests** (real store, real page thread, `vi.fn` fetchers by address, a clock): a news item ends with an `own` card, a note with a `link` card; a second post of the same kind with the same address within a day makes no request, one of the other kind reads anew; not visible → put off ten minutes, no attempt, no limit used, and it gets its card once the feed is approved, or goes after a day; `gone`, `refused`, nothing worth showing → the row goes; `unreachable` twice → goes; a page that cannot be parsed → goes; a page that answers from this site → goes; picture fails → card without; oEmbed only when title or picture is missing; edit, removal, deletion and the site switch during the fetch: nothing is written; limits: the 51st of a feed that day dropped while another feed's and a member's go on, the 31st of one site in an hour put off to the end of the window; `stop()` during a fetch waits and leaves the job waiting; a job that throws does not stop the loop and does not come back at once.
 
 - [ ] **Step 2:** run → FAIL.
 
@@ -324,7 +324,7 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     if (!item) return store.putOff(job, later(LATER_MS), false) // its feed may be approved yet
     const pick = pickPage(item, publicUrl)
     if (!pick) return void store.finish(job, null)
-    const had = store.recent(pick.asked, now().toISOString())
+    const had = store.recent(pick.kind, pick.asked, now().toISOString())
     if (had) return write(job, item, pick.kind, had)
 
     const host = countingHost(siteOf(pick.asked))
@@ -355,7 +355,7 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     store.finish(job, said && { ...r, ...said, kind })
   }
 ```
-  The loop: one job at a time while `store.siteOn()` and `store.next()` gives one, `setImmediate` between two; a job that throws is logged and put off as an attempt (gone after the second); started every 15 s if none runs; `stop()` waits for the running one. **Mind:** a stored row holds the words *after* `worthShowing`, so `recent` must give back the page's own title and summary, or an `own` card read first would hide the title from a `link` card. Keep the page's words in the row and apply `worthShowing` in `finish`'s caller **and** `kind` in `linkCardOf` (which already leaves the title of an `own` card out if you store it): store title and page summary as read, plus `summary_shown` semantics only through `kind`. Decide the smaller of the two in the test "same page, once as `own`, once as `link`".
+  The loop: one job at a time while `store.siteOn()` and `store.next()` gives one, `setImmediate` between two; a job that throws is logged and put off as an attempt (gone after the second); started every 15 s if none runs; `stop()` waits for the running one. An `own` row holds no title, so `recent` gives back only rows of the same kind.
 
 - [ ] **Step 4: `server.ts`:** `createPageFetcher({ isTombstoned })` for HTML and `JSON_ANSWER`, `createPhotoFetcher({ isTombstoned }, { minBytes: 0, maxOpen: 1 })` of its own, `itemOf` through `logicalStore.snapshot` with the anonymous viewer; start beside the webmention worker, stop on shutdown.
 - [ ] **Step 5:** tests, suite, `tsc`. **Step 6: Commit** `feat(core): read the pages that posts point to`
