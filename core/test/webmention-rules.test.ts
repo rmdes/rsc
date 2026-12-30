@@ -1,5 +1,5 @@
-import { test, expect } from 'vitest'
-import { decide, authorKey, countingHost, siteOf, type Mode, type Rule } from '../src/webmentions/rules.ts'
+import { test, expect, vi } from 'vitest'
+import { decide, authorKey, countingHost, siteOf, webUrl, type Mode, type Rule } from '../src/webmentions/rules.ts'
 
 const ANN = authorKey('https://a.example/ann')
 const sender = { site: 'a.example', authorUrl: ANN }
@@ -78,4 +78,16 @@ test('for counting a host is its last two labels, an IP address the whole of it'
   expect(countingHost('192.0.2.7')).toBe('192.0.2.7')
   expect(countingHost('[2001:db8::1]')).toBe('[2001:db8::1]')
   expect(countingHost('[::ffff:c000:207]')).toBe('[::ffff:c000:207]')
+})
+
+test('an address over 2,048 characters is refused without parsing it', () => {
+  const parse = vi.spyOn(URL, 'canParse')
+  try {
+    for (const v of [`https://${'é'.repeat(100_000)}.test/`, `https://x.test/${'a'.repeat(2048)}`]) expect(webUrl(v)).toBeNull()
+    expect(parse).not.toHaveBeenCalled()
+  } finally {
+    parse.mockRestore()
+  }
+  expect(webUrl(`https://x.test/${'a'.repeat(2033)}`)?.href).toHaveLength(2048)
+  expect(webUrl(`https://x.test/${'é'.repeat(1000)}`)).toBeNull() // too long once written out
 })

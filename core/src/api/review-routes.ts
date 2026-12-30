@@ -11,6 +11,8 @@ export function mountReviewRoutes(app: Hono, deps: { service: Service; adminEmai
   const { service } = deps
 
   app.get('/admin/review', (c) => {
+    // The number in the admin menu, on every admin page: no list, no pictures.
+    if (c.req.query('count') === '1') return c.json({ items: [], nextCursor: null, total: service.people.countReview() })
     const args = pageArgs(c)
     if (args instanceof Response) return args
     return c.json({ ...service.people.listReview({ ...args, registeredOnly: c.req.query('who') === 'registered' }), total: service.people.countReview() })

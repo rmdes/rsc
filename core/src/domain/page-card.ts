@@ -7,7 +7,8 @@ import { seen, short } from './profile.ts'
 import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
-export interface PageRead { title: string | null; summary: string | null; picture: string | null; author: CardAuthor | null; oembed: string | null }
+// owner: the page's own h-card, whoever wrote the entry on it.
+export interface PageRead { title: string | null; summary: string | null; picture: string | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
 
 // Whether an entry's own address is this page. A page is often opened with a query added
 // (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.
@@ -65,29 +66,28 @@ export function readCard(html: string, page: string): PageRead {
   const titled = said !== undefined && seen(first(said, 'content')) !== '' && !['', seen(first(said, 'content'))].includes(seen(first(said, 'name')))
   if (own.length > 0 ? !own.some((u) => isPage(u, page)) : !(alone && titled)) said = undefined
 
-  let author: CardAuthor | null = null
+  // The page's own h-card: not one in an entry or a cite, which may be a commenter's.
+  const cards = cardsIn(items, ['h-entry', 'h-cite'])
+  const urls = (c: (typeof cards)[number]): string[] => (c.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
+  // Here the query counts: the card of the front page is not that of /?p=5.
+  const is = (address: string) => (u: string | null): boolean => u !== null && !u.includes('#') && pageKey(u) === pageKey(address)
+  const find = (ok: (u: string) => boolean): CardAuthor | null => {
+    for (const card of cards) {
+      const url = urls(card).find(ok)
+      if (url) return { name: short(first(card, 'name'), 100), url, photo: webAddress(first(card, 'photo')) }
+    }
+    return null
+  }
+  const isFront = is(new URL('/', page).href)
+  const owner = find(is(page)) ?? (marks.relMe.some((u) => isFront(address(u))) ? find(isFront) : null)
+
+  let author = owner
   const by = said?.author?.[0] ?? (said && read.feed?.properties?.author?.[0])
   if (by !== undefined) {
     const { name, url } = authorOf(by)
     const photo = typeof by === 'object' && by !== null ? first((by as { properties?: Record<string, unknown[]> }).properties ?? {}, 'photo') : null
     author = { name: short(name, 100), url: url || null, photo: webAddress(photo) }
-  } else {
-    // The page's own h-card: not one in an entry or a cite, which may be a commenter's.
-    const cards = cardsIn(items, ['h-entry', 'h-cite'])
-    const urls = (c: (typeof cards)[number]): string[] => (c.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
-    // Here the query counts: the card of the front page is not that of /?p=5.
-    const is = (address: string) => (u: string | null): boolean => u !== null && !u.includes('#') && pageKey(u) === pageKey(address)
-    const find = (ok: (u: string) => boolean): { card: (typeof cards)[number]; url: string } | undefined => {
-      for (const card of cards) {
-        const url = urls(card).find(ok)
-        if (url) return { card, url }
-      }
-    }
-    const isFront = is(new URL('/', page).href)
-    const hit = find(is(page)) ?? (marks.relMe.some((u) => isFront(address(u))) ? find(isFront) : undefined)
-    if (hit) author = { name: short(first(hit.card, 'name'), 100), url: hit.url, photo: webAddress(first(hit.card, 'photo')) }
-    else if (tags.has('author')) author = { name: short(tags.get('author'), 100), url: null, photo: null }
-  }
+  } else if (!owner && tags.has('author')) author = { name: short(tags.get('author'), 100), url: null, photo: null }
   if (author && !author.name && !author.url) author = null
 
   const name = seen(said && first(said, 'name')), content = seen(said && first(said, 'content'))
@@ -104,6 +104,7 @@ export function readCard(html: string, page: string): PageRead {
     summary: short((said && first(said, 'summary')) || (note ? content : null) || tags.get('og:description') || tags.get('description'), 300),
     picture: (said ? webAddress(first(said, 'featured')) ?? webAddress(first(said, 'photo')) : null) ?? address(tags.get('og:image')),
     author,
+    owner,
     oembed: said || author ? null : address(oembed),
   }
 }

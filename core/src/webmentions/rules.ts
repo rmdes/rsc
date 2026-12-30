@@ -23,7 +23,8 @@ export function decide(sender: { site: string; authorUrl: string }, mode: Mode, 
 
 // An address a stranger gave, or null. The fragment names no other page, so it goes.
 export function webUrl(v: unknown): URL | null {
-  if (typeof v !== 'string' || !URL.canParse(v)) return null
+  // Length first: parsing a long host of other characters can block the process for seconds.
+  if (typeof v !== 'string' || v.length > 2048 || !URL.canParse(v)) return null
   const u = new URL(v)
   u.hash = ''
   return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password && u.href.length <= 2048 && u.hostname.length <= 253 ? u : null

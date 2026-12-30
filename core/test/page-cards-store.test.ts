@@ -132,6 +132,7 @@ test('the pictures of a waiting post are read where it is looked at, once a card
     expect(review.items.find((e) => e.id === eve.id)!.posts.map((h) => h.page)).toEqual(pages)
     expect(read).toHaveBeenCalledTimes(2)
     expect((await s.send('GET', `/admin/people/${eve.id}`, admin)).status).toBe(200)
+    expect(await (await s.send('GET', '/admin/review?count=1', admin)).json()).toEqual({ items: [], nextCursor: null, total: review.items.length })
     const postIds = s.repo.people.listHeld(eve.id).map((h) => h.id)
     expect((await s.send('POST', `/admin/review/${eve.id}/approve`, admin, { handle: eve.handle, displayName: eve.displayName, postIds, profileUpdatedAt: null })).status).toBe(200)
     expect(read).toHaveBeenCalledTimes(2)

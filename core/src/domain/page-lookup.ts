@@ -10,7 +10,7 @@ import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { typedAddress, type PageAnswer } from './fetch-page.ts'
 import type { PageRead } from './page-card.ts'
 import { short } from './profile.ts'
-import type { readPageCard, readPageProfile } from './read-page.ts'
+import type { readPageCard } from './read-page.ts'
 import { samePage } from './same-page.ts'
 
 const HOUR_MS = 3_600_000
@@ -36,7 +36,6 @@ export interface LookupDeps {
   fetchJson: (url: string) => Promise<PageAnswer>
   fetchPicture: (url: string) => Promise<PhotoAnswer>
   readCard: typeof readPageCard
-  readProfile: typeof readPageProfile
   limitMs?: number
 }
 
@@ -45,7 +44,13 @@ type Step = <T>(work: () => Promise<T>) => Promise<T | null>
 
 const sentence = (why: string): string => `${why[0].toUpperCase()}${why.slice(1).replace(/\.$/, '')}.`
 
-export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, readProfile, limitMs = LIMIT_MS }: LookupDeps) {
+// An address on the web that a member may answer; a name without a dot is of a local network.
+export function pageAddress(v: unknown): URL | null {
+  const u = webUrl(v)
+  return u && /[^.]\.[^.]/.test(u.hostname) ? u : null
+}
+
+export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, limitMs = LIMIT_MS }: LookupDeps) {
   const members = fixedWindow(HOUR_MS, 30), waiting = fixedWindow(HOUR_MS, 5), all = fixedWindow(HOUR_MS, 200)
   const busy = new Set<string>()
 
@@ -72,6 +77,8 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     if (!page) return { kind: 'bare', url, why: NOT_READ }
 
     const { author, title, picture } = await more(page, url, step)
+    // ponytail: a picture left out because the fetcher was busy stays out for the day a card
+    // is kept. Read such a page again if members notice.
     const image = async (from: string | null | undefined): Promise<Buffer | null> => {
       const got = from ? await step(() => fetchPicture(from)) : null
       return got && 'ok' in got ? step(() => squarePicture(got.ok)) : null
@@ -87,8 +94,8 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     const home = author?.url
     if (author && home && (!author.name || !author.photo) && siteOf(home) === siteOf(url) && !samePage(home, url)) {
       const answer = await step(() => fetchPage(home))
-      const found = answer?.kind === 'page' && siteOf(answer.url) === siteOf(url) ? await step(() => readProfile(answer.html, answer.url)) : null
-      return { title, picture, author: { ...author, name: author.name ?? short(found?.card?.name, 100), photo: author.photo ?? found?.card?.photo ?? null } }
+      const owner = answer?.kind === 'page' && siteOf(answer.url) === siteOf(url) ? (await step(() => readCard(answer.html, answer.url)))?.owner : null
+      return { title, picture, author: { ...author, name: author.name ?? owner?.name ?? null, photo: author.photo ?? owner?.photo ?? null } }
     }
     if (!oembed) return { author, title, picture }
     // Its `html` is never used.
@@ -105,8 +112,8 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
   }
 
   return async function lookUp(user: { id: string; waits: boolean }, typed: string): Promise<Found> {
-    const u = webUrl(typedAddress(typed))
-    if (!u || !/[^.]\.[^.]/.test(u.hostname)) return { kind: 'refused', why: 'That is not a web address.' }
+    const u = pageAddress(typedAddress(typed))
+    if (!u) return { kind: 'refused', why: 'That is not a web address.' }
     const asked = u.href
     const here = known(asked)
     if (here) return here
@@ -114,7 +121,12 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     if (had) return known(had.url) ?? { kind: 'card', card: had }
     if (busy.has(user.id) || busy.size >= MAX_OPEN) return { kind: 'bare', url: asked, why: BUSY }
     // The member's own share first, so that someone out of it uses none of everyone's.
-    if (!(user.waits ? waiting : members).take(user.id) || !all.take()) return { kind: 'bare', url: asked, why: TOO_MANY }
+    const own = user.waits ? waiting : members
+    if (!own.take(user.id)) return { kind: 'bare', url: asked, why: TOO_MANY }
+    if (!all.take()) {
+      own.release(user.id)
+      return { kind: 'bare', url: asked, why: TOO_MANY }
+    }
 
     busy.add(user.id)
     const until = Date.now() + limitMs

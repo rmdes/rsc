@@ -14,10 +14,10 @@ import { mountPeopleRoutes } from './people-routes.ts'
 import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { mountPageCardRoutes } from './page-card-routes.ts'
-import { createPageLookup } from '../domain/page-lookup.ts'
-import { readPageCard, readPageProfile } from '../domain/read-page.ts'
+import { createPageLookup, pageAddress } from '../domain/page-lookup.ts'
+import { readPageCard } from '../domain/read-page.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
-import { siteOf, webUrl } from '../webmentions/rules.ts'
+import { siteOf } from '../webmentions/rules.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
@@ -371,7 +371,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
         if (!read) return c.json({ error: 'that page has to be read again' }, 409)
         page = { url: read.url, cardId: card }
       } else {
-        const u = isString(url, 1, 2048) ? webUrl(url) : null
+        const u = pageAddress(url)
         if (!u || (feeds.publicUrl && siteOf(u.href) === siteOf(feeds.publicUrl))) return c.json({ error: 'replyPage invalid' }, 400)
         page = { url: u.href, cardId: null }
       }
@@ -444,7 +444,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     service, authed, visibleItem,
     lookUp: createPageLookup({
       publicUrl: feeds.publicUrl, cards: service.pageCards, visibleItem, itemsAt: (page) => deps.logical.store.itemsAt(page),
-      fetchPage, fetchJson, fetchPicture, readCard: readPageCard, readProfile: readPageProfile,
+      fetchPage, fetchJson, fetchPicture, readCard: readPageCard,
     }),
   })
 

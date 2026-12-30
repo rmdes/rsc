@@ -12,7 +12,7 @@ test('an entry with a title, its author, summary and picture', () => {
     <p class="p-summary">Ten years.</p><img class="u-featured" src="/pic.jpg"><div class="e-content">Long text</div>`, og)
   expect(readCard(html, PAGE)).toEqual({
     title: 'Why I moved', summary: 'Ten years.', picture: 'https://jane.example/pic.jpg', oembed: null,
-    author: { name: 'Jane Doe', url: 'https://jane.example/', photo: 'https://jane.example/me.jpg' },
+    author: { name: 'Jane Doe', url: 'https://jane.example/', photo: 'https://jane.example/me.jpg' }, owner: null,
   })
 })
 
@@ -28,7 +28,7 @@ test('tags stand in for what the entry does not say, and for a page without one'
   expect(readCard(`<head><title>Tab</title>${og}<meta name="author" content="Ann"></head><p>x`, PAGE))
     .toMatchObject({ title: 'OG title', author: { name: 'Ann', url: null, photo: null } })
   expect(readCard('<title> Only  this </title><meta name="description" content="About">', PAGE)).toMatchObject({ title: 'Only this', summary: 'About', author: null, picture: null })
-  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, author: null, oembed: null })
+  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, author: null, owner: null, oembed: null })
 })
 
 test('the entry of another page is not this one\'s, whatever the query says', () => {
@@ -49,6 +49,17 @@ test('the page\'s own h-card counts by address or rel=me', () => {
   const card = '<div class="h-card"><a class="p-name u-url u-uid" href="https://jane.example/">Jane Doe</a><a class="u-email" href="mailto:j@x.test">j@x.test</a></div>'
   expect(readCard(`<title>Home</title>${card}`, 'https://jane.example/').author).toMatchObject({ name: 'Jane Doe', url: 'https://jane.example/' })
   expect(readCard(`<title>T</title><a rel="me" href="https://jane.example/">me</a>${card}`, PAGE).author).toMatchObject({ name: 'Jane Doe' })
+})
+
+test('the owner is the page\'s own h-card, also beside an entry, and nobody else', () => {
+  const home = 'https://jane.example/jane'
+  const jane = '<div class="h-card"><a class="p-name u-url" href="/jane">Jane Doe</a><img class="u-photo" src="/me.jpg"></div>'
+  const bob = '<div class="h-card"><a class="p-name u-url" href="https://bob.example/">Bob</a><img class="u-photo" src="/bob.jpg"></div>'
+  const guest = '<article class="h-entry"><h2 class="p-name">By a guest</h2><span class="p-author h-card">Bob</span><div class="e-content">Text</div></article>'
+  const owner = { name: 'Jane Doe', url: home, photo: 'https://jane.example/me.jpg' }
+  expect(readCard(jane + guest, home)).toMatchObject({ title: 'By a guest', author: { name: 'Bob' }, owner })
+  expect(readCard(jane, home)).toMatchObject({ author: owner, owner })
+  for (const html of [bob, guest, '<meta name="author" content="Bob">']) expect(readCard(html, home).owner, html).toBeNull()
 })
 
 test('pages as WordPress and others make them', () => {

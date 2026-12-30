@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { PhotoAnswer } from '../src/cards/photo.ts'
 import { createPageFetcher, type PageAnswer } from '../src/domain/fetch-page.ts'
 import { createPageLookup, type LookupDeps } from '../src/domain/page-lookup.ts'
-import { readPageCard, readPageProfile } from '../src/domain/read-page.ts'
+import { readPageCard } from '../src/domain/read-page.ts'
 import type { LogicalItemDto } from '../src/logical/types.ts'
 import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
 
@@ -60,7 +60,7 @@ type Setup = Awaited<ReturnType<typeof setup>>
 function direct(t: Setup, over: Partial<LookupDeps> = {}) {
   return createPageLookup({
     publicUrl: PUB, cards: t.service.pageCards, visibleItem: (id) => t.store.replyTargetVisible(id), itemsAt: (page) => t.store.itemsAt(page),
-    fetchPage: t.fetchPage, fetchJson: t.fetchJson, fetchPicture: t.fetchPicture, readCard: readPageCard, readProfile: readPageProfile, ...over,
+    fetchPage: t.fetchPage, fetchJson: t.fetchJson, fetchPicture: t.fetchPicture, readCard: readPageCard, ...over,
   })
 }
 
@@ -161,6 +161,23 @@ test('an author on another site is not asked, nor believed where their address l
   expect(t.fetchPage).toHaveBeenCalledTimes(1)
 })
 
+test.each([
+  ['only a commenter\'s card', '<div class="h-card"><a class="p-name u-url" href="https://bob.example/">Bob</a><img class="u-photo" src="/bob.jpg"></div>'],
+  ['a guest\'s entry', '<article class="h-entry"><h2 class="p-name">T</h2><span class="p-author h-card">Bob<img class="u-photo" src="/bob.jpg"></span><div class="e-content">x</div></article>'],
+  ['only a meta author', '<meta name="author" content="Bob">'],
+])('an author\'s page with %s gives nobody\'s name or photo', async (_n, html) => {
+  const t = await setup()
+  t.web[PAGE] = by('/jane')
+  t.web['https://jane.example/jane'] = html
+  expect((await t.look(PAGE)).card).toMatchObject({ author: { name: null, url: 'https://jane.example/jane' }, authorPhoto: false })
+  expect(t.fetchPicture).not.toHaveBeenCalled()
+  // beside it, the owner's own card is taken
+  t.web['https://jane.example/b'] = by('/jane2').replace('href="/a"', 'href="/b"')
+  t.web['https://jane.example/jane2'] = html + HOME.replace('/jane"', '/jane2"')
+  expect((await t.look('https://jane.example/b')).card).toMatchObject({ author: { name: 'Jane Doe' }, authorPhoto: true })
+  expect(t.fetchPicture.mock.calls).toEqual([[PHOTO]])
+})
+
 test('oEmbed fills in author, thumbnail and a missing title, as plain text; its html is not used', async () => {
   const t = await setup()
   const said = { author_name: 'A\nVlogger\u202E', author_url: 'https://video.example/@a', title: 'Embedded', thumbnail_url: 'https://video.example/t.jpg', html: '<script>evil</script>' }
@@ -176,7 +193,7 @@ test('oEmbed fills in author, thumbnail and a missing title, as plain text; its 
   expect(t.fetchPage).toHaveBeenCalledTimes(2)
 })
 
-test.each(['null', '[]', '"x"', '{', '{"author_name":5,"title":{},"thumbnail_url":"javascript:x","author_url":[]}'])('oEmbed that says %s adds nothing', async (said) => {
+test.each(['null', '[]', '"x"', '{', '{"author_name":5,"title":{},"thumbnail_url":"javascript:x","author_url":[]}', JSON.stringify({ thumbnail_url: `https://${'é'.repeat(40_000)}.test/`, author_url: `https://${'é'.repeat(40_000)}.test/` })])('oEmbed that says %.60s adds nothing', async (said) => {
   const t = await setup()
   t.web['https://video.example/oembed?u=1'] = said
   t.web['https://video.example/1'] = OEMBED
@@ -224,14 +241,14 @@ test('what is not there in time is left out, nothing new is begun, and the place
   let answer = (_: PageAnswer): void => {}
   t.web[PAGE] = by('/jane')
   t.fetchPage.mockImplementation((url) => (url === PAGE ? Promise.resolve({ kind: 'page', html: by('/jane'), url }) : new Promise((resolve) => { answer = resolve })))
-  const readProfile = vi.fn(readPageProfile)
-  const lookUp = direct(t, { limitMs: 1500, readProfile })
+  const readCard = vi.fn(readPageCard)
+  const lookUp = direct(t, { limitMs: 1500, readCard })
   const ann = { id: t.ann.id, waits: false }
   expect(await lookUp(ann, PAGE)).toMatchObject({ kind: 'card', card: { title: 'On bread', author: { name: null, url: 'https://jane.example/jane' }, authorPhoto: false } })
   expect(await lookUp(ann, 'https://jane.example/b')).toEqual({ kind: 'bare', url: 'https://jane.example/b', why: BUSY })
   answer({ kind: 'page', html: HOME, url: 'https://jane.example/jane' })
   await new Promise((r) => setTimeout(r, 20))
-  expect(readProfile).not.toHaveBeenCalled()
+  expect(readCard).toHaveBeenCalledTimes(1) // the page, not the author's
   expect(t.fetchPicture).not.toHaveBeenCalled()
   t.fetchPage.mockResolvedValue({ kind: 'gone' })
   expect(await lookUp(ann, 'https://jane.example/b')).toMatchObject({ why: 'There is no page at that address.' })
@@ -274,6 +291,22 @@ test('200 lookups an hour for the site; a member out of their own uses none of t
   for (let i = 0; i < 170; i++) expect(await why(`m${i % 10}`)).toBe('There is no page at that address.')
   expect(await why('late')).toBe(TOO_MANY)
   expect(t.fetchPage).toHaveBeenCalledTimes(200)
+})
+
+test('a member refused because the site is out of lookups keeps their own', async () => {
+  const t = await setup()
+  const lookUp = direct(t)
+  const why = async (id: string, waits = false) => (await lookUp({ id, waits }, 'https://a.example/') as { why: string }).why
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    for (let i = 0; i < 200; i++) await why(`m${i % 10}`)
+    vi.setSystemTime(Date.now() + 59 * 60_000)
+    for (let i = 0; i < 6; i++) expect(await why('late', true)).toBe(TOO_MANY)
+    vi.setSystemTime(Date.now() + 2 * 60_000) // the site's hour is over, theirs is not
+    expect(await why('late', true)).toBe('There is no page at that address.')
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('one lookup at a time for a member and three for the site; a busy answer costs nothing', async () => {
@@ -337,7 +370,7 @@ test('replyPage must be a card or the address of another site, for a post that a
   const t = await setup()
   const { id } = (await t.post({})).body.post
   const invalid = { status: 400, body: { error: 'replyPage invalid' } }
-  for (const replyPage of [null, 5, 'x', [], {}, { card: 5 }, { card: '' }, { url: 5 }, { url: 'jane.example/a' }, { url: 'ftp://x.test/' }, { url: 'https://u:p@x.test/' }, { url: `https://x.test/${'a'.repeat(2048)}` }, { url: `https://${'é'.repeat(100_000)}.test/` },
+  for (const replyPage of [null, 5, 'x', [], {}, { card: 5 }, { card: '' }, { url: 5 }, { url: 'jane.example/a' }, { url: 'http://localhost/' }, { url: 'https://core:8787/x' }, { url: 'ftp://x.test/' }, { url: 'https://u:p@x.test/' }, { url: `https://x.test/${'a'.repeat(2048)}` }, { url: `https://${'é'.repeat(100_000)}.test/` },
     { url: `${PUB}/post/${id}` }, { url: 'http://www.RSC.test./about' }, { url: 'https://rsc.test:8443/' }]) expect(await t.post({ replyPage }), JSON.stringify(replyPage)?.slice(0, 60)).toEqual(invalid)
   expect(await t.post({ replyPage: { url: PAGE }, inReplyTo: id })).toEqual(invalid)
   expect(await t.post({ replyPage: { url: PAGE } }, await t.guest())).toEqual({ status: 403, body: { error: 'registration required' } })
