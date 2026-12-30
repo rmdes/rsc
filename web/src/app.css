@@ -1688,13 +1688,6 @@ img.avatar {
 	padding-left: var(--space-lg);
 }
 
-/* Content photographs print in pure black and white. */
-
-.grayscale,
-.grayscale img {
-	filter: grayscale(1) contrast(1.08);
-}
-
 /* Meta-rail widgets: the firehose feed badge (classic RSS square) and the
    Textcasting-peers list. */
 
@@ -2000,6 +1993,17 @@ dialog.composer-dialog::backdrop {
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
+}
+
+/* With pictures chosen there is no height to share: the text keeps a fixed one, and the
+   dialog scrolls as a whole. */
+.composer-dialog .composer-dialog-body:has(.pictures li) {
+	height: auto;
+}
+
+.composer-dialog form.composer:has(.pictures li) .carta-editor {
+	flex: none;
+	height: 14rem;
 }
 
 /* …and the writing surface fills the wrapper, not just its own text. */

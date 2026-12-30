@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte'
+	import PictureFields from '#lib/PictureFields.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import { restoredText, saveDraft } from '#lib/draft.ts'
@@ -84,12 +85,13 @@
 			</div>
 
 			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
-			<form method="POST" action="?to={encodeURIComponent(data.to)}&/publish" class="composer" onsubmit={sent}>
+			<form method="POST" action="?to={encodeURIComponent(data.to)}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
 				{#if found.kind === 'card'}<input type="hidden" name="card" value={found.card.id} />{:else}<input type="hidden" name="url" value={url} />{/if}
 				<div class="write">
 					<span id="your-reply" class="name">Your reply</span>
 					<MarkdownComposer placeholder="write a reply" labelledby="your-reply" describedby={form?.error ? 'reply-error' : undefined} bind:value={content} />
 				</div>
+				{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
 				<div class="send">
 					<button>Publish reply</button>
 					<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your reply.</p>

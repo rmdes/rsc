@@ -106,9 +106,9 @@
 				<div class="field">
 					<div class="picture-row">
 						{#if draft?.preview}
-							<img class="picture grayscale" src={draft.preview} alt="Imported, not saved yet" width="96" height="96" />
+							<img class="picture" src={draft.preview} alt="Imported, not saved yet" width="96" height="96" />
 						{:else if data.picture}
-							<img class="picture grayscale" src={data.picture} alt={me?.user.displayName ?? ''} width="96" height="96" />
+							<img class="picture" src={data.picture} alt={me?.user.displayName ?? ''} width="96" height="96" />
 						{:else if me}
 							<span class="letter"><Avatar author={me.user} /></span>
 						{/if}

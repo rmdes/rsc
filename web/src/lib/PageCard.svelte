@@ -22,7 +22,7 @@
 			<div class="who">
 				{#if card.author?.name}
 					<span class={['by', mf && 'p-author h-card']}>
-						{#if photo}<img class={['avatar', 'grayscale', mf && 'u-photo']} src={photo} alt="" width="28" height="28" loading="lazy" />{/if}
+						{#if photo}<img class={['avatar', mf && 'u-photo']} src={photo} alt="" width="28" height="28" loading="lazy" />{/if}
 						<strong class={mf ? 'p-name' : undefined}>{card.author.name}</strong>
 						{#if mf && isWeb(card.author.url)}<a class="u-url" href={card.author.url} hidden>{card.author.name}</a>{/if}
 					</span>
@@ -36,7 +36,7 @@
 			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{address}</a>
 		{/if}
 	</div>
-	{#if picture}<img class="picture grayscale" src={picture} alt="" width="112" height="112" loading="lazy" />{/if}
+	{#if picture}<img class="picture" src={picture} alt="" width="112" height="112" loading="lazy" />{/if}
 </div>
 
 <style>

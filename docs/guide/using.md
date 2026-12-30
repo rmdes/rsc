@@ -45,12 +45,24 @@ describe themselves nowhere, or refuse to be read, give no card, and posts by gu
 ## Post
 
 Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
-to mention someone. You cannot upload files; show an image with its address:
-`![description](https://example.com/photo.jpg)`. An unfinished post stays in your browser as a
+to mention someone. An unfinished post stays in your browser as a
 draft.
 
 Under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
 post, so remove a post if something in it should not be seen.
+
+### Pictures
+
+Press **Add pictures**, paste a screenshot, or drop files on the form: up to 4 for a post or a reply. They
+stand below your text, here and on the sites that follow you. Describe each one for people who cannot see
+it. With **Edit** you can take pictures out, add others and change the descriptions.
+
+RSC keeps a new copy of each picture, at most 1600 pixels long. Nothing else in the file is kept, such as
+where a photo was taken. A moving GIF becomes a still picture. The picture is deleted with the post. Guests
+cannot add pictures until they register.
+
+To show a picture that is hosted elsewhere inside your text, use its address:
+`![description](https://example.com/photo.jpg)`.
 
 ## Follow
 

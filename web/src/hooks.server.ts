@@ -1,7 +1,7 @@
 import type { Handle } from '@sveltejs/kit/hooks'
 import { error } from '@sveltejs/kit'
 import { getMe } from '#lib/api.ts'
-import { authedFetch, cookieHeader } from '#lib/server/session.ts'
+import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 
 // One gate for the whole admin surface, mirroring core's own reasoning for
 // its app.use('/admin/*', authed, requireAdmin()) wildcard (core/src/api/
@@ -21,6 +21,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (isAdminPath && isMutating) {
 		const me = await getMe(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)))
 		if (!me?.isAdmin) throw error(404, 'Not found')
+	}
+	// Only the forms of people with a session may be large (pictures, an OPML file). The server's own
+	// limit is for all: BODY_SIZE_LIMIT.
+	const large = Number(event.request.headers.get('content-length') ?? 0) > 1024 * 1024
+	if (large && !(event.request.headers.get('content-type')?.startsWith('multipart/form-data') && hasSession(event.cookies))) {
+		return new Response('Too large', { status: 413 })
 	}
 	const response = await resolve(event)
 	// A deleted post whose conversation is still shown: load cannot set a status without

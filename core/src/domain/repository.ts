@@ -1,3 +1,4 @@
+import type { SqlitePictures } from '../storage/pictures-sqlite.ts'
 import type { SqlitePeople } from '../storage/people-sqlite.ts'
 import type { SqliteProfiles } from '../storage/profiles-sqlite.ts'
 import type { SqlitePageCards } from '../storage/page-cards-sqlite.ts'
@@ -14,6 +15,7 @@ export interface Repository {
   readonly profiles: SqliteProfiles
   readonly pageCards: SqlitePageCards
   readonly linkCards: LinkCardStore
+  readonly pictures: SqlitePictures
   readonly sources: Pick<SourceRepository, 'accountFeeds' | 'removeSources'>
   createLocalUser(u: NewLocalUser): Promise<User>
   createRemoteUser(u: NewRemoteUser): Promise<User>

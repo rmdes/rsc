@@ -3,6 +3,8 @@
 	import type { SubmitFunction } from '$app/forms'
 	import { untrack } from 'svelte'
 	import MarkdownComposer from './MarkdownComposer.svelte'
+	import PictureFields from './PictureFields.svelte'
+	import type { PictureLimits } from './types'
 	import { restoredText, saveDraft } from './draft'
 
 	let {
@@ -10,13 +12,15 @@
 		action,
 		title,
 		submitLabel,
-		placeholder = ''
+		placeholder = '',
+		pictures = null
 	}: {
 		draftKey: string
 		action: string
 		title: string
 		submitLabel: string
 		placeholder?: string
+		pictures?: PictureLimits | null // null: no pictures, as for guests
 	} = $props()
 
 	// Per-instance-unique, SSR/client-consistent — replaces a manually-threaded
@@ -51,7 +55,7 @@
 	// The badge signals resumable WRITING — a remembered handle alone isn't a draft.
 	const hasDraft = $derived(!!content.trim())
 
-	const submit: SubmitFunction = () =>
+	const submit: SubmitFunction = ({ formElement }) =>
 		async ({ result, update }) => {
 			if (result.type === 'failure') {
 				error = typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
@@ -61,6 +65,7 @@
 				// Confirmed success: only now does the draft die.
 				error = ''
 				content = ''
+				formElement.reset() // the pictures too
 				dialog?.close()
 			}
 			await update()
@@ -95,10 +100,11 @@
 				<button type="button" class="dialog-close" aria-label="Close" onclick={() => dialog?.close()}>×</button>
 			</header>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<form method="POST" {action} class="composer" use:enhance={submit}>
+			<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
 				{#if isOpen}
 					<MarkdownComposer {placeholder} bind:value={content} />
 				{/if}
+				{#if pictures}<PictureFields limits={pictures} />{/if}
 				<button>{submitLabel}</button>
 			</form>
 		</div>
@@ -106,8 +112,9 @@
 {:else}
 	<details class="panel" open>
 		<summary>{title}</summary>
-		<form method="POST" {action} class="composer">
+		<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined}>
 			<MarkdownComposer {placeholder} bind:value={content} />
+			{#if pictures}<PictureFields limits={pictures} />{/if}
 			<button>{submitLabel}</button>
 		</form>
 	</details>

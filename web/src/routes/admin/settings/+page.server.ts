@@ -51,6 +51,14 @@ export const actions: Actions = {
 		}
 		const history = form.get('fetchHistoryDays')
 		if (history !== null && !/^([1-9]|[12]\d|30)$/.test(String(history).trim())) return fail(400, { error: 'Fetch history must be 1 to 30 days' })
+		const pictures: Record<string, number> = {}
+		for (const [name, words, min, max] of [['picturesPerPost', 'Pictures in one post', 0, 10], ['pictureMaxMb', 'Largest upload', 1, 10], ['pictureSpaceMb', 'Space for each member', 1, 100_000]] as const) {
+			const raw = form.get(name)
+			if (raw === null) continue
+			const n = String(raw).trim() === '' ? NaN : Number(raw)
+			if (!Number.isInteger(n) || n < min || n > max) return fail(400, { error: `${words} must be ${min} to ${max}` })
+			pictures[name] = n
+		}
 		const tabLabels = collectTabFields(form, 'tab_label_')
 		const tabSubtitles = collectTabFields(form, 'tab_subtitle_')
 		try {
@@ -60,6 +68,7 @@ export const actions: Actions = {
 				maxRemoteItemsPerSource,
 				maxRemoteItemAgeDays,
 				feedItemLimit,
+				...pictures,
 				...(history === null ? {} : { fetchHistoryDays: Number(history) }),
 				...(form.has('switches') ? { guestPosting: form.has('guestPosting'), registrationOpen: form.has('registrationOpen'), approvalRequired: form.has('approvalRequired') } : {}),
 				// A mark of its own: a page opened before this box existed must not switch cards off.

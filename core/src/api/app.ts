@@ -21,6 +21,8 @@ import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import { siteOf } from '../webmentions/rules.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
+import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
+import { mountPictureRoutes, ownPictures } from './picture-routes.ts'
 import { FETCH_HISTORY_DAYS, fetchHistoryDays } from '../logical/fetch-history.ts'
 import { DomainError, HandleTakenError } from '../domain/types.ts'
 import { MAX_NAME, UNSEEN } from '../domain/profile.ts'
@@ -342,7 +344,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // --- link preview cards (public) ---
   mountCardRoutes(app, {
     store: deps.logical.store, service,
-    cards: deps.cards ?? createCards({ loadPhoto: createPhotoLoader({ isTombstoned }) }),
+    cards: deps.cards ?? createCards({ loadPhoto: ownPictures(service, feeds.publicUrl, createPhotoLoader({ isTombstoned })) }),
   })
 
   // --- key-authed personal API (phase 2) ---
@@ -358,6 +360,18 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   })
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw))
+
+  // `pictures: [{ id, alt }]`, uploaded before. Left out: no change.
+  async function readPictures(c: Context, v: unknown, postId?: string): Promise<PictureRef[] | undefined | Response> {
+    if (v === undefined) return undefined
+    if (c.get('sessionIsAnonymous') !== false) return c.json({ error: 'registration required' }, 403)
+    const { perPost } = await readPictureLimits((k) => service.getSetting(k))
+    const refs = pictureRefs(v, PICTURE_LIMITS.perPost.max)
+    if (!refs) return c.json({ error: 'pictures invalid' }, 400)
+    // A post keeps what it had under an older, higher limit.
+    if (refs.length > Math.max(perPost, postId ? service.pictures.count(postId) : 0)) return c.json({ error: `at most ${perPost} pictures in one post` }, 400)
+    return refs
+  }
 
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
@@ -397,7 +411,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
         page = { url: u.href, cardId: null }
       }
     }
-    const result = await service.submitPost(me, content, replyTarget, answered, page)
+    const pictures = await readPictures(c, body.pictures)
+    if (pictures instanceof Response) return pictures
+    const result = await service.submitPost(me, content, replyTarget, answered, page, pictures)
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
@@ -414,7 +430,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
-    const entry = await service.editLocalPost(post, content, me)
+    const pictures = await readPictures(c, body.pictures, post.id)
+    if (pictures instanceof Response) return pictures
+    const entry = await service.editLocalPost(post, content, me, pictures)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)
@@ -447,10 +465,11 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return session && user.authUserId === session.user.id ? user : undefined
   }
 
-  app.get('/me', authed, (c) => c.json({
+  app.get('/me', authed, async (c) => c.json({
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
     linkCards: c.get('sessionIsAnonymous') || service.linkCards.shownTo(c.get('coreUser').id),
+    pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => ({ perPost, maxMb })),
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
@@ -458,6 +477,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 
+  mountPictureRoutes(app, { service, authed })
   mountProfileRoutes(app, { service, authed, tools: profileTools, publicUrl: feeds.publicUrl })
 
   const visibleItem = (id: string): boolean => deps.logical.store.replyTargetVisible(id)
@@ -770,6 +790,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
       maxRemoteItemAgeDays: Number(await service.getSetting('max_remote_item_age_days') ?? '0'),
       feedItemLimit: Number(await service.getSetting('feed_item_limit') ?? '50'),
       fetchHistoryDays: fetchHistoryDays(await service.getSetting('fetch_history_days')),
+      ...(await readPictureLimits((k) => service.getSetting(k)).then((l) => ({ picturesPerPost: l.perPost, pictureMaxMb: l.maxMb, pictureSpaceMb: l.spaceMb }))),
       ...(await readSwitches((k) => service.getSetting(k))),
       ...(await readTabOverrides((k) => service.getSetting(k))),
       ...(await readSite((k) => service.getSetting(k))),
@@ -803,6 +824,8 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
     if (approvalRequired !== undefined && typeof approvalRequired !== 'boolean') return c.json({ error: 'approvalRequired invalid' }, 400)
     if (linkCards !== undefined && typeof linkCards !== 'boolean') return c.json({ error: 'linkCards invalid' }, 400)
+    const pictureLimits = { perPost: body.picturesPerPost, maxMb: body.pictureMaxMb, spaceMb: body.pictureSpaceMb }
+    for (const k of ['perPost', 'maxMb', 'spaceMb'] as const) if (pictureLimits[k] !== undefined && !inRange(k, pictureLimits[k])) return c.json({ error: `picture limit invalid: ${k}` }, 400)
     const labelResult = validateTabCopy(body.tabLabels, 'tab_label_', 24)
     if ('error' in labelResult) return c.json({ error: labelResult.error }, 400)
     const subtitleResult = validateTabCopy(body.tabSubtitles, 'tab_subtitle_', 120)
@@ -814,6 +837,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     await service.setSetting('max_remote_item_age_days', String(maxRemoteItemAgeDays))
     await service.setSetting('feed_item_limit', String(feedItemLimit))
     if (historyDays !== undefined) await service.setSetting('fetch_history_days', String(historyDays))
+    for (const k of ['perPost', 'maxMb', 'spaceMb'] as const) if (pictureLimits[k] !== undefined) await service.setSetting(PICTURE_LIMITS[k].key, String(pictureLimits[k]))
     if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')

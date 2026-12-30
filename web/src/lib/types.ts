@@ -209,3 +209,6 @@ export interface ProfileDraft {
 	pictureUrl: string | null
 	picturePreview: string | null // a data: URI core made
 }
+
+// What a member may add to a post. Null for guests, and where pictures are off.
+export interface PictureLimits { perPost: number; maxMb: number }

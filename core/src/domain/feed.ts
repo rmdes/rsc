@@ -108,6 +108,14 @@ export function replyWireElements(ref: string) {
 // Dual contract per item: local posts emit rendered HTML + their markdown
 // source; remote posts re-emit as stored (pass-through), incl. any captured
 // source:markdown. Merges with replyWireElements' sourceNs (inReplyTo).
+// The pictures of a post written here, which its text does not have. Not without a public
+// address: nobody else could load them.
+const pictures = (d: LogicalItemDto) => (d.origin === 'local' ? d.enclosures.filter((e) => /^https?:/.test(e.url)) : [])
+const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// Many readers show only the HTML, so the pictures are in it as well as attached.
+const localHtml = (d: LogicalItemDto): string =>
+  renderMarkdown(d.content ?? '') + pictures(d).map((e) => `<p><img src="${attr(e.url)}" alt="${attr(e.title ?? '')}"></p>`).join('')
+
 export function itemContentFields(d: LogicalItemDto) {
   // EVERY render path funnels through here — the pulled feeds, push's fat-ping
   // bodies and the firehose-v1 JSON. safeReplyRef gates here as well as in the
@@ -118,7 +126,8 @@ export function itemContentFields(d: LogicalItemDto) {
   const markdown = d.origin === 'local' ? content : d.contentMarkdown ?? undefined
   const sourceNs = { ...(reply?.sourceNs ?? {}), ...(markdown ? { markdown } : {}) }
   return {
-    description: d.origin === 'local' ? renderMarkdown(content) : content,
+    description: d.origin === 'local' ? localHtml(d) : content,
+    ...(pictures(d).length ? { enclosures: pictures(d).map((e) => ({ url: e.url, length: e.sizeBytes ?? 0, type: e.mimeType ?? 'image/jpeg' })) } : {}),
     ...(Object.keys(sourceNs).length ? { sourceNs } : {}),
     ...(reply?.thr ? { thr: reply.thr } : {}),
   }
@@ -370,7 +379,10 @@ export function renderJsonFeed(channel: FeedChannel, items: LogicalItemDto[], ct
         id: localGuid(d).value,
         ...(d.title !== null ? { title: d.title } : {}),
         ...(d.origin === 'local'
-          ? { content_html: renderMarkdown(d.content ?? ''), content_text: d.content ?? '' }
+          ? {
+              content_html: localHtml(d), content_text: d.content ?? '',
+              ...(pictures(d).length ? { attachments: pictures(d).map((e) => ({ url: e.url, mime_type: e.mimeType ?? 'image/jpeg', ...(e.title ? { title: e.title } : {}), size_in_bytes: e.sizeBytes ?? 0 })) } : {}),
+            }
           : { content_text: d.content ?? '' }),
         ...(d.permalink !== null ? { url: d.permalink } : {}),
         date_published: d.publishedAt,

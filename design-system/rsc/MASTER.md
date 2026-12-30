@@ -201,9 +201,8 @@ interface icon.
 
 ### Imagery
 
-Every content photograph goes through `.grayscale` (`filter: grayscale(1)
-contrast(1.08)`), except the picture of a link card. Never tint or colourise. This matters for the roadmap's
-avatar-harvesting work — see **Avatar** below.
+Pictures show as they are, in their own colours: those of posts, profiles, cards and feeds. No filter, no
+tint (operator, 2026-12-30; they were black and white before).
 
 ### Interaction states
 
@@ -301,7 +300,7 @@ deleted along with the tint.
 Archivo 800 at 19px, `max-width: 44ch`, full-strength ink rather than muted.
 
 **Avatar.** Present in every post's byline: a small (1.75rem), `--radius: 0`
-square. Members with a picture show it, through `.grayscale`; everybody else,
+square. Members with a picture show it; everybody else,
 remote authors included, shows the initial of their display name on
 `--color-muted`. Both are the same box, so a picture arriving late moves
 nothing. It is decoration beside a name: empty `alt`, or `aria-hidden`.
@@ -592,8 +591,7 @@ border, no radius, no shadow. From the top:
   instead, weight 400 at 15px, so that it does not look like a heading;
 - under a title, the summary in secondary, 14px.
 
-The page's picture stands at the right, 112px square, 80px at 767 and below. Both pictures go through
-`.grayscale`. Title and summary keep to 68ch. Without a card there is the label and the address,
+The page's picture stands at the right, 112px square, 80px at 767 and below. Title and summary keep to 68ch. Without a card there is the label and the address,
 query included. The title's class is `.headline`, not `.title`: the lists style `.post .title` as
 the post's own title, at 30ch.
 
@@ -604,9 +602,8 @@ The page a post points to, below its text, as that page describes itself. One li
 for), under it the host in secondary at 13px, the title in weight 800 at 17px, and at most three lines of
 summary at 14px. The post's own page gives no title, since the post has it. A square or upright picture
 stands at the left, 200px (128px on a phone), whole. Only a picture: no words, no padding. No label, no
-microformats. **In colour, not through `.grayscale`**: it is another site's picture, as those in the text of
-posts. If it does not load, the words stand alone. Above the card of a page that the post likes, bookmarks,
-reposts or answers stands the 11px label for it: "Liked", "Bookmarked", "Reposted", "In reply to".
+microformats. If it does not load, the words stand alone. Above the card of a page that the post likes,
+bookmarks, reposts or answers stands the 11px label for it: "Liked", "Bookmarked", "Reposted", "In reply to".
 
 On the page of your own post, "Remove card" stands under it as a `.danger-link`.
 
@@ -694,8 +691,8 @@ real table in the markup, so wide screens and screen readers are unaffected.
    below 768px.
 5. **Text first, enclosures second.** Unchanged: native `<audio>` / `<video>` /
    `<img loading="lazy">`, an attachment block *below* the text, never a hero,
-   declared aspect-ratio. Enclosure images are square-cornered now, and content
-   photographs go through `.grayscale`.
+   declared aspect-ratio. Images are square-cornered. One stands whole, at most 36rem high; several stand
+   two abreast, cropped to 4:3. Each links to the whole picture.
 6. **Root-only rivers.** Unchanged: Local / Federated / Personal / Public and the
    following-management timeline show each conversation once, at its root. Author
    profiles and the conversation page remain full/activity views.
@@ -711,7 +708,7 @@ real table in the markup, so wide screens and screen readers are unaffected.
 - ❌ **Softening a 2px rule to 1px, or replacing a rule with whitespace** —
   except the timeline's post-to-post boundary, the one deliberate carve-out
   (see Rules and elevation, above). Don't extend that exception anywhere else.
-- ❌ **Tinted or colourised imagery.** `.grayscale`, always.
+- ❌ **Filters or tints on pictures.** They show as they are.
 - ❌ **`--color-accent` at paragraph size** — that is `--color-accent-text`.
 - ❌ **White text on an accent fill** — that is `--color-on-accent`.
 - ❌ **A darker hover on the dark ground** — hover steps lighter there.
@@ -740,7 +737,7 @@ real table in the markup, so wide screens and screen readers are unaffected.
 - [ ] Local vs remote distinguished by rule colour **and** label text
 - [ ] Live prepends can't shift layout (no tint, fixed row padding)
 - [ ] `prefers-reduced-motion` respected
-- [ ] Photographs through `.grayscale`
+- [ ] Pictures without filters, each with its description as `alt`
 - [ ] Icons from Lucide (RSS mark excepted)
 - [ ] Responsive: 375px, 768px, 1024px, 1440px
 - [ ] At 767 and below: rivers and tools rail live in the menu panel; the

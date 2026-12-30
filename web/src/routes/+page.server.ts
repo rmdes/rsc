@@ -5,6 +5,7 @@ import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import type { AuditCategory } from '#lib/logical-types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { sendPictures } from '#lib/server/pictures.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
 
@@ -81,7 +82,7 @@ export const actions = {
 		let held: boolean
 		try {
 			const f = await ensureSessionFetch(event)
-			held = (await createPost(f, { content })).held
+			held = (await createPost(f, { content, pictures: await sendPictures(f, form) })).held
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'createPost failed' })
 		}

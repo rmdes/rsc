@@ -9,7 +9,7 @@
 </script>
 
 {#if author.avatar}
-	<img src="{site}/u/{encodeURIComponent(author.handle)}/avatar.jpg?v={encodeURIComponent(author.avatar)}" alt="" width="28" height="28" loading="lazy" class="avatar grayscale" />
+	<img src="{site}/u/{encodeURIComponent(author.handle)}/avatar.jpg?v={encodeURIComponent(author.avatar)}" alt="" width="28" height="28" loading="lazy" class="avatar" />
 {:else}
 	<span class="avatar" aria-hidden="true">{initial}</span>
 {/if}

@@ -148,7 +148,7 @@ All settings are listed in [configuration.md](../../guide/configuration.md). For
 | Variable | Required | Notes |
 |---|---|---|
 | `CORE_API_URL` | yes | Base URL of core, e.g. `http://localhost:8787`. |
-| `BODY_SIZE_LIMIT` | for the built app | Largest form web accepts. Set it to `1M`: the longest post (100,000 characters) is about 900 KB as a form, and the default is `512K`. Docker and Cloudron set it. |
+| `BODY_SIZE_LIMIT` | for the built app | Largest form web accepts. Set it to `11M`: 10 MB of pictures and the text (the longest is about 900 KB); the default is `512K`. Docker and Cloudron set it. |
 
 Web no longer needs a shared token — it forwards the visitor's own session
 cookie to core instead. Nothing core-related is marked `PUBLIC_*` — the
@@ -247,6 +247,15 @@ can read.
   refused and the page shows what is there now.
 - Admin → Users → a person → *Remove profile* empties the profile. The account, its name
   and its posts stay, and the person can fill it in again.
+
+## Pictures in posts
+
+- Stored as JPEGs of about 300 KB in the table `post_pictures`, so they are in every backup of the database.
+  How much there is: `SELECT count(*), sum(size) FROM post_pictures`.
+- Core opens one picture at a time and holds at most 3 uploads in memory. A member can upload 40 an hour;
+  somebody who waits for approval has 20 MB at most. An upload that no post used is deleted after a day.
+- `/pictures/<id>.jpg` answers only for a published post of a visible person, and browsers keep it for an
+  hour at most. Feeds carry it as `<enclosure>` and at the end of the HTML.
 
 ## Mentions and "For you"
 
@@ -588,6 +597,13 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
+**Going back to the image before cards showed what a like or reply is about** (database version 39). Do the
+same as below, under webmentions, with `user_version = 39`. Nothing is lost.
+
+**Going back to the image before pictures in posts** (database version 38). Do the same as below, under
+webmentions, with `user_version = 38`. Posts show without their pictures there, and the pictures are back
+after the next upgrade. Do not approve anyone whose waiting posts have pictures meanwhile: they would be lost.
+
 **Going back to an image before link cards showed the page's own picture** (database versions 36 and 35;
 from 38 to 37 set `user_version = 37`, nothing changes).
 Do the same as below, under webmentions, with `user_version = 35` for both. Nothing is lost, but the
@@ -770,10 +786,8 @@ OPML routes (import requires a registered session; export is public):
 | `POST` | `/me/follows/opml` | Import OPML. Registered session required (403 for anonymous — each imported feed is a new one). Core accepts up to 1 MB, flattens nested outlines, skips duplicates and non-`http(s)` feed URLs. |
 
 **Web import upload size:** the browser import form POSTs through the
-SvelteKit server, whose body limit (`BODY_SIZE_LIMIT`) is `1M` on Docker and
-Cloudron and `512K` where it is not set. An upload carries a little more than
-the file, so one of almost 1 MB needs a higher limit; posting OPML directly
-to the core route is unaffected.
+SvelteKit server, whose body limit (`BODY_SIZE_LIMIT`) is `11M` on Docker and
+Cloudron and `512K` where it is not set.
 
 ## Replies & conversations
 

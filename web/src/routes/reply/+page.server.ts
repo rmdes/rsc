@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { sendPictures } from '#lib/server/pictures.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -7,7 +8,8 @@ const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
 const TOO_LONG = 'That is too long. A reply can have at most 100,000 characters.'
 
 // Core's own words are for programs.
-function sentence(status: number | undefined, message: string): string {
+function sentence(status: number | undefined, message: string, picture = false): string {
+	if (picture && status !== 401) return message // names the picture and why it was refused
 	if (!status) return NO_ANSWER
 	if (status >= 500) return 'Something went wrong on the server. Try again in a moment.'
 	if (status === 401) return 'You are no longer logged in. Log in in another tab, then publish again.'
@@ -53,13 +55,14 @@ export const actions = {
 		const card = String(form.get('card') ?? '')
 		let done: { held: boolean; id: string | null }
 		try {
-			done = await createPost(authedFetch(fetch, url.origin, cookieHeader(cookies)), { content, replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
+			const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+			done = await createPost(f, { content, pictures: await sendPictures(f, form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
 		} catch (err) {
-			const { status, message } = err as Error & { status?: number }
+			const { status, message, picture } = err as Error & { status?: number; picture?: boolean }
 			// 409 also says that ten posts wait already. The form is a plain one, so this load
 			// runs again and reads the page anew; what comes next depends on what it finds.
 			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', content, again: true })
-			return fail(status && status < 500 ? 400 : 500, { error: sentence(status, message), content, again: false })
+			return fail(status && status < 500 ? 400 : 500, { error: sentence(status, message, picture), content, again: false })
 		}
 		// The mark lets the layout forget the draft.
 		redirect(303, done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1')

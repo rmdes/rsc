@@ -99,6 +99,9 @@ Load-bearing invariants — don't break these without understanding why:
   Every other entry is a post of its own, also one about a post written here. Do not add rules
   for whose copy wins between sites: no other site's copy gets into a post. What an address
   answered from another site is not the first site's (`answersItself`, `away` in `acquisition.ts`).
+- **A picture in a post is drawn anew before it is stored** (`fitPicture` in `core/src/cards/draw.ts`):
+  no byte a member sent is ever served. It belongs to one post, goes with it (`post_pictures`), and is
+  public only while that post is. Pictures show in their own colours, never through a filter.
 - **An address is read before it is saved** (`core/src/domain/check-feed.ts`, inside `subscribeByUrl`),
   and every address RSC does not take (private, unknown, blocked, deleted, connected) gets one answer,
   `unavailable`, without a request. Core sends codes, never `diagnostic` text; the sentences are in

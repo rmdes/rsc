@@ -5,6 +5,7 @@
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
+	import HeldPictures from '#lib/HeldPictures.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
@@ -148,6 +149,7 @@
 				title="New post"
 				submitLabel="Post"
 				placeholder="what's happening?"
+				pictures={data.me?.pictures}
 			/>
 		{/if}
 
@@ -206,6 +208,7 @@
 							     server, load a stranger's images, or hide where a link goes. -->
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
 							<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
+							<HeldPictures pictures={p.pictures} />
 							{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
 							<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
 								<input type="hidden" name="id" value={p.id} />

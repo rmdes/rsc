@@ -1318,8 +1318,8 @@ decided, and the `better-auth` MCP only if claiming enters scope.
 
 ## Paste an image into the composer — the plugin is 5% of it; hosting the bytes is the feature
 
-**Status:** candidate (2026-07-25) — the *ask* is small and concrete; the
-investigation below found the cost sits almost entirely server-side. Scope
+**Status:** ✅ built 2026-12-30, under the text and without the plugin —
+`specs/2026-12-30-post-pictures-design.md`. The investigation below found the cost sits almost entirely server-side. Scope
 decision belongs in a brainstorm, but the picture is now grounded, not guessed.
 
 **Mechanism (what the ask needs).** Copy/paste (and drag-drop) an image into the

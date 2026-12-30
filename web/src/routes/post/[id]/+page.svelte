@@ -7,6 +7,7 @@
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
+	import PictureFields from '#lib/PictureFields.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
@@ -41,7 +42,7 @@
 	$effect(() => {
 		if (restored) saveDraft(draftKey, { content })
 	})
-	const submitReply: SubmitFunction = () =>
+	const submitReply: SubmitFunction = ({ formElement }) =>
 		async ({ result, update }) => {
 			if (result.type === 'failure') {
 				replyError = typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
@@ -52,6 +53,7 @@
 			} else {
 				replyError = ''
 				content = ''
+				formElement.reset() // the pictures too
 			}
 			await update()
 		}
@@ -174,12 +176,13 @@
 			<details class="panel" id="reply" bind:open={replyOpen}>
 				<summary>Reply</summary>
 				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
-				<form method="POST" action={data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : '?/reply'} class="composer" use:enhance={submitReply}>
+				<form method="POST" action={data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : '?/reply'} class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submitReply}>
 					{#if data.answerTo}
 						<p class="reply-context">Answering {named(data.answerTo)} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
 						<input type="hidden" name="answers" value={data.answerTo.id} />
 					{/if}
 					<MarkdownComposer placeholder="write a reply" bind:value={content} />
+					{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
 					<button>Reply</button>
 				</form>
 			</details>
