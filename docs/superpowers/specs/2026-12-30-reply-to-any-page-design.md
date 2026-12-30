@@ -74,7 +74,7 @@ What the page shows of others (`u-comment`, `u-like`, `u-repost`) is taken out b
 
 | Part | First that has it |
 |---|---|
-| Title | the entry's `p-name`; `og:title`, unless it only names the author; `<title>` |
+| Title | the entry's `p-name`; `og:title`, unless it only names the author or the site; `<title>` |
 | Summary | the entry's `p-summary`; its content, when it has no title of its own; `og:description`; `meta description` |
 | Picture | the entry's `u-featured`, then `u-photo`; `og:image`; oEmbed `thumbnail_url` |
 | Author | the entry's `p-author`, or that of the feed around it; the page's own h-card; oEmbed; `meta author` |
