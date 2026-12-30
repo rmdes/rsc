@@ -160,6 +160,9 @@ Mastodon stops at 60 answers without saying so.
 **Shown** below the post in a part of its own, "From Mastodon and Bluesky": a line with likes and shares (5 names, then the number), then
 the answers. In no timeline, feed, firehose or reply count, and without microformats.
 
+**For you** lists answers to the member's own posts too, like replies from other websites, once they are shown (rmdes, 2026-12-30). Likes and
+shares do not count there.
+
 **Reply** below an answer opens the editor. The post is an ordinary reply on RSC with "Answering Mia Fern on Bluesky" above it. With the
 tick it is a real reply there. Webmentions are not touched: `u-in-reply-to` stays the RSC post.
 

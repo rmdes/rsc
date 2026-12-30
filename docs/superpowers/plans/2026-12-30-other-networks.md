@@ -96,6 +96,6 @@ The words in `refused`, `later` and `unclear` are for the member: short, plain, 
 ## Part 2
 
 **Task 9. Fetching answers.** Migration 42: `network_answers`, `network_blocks`, `network_modes`, `network_replies`. `answers.ts` (both networks, pure reading), the turn in `worker.ts`. Spec §6.
-**Task 10. Moderation and reading in core.** Spec §7, the part of the thread answer that carries them.
+**Task 10. Moderation and reading in core.** Spec §7, the part of the thread answer that carries them. Answers in For you (`FOR_YOU_SQL`).
 **Task 11. Web.** The part "From Mastodon and Bluesky" on the post, Remove, Block, Reply, the lists in Other networks, `/admin/networks`.
 **Task 12. Guide, review, try, release.**
