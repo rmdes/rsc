@@ -91,8 +91,10 @@ Load-bearing invariants — don't break these without understanding why:
 - **Names are linked once, when a post is saved** (`linkNames` in `core/src/logical/mentions.ts`,
   called by `createLocalPost` and `editLocalPost`). The stored text is the authority; nothing
   resolves `@name` on reading. A failure there never costs the post.
-- **One site, one post.** Two feed entries are the same post only if they have the same link and
-  both come from `/users/…` feeds of the same site (`linkKey` in `core/src/domain/same-page.ts`).
+- **One site, one post.** Two entries of ONE feed are never the same post, whatever they link to (all
+  episodes of a podcast can have one link). Entries of two feeds are the same post only if they have the
+  same guid or link and both feeds are `/users/…` feeds of the same site (`linkKey` in
+  `core/src/domain/same-page.ts`, `holdsEntryOf` in `reconcile.ts`).
   Every other entry is a post of its own, also one about a post written here. Do not add rules
   for whose copy wins between sites: no other site's copy gets into a post. What an address
   answered from another site is not the first site's (`answersItself`, `away` in `acquisition.ts`).

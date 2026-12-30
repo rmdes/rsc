@@ -544,7 +544,7 @@ test('back to version 33 and forward again keeps the cards and the switches', as
   first.raw.pragma('user_version = 33')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(34)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(35)
   expect(again.linkCards.picture('i')).toEqual(JPEG)
   expect(again.linkCards.shownTo('ann')).toBe(false)
   again.raw.close()

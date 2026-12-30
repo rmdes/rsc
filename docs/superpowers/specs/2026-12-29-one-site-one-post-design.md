@@ -1,6 +1,10 @@
 # One site, one post
 
-Status: rev 4, approved 2026-12-30 and built. Replaces the rule "same permalink, same post"
+Status: rev 5, 2026-12-30, built (rev 4 approved the same day; rev 5 ordered by the operator).
+**Rev 5: two entries of one feed are never one post.** Rev 4 still joined entries of one feed that
+had the same link, for the case that a feed gives an entry a new id. No feed on the two live sites
+did that, but 266 entries were hidden: podcast episodes, and the notes of scripting.com, which have one
+page a day. Version 35 of the database makes posts of them again. Replaces the rule "same permalink, same post"
 (2026-07-22 logical items, §2.5) for posts that arrive by feed.
 
 ## The rule
@@ -37,7 +41,8 @@ Every verified author is on the site of the post.
 
 **Joining.** The key an entry is joined by says whose it is: `permalink:<site>` for a `/users/…`
 feed, `permalink:<feed>` for any other. `<site>` is the host of the feed's address without
-`www.`. So a feed that gives an entry a new id still does not show it twice.
+`www.`. A post that already has an entry of the same feed is not joined (rev 5), and the feeds of one
+site are matched by guid first: two of its posts can link to one page.
 
 **Feeds that answer from another site.** An address can send on to another site, as RSC does
 for somebody who moved. What is read there does not count as the first site's: a new entry

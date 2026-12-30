@@ -102,13 +102,13 @@ test.each([EVIL, COPY, PLANET].flatMap((from) => [[from, 'first'], [from, 'secon
   expect(post(b)).toBeUndefined()
 })
 
-test('two feeds of a site that is no RSC site: two posts, but one feed shows an entry once whatever its id', async () => {
+test('two feeds of a site that is no RSC site: two posts, and an entry with another id is a third', async () => {
   const b = await makeTestApp()
   const read = reader(b, {})
   const story: Item = { guid: 'g1', link: 'https://news.test/1', text: 'story' }
   await read('https://hn.test/newest', feed(story)); await read('https://hn.test/frontpage', feed(story))
   await read('https://hn.test/newest', feed({ ...story, guid: 'g2' }))
-  expect(river(b)).toHaveLength(2)
+  expect(river(b)).toHaveLength(3)
 })
 
 test('a reply finds its parent in its own feed, whatever site the link is on', async () => {

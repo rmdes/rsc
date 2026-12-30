@@ -177,6 +177,12 @@ function identityOwner(tx: WriteTx, kind: string, key: string): string | null {
   return r ? r.logical_item_id : null
 }
 
+// Whether the post has another entry of this feed. The same key again is the same entry: a feed
+// without guids was once stored with the link as the guid.
+function holdsEntryOf(tx: WriteTx, itemId: string, sourceId: string, key: string): boolean {
+  return tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key WHERE k.kind = 'delivery' AND k.logical_item_id = ? AND d.source_id = ? AND d.key <> ? LIMIT 1`).get(itemId, sourceId, key) !== undefined
+}
+
 function claimIdentity(tx: WriteTx, kind: string, key: string, itemId: string, now?: string): void {
   const inserted = tx.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES (?, ?, ?)`).run(kind, key, itemId).changes > 0
   // A NEW resolvable alias (permalink or scoped opaque — never the delivery
@@ -320,7 +326,13 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
       }
     }
 
-    const byPermalink = permalinkKey ? identityOwner(tx, linkKind, permalinkKey) : null
+    // Two entries of one feed are never one post, whatever they link to: a podcast gives all its
+    // episodes one link. So a link joins only what another feed brought. The feeds of one site
+    // give a post the same guid, which tells apart two of its posts about one page.
+    const joins = (id: string | null): string | null => (id !== null && !holdsEntryOf(tx, id, v.source_id, v.key) ? id : null)
+    const guidKind = site !== null && ownAnswer ? linkKind : null
+    const byGuid = guidKind ? joins(identityOwner(tx, guidKind, v.key)) : null
+    const byPermalink = byGuid ?? (permalinkKey ? joins(identityOwner(tx, linkKind, permalinkKey)) : null)
     const byOpaque = opaqueGuid ? identityOwner(tx, opaqueKind, opaqueGuid) : null
 
     if (byPermalink && byOpaque && byPermalink !== byOpaque) {
@@ -332,10 +344,11 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
       outcome = 'conflicted'
     } else {
       // A valid permalink governs: never fall through to publisher-opaque (§2.5).
-      const resolved = permalinkKey ? byPermalink : byOpaque
+      const resolved = permalinkKey ? byPermalink : byGuid ?? byOpaque
       targetId = resolved ?? createRemoteItem(tx, v, normalized, arrival, publisherId, linkKind, now)
       created = resolved === null
       claimIdentity(tx, 'delivery', v.delivery_id, targetId)
+      if (guidKind) claimIdentity(tx, guidKind, v.key, targetId, now)
       // claim every UNCONTESTED valid identity key atomically (§2.5)
       if (permalinkKey) {
         claimIdentity(tx, linkKind, permalinkKey, targetId, now)
@@ -491,16 +504,19 @@ export function recordIncomingMentions(tx: WriteTx, a: { itemId: string; sourceU
   })
 }
 
+// immutable timelineSortAt (spec §3.3): pub time only when <= durable arrival.
+// Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
+// (00bc235) dropped `published` from canonical_material (volatile arrival
+// substitution churned the fingerprint); raw_evidence_json still carries the
+// wire's real published date (acquisition.ts: `published: it.rawDate`).
+export function sortAt(rawEvidenceJson: string, arrival: string): string {
+  const pub = normalizeUtc((JSON.parse(rawEvidenceJson) as { published?: string | null }).published ?? null)
+  return pub && pub <= arrival ? pub : arrival
+}
+
 function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: string | null }, arrival: string, publisherId: string, near: string, now: string): string {
   const id = randomUUID()
-  // immutable timelineSortAt (spec §3.3): pub time only when <= durable arrival.
-  // Read from raw_evidence_json, NOT canonical_material — the fingerprint fix
-  // (00bc235) dropped `published` from canonical_material (volatile arrival
-  // substitution churned the fingerprint); raw_evidence_json still carries the
-  // wire's real published date (acquisition.ts: `published: it.rawDate`).
-  const rawPublished = (JSON.parse(v.raw_evidence_json) as { published?: string | null }).published ?? null
-  const pub = normalizeUtc(rawPublished)
-  const timelineSortAt = pub && pub <= arrival ? pub : arrival
+  const timelineSortAt = sortAt(v.raw_evidence_json, arrival)
   tx.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, parent_logical_item_id, selected_delivery_id, selected_publisher_id, created_at) VALUES (?, 'remote', ?, 'none', NULL, NULL, NULL, ?)`)
     .run(id, timelineSortAt, now)
   // initial ancestry from the reply reference (spec §4.1)

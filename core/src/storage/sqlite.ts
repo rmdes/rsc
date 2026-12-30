@@ -18,6 +18,7 @@ import { LinkCardStore } from '../link-cards/store.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
+import { sortAt } from '../logical/reconcile.ts'
 
 interface UsersTable { id: string; kind: 'local' | 'remote'; handle: string; display_name: string; feed_url: string | null; created_at: string; auth_user_id: string | null; feed_type: FeedType | null }
 interface PostsTable { id: string; author_id: string; source: 'local' | 'remote'; guid: string; title: string | null; content: string; url: string | null; published_at: string; created_at: string; in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null; source_name: string | null; source_feed_url: string | null; content_markdown: string | null; edited_at: string | null; reply_context_author: string | null; reply_context_snippet: string | null; local_only: number }
@@ -968,11 +969,38 @@ export const MIGRATIONS: string[][] = [
     `DELETE FROM link_cards WHERE logical_item_id IN (SELECT id FROM logical_items_v2 WHERE origin = 'local') AND logical_item_id NOT IN (SELECT id FROM posts)`,
     `DELETE FROM link_cards WHERE state <> 'removed' AND EXISTS (SELECT 1 FROM posts p WHERE p.id = logical_item_id AND p.edited_at > queued_at)`,
   ],
+  // Migration 35 (2026-12-30): entries of ONE feed that were joined because they have one link
+  // are posts of their own again. The entry that was shown keeps the post, its address and its
+  // replies; the others are let go, and the drain at the start makes posts of them as if they
+  // had just been read, at their own dates. Posts joined over several feeds stay (spec
+  // one-site-one-post), and so does what is hidden: its other entries must not come back.
+  [
+    `CREATE TEMP TABLE joined_in_feed AS
+     SELECT * FROM (
+       SELECT li.id AS item, d.id AS delivery, d.key AS guid, li.selected_delivery_id AS shown,
+         row_number() OVER (PARTITION BY li.id, d.source_id ORDER BY d.id IS li.selected_delivery_id DESC, d.first_seen_at, d.rowid) AS place,
+         count(*) OVER (PARTITION BY li.id, d.source_id) AS entries
+       FROM logical_items_v2 li JOIN logical_identity_keys_v2 k ON k.kind = 'delivery' AND k.logical_item_id = li.id
+       JOIN deliveries_v2 d ON d.id = k.key
+       WHERE li.origin = 'remote' AND li.hidden_at IS NULL AND li.structural_tombstone = 0
+     ) WHERE entries > 1`,
+    `DELETE FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND key IN (SELECT delivery FROM joined_in_feed WHERE place > 1)`,
+    `DELETE FROM logical_identity_keys_v2 WHERE kind LIKE 'opaque:%' AND EXISTS (SELECT 1 FROM joined_in_feed j WHERE j.place > 1 AND j.item = logical_item_id AND j.guid = key)`,
+    `DELETE FROM publisher_claims_v2 WHERE EXISTS (SELECT 1 FROM joined_in_feed j JOIN observation_versions_v2 v ON v.delivery_id = j.delivery WHERE j.place > 1 AND j.item = logical_item_id AND v.id = observation_version_id)`,
+    // Its date was that of whichever entry had been worked on first.
+    `UPDATE logical_items_v2 SET timeline_sort_at = (SELECT sort_at(v.raw_evidence_json, v.arrival_at) FROM observation_versions_v2 v WHERE v.delivery_id = selected_delivery_id ORDER BY v.arrival_at DESC LIMIT 1)
+      WHERE id IN (SELECT item FROM joined_in_feed WHERE place = 1 AND delivery = shown)
+        AND EXISTS (SELECT 1 FROM observation_versions_v2 v WHERE v.delivery_id = selected_delivery_id)`,
+    `UPDATE reconciliation_jobs_v2 SET status = 'pending', attempts = 0, next_attempt_at = created_at
+      WHERE kind = 'observation' AND observation_version_id IN (SELECT v.id FROM observation_versions_v2 v JOIN joined_in_feed j ON j.delivery = v.delivery_id)`,
+    `DROP TABLE joined_in_feed`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {
   // for migration 32
   sqlite.function('link_key', { deterministic: true }, (url, id) => linkKey(String(url), String(id)))
+  sqlite.function('sort_at', { deterministic: true }, (raw, arrival) => sortAt(String(raw), String(arrival))) // for migration 35
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {

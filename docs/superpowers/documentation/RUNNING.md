@@ -585,6 +585,10 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
+**Going back to the image before entries of one feed were told apart** (database version 34). Do the
+same as below, under webmentions, with `user_version = 34`. Posts stay as they are. Entries with one link that
+arrive while the older image runs are joined again, and told apart by the next upgrade.
+
 **Going back to the image before link cards** (database version 33). Do the same as below, under
 webmentions, with `user_version = 33`. While the older image runs, no page is read for a card and none is
 shown. After the next upgrade the cards and all switches are back, except the cards of members'
