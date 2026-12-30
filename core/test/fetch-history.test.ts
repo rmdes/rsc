@@ -26,20 +26,32 @@ async function setup() {
   return { repo, raw, db, store, source, run, left }
 }
 
-test('old fetches go; recent, newest, last parsed and unfinished ones stay', async () => {
+test('old fetches go; recent, newest, last parsed, last failed and unfinished ones stay', async () => {
   const { db, source, run, left } = await setup()
   source('s')
   run('s', ago(40), 'parsed')
   const parsed = run('s', ago(30), 'parsed', '{"mode":"websub"}')
-  run('s', ago(20)); run('s', ago(10), 'operational_failure')
+  run('s', ago(20)); const failed = run('s', ago(10), 'operational_failure')
   const open = run('s', ago(9), 'pending', null, 'processing')
   const recent = [run('s', ago(3)), run('s', ago(1))]
-  expect(db.write((tx) => pruneFetchHistory(tx, { sourceId: 's', before: ago(7), limit: 100 }))).toBe(3)
-  expect(left('s')).toEqual([parsed, open, ...recent])
+  expect(db.write((tx) => pruneFetchHistory(tx, { sourceId: 's', before: ago(7), limit: 100 }))).toBe(2)
+  expect(left('s')).toEqual([parsed, failed, open, ...recent])
   source('quiet')
   const newest = [run('quiet', ago(60)), run('quiet', ago(50))][1]
   db.write((tx) => pruneFetchHistory(tx, { sourceId: 'quiet', before: ago(7), limit: 100 }))
   expect(left('quiet')).toEqual([newest])
+})
+
+test('the newest failed fetch stays: it says why a feed brings nothing', async () => {
+  const { raw, db, source, run, left } = await setup()
+  source('s')
+  run('s', ago(40), 'operational_failure')
+  const failed = run('s', ago(30), 'operational_failure')
+  const cut = run('s', ago(25), 'operational_failure')
+  raw.prepare(`UPDATE acquisition_runs_v2 SET failure_category = 'interrupted' WHERE id = ?`).run(cut)
+  const newest = run('s', ago(20), 'policy_rejected')
+  db.write((tx) => pruneFetchHistory(tx, { sourceId: 's', before: ago(7), limit: 100 }))
+  expect(left('s')).toEqual([failed, newest])
 })
 
 test('a post stays exactly as it was when the history around it is cleared', async () => {

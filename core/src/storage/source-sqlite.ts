@@ -1,13 +1,14 @@
 import type Database from 'better-sqlite3'
 import { randomUUID, createHash } from 'node:crypto'
 import type { User, PushProtocol } from '../domain/types.ts'
-import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
+import type { RemoteSource, SourceSubscription, SourceAuditEvent, Page, SourceSummary, SourceStatus, SourceDetail, PushSummary, FederationStatus, OwnerSourceFollow, SourceProblem, PublicLocalFollow, PublicSourceFollow, PublicFollowingEntry, OwnerFollowingView, CommandEnvelope, AttributionMode, AuditCategory, FederationRelationship, SourceTransitionResult, SourceSubscriptionState, SourceGovernance, SourceOperation } from '../domain/types.ts'
 import type { SourceFilter, SourceRepository, Cursor, SubscribeResult, ImportSourcesResult, UnsubscribeResult, EstablishFederationResult, SourceTransitionAction, SourceAxes, LedgerCheck } from '../domain/source-repository.ts'
 import { clampLimit, splitPage, checkCommand, storeCommand, reapSourceIfOrphaned, reapRefusal, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
 import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceClassifier, sourceGroup } from '../logical/membership.ts'
 import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
+import { isFetchReason } from '../domain/fetch-reason.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { personVisibleSql } from './person-visible.ts'
 
@@ -287,6 +288,7 @@ export class SqliteSourceRepository implements SourceRepository {
       push: this.pushFor(r.id).push,
       retention: withRetention ? this.retentionFor(r.id) : null,
       addedBy: this.addedByFor(r.id),
+      ...this.problemFor(r.id),
     }
   }
 
@@ -471,6 +473,36 @@ export class SqliteSourceRepository implements SourceRepository {
       id: s.id, canonicalUrl: s.canonical_url,
       subscribable: s.governance !== 'blocked' && s.attribution_mode === 'single_publisher' && this.federationStatusFor(s.id) === 'none',
     }
+  }
+
+  resetFailures(sourceId: string): void {
+    this.raw.prepare(`UPDATE source_health_v2 SET consecutive_failures = 0 WHERE source_id = ?`).run(sourceId)
+  }
+
+  // What people are told about a feed that brings nothing. Health decides whether; the newest
+  // failed run says why. Runs cut off by a restart say nothing about the feed.
+  private problemFor(sourceId: string): { problem?: SourceProblem } {
+    const newest = this.raw.prepare(
+      `SELECT id, outcome FROM acquisition_runs_v2
+       WHERE source_id = ? AND status = 'terminal' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
+    ).get(sourceId) as { id: string; outcome: string } | undefined
+    if (newest?.outcome === 'redirect_conflict') {
+      const landed = this.raw.prepare(`SELECT json_extract(evidence_json, '$.collidedUrl') FROM acquisition_findings_v2 WHERE run_id = ? AND kind = 'redirect_ownership_conflict'`)
+        .pluck().get(newest.id) as string | undefined
+      // Health counts this outcome as a success, so its date is no help.
+      const lastReadAt = this.raw.prepare(`SELECT max(completed_at) FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated', 'not_modified')`)
+        .pluck().get(sourceId) as string | null
+      return { problem: { reason: landed && this.sourceAt(landed)?.subscribable ? 'forwards' : 'unavailable', status: null, lastReadAt } }
+    }
+    const h = this.raw.prepare(`SELECT last_success_at AS lastReadAt, consecutive_failures AS failures FROM source_health_v2 WHERE source_id = ?`)
+      .get(sourceId) as { lastReadAt: string | null; failures: number } | undefined
+    if (!h || h.failures < (h.lastReadAt ? 3 : 1)) return {}
+    const run = this.raw.prepare(
+      `SELECT failure_category AS category, diagnostic FROM acquisition_runs_v2
+       WHERE source_id = ? AND outcome = 'operational_failure' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1`,
+    ).get(sourceId) as { category: string | null; diagnostic: string | null } | undefined
+    const status = /^HTTP (\d{3})$/.exec(run?.diagnostic ?? '')?.[1]
+    return { problem: { reason: isFetchReason(run?.category) ? run.category : null, status: status ? Number(status) : null, lastReadAt: h.lastReadAt } }
   }
 
   peekCommand<T>(command: CommandEnvelope): LedgerCheck<T> {
@@ -701,6 +733,7 @@ export class SqliteSourceRepository implements SourceRepository {
       attributionMode: r.attribution_mode,
       subscriptionState: r.state,
       availability: r.state === 'active' ? 'available' : 'awaiting_review',
+      ...(r.state === 'active' && this.problemFor(r.source_id)),
     }))
     return { localFollows, sourceSubscriptions }
   }

@@ -541,6 +541,20 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     return c.json({ ok: true }, 200)
   })
 
+  app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), jsonWrite, async (c) => {
+    const result = await v2.findAgain(c.get('coreUser').id, c.req.param('sourceId') ?? '')
+    switch (result.kind) {
+      case 'works':
+        return c.json({ works: true })
+      case 'waiting':
+        return c.json(NOT_YET, 403)
+      case 'unknown':
+        return c.json({ error: 'unknown subscription' }, 404)
+      default:
+        return checkedAnswer(c, result)
+    }
+  })
+
   // 1 MB bound for an OPML import; the command id travels as a header because
   // the body is XML, not JSON.
   app.post('/me/follows/opml', authed, registeredOnly(), limits.follows, bodyLimit({ maxSize: 1024 * 1024, onError: rejectOversized }), async (c) => {

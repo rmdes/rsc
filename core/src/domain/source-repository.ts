@@ -118,6 +118,8 @@ export interface SourceRepository {
   listSourceMembers(sourceId: string, cursor: Cursor | undefined, limit: number): Promise<Page<SourceSummary>>
   // The source that owns an address, by its own or by one it moved to within its site.
   sourceAt(url: string): { id: string; canonicalUrl: string; subscribable: boolean } | null
+  // A feed that was found to work again is polled at its normal pace.
+  resetFailures(sourceId: string): void
   // What a command already answered, without doing anything.
   peekCommand<T>(command: CommandEnvelope): LedgerCheck<T>
   // Each is a single ledger-backed BEGIN IMMEDIATE transaction (Task 3).

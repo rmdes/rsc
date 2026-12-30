@@ -52,6 +52,8 @@ export interface SourceService {
   subscribeByUrl(owner: User, url: string, commandId: string, opts?: { check?: boolean }): Promise<SubscribeResult>
   // Null: go on and connect. An address RSC already knows gets the answer connecting gives.
   checkInstance(userId: string, url: string): Promise<Refusal | null>
+  // Reads a followed feed that brings nothing: it works, or this is what its site offers.
+  findAgain(ownerId: string, sourceId: string): Promise<Refusal | { kind: 'works' | 'waiting' | 'unknown' }>
   importOpml(owner: User, xml: string, commandId: string): Promise<ImportSourcesResult | { kind: 'conflict' | 'waiting' }>
   ownerFollowing(ownerId: string): Promise<OwnerFollowingView>
   publicFollowing(ownerId: string): Promise<PublicFollowingEntry[]>
@@ -172,6 +174,28 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       if (isTombstoned?.(canonicalUrl) || repo.sources.sourceAt(canonicalUrl)) return null
       const r = await tools.gate(userId, () => tools.check(canonicalUrl))
       return r.kind === 'feed' ? null : r.kind === 'limited' ? r : refusal(r)
+    },
+
+    async findAgain(ownerId: string, sourceId: string): Promise<Refusal | { kind: 'works' | 'waiting' | 'unknown' }> {
+      if (!repo.people.isVisible(ownerId)) return { kind: 'waiting' }
+      const url = (await repo.sources.ownerFollowing(ownerId)).sourceSubscriptions.find((s) => s.sourceId === sourceId)?.url
+      if (!url || !tools) return { kind: 'unknown' }
+      const only = (choice: FeedChoice) => refusal({ kind: 'choices', choices: [{ ...choice, picked: true }], more: false })
+      const isMine = (choice: FeedChoice) => choice.url === url && !choice.reason && (ownerOf(choice)?.id ?? sourceId) === sourceId
+      return tools.gate(ownerId, async () => {
+        const first = await tools.check(url)
+        // A page followed for its own posts, or a feed of comments, comes back as a list.
+        const found = first.kind === 'feed' ? [first.choice] : first.kind === 'choices' ? first.choices : []
+        if (found.some(isMine)) {
+          repo.sources.resetFailures(sourceId)
+          return { kind: 'works' as const }
+        }
+        if (first.kind === 'feed') return only(first.choice)
+        const front = new URL('/', url).href
+        if (first.kind === 'choices' || front === url) return refusal(first)
+        const home = await tools.check(front)
+        return home.kind === 'feed' ? only(home.choice) : refusal(home.kind === 'choices' ? home : first)
+      })
     },
 
     // The batch analogue of subscribeByUrl (Task 4): partitions BEFORE the
