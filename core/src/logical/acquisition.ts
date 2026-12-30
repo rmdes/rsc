@@ -1,3 +1,5 @@
+import { kindOf } from '@rsc/render/src/enclosure.ts'
+import { picturesIn } from '../domain/html-pictures.ts'
 import { randomUUID, createHash } from 'node:crypto'
 import { parseFeed } from 'feedsmith'
 import type { DatabaseContext, WriteTx, ReadTx } from './database.ts'
@@ -272,20 +274,17 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     // the item title — reconcile treats a missing name as no evidence.
     sourceName: str(it.source?.title ?? null) ?? str(parsed.feed.title),
     sourceFeedUrl: str(it.source?.url ?? null),
-    enclosures: (it.enclosures ?? []).filter((e) => typeof e.url === 'string').slice(0, BOUNDS.maxEnclosures).map((e) => ({ url: e.url as string, mimeType: str(e.type ?? null), title: altOf(str(it.description), e.url as string), sizeBytes: typeof e.length === 'number' ? e.length : null, durationSeconds: null })),
+    enclosures: described(str(it.description), (it.enclosures ?? []).filter((e) => typeof e.url === 'string').slice(0, BOUNDS.maxEnclosures).map((e) => ({ url: e.url as string, mimeType: str(e.type ?? null), title: null, sizeBytes: typeof e.length === 'number' ? e.length : null, durationSeconds: null }))),
   }))
   return { adapter: 'rss', items }
 }
 
 // An RSS enclosure has no words. A picture that is also in the HTML has them there.
-function altOf(html: string | null, url: string): string | null {
-  if (!html) return null
-  const src = xmlEscaped(url)
-  const tag = html.match(/<img\b[^>]*>/gi)?.find((t) => t.includes(`"${src}"`) || t.includes(`"${url}"`))
-  const alt = tag && /\balt="([^"]*)"/i.exec(tag)?.[1]
-  return alt ? alt.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').slice(0, 1000) : null
+function described(html: string | null, enclosures: EnclosureDto[]): EnclosureDto[] {
+  if (!html || !enclosures.some((e) => kindOf(e.mimeType, e.url) === 'image')) return enclosures
+  const alts = picturesIn(html)
+  return enclosures.map((e) => ({ ...e, title: alts.get(e.url)?.slice(0, 1000) || null }))
 }
-const xmlEscaped = (s: string): string => s.replace(/&/g, '&amp;')
 
 // The canonical fingerprint v1 (spec §2.2): a deterministic serialization of the
 // stable semantic fields, SHA-256'd. Distinct material ⇒ distinct version.

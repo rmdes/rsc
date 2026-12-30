@@ -92,3 +92,19 @@ describe('hooks.server handle — deleted posts', () => {
 		expect((await run({ gone: true }, new Response('broken', { status: 500 }))).status).toBe(500)
 	})
 })
+
+describe('hooks.server handle — large requests', () => {
+	const send = async (type: string, session: boolean, length = 5_000_000) => {
+		const resolve = vi.fn(async () => new Response('ok'))
+		const request = new Request('http://x/?/compose', { method: 'POST', headers: { 'content-type': type } })
+		Object.defineProperty(request, 'headers', { value: new Headers({ 'content-type': type, 'content-length': String(length) }) })
+		const cookies = { getAll: () => (session ? [{ name: 'rsc.session_token', value: 's' }] : []) }
+		return (await handle({ event: { url: new URL(request.url), request, cookies, locals: {}, fetch: vi.fn() }, resolve } as never)).status
+	}
+	test('only a form of somebody with a session may be large', async () => {
+		expect(await send('multipart/form-data; boundary=x', true)).toBe(200)
+		expect(await send('multipart/form-data; boundary=x', false)).toBe(413)
+		expect(await send('application/json', true)).toBe(413)
+		expect(await send('application/json', false, 900_000)).toBe(200)
+	})
+})

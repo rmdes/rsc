@@ -1,6 +1,7 @@
 // Which page a post points to, and whether a card says more than the post (spec
 // 2026-12-30-link-cards §1). No network, no database. It runs over what strangers' feeds
 // say, in the main thread: every pattern here must stay linear.
+import { picturesIn } from '../domain/html-pictures.ts'
 import { kindOf } from '@rsc/render/src/enclosure.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
@@ -92,7 +93,7 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
     : firstLink(local ? renderPostHtml({ content: item.content ?? '', source: 'local' }) : sanitize(raw), notOn)
   if (asked !== null) return { kind: 'link', asked }
   // Nothing to see at all, as a bookmark or a like whose feed names only its address: its page.
-  const own = local || item.enclosures.length > 0 || plaintext(raw).trim() || words(markdown).trim() ? undefined : webUrl(item.permalink)?.href
+  const own = local || item.enclosures.length > 0 || picturesIn(raw).size > 0 || plaintext(raw).trim() || words(markdown).trim() ? undefined : webUrl(item.permalink)?.href
   return own && siteOf(own) !== us ? { kind: 'link', asked: own } : null
 }
 

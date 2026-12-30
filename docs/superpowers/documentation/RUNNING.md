@@ -248,6 +248,15 @@ can read.
 - Admin → Users → a person → *Remove profile* empties the profile. The account, its name
   and its posts stay, and the person can fill it in again.
 
+## Pictures in posts
+
+- Stored as JPEGs of about 300 KB in the table `post_pictures`, so they are in every backup of the database.
+  How much there is: `SELECT count(*), sum(size) FROM post_pictures`.
+- Core opens one picture at a time and holds at most 3 uploads in memory. A member can upload 40 an hour;
+  somebody who waits for approval has 20 MB at most. An upload that no post used is deleted after a day.
+- `/pictures/<id>.jpg` answers only for a published post of a visible person, and browsers keep it for an
+  hour at most. Feeds carry it as `<enclosure>` and at the end of the HTML.
+
 ## Mentions and "For you"
 
 Typing `@` in a post opens a list of people. A name that is known when the post is saved

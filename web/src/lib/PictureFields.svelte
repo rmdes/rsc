@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte'
+	import { tick, untrack } from 'svelte'
 	import { shrink } from './shrink.ts'
 
 	// Pictures for the post of the surrounding form, which must be multipart. Read by
@@ -18,6 +18,8 @@
 	let next = 0
 	let items = $state<Item[]>([])
 	let said = $state('')
+	let working = $state(0) // pictures still being made smaller
+	let round = 0 // goes up when the form is emptied
 	let root = $state<HTMLElement>()
 	const room = $derived(Math.max(0, limits.perPost - items.length))
 	const start = (): Item[] => had.map((h) => ({ key: next++, ...h }))
@@ -27,8 +29,13 @@
 		const pictures = files.filter((f) => f.type.startsWith('image/'))
 		if (pictures.length === 0) return
 		said = pictures.length > room ? `At most ${limits.perPost} pictures in one post.` : ''
-		for (const f of pictures.slice(0, room)) {
+		const mine = round
+		const chosen = pictures.slice(0, room)
+		working += chosen.length
+		for (const f of chosen) {
 			const file = await shrink(f)
+			working--
+			if (mine !== round) continue // they were for a post that is out
 			if (file.size > limits.maxMb * 1024 * 1024) said = `${f.name} is too large: at most ${limits.maxMb} MB.`
 			else if (items.length < limits.perPost) items.push({ key: next++, file, src: URL.createObjectURL(file), alt: '' })
 		}
@@ -61,7 +68,20 @@
 			void add([...e.dataTransfer.files])
 		}, { signal, capture: true })
 		// The post is out (ComposerDialog.svelte resets its form then).
-		form.addEventListener('reset', () => { free(items); items = start(); said = '' }, { signal })
+		form.addEventListener('reset', () => { round++; free(items); items = start(); said = '' }, { signal })
+		// Not without a picture that is still on its way in: sent as soon as it is there.
+		form.addEventListener('submit', (e) => {
+			if (working === 0) return
+			e.preventDefault()
+			e.stopImmediatePropagation()
+			said = 'One moment, preparing your pictures…'
+			const mine = round, by = e.submitter
+			const again = setInterval(() => {
+				if (working > 0 && !signal.aborted) return
+				clearInterval(again)
+				if (mine === round && !signal.aborted) tick().then(() => form.requestSubmit(by))
+			}, 50)
+		}, { signal, capture: true })
 		return () => { done.abort(); free(untrack(() => items)) }
 	})
 
@@ -73,6 +93,7 @@
 	}
 </script>
 
+{#if limits.perPost || had.length}
 <div class="pictures" bind:this={root}>
 	<input type="hidden" name="pictures" value="1" />
 	{#if js}
@@ -108,7 +129,7 @@
 				<label class="check"><input type="checkbox" name="p{n}.remove" /> Take this picture out</label>
 			</div>
 		{/each}
-		<details>
+		{#if limits.perPost > had.length}<details>
 			<summary>Add pictures</summary>
 			<p class="field-hint">JPEG, PNG, WebP or GIF, at most {limits.maxMb} MB together.</p>
 			{#each { length: Math.max(0, limits.perPost - had.length) }, i (i)}
@@ -120,9 +141,10 @@
 					<input id="{uid}-a{n}" name="p{n}.alt" maxlength="1000" />
 				</div>
 			{/each}
-		</details>
+		</details>{/if}
 	{/if}
 </div>
+{/if}
 
 <style>
 	.pictures { display: grid; gap: var(--space-sm); min-width: 0; }

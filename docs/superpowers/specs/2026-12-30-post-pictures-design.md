@@ -1,6 +1,6 @@
 # Pictures in posts
 
-Status: approved by the operator 2026-12-30 (from the page with today / proposed side by side). Not built yet.
+Status: approved by the operator 2026-12-30 (from the page with today / proposed side by side). Built 2026-12-30.
 Date: 2026-12-30. Piece 9 of `2026-12-29-indieweb-overall-design.md`; replaces the `ideas.md` entry
 "Paste an image into the composer".
 
@@ -32,7 +32,7 @@ Date: 2026-12-30. Piece 9 of `2026-12-29-indieweb-overall-design.md`; replaces t
 
 - **Guests:** 403. A guest who registers can add pictures from then on.
 - **People waiting for approval:** may add them. They wait with the post; only they and the admins see
-  them, as `data:` addresses in the pages that show waiting posts. Approving publishes them.
+  them, at `/held-pictures/<id>.jpg`. Approving publishes them.
 - **Members:** 40 uploads an hour, and a space for all their pictures together.
 
 ## Settings (Admin → Settings)

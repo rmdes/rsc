@@ -41,6 +41,12 @@ export function mountPictureRoutes(app: Hono, { service, authed }: { service: Se
     return picture ? c.json({ id: picture }, 201) : c.json(full, 409)
   })
 
+  app.get('/me/held-pictures/:id', authed, (c) => {
+    const jpeg = service.pictures.heldJpeg(c.req.param('id') ?? '', c.get('isAdmin') ? null : c.get('coreUser').id)
+    if (!jpeg) return c.json({ error: 'not found' }, 404)
+    return c.body(new Uint8Array(jpeg), 200, { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' })
+  })
+
   app.get('/pictures/:id', (c) => {
     const jpeg = service.pictures.publicJpeg(c.req.param('id'))
     if (!jpeg) return c.json({ error: 'not found' }, 404)

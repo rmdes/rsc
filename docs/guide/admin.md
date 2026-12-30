@@ -82,6 +82,13 @@ minute after you add a feed. For a private feed, switch cards off for the site f
 switch them off for the feed, and then switch the site on again. See also
 [the limits](operate.md#link-cards).
 
+## Pictures in posts
+
+Under **Admin > Settings** you set how many pictures a post may have (4), the largest upload (10 MB) and the
+space for each member (200 MB, about 700 pictures). 0 pictures turns them off; those already posted stay.
+Guests cannot add any. Pictures of people who wait for approval show only on the review page, and are
+published when you approve them. Removing a post deletes its pictures.
+
 ## Users
 
 **Admin > Users** finds people by name. You can delete someone, delete and ban them, or remove only

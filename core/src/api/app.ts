@@ -362,14 +362,14 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.on(['GET', 'POST'], '/api/auth/*', (c) => deps.auth.handler(c.req.raw))
 
   // `pictures: [{ id, alt }]`, uploaded before. Left out: no change.
-  async function readPictures(c: Context, v: unknown): Promise<PictureRef[] | undefined | Response> {
+  async function readPictures(c: Context, v: unknown, postId?: string): Promise<PictureRef[] | undefined | Response> {
     if (v === undefined) return undefined
     if (c.get('sessionIsAnonymous') !== false) return c.json({ error: 'registration required' }, 403)
     const { perPost } = await readPictureLimits((k) => service.getSetting(k))
-    // A post keeps what it had under an older, higher limit.
     const refs = pictureRefs(v, PICTURE_LIMITS.perPost.max)
     if (!refs) return c.json({ error: 'pictures invalid' }, 400)
-    if (refs.length > perPost && c.req.method === 'POST') return c.json({ error: `at most ${perPost} pictures in one post` }, 400)
+    // A post keeps what it had under an older, higher limit.
+    if (refs.length > Math.max(perPost, postId ? service.pictures.count(postId) : 0)) return c.json({ error: `at most ${perPost} pictures in one post` }, 400)
     return refs
   }
 
@@ -430,7 +430,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
-    const pictures = await readPictures(c, body.pictures)
+    const pictures = await readPictures(c, body.pictures, post.id)
     if (pictures instanceof Response) return pictures
     const entry = await service.editLocalPost(post, content, me, pictures)
     // A post deleted under this edit refuses it — same status
@@ -469,7 +469,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
     linkCards: c.get('sessionIsAnonymous') || service.linkCards.shownTo(c.get('coreUser').id),
-    pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => (perPost ? { perPost, maxMb } : null)),
+    pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => ({ perPost, maxMb })),
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))

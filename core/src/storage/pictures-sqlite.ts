@@ -85,9 +85,17 @@ export class SqlitePictures {
     ).pluck().get(id) as Buffer | undefined
   }
 
-  // For the pages that show a waiting post to its author and the admins.
-  ofHeld(heldId: string): { jpeg: Buffer; alt: string }[] {
-    return this.raw.prepare(`SELECT jpeg, alt FROM post_pictures WHERE held_id = ? ORDER BY position`).all(heldId) as { jpeg: Buffer; alt: string }[]
+  ofHeld(heldId: string): PictureRef[] {
+    return this.raw.prepare(`SELECT id, alt FROM post_pictures WHERE held_id = ? ORDER BY position`).all(heldId) as PictureRef[]
+  }
+
+  // Of a waiting post: for its author, or for an admin (null).
+  heldJpeg(id: string, authorId: string | null): Buffer | undefined {
+    return this.raw.prepare(`SELECT jpeg FROM post_pictures WHERE id = @id AND held_id IS NOT NULL AND (@authorId IS NULL OR author_id = @authorId)`).pluck().get({ id, authorId }) as Buffer | undefined
+  }
+
+  count(postId: string): number {
+    return this.raw.prepare(`SELECT count(*) FROM post_pictures WHERE post_id = ?`).pluck().get(postId) as number
   }
 
   // Uploads that no post used.

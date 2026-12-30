@@ -21,7 +21,7 @@ export interface HeldPost { id: string; content: string; inReplyToId: string | n
 export interface HeldPage { url: string; card: PageCardDto | null } // the web page a waiting post answers
 // Pictures as data: URIs: before approval they have no address.
 interface HeldPictures { authorPhoto: string | null; picture: string | null }
-export interface ShownHeldPost extends HeldPost { page: (HeldPage & HeldPictures) | null; pictures: { src: string; alt: string }[] }
+export interface ShownHeldPost extends HeldPost { page: (HeldPage & HeldPictures) | null; pictures: PictureRef[] }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: ShownHeldPost[]; profile: ReviewProfile }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
@@ -115,7 +115,7 @@ export class SqlitePeople {
       }
       return found
     }
-    return this.listHeld(authorId).map((h) => ({ ...h, pictures: this.pictures.ofHeld(h.id).map((p) => ({ src: jpegUri(p.jpeg), alt: p.alt })), page: h.page && { ...h.page, ...(h.page.card ? picturesOf(h.page.card.id) : { authorPhoto: null, picture: null }) } }))
+    return this.listHeld(authorId).map((h) => ({ ...h, pictures: this.pictures.ofHeld(h.id), page: h.page && { ...h.page, ...(h.page.card ? picturesOf(h.page.card.id) : { authorPhoto: null, picture: null }) } }))
   }
 
   deleteHeld(authorId: string, id: string): boolean {
@@ -168,7 +168,7 @@ export class SqlitePeople {
         if (h.answers && !answersPage) { dropped++; continue } // no longer shown
         // One millisecond apart: equal times would sort by random id.
         // Free for the post to take; what a dropped post had goes with the waiting list.
-        const pictures = this.raw.prepare(`SELECT id, alt FROM post_pictures WHERE held_id = ? ORDER BY position`).all(h.id) as PictureRef[]
+        const pictures = this.pictures.ofHeld(h.id)
         this.raw.prepare(`UPDATE post_pictures SET held_id = NULL WHERE held_id = ?`).run(h.id)
         createLocalPost({ tx: this.raw, pictures, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
         published++

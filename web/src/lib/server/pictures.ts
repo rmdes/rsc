@@ -15,7 +15,7 @@ export async function sendPictures(f: typeof fetch, form: FormData): Promise<{ i
 		if (typeof id === 'string') list.push({ id, alt })
 		else if (file instanceof File && file.size > 0) {
 			const res = await f(`${base()}/me/pictures`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: await file.arrayBuffer() })
-			if (!res.ok) throw Object.assign(new Error(`${file.name || 'Picture'}: ${await errorMessage(res, `not taken (${res.status})`)}`), { status: res.status })
+			if (!res.ok) throw Object.assign(new Error(`${file.name || 'Picture'}: ${await errorMessage(res, `not taken (${res.status})`)}`), { status: res.status, picture: true })
 			list.push({ id: ((await res.json()) as { id: string }).id, alt })
 		}
 	}

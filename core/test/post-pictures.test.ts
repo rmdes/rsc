@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { fitPicture, isReadable } from '../src/cards/draw.ts'
-import { createAcquisition } from '../src/logical/acquisition.ts'
+import { createAcquisition, parseCandidates } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
 import { bigPicture, smallPicture } from './picture-helper.ts'
@@ -172,7 +172,10 @@ test('pictures of somebody who waits are for them and the admin only, and publis
   expect((await s.post(eve.cookie, { pictures: [{ id, alt: 'mine' }] })).status).toBe(202)
   expect(await s.see(id)).toBe(404)
   const held = (await (await s.send('GET', '/me/held-posts', eve.cookie)).json()).posts[0]
-  expect(held.pictures).toEqual([{ src: expect.stringMatching(/^data:image\/jpeg;base64,/), alt: 'mine' }])
+  expect(held.pictures).toEqual([{ id, alt: 'mine' }])
+  const bob = await s.member('bob'), boss = await s.admin()
+  const heldJpeg = async (cookie: string) => (await s.app.request(`/me/held-pictures/${id}`, { headers: { cookie } })).status
+  expect([await heldJpeg(eve.cookie), await heldJpeg(boss), await heldJpeg(bob.cookie)]).toEqual([200, 200, 404])
   s.repo.pictures.sweep(new Date(Date.now() + 99 * 3600_000).toISOString())
   const [entry] = s.repo.people.listReview({ limit: 9, registeredOnly: true }).items
   expect(entry.posts[0].pictures).toHaveLength(1)
@@ -202,4 +205,40 @@ test('the admin settings: read, changed, and only within their range', async () 
   const ann = await s.member('ann')
   expect((await s.me(ann.cookie) as unknown as { pictures: object }).pictures).toEqual({ perPost: 2, maxMb: 3 })
   expect((await s.me(await s.guest()) as unknown as { pictures: object }).pictures).toBeNull()
+})
+
+test('an enclosure stays unless the picture itself is in the text', async () => {
+  const s = await setup()
+  const item = (n: number, description: string, url: string, type: string) => `<item><guid>https://pod.test/${n}</guid><description><![CDATA[${description}]]></description><enclosure url="${url}" length="1" type="${type}"/></item>`
+  const xml = `<rss version="2.0"><channel><title>P</title>
+    ${item(1, 'Notes. <a href="https://pod.test/1.mp3">Download</a>', 'https://pod.test/1.mp3', 'audio/mpeg')}
+    ${item(2, 'See <a href="https://pod.test/2.jpg">the photo</a>', 'https://pod.test/2.jpg', 'image/jpeg')}
+    ${item(3, "Here: <img alt='x' src='https://pod.test/3.jpg?a=1&amp;b=2'>", 'https://pod.test/3.jpg?a=1&amp;b=2', 'image/jpeg')}</channel></rss>`
+  s.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://pod.test/f', 'single_publisher', 'enabled', 'allowed', 'user_subscription', '2026')`).run()
+  await createAcquisition({ db: s.db, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml)) as unknown as typeof fetch }).acquireSource('f', { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: s.store, now: () => new Date().toISOString() })
+  const { timeline } = s.store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'public' }, before: null, limit: 9, viewer: { localAccountId: null, activeSourceIds: [] } }))
+  expect(Object.fromEntries(timeline.map((i) => [i.originGuid, i.enclosures.length]))).toEqual({ 'https://pod.test/1': 1, 'https://pod.test/2': 1, 'https://pod.test/3': 0 })
+})
+
+test('a feed made of broken picture tags does not hold core up', async () => {
+  const xml = `<rss version="2.0"><channel><title>P</title><item><guid>1</guid><description><![CDATA[${'<img '.repeat(200_000)}]]></description>${'<enclosure url="https://a.test/1.jpg" length="1" type="image/jpeg"/>'.repeat(32)}</item></channel></rss>`
+  const start = performance.now()
+  await parseCandidates(xml)
+  expect(performance.now() - start).toBeLessThan(1500)
+})
+
+test('an edit cannot go over the limit, except with what the post has', async () => {
+  const s = await setup()
+  const ann = await s.member('ann')
+  const ids = [await ann.up(), await ann.up(), await ann.up()]
+  const refs = (list: string[]) => ({ pictures: list.map((id) => ({ id, alt: '' })) })
+  const { id } = (await s.post(ann.cookie, refs(ids.slice(0, 2)))).body.post
+  const edit = async (list: string[]) => (await s.send('PATCH', `/posts/${id}`, ann.cookie, { content: 'hi', ...refs(list) })).status
+  await s.repo.setSetting('pictures_per_post', '1')
+  expect(await edit(ids)).toBe(400)
+  expect(await edit([ids[1], ids[0]])).toBe(200)
+  await s.repo.setSetting('pictures_per_post', '0')
+  expect(await edit([ids[0]])).toBe(200)
+  expect((await s.me(ann.cookie) as unknown as { pictures: object }).pictures).toEqual({ perPost: 0, maxMb: 10 })
 })

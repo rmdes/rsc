@@ -1,3 +1,5 @@
+import { kindOf } from '@rsc/render/src/enclosure.ts'
+import { picturesIn } from '../domain/html-pictures.ts'
 import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
@@ -675,7 +677,12 @@ function replyAddressOf(tx: ReadTx, post: PostRow): string | null {
   return permalinkOf(tx, post.in_reply_to_post_id) ?? stored
 }
 
-const mentions = (text: string | null, url: string): boolean => !!text && (text.includes(url) || text.includes(url.replaceAll('&', '&amp;')))
+// Without the pictures that the text shows already. Anything else stays, also when the text links to it.
+function notShownIn(text: string | null, encs: EnclosureDto[]): EnclosureDto[] {
+  if (!text || !encs.some((e) => kindOf(e.mimeType, e.url) === 'image')) return encs
+  const shown = new Set([...picturesIn(text).keys()].map((src) => safeUrl(src)))
+  return encs.filter((e) => kindOf(e.mimeType, e.url) !== 'image' || !shown.has(e.url))
+}
 
 function projectEnclosures(encs: EnclosureDto[] | undefined): EnclosureDto[] {
   return (encs ?? [])
@@ -833,8 +840,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     linkCard: linkCardOf(tx, item.id, display.sourceId),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
-    // Not twice: what is shown may have the picture in its text already.
-    enclosures: projectEnclosures(mat.normalized.enclosures).filter((e) => !mentions(mat.normalized.contentMarkdown ?? mat.material.content, e.url)),
+    enclosures: notShownIn(mat.normalized.contentMarkdown ?? mat.material.content, projectEnclosures(mat.normalized.enclosures)),
     publishedAt: item.timeline_sort_at,
     updatedAt: pres.effective_updated_at,
     updatedAtProvenance: pres.provenance,

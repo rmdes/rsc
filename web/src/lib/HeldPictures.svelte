@@ -1,12 +1,12 @@
 <script lang="ts">
-	// Of a post that waits: as data: addresses, since they have no address of their own yet.
-	let { pictures = [] }: { pictures?: { src: string; alt: string }[] } = $props()
+	// Of a post that waits. Only its author and the admins can load them.
+	let { pictures = [] }: { pictures?: { id: string; alt: string }[] } = $props()
 </script>
 
 {#if pictures.length}
 	<ul>
-		{#each pictures as p, i (i)}
-			<li><img src={p.src} alt={p.alt} /><p class="field-hint">{p.alt ? `Description: ${p.alt}` : 'No description'}</p></li>
+		{#each pictures as p (p.id)}
+			<li><img src="/held-pictures/{p.id}.jpg" alt={p.alt} loading="lazy" /><p class="field-hint">{p.alt ? `Description: ${p.alt}` : 'No description'}</p></li>
 		{/each}
 	</ul>
 {/if}
