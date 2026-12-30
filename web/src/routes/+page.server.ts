@@ -5,6 +5,7 @@ import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import type { AuditCategory } from '#lib/logical-types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
 
 // The lens for a home tab (spec §3.5).
@@ -110,11 +111,21 @@ export const actions = {
 			const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
 			outcome = await subscribeToSource(f, { url, commandId })
 		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'subscribe failed' })
+			return fail(400, { url, error: err instanceof Error ? err.message : 'subscribe failed' })
 		}
+		if (outcome.kind === 'answer') return fail(422, { url, answer: outcome.answer })
 		// Landing tab = where the outcome is visible (deliberate exception to tabHome).
 		if (outcome.kind === 'local') throw redirect(303, outcome.created ? `/?tab=personal&feed=${encodeURIComponent(outcome.handle)}` : '/?tab=personal')
 		throw redirect(303, outcome.kind === 'pending' ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')
+	},
+	// The feeds ticked in FeedChoices.svelte, or its "Subscribe anyway".
+	subscribePicked: async (event) => {
+		const { urls, commandId, typed } = readPicked(await event.request.formData())
+		// The address goes back into the field, so the list is one press away.
+		if (urls.length === 0) return fail(400, { url: typed, error: 'Tick at least one feed.' })
+		const outcomes = await subscribePicked(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), urls, commandId)
+		if (outcomes.some((o) => o.error)) return fail(400, { outcomes })
+		throw redirect(303, outcomes.every((o) => o.pending) ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')
 	},
 	deletePost: async (event) => {
 		const form = await event.request.formData()

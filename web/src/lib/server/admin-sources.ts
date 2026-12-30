@@ -4,6 +4,8 @@ import { authedFetch, base, cookieHeader } from './session'
 import { listSourceItems, listTombstones, refreshSource, unblockTombstone } from '#lib/logical-api.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import type { AdminSource, AdminSourceDetail } from '#lib/admin-types.ts'
+import type { FeedAnswer } from '#lib/types.ts'
+import { reasonText } from '#lib/feed-reasons.ts'
 
 export type SourcePage = 'instances' | 'feeds'
 type Ctx = { fetch: typeof fetch; url: URL; cookies: Cookies }
@@ -50,7 +52,13 @@ const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
 async function post(f: typeof fetch, path: string, body: unknown): Promise<string | null> {
 	const res = await f(`${base()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 	if (res.ok) return null
-	const parsed = (await res.json().catch(() => ({}))) as { error?: string }
+	const parsed = (await res.json().catch(() => ({}))) as { error?: string } & Partial<FeedAnswer>
+	// Connecting reads the address first (core's checkInstance).
+	if (res.status === 422) {
+		if (!parsed.choices?.length) return reasonText(parsed.reason ?? null, parsed.status ?? null)
+		const feeds = parsed.choices.filter((c) => !c.reason && c.format !== 'hfeed').map((c) => c.url)
+		return feeds.length ? `This is a web page. Its feeds: ${feeds.join(', ')}` : reasonText('not_a_feed', null)
+	}
 	return parsed.error ?? `failed (${res.status})`
 }
 

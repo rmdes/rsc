@@ -10,14 +10,14 @@ test('autodiscovery: returns the first alternate feed link, absolute, excluding 
     <link rel="alternate" type="application/rss+xml" href="/feed.xml">
     <link rel="alternate" type="application/atom+xml" href="https://other.example/atom">
   </head><body><p>hi</p></body></html>`
-  const { feedUrl } = discoverFeed(html, 'https://site.example/blog')
-  expect(feedUrl).toBe('https://site.example/feed.xml') // relative resolved, json skipped, first feed-typed wins
+  const { feeds } = discoverFeed(html, 'https://site.example/blog')
+  expect(feeds[0].url).toBe('https://site.example/feed.xml') // relative resolved, json skipped, first feed-typed wins
 })
 
 test('autodiscovery: none present → null', () => {
   // Same body-must-have-an-element constraint as above.
-  const { feedUrl, hentries } = discoverFeed('<html><head></head><body><p>plain</p></body></html>', 'https://site.example/')
-  expect(feedUrl).toBeNull()
+  const { feeds, hentries } = discoverFeed('<html><head></head><body><p>plain</p></body></html>', 'https://site.example/')
+  expect(feeds).toEqual([])
   expect(hentries).toEqual([])
 })
 
@@ -52,8 +52,8 @@ test('h-feed: multiple bare h-entries with NO h-feed wrapper are all mapped (P1)
 })
 
 test('degenerate HTML (childless body) → nulls, never throws (spec §7)', () => {
-  const { feedUrl, hentries } = discoverFeed('<html><head></head><body></body></html>', 'https://s.ex/')
-  expect(feedUrl).toBeNull()
+  const { feeds, hentries } = discoverFeed('<html><head></head><body></body></html>', 'https://s.ex/')
+  expect(feeds).toEqual([])
   expect(hentries).toEqual([])
 })
 

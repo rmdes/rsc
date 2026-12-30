@@ -1652,7 +1652,7 @@ safe where `class` is not.
   normalizeSourceUrl + the subscribe flow's resolve pattern all exist;
   establish just skips them. Tradeoff: establish gains a network fetch
   (bounded, SSRF-gated like acquisition) and a discovery-failure error
-  path. Status: backlog — promote via brainstorm→spec.
+  path. Status: DONE 2026-12-30 — `specs/2026-12-30-subscribe-feedback-design.md`.
 
 ---
 
@@ -1835,8 +1835,8 @@ the rail until there's enough like volume for "popular" to mean anything.
   reference); `extractRawItems`'s h-feed-only fallback and `canonicalUrl`
   as the identity key are today's real code. Tradeoff: needs its own
   brainstorm→spec, not a drop-in — source identity and the tombstone gate
-  are both correctness-sensitive surfaces. Status: backlog — promote via
-  brainstorm→spec.
+  are both correctness-sensitive surfaces. Status:
+  DONE 2026-12-30 — `specs/2026-12-30-subscribe-feedback-design.md`.
 
 - **Dead client/service surface sweep (from V1 retirement's final
   whole-branch review, 2026-07-27)** — **Status: ✅ DONE (verified

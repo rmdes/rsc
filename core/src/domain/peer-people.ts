@@ -1,3 +1,4 @@
+import { USER_AGENT } from './user-agent.ts'
 import { fetchBounded, raceDeadline, readCappedBody, type FetchCtx } from '../logical/acquisition.ts'
 import type { DatabaseContext } from '../logical/database.ts'
 import { activePeers, MAX_PEOPLE, type ListedPerson } from '../logical/peers.ts'
@@ -6,7 +7,7 @@ import type { LookupFn } from './push-guard.ts'
 import { pageKey, parseable } from './same-page.ts'
 import { HANDLE_RE } from './service.ts'
 
-const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'application/json' }
+const HEADERS = { 'user-agent': USER_AGENT, accept: 'application/json' }
 const DEADLINE_MS = 10_000
 const UNSEEN_ALL = new RegExp(UNSEEN, 'g')
 

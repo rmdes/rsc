@@ -96,7 +96,7 @@ test('importOpml: mixed local/remote import is ledgered, idempotent, and conflic
 // The import command re-implements the subscribe branches as counters, so each
 // branch is pinned here through the import path too — a swapped counter is
 // exactly the drift a copy invites.
-test('importOpml buckets blocked as unavailable, aggregate/federated as notSubscribable, and pending_review as pending', async () => {
+test('importOpml buckets blocked as unavailable, aggregate and federated all as unavailable, and pending_review as pending', async () => {
   const repo = await createSqliteRepository(':memory:')
   const raw = repo.raw
   const owner = await repo.createLocalUser({ handle: 'bucketer', displayName: 'Bucketer' })
@@ -131,7 +131,7 @@ test('importOpml buckets blocked as unavailable, aggregate/federated as notSubsc
   </body></opml>`
 
   expect(await service.importOpml(owner, xml, 'import-3')).toEqual({
-    localFollowed: 0, active: 1, pending: 1, unavailable: 1, notSubscribable: 2, capSkipped: 0,
+    localFollowed: 0, active: 1, pending: 1, unavailable: 3, notSubscribable: 0, capSkipped: 0,
   })
   expect(countRows(raw, 'source_subscriptions_v2')).toBe(2) // nothing new was written
 

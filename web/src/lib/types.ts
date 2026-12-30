@@ -94,7 +94,24 @@ export interface OwnerSourceFollow {
 	attributionMode: 'single_publisher' | 'aggregate'
 	subscriptionState: 'active' | 'pending' | 'pending_review'
 	availability: 'available' | 'awaiting_review' | 'unavailable'
+	problem?: SourceProblem
 }
+// Why a feed brings nothing. The words for a reason are in feed-reasons.ts.
+export interface SourceProblem { reason: string | null; status: number | null; lastReadAt: string | null }
+// What core found at an address that is not simply a feed.
+export interface FeedChoice {
+	url: string
+	format: 'rss' | 'atom' | 'json' | 'hfeed' | null
+	title: string | null
+	posts: number
+	newestAt: string | null
+	comments: boolean
+	samePosts: boolean
+	picked: boolean
+	reason: string | null // why it cannot be ticked
+	status: number | null
+}
+export interface FeedAnswer { reason: string | null; status: number | null; canForce: boolean; choices: FeedChoice[]; more: boolean }
 export interface PublicLocalFollow {
 	kind: 'local'
 	id: string
@@ -118,7 +135,7 @@ export interface OwnerFollowingView {
 // public projection core serves visitors is active-only.
 export type FollowRow =
 	| { kind: 'local'; id: string; handle: string; displayName: string }
-	| { kind: 'source'; sourceId: string; url: string; label: string; pending: boolean; commandId: string }
+	| { kind: 'source'; sourceId: string; url: string; label: string; pending: boolean; commandId: string; problem?: SourceProblem }
 
 // How the instance presents itself: titles, link previews, cards.
 export interface Site {

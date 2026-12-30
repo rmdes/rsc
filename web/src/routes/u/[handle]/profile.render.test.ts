@@ -99,7 +99,7 @@ test('a feed reader finds the posts, their dates and what they answer', () => {
 		post({ id: 'p3', content: 'Odd', threadRootId: 'q', inReplyToPostId: 'y', inReplyToRef: 'some-guid' })
 	]
 	const found = discoverFeed(html(full, { timeline }), ADDRESS)
-	expect(found.feedUrl).toBe(`${ADDRESS}/feed.xml`)
+	expect(found.feeds[0].url).toBe(`${ADDRESS}/feed.xml`)
 	expect(found.hentries).toMatchObject([
 		{ title: 'Monday', content: 'Fresh bread', url: 'https://rsc.test/post/p1', publishedAt: '2026-07-20T00:00:00.000Z', inReplyTo: null },
 		{ title: null, content: 'I agree', url: 'https://rsc.test/post/p2', inReplyTo: 'https://far.example/1' },

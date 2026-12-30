@@ -25,8 +25,9 @@ import { DomainError, HandleTakenError } from '../domain/types.ts'
 import { MAX_NAME, UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
 import { decodeCursor, fingerprintRequest, SOURCE_TRANSITIONS, CATEGORY_OPTIONAL_ACTIONS } from '../domain/source-repository.ts'
-import type { Cursor, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
+import type { Cursor, Refusal, SourceRepository, SourceTransitionAction } from '../domain/source-repository.ts'
 import type { SourceService } from '../domain/source-service.ts'
+import { MAY_PASS } from '../domain/fetch-reason.ts'
 import type { AttributionMode, AuditCategory, User } from '../domain/types.ts'
 import type { FeedContext } from '../domain/feed.ts'
 import type { Service } from '../domain/service.ts'
@@ -86,6 +87,14 @@ export function isBadSourceUrl(err: unknown): boolean {
 // route's.
 export const NEUTRAL_UNAVAILABLE = { error: 'source unavailable' }
 export const IDEMPOTENCY_CONFLICT = { error: 'idempotency conflict' }
+// Why nothing was subscribed. The reason is a code; web writes the sentence.
+export function checkedAnswer(c: Context, r: Refusal): Response {
+  if (r.kind === 'limited') return c.json({ error: r.error }, 429)
+  const { check } = r
+  return check.kind === 'failed'
+    ? c.json({ error: 'this address cannot be subscribed to', reason: check.reason, status: check.status, canForce: MAY_PASS.has(check.reason), choices: [], more: false }, 422)
+    : c.json({ error: 'choose a feed', reason: null, status: null, canForce: false, choices: check.choices.map(({ landedOn: _, hops: __, ...choice }) => choice), more: check.more }, 422)
+}
 export const NOT_YET = { error: 'available once your account is approved' }
 
 // ONE federation handler for every caller (V4 §6: "no second code path") —
@@ -486,9 +495,10 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     const { url, commandId } = body
     if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
     if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
+    if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
     let result
     try {
-      result = await v2.subscribeByUrl(c.get('coreUser'), url, commandId)
+      result = await v2.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
     } catch (err) {
       if (isBadSourceUrl(err)) return c.json({ error: 'url invalid' }, 400)
       throw err
@@ -511,6 +521,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
         return c.json(IDEMPOTENCY_CONFLICT, 409)
       case 'waiting':
         return c.json(NOT_YET, 403)
+      case 'checked':
+      case 'limited':
+        return checkedAnswer(c, result)
       default:
         return c.json(NEUTRAL_UNAVAILABLE, 409)
     }
@@ -526,6 +539,20 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     // survived is a function of governance/federation/retention, which an
     // ordinary DTO never reveals.
     return c.json({ ok: true }, 200)
+  })
+
+  app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), jsonWrite, async (c) => {
+    const result = await v2.findAgain(c.get('coreUser').id, c.req.param('sourceId') ?? '')
+    switch (result.kind) {
+      case 'works':
+        return c.json({ works: true })
+      case 'waiting':
+        return c.json(NOT_YET, 403)
+      case 'unknown':
+        return c.json({ error: 'unknown subscription' }, 404)
+      default:
+        return checkedAnswer(c, result)
+    }
   })
 
   // 1 MB bound for an OPML import; the command id travels as a header because
@@ -633,7 +660,15 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // establishFederation itself is module scope now (hoisted above,
   // beside isBadSourceUrl) — both routes below just pass v2 explicitly as
   // its 4th parameter instead of it closing over a local binding.
-  app.post('/admin/sources', jsonWrite, (c) => establishFederation(c, c.get('coreUser').id, 'administrator', v2))
+  app.post('/admin/sources', jsonWrite, async (c) => {
+    const body = await readJsonBody(c)
+    const { id } = c.get('coreUser')
+    if (body && isString(body.url, 1, 2048)) {
+      const refused = await v2.checkInstance(id, body.url).catch((err) => { if (isBadSourceUrl(err)) return null; throw err })
+      if (refused) return checkedAnswer(c, refused)
+    }
+    return establishFederation(c, id, 'administrator', v2) // Hono keeps the parsed body
+  })
 
   // The ops-token compatibility route (V4 spec §6). Bearer-only: an admin
   // session carries no bearer header and gets 401 here, and on every

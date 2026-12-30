@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
 	import EnterGuard from '#lib/EnterGuard.svelte'
+	import { reasonText } from '#lib/feed-reasons.ts'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { VERB_LABEL, count, followersOf, here, nextId, verbsFor } from '#lib/admin-types.ts'
 	import type { loadSources } from '#lib/server/admin-sources.ts'
@@ -94,6 +95,7 @@
 			<p class="label">{d.group === 'author' ? 'author feed' : d.group} · {d.status}</p>
 			<h2>{d.name}</h2>
 			<p class="facts">{d.source.canonicalUrl} · {#if d.lastFetchedAt}last fetched <RelativeTime datetime={d.lastFetchedAt} />{:else}never fetched{/if}</p>
+			{#if d.problem}<p class="notice">{reasonText(d.problem.reason, d.problem.status)}</p>{/if}
 
 			<div class="verbs">
 				{#each verbsFor(d) as v (v)}

@@ -178,3 +178,46 @@ test('deleteHeld deletes the own waiting post and returns to the tab', async () 
 	expect(init.method).toBe('DELETE')
 	expect(new Headers(init.headers).get('cookie')).toBe('rsc.session_token=s1')
 })
+
+const ANSWER = { reason: null, status: null, canForce: false, more: false, choices: [{ url: 'https://a.test/f', picked: true }] }
+const picked = (fields: [string, string][]) => new Request('http://x/?/subscribePicked', { method: 'POST', body: new URLSearchParams(fields) })
+const sentTo = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.map((c) => JSON.parse(String((c[1] as RequestInit).body)) as { url: string; commandId: string; check?: boolean })
+
+test('subscribe shows what core found at an address that is no feed', async () => {
+	const fetch = vi.fn(async () => Response.json({ error: 'choose a feed', ...ANSWER }, { status: 422 }))
+	const res = await actions.subscribe(sessionedEvent(formRequest('subscribe', { url: 'a.test', commandId: 'c' }), fetch) as never)
+	expect(res).toMatchObject({ status: 422, data: { url: 'a.test', answer: ANSWER } })
+})
+
+test('subscribePicked saves each ticked address unread, under its own command', async () => {
+	const fetch = vi.fn(async (..._args: unknown[]) => Response.json({ subscription: {} }, { status: 201 }))
+	const both: [string, string][] = [['commandId', 'c'], ['url', 'https://a.test/1'], ['url', 'https://a.test/2']]
+	await expect(actions.subscribePicked(sessionedEvent(picked(both), fetch) as never)).rejects.toMatchObject({ status: 303, location: '/?tab=personal&sub=added' })
+	const [one, two] = sentTo(fetch)
+	expect([one.url, two.url, one.check, two.check]).toEqual(['https://a.test/1', 'https://a.test/2', false, false])
+	expect(one.commandId).not.toBe(two.commandId)
+	await expect(actions.subscribePicked(sessionedEvent(picked([both[0], both[2]]), fetch) as never)).rejects.toMatchObject({ status: 303 })
+	expect(sentTo(fetch)[2]).toEqual(two)
+})
+
+test('subscribePicked names the outcome of each address when one failed', async () => {
+	const fetch = vi.fn(async (_u: unknown, init: RequestInit) => {
+		const { url } = JSON.parse(String(init.body))
+		if (url === 'https://a.test/2') return Response.json({ reason: 'unavailable', status: null, canForce: false, choices: [], more: false }, { status: 422 })
+		if (url === 'https://a.test/3') return Response.json({ error: 'subscription limit reached' }, { status: 429 })
+		return Response.json({ subscription: 'pending' }, { status: 202 })
+	})
+	const res = await actions.subscribePicked(sessionedEvent(picked([['url', 'https://a.test/1'], ['url', 'https://a.test/2'], ['url', 'https://a.test/3']]), fetch) as never)
+	expect(res).toMatchObject({ status: 400, data: { outcomes: [
+		{ url: 'https://a.test/1', error: null, pending: true },
+		{ url: 'https://a.test/2', error: expect.stringContaining("RSC can't subscribe to this address") },
+		{ url: 'https://a.test/3', error: 'subscription limit reached' }
+	] } })
+})
+
+test('subscribePicked with nothing ticked asks for one and keeps the address', async () => {
+	const fetch = vi.fn()
+	const res = await actions.subscribePicked(sessionedEvent(picked([['typed', 'a.test']]), fetch) as never)
+	expect(res).toMatchObject({ status: 400, data: { error: 'Tick at least one feed.', url: 'a.test' } })
+	expect(fetch).not.toHaveBeenCalled()
+})

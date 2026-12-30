@@ -1,3 +1,4 @@
+import type { FetchReason } from './fetch-reason.ts'
 import type { DeletePreview } from '../logical/delete-source.ts'
 export class DomainError extends Error {}
 
@@ -127,7 +128,10 @@ export interface OwnerSourceFollow {
   attributionMode: AttributionMode
   subscriptionState: SourceSubscriptionState
   availability: 'available' | 'awaiting_review' | 'unavailable'
+  problem?: SourceProblem
 }
+// Why a feed brings nothing. 'forwards': to another feed here. Null: failed before reasons were recorded.
+export interface SourceProblem { reason: FetchReason | 'forwards' | null; status: number | null; lastReadAt: string | null }
 export interface PublicLocalFollow {
   kind: 'local'
   id: string
@@ -161,6 +165,7 @@ export interface SourceSummary {
   push: PushSummary
   retention: 'instance_member' | 'verified_origin' | 'audit_history' | 'admin_retained' | 'reapable' | null
   addedBy: { handle: string; displayName: string }[]
+  problem?: SourceProblem
 }
 export interface PushSummary {
   mode: PushProtocol | null

@@ -95,6 +95,10 @@ Load-bearing invariants — don't break these without understanding why:
   Every other entry is a post of its own, also one about a post written here. Do not add rules
   for whose copy wins between sites: no other site's copy gets into a post. What an address
   answered from another site is not the first site's (`answersItself`, `away` in `acquisition.ts`).
+- **An address is read before it is saved** (`core/src/domain/check-feed.ts`, inside `subscribeByUrl`),
+  and every address RSC does not take (private, unknown, blocked, deleted, connected) gets one answer,
+  `unavailable`, without a request. Core sends codes, never `diagnostic` text; the sentences are in
+  `web/src/lib/feed-reasons.ts`.
 - **The plain `permalink` key means the post of the link's own site** (`claimAddress` in
   `reconcile.ts`). Replies from other sites, mentions and webmentions look posts up by it.
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a

@@ -110,8 +110,8 @@
 					<h6>Subscribe to a feed</h6>
 					{#if data.me && !data.me.isAnonymous}
 						<form method="POST" action="?tab={data.tab}&/subscribe" class="add-remote">
-							<label class="visually-hidden" for="menu-sub-url">Feed URL</label>
-							<input id="menu-sub-url" name="url" type="url" placeholder="https://their-site.com/feed.xml" required />
+							<label class="visually-hidden" for="menu-sub-url">Address of a site or a feed</label>
+							<input id="menu-sub-url" name="url" value={page.form?.url ?? ''} type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="their-site.com" required />
 							<input type="hidden" name="commandId" value={data.subscribeCommandId} />
 							<button>Subscribe</button>
 						</form>

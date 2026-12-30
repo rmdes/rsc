@@ -79,7 +79,7 @@ function linksToDiscovery(links: ChannelLink[] | undefined): Pick<FeedDiscovery,
 // { value, type } instead of a string.
 export const atomText = (t: { value?: string } | undefined): string | null => t?.value || null
 
-export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedItem[]; discovery: FeedDiscovery; title: string | null }> {
+export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedItem[]; discovery: FeedDiscovery; title: string | null; format: 'rss' | 'atom' | 'json' }> {
   // feedsmith's format detection chokes on a BOM, so strip it first.
   const cleanBody = body.charCodeAt(0) === 0xfeff ? body.slice(1) : body
   const now = new Date().toISOString()
@@ -88,19 +88,19 @@ export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedIt
     const items = (parsed.feed.items ?? []).map((it) =>
       toParsedItem(it.id, it.title ?? null, it.content_html ?? it.content_text ?? '', it.url ?? null, it.date_published ?? '', now, null, undefined, null, it.date_modified ?? null))
     const hubs = (parsed.feed.hubs ?? []).map((h) => h.url).filter((u): u is string => typeof u === 'string')
-    return { items, discovery: { hubs, self: parsed.feed.feed_url ?? null, cloud: null }, title: parsed.feed.title ?? null }
+    return { items, discovery: { hubs, self: parsed.feed.feed_url ?? null, cloud: null }, title: parsed.feed.title ?? null, format: 'json' }
   }
   if (parsed.format === 'atom') {
     const items = (parsed.feed.entries ?? []).map((it) => {
       const url = it.links?.find((l) => l.href && (!l.rel || l.rel === 'alternate'))?.href ?? null
       return toParsedItem(it.id, atomText(it.title), atomText(it.content) ?? atomText(it.summary) ?? '', url, it.published ?? it.updated ?? '', now, itemInReplyTo(it), undefined, null, it.updated ?? null)
     })
-    return { items, discovery: { ...linksToDiscovery(parsed.feed.links), cloud: null }, title: atomText(parsed.feed.title) }
+    return { items, discovery: { ...linksToDiscovery(parsed.feed.links), cloud: null }, title: atomText(parsed.feed.title), format: 'atom' }
   }
   if (parsed.format === 'rdf') {
     const items = (parsed.feed.items ?? []).map((it) =>
       toParsedItem(undefined, it.title ?? null, it.description ?? '', it.link ?? null, it.dc?.dates?.[0] ?? '', now))
-    return { items, discovery: NO_DISCOVERY, title: parsed.feed.title ?? null }
+    return { items, discovery: NO_DISCOVERY, title: parsed.feed.title ?? null, format: 'rss' }
   }
   const items = (parsed.feed.items ?? []).map((it) =>
     toParsedItem(
@@ -122,7 +122,7 @@ export async function parseFeedWithMeta(body: string): Promise<{ items: ParsedIt
   const cloud = c && typeof c.domain === 'string' && typeof c.path === 'string' && c.protocol === 'http-post' && typeof c.port === 'number'
     ? { domain: c.domain, port: c.port, path: c.path, protocol: c.protocol }
     : null
-  return { items, discovery: { ...linksToDiscovery(parsed.feed.atom?.links), cloud }, title: parsed.feed.title ?? null }
+  return { items, discovery: { ...linksToDiscovery(parsed.feed.atom?.links), cloud }, title: parsed.feed.title ?? null, format: 'rss' }
 }
 
 export function parseLinkHeader(header: string | null): { hubs: string[]; self: string | null } {

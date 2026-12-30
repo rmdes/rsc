@@ -82,6 +82,7 @@ Every error is JSON: `{"error": "..."}` with a meaningful status.
 | `403` | Authenticated, but not yours to touch (someone else's post, a remote post), or adding a feed before an admin has approved the account |
 | `404` | No such post, user, or subscription |
 | `409` | Idempotency conflict, the target isn't a local post, or 10 posts are already waiting for approval |
+| `422` | The address to subscribe to is not a feed; see [Follows and subscriptions](#follows-and-subscriptions) |
 | `429` | Subscription cap reached, api key limit reached, the public firehose at instance-wide or per-IP concurrent-connection capacity, the public firehose's per-IP connection-*attempt* rate limit, or an api-key rate limit — see `code` in the body for the rate-limit case (`RATE_LIMITED`, carries `tryAgainIn`, retry after that many ms). The firehose connection-attempt limit is also transient — back off ~60s and retry. So is the post limit (`too many posts`): wait a few minutes. The name-change and follow limits reset within an hour. Every other cause here is durable: don't retry (an api key limit needs a revoke first) |
 
 `401` deliberately does not distinguish "no key" from "wrong permission" —
@@ -352,8 +353,18 @@ Responses:
 - `{"subscription":"pending"}` — accepted, but the source is awaiting admin
   review and will not deliver items yet. This is normal on instances that
   moderate new sources, not an error
-- `429` — you've hit the subscription cap
-- `409` — either an idempotency conflict, or the source is unavailable
+- `422` — the address is not a feed, and nothing was saved. `reason` says why (`cloudflare`,
+  `refused`, `not_found`, `not_a_feed`, `too_large`, `redirects`, `too_many`, `site_error`,
+  `timeout`, `no_answer` or `unavailable`), `status` is the site's HTTP status or null. For a web
+  page with feeds, `reason` is null and `choices` lists them: `{ url, format, title, posts,
+  newestAt, comments, samePosts, picked, reason, status }`. `more` is true if the page names more
+  than RSC read. Subscribe to a choice by its `url` with `"check": false`
+- `429` — you've hit the subscription cap, or the limit of 30 checks an hour
+- `409` — idempotency conflict
+
+RSC reads the address before it saves it. `"check": false` in the body saves it unread. When
+`canForce` is true, the failure may pass by itself and that is a sensible thing to do; the same
+`commandId` may be used again.
 
 A source you can't subscribe to answers the same way whether it was blocked,
 never existed, or was removed. That's deliberate: the API doesn't disclose an

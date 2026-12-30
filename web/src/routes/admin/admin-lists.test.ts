@@ -196,3 +196,14 @@ test('“Also block” starts ticked for a blocked item, and says what else woul
 test('a link to something deleted says so', async () => {
 	expect(await show(Feeds, feeds, { '/admin/sources?': { items: [], nextCursor: null }, '/admin/tombstones': { tombstones: [] } }, '?open=gone')).toContain('no longer exists')
 })
+
+test('Add instance says why an address is no feed, and which feeds a page has', async () => {
+	const add = async (answer: object) => {
+		const fetch = vi.fn(async () => Response.json({ error: 'x', reason: null, status: null, choices: [], ...answer }, { status: 422 }))
+		return ((await act(instances, 'connect', [['url', 'https://site.test/'], ['commandId', 'c']], fetch)) as { data: { error: string } }).data.error
+	}
+	expect(await add({ reason: 'refused', status: 403 })).toBe('The site refused RSC (error 403).')
+	const page = { url: 'https://site.test/', format: 'hfeed', reason: null }
+	expect(await add({ choices: [{ url: 'https://site.test/users/rss.xml', format: 'rss', reason: null }, page] })).toBe('This is a web page. Its feeds: https://site.test/users/rss.xml')
+	expect(await add({ choices: [page] })).toBe('This is a web page, and RSC found no feed on it.')
+})

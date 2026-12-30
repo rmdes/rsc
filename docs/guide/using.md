@@ -44,10 +44,15 @@ post, so remove a post if something in it should not be seen.
 
 - **A person here:** open the menu under your name, then *Your lens* and *Following & followers*.
   Enter their name under *Follow someone*.
-- **A feed:** open *Subscribe to a feed* next to the timeline and enter the address of its feed
-  (RSS, Atom or JSON Feed), such as `https://example.com/feed.xml`. The address of the website is
-  usually not enough. First posts arrive within a few minutes.
+- **A website or a feed:** open *Subscribe to a feed* next to the timeline and enter an address, such
+  as `example.com` or `https://example.com/feed.xml`. If it is a feed, you are subscribed at once.
+  If it is a website, RSC lists its feeds: tick the ones you want. If RSC cannot read the address,
+  it says why. First posts arrive within a few minutes.
 - **Many feeds:** *Import OPML* on your following page takes the export of another feed reader.
+
+A feed that stopped bringing posts shows *not working* on your following page. Open it to read why,
+and use *Find the feed again*: RSC tries the address and looks for other feeds on the site. If you
+choose another feed, it takes the place of the old one, whose posts may go.
 
 What you follow is public, and so is its OPML file.
 

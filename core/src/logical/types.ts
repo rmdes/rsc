@@ -12,6 +12,7 @@
 //    imports the logical vertical. See that module + the dated plan note.
 //  - the journal cursor codec + appendJournal live in ./journal.ts.
 
+import type { FetchReason } from '../domain/fetch-reason.ts'
 import type { CommandEnvelope, RemoteSource, AuditCategory } from '../domain/types.ts'
 
 // --- Ordinary-read DTOs (spec §3.4) --------------------------------------
@@ -217,7 +218,7 @@ export type AdminFetchProjection = {
   httpStatus: number | null
   failureCategory:
     | 'network' | 'timeout' | 'http' | 'body_limit'
-    | 'feed_parse' | 'policy' | 'superseded' | 'interrupted' | null
+    | 'feed_parse' | 'policy' | 'superseded' | 'interrupted' | FetchReason | null
   diagnostic: string | null
 }
 
@@ -449,6 +450,7 @@ export type ClaimAcquisitionResult =
   | { kind: 'unavailable'; reason: 'unknown' | 'paused' | 'blocked' | 'unscheduled' }
 
 export interface CommitAcquisitionInput {
+  failureCategory?: FetchReason // why an operational_failure failed
   runId: string
   sourceId: string
   committedAt: string

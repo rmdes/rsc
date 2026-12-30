@@ -30,9 +30,8 @@ function escapeXml(s: string): string {
 // Parse an "our own feed" URL → the local handle it points at, else null (H2: both minted URLs).
 export function localHandleForUrl(url: string, publicUrl: string | null): string | null {
   if (!publicUrl) return null
-  const prefix = `${publicUrl}/users/`
-  if (!url.startsWith(prefix)) return null
-  const rest = url.slice(prefix.length) // "<handle>/feed.xml" | "<handle>/feed.json"
-  const m = /^([^/]+)\/feed\.(xml|json)$/.exec(rest)
-  return m ? m[1] : null
+  if (!url.startsWith(`${publicUrl}/`)) return null
+  // web serves the same feed at /u/<handle>/feed.xml, and a profile page names that address.
+  const m = /^(?:users\/([^/]+)\/feed\.(?:xml|json)|u\/([^/]+)\/feed\.xml)$/.exec(url.slice(publicUrl.length + 1))
+  return m?.[1] ?? m?.[2] ?? null
 }

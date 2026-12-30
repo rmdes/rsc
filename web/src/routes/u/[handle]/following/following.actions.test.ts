@@ -226,3 +226,41 @@ test('the owner reads their own river and follows with the session', async () =>
 	expect(cookieOf('/users/alice/follows')).toBe('rsc.session_token=s1')
 	expect(cookieOf('followed_by=alice')).toBe('rsc.session_token=s1')
 })
+
+const NONE = { reason: 'not_found', status: 404, canForce: false, choices: [], more: false }
+
+test('find says that the feed works again, or what its site offers', async () => {
+	const works = vi.fn(async (..._a: unknown[]) => Response.json({ works: true }))
+	expect(await actions.find(sessionedEvent(formRequest('find', { sourceId: 's/1' }), works) as never)).toEqual({ sourceId: 's/1', works: true })
+	expect(String(works.mock.calls[0][0])).toContain('/me/subscriptions/s%2F1/find')
+	const gone = vi.fn(async () => Response.json(NONE, { status: 422 }))
+	expect(await actions.find(sessionedEvent(formRequest('find', { sourceId: 's1' }), gone) as never)).toMatchObject({ status: 422, data: { sourceId: 's1', answer: NONE } })
+	const busy = vi.fn(async () => Response.json({ error: 'too many addresses checked' }, { status: 429 }))
+	expect(await actions.find(sessionedEvent(formRequest('find', { sourceId: 's1' }), busy) as never)).toMatchObject({ status: 400, data: { error: 'too many addresses checked' } })
+})
+
+const replace = async (urls: string[], answer: () => Response) => {
+	const calls: string[] = []
+	const fetch = vi.fn(async (_u: unknown, init: RequestInit) => {
+		calls.push(init.method === 'DELETE' ? 'unsubscribe' : 'subscribe')
+		return init.method === 'DELETE' ? Response.json({ ok: true }) : answer()
+	})
+	const request = new Request('http://x/?/replace', { method: 'POST', body: new URLSearchParams([['sourceId', 's1'], ['typed', 'https://a.test/old'], ['commandId', 'c'], ...urls.map((u) => ['url', u])]) })
+	return { res: await actions.replace(sessionedEvent(request, fetch) as never), calls }
+}
+
+test('replace follows the new feed first, then lets the old one go', async () => {
+	const { res, calls } = await replace(['https://a.test/new'], () => Response.json({ subscription: {} }, { status: 201 }))
+	expect(calls).toEqual(['subscribe', 'unsubscribe'])
+	expect(res).toMatchObject({ outcomes: [{ url: 'https://a.test/new', error: null }] })
+})
+
+test('replace keeps the old feed if the new one failed or waits for review, or the old one was ticked too', async () => {
+	expect((await replace(['https://a.test/new'], () => Response.json(NONE, { status: 422 }))).calls).toEqual(['subscribe'])
+	expect((await replace(['https://a.test/new'], () => Response.json({ subscription: 'pending' }, { status: 202 }))).calls).toEqual(['subscribe'])
+	expect((await replace(['https://a.test/new', 'https://a.test/old'], () => Response.json({ subscription: {} }, { status: 201 }))).calls).toEqual(['subscribe', 'subscribe'])
+})
+
+test('replace keeps the feed when the new address turns out to be the same feed', async () => {
+	expect((await replace(['https://a.test/new'], () => Response.json({ subscription: { sourceId: 's1' } }))).calls).toEqual(['subscribe'])
+})

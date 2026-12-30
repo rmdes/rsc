@@ -330,6 +330,17 @@ test('an existing delivery is never gated: a genuine edit to an already-ingested
   expect(Buffer.from(row.canonical_material).toString()).toContain('v2')
 })
 
+test('a refused poll records why, and an error page is not read for posts', async () => {
+  const { raw, db } = await fresh()
+  seedSource(raw, 's1', 'https://feed.test/f')
+  const page = '<html><body><div class="h-entry"><p class="e-content">x</p></div></body></html>'
+  const fetchFn = fakeFetch({ 'https://feed.test/f': () => new Response(page, { status: 403, headers: { 'cf-mitigated': 'challenge' } }) })
+  await createAcquisition({ db, fetchFn, lookupFn: publicLookup, now: () => NOW }).acquireSource('s1', { kind: 'scheduled' }, undefined)
+  expect(raw.prepare(`SELECT outcome, failure_category, diagnostic FROM acquisition_runs_v2 WHERE source_id = 's1'`).get())
+    .toEqual({ outcome: 'operational_failure', failure_category: 'cloudflare', diagnostic: 'HTTP 403' })
+  expect(count(raw, 'deliveries_v2')).toBe(0)
+})
+
 // ---- two-transaction protocol (spec §1.4) -----------------------------------
 
 test('an administrator command associates a run in its own row that survives even a policy-rejected result', async () => {
@@ -361,7 +372,7 @@ test('an unparseable body terminalizes the run instead of leaving it processing'
   expect(run).toMatchObject({ status: 'terminal', outcome: 'operational_failure' })
   const row = raw.prepare(`SELECT status, outcome, failure_category FROM acquisition_runs_v2 WHERE source_id = 's1'`).get() as { status: string; outcome: string; failure_category: string }
   expect(row.status).toBe('terminal') // NOT stuck in 'processing'
-  expect(row.failure_category).toBe('feed_parse')
+  expect(row.failure_category).toBe('not_a_feed')
   expect(count(raw, 'acquisition_findings_v2', 'WHERE kind = ?', 'parser_item_error')).toBe(1)
   expect(count(raw, 'observation_versions_v2')).toBe(0)
 })

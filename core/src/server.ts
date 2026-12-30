@@ -15,6 +15,7 @@ import { createPush, handleWebSubRequest, handleRssCloudRequest } from './domain
 import { pushInEffective } from './logical/push.ts'
 import { createPeerReader } from './domain/peer-people.ts'
 import { createSourcePlane } from './domain/source-service.ts'
+import { createCheckGate, createFeedChecker } from './domain/check-feed.ts'
 import { createDatabaseContext } from './logical/database.ts'
 import { createLogicalStore } from './logical/store.ts'
 import { createAcquisition } from './logical/acquisition.ts'
@@ -63,7 +64,8 @@ const readPeers = (): void => void peerReader.readAll().catch((err) => console.e
 // The source-control plane, through the ONE composition helper — it takes the
 // logical store (V3 Task 7) as a REQUIRED argument, so the tombstone guard cannot
 // be silently dropped from subscribe/OPML/establishFederation again.
-const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeers)
+const checker = createFeedChecker({ isRefused: (url) => logicalStore.isTombstoned(url) || repo.sources.sourceAt(url)?.subscribable === false })
+const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeers, { check: checker, gate: createCheckGate() })
 const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
 const profiles = createProfileTools({ profiles: repo.profiles, isTombstoned: (url) => logicalStore.isTombstoned(url), publicUrl: config.publicUrl })
 const webmentions = new WebmentionStore(repo.raw)

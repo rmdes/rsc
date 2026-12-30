@@ -30,6 +30,9 @@ Under **Admin > Instances > Add instance**, enter the feed of the whole site:
 https://their-site.example/users/rss.xml
 ```
 
+RSC reads the address first. If it is no feed, nothing is added and the message says why, or names
+the feeds of the page.
+
 Its posts then appear for everyone, in the *federated* and *explore* tabs. If the other site adds
 yours too, members of both can mention each other.
 

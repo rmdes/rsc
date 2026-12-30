@@ -8,7 +8,8 @@ export const FETCH_HISTORY_DAYS = { default: 7, min: 1, max: 30 }
 // - a run a post arrived in: projector.ts and reconcile.ts join to it, and without it
 //   the post disappears;
 // - the newest run, and the newest that parsed a document: push.ts reads that one for
-//   the feed's push endpoint, however many "not modified" answers followed.
+//   the feed's push endpoint, however many "not modified" answers followed;
+// - the newest that failed: it says why the feed brings nothing (problemFor in source-sqlite.ts).
 export function pruneFetchHistory(tx: WriteTx, input: { sourceId: string; before: string; limit: number }): number {
   const newest = `SELECT id FROM acquisition_runs_v2 WHERE source_id = @s`
   const ids = tx.prepare(
@@ -18,6 +19,7 @@ export function pruneFetchHistory(tx: WriteTx, input: { sourceId: string; before
        AND NOT EXISTS (SELECT 1 FROM reconciliation_jobs_v2 j WHERE j.run_id = r.id)
        AND r.id IS NOT (${newest} ORDER BY started_at DESC, id DESC LIMIT 1)
        AND r.id IS NOT (${newest} AND outcome IN ('parsed', 'completed_truncated') ORDER BY started_at DESC, id DESC LIMIT 1)
+       AND r.id IS NOT (${newest} AND outcome = 'operational_failure' AND failure_category IS NOT 'interrupted' ORDER BY started_at DESC, id DESC LIMIT 1)
      LIMIT @limit`,
   ).pluck().all({ s: input.sourceId, before: input.before, limit: input.limit }) as string[]
   if (ids.length === 0) return 0
