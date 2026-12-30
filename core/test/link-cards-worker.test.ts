@@ -580,7 +580,8 @@ test('a page that a note links to is shown itself, whatever it likes', async () 
 test('the pages that posts like count toward the hour of their site too', async () => {
   const s = await setup()
   const deeds = Array.from({ length: 70 }, (_, i) => `https://d${i}.example/1`)
-  for (const [i, u] of deeds.entries()) s.web[u] = deed('u-like-of', `https://victim.example/${i}`).replaceAll(DEED, u)
+  for (const u of deeds) s.web[u] = plain
+  s.readCard.mockImplementation(async (_html, url) => ({ title: 'T', summary: null, picture: null, shared: null, act: { does: 'like', url: `https://victim.example/${new URL(url).host}` }, author: null, owner: null, oembed: null }))
   await s.read(JANES, ...deeds.map((link) => ({ link, text: '' })))
   await s.after(MIN)
   expect(s.asked().filter((u) => u.startsWith('https://victim'))).toHaveLength(60)
