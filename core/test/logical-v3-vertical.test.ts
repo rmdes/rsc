@@ -414,8 +414,8 @@ test('moderation: quarantining one approved source leaves Federated while an all
   seedSource(raw, 's_fed', 'https://shared.test/users/rss.xml')
   seedFederation(raw, 's_fed')
   seedSource(raw, 's_open', 'https://shared.test/users/ann/feed.xml')
-  await acquire(db, 's_fed', 'https://shared.test/users/rss.xml', RSS(linkItem('g-fed', SHARED)))
-  await acquire(db, 's_open', 'https://shared.test/users/ann/feed.xml', RSS(linkItem('g-open', SHARED)))
+  await acquire(db, 's_fed', 'https://shared.test/users/rss.xml', RSS(linkItem(SHARED, SHARED)))
+  await acquire(db, 's_open', 'https://shared.test/users/ann/feed.xml', RSS(linkItem(SHARED, SHARED)))
   drain(store)
   const item = itemByLink(raw, SHARED)
   expect(count(raw, 'logical_items_v2', "WHERE origin = 'remote'")).toBe(1) // converged
@@ -467,9 +467,9 @@ test('purge: a blocked source sharing items with another source and a local item
   seedSource(raw, 's_ok', OK)
   raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, 's_bad', ?)`).run('https://bad.test/alias', NOW)
   // s_bad delivers: the shared item, the future tombstone root, a lone item, and the local echo.
-  await acquire(db, 's_bad', BAD, RSS(linkItem('b1', SHARED) + linkItem('b2', ROOT) + linkItem('b3', LONE) + linkItem('b4', ECHO)))
+  await acquire(db, 's_bad', BAD, RSS(linkItem(SHARED, SHARED) + linkItem('b2', ROOT) + linkItem('b3', LONE) + linkItem('b4', ECHO)))
   // s_ok delivers: the same shared item, and a reply that will hang off ROOT.
-  await acquire(db, 's_ok', OK, RSS(linkItem('o1', SHARED) + linkItem('o2', 'https://ok.test/reply')))
+  await acquire(db, 's_ok', OK, RSS(linkItem(SHARED, SHARED) + linkItem('o2', 'https://ok.test/reply')))
   drain(store)
 
   const shared = itemByLink(raw, SHARED)

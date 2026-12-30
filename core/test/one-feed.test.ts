@@ -121,6 +121,7 @@ test('a post that links to another one of its site neither joins it nor takes it
 
 test('two posts of one author about one page keep their own words when the author\'s feed is read', async () => {
   const s = await setup()
+  await s.read(ALL, [chat(1, 'first', undefined, ANN)], 'aggregate') // so that it has the link
   await s.read(ALL, [chat(2, 'second', undefined, ANN), chat(1, 'first', undefined, ANN)], 'aggregate')
   await s.verify(ANN, [chat(2, 'second'), chat(1, 'first')])
   expect(s.texts()).toEqual(['second', 'first'])

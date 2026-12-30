@@ -68,7 +68,7 @@ const setParent = (raw: Raw, child: string, parent: string): void => {
 // Create one permalinked remote item from a source and return its logical id.
 async function makeItem(db: Db, raw: Raw, store: Store, sourceId: string, url: string, link: string, governance = 'allowed'): Promise<string> {
   seedSource(raw, sourceId, url, governance)
-  await acquire(db, sourceId, url, RSS(linkItem(`${sourceId}-g`, link)))
+  await acquire(db, sourceId, url, RSS(linkItem(link, link)))
   drain(store)
   return itemByLink(raw, link)
 }
@@ -154,7 +154,7 @@ test('an item still supported by another source reselects and stays visible', as
   // Both sources deliver the same permalink → ONE logical item, two deliveries.
   const id = await makeItem(db, raw, store, 's1', 'https://shared.test/users/rss.xml', 'https://shared.test/p')
   seedSource(raw, 's2', 'https://shared.test/users/ann/feed.xml', 'allowed')
-  await acquire(db, 's2', 'https://shared.test/users/ann/feed.xml', RSS(linkItem('s2-g', 'https://shared.test/p')))
+  await acquire(db, 's2', 'https://shared.test/users/ann/feed.xml', RSS(linkItem('https://shared.test/p', 'https://shared.test/p')))
   drain(store)
   expect(count(raw, 'logical_items_v2', 'WHERE origin = ?', 'remote')).toBe(1) // converged
   block(raw, 's1')
