@@ -20,31 +20,39 @@ export type Notify = (source: string, target: string, mayPost: MayPost) => Promi
 // webmentions.
 function isMention(a: Tree.Element, page: string): boolean {
   const handle = /^\/u\/([a-z0-9-]{1,64})$/i.exec(new URL(page).pathname)?.[1]
-  if (!handle) return false
+  return !!handle && textOf(a).toLowerCase() === `@${handle.toLowerCase()}`
+}
+
+// The words of a link. Stops past 200 characters: more than any caller looks at.
+function textOf(a: Tree.Element): string {
   let text = ''
   const queue: Tree.Node[] = [a]
-  for (let node = queue.pop(); node; node = queue.pop()) {
+  for (let node = queue.pop(); node && text.length <= 200; node = queue.pop()) {
     if (node.nodeName === '#text') text += (node as Tree.TextNode).value
     else if ('childNodes' in node) for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i])
   }
-  return text.toLowerCase() === `@${handle.toLowerCase()}`
+  return text
 }
 
 // The links of our own HTML, as written: a receiver looks for exactly what it was sent.
-// Without the mentions in it.
-export function linksIn(html: string): string[] {
-  const found = new Map<string, string>()
+// Without the mentions in it. withText: each with the words of its <a>.
+export function linksIn(html: string): string[]
+export function linksIn(html: string, withText: true): { href: string; text: string }[]
+export function linksIn(html: string, withText?: true): string[] | { href: string; text: string }[] {
+  const found = new Map<string, { href: string; text: string }>()
   const queue: Tree.ParentNode[] = [parse(html)] // not parseFragment, which is quadratic in the number of paragraphs
   for (let node = queue.pop(); node; node = queue.pop()) {
     const href = 'tagName' in node && node.tagName === 'a' ? node.attrs.find((a) => a.name === 'href')?.value : undefined
     const page = webUrl(href)?.href
-    if (href !== undefined && page && !found.has(page) && !isMention(node as Tree.Element, page)) found.set(page, href)
+    if (href !== undefined && page && !found.has(page) && !isMention(node as Tree.Element, page)) {
+      found.set(page, { href, text: withText ? textOf(node as Tree.Element).trim().slice(0, 100) : '' })
+    }
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]
       if ('childNodes' in child) queue.push(child)
     }
   }
-  return [...found.values()]
+  return withText ? [...found.values()] : [...found.values()].map((l) => l.href)
 }
 
 // The first webmention endpoint a Link header names. Linear on any input.

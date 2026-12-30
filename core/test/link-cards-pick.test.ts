@@ -1,0 +1,141 @@
+import { expect, test } from 'vitest'
+import { askOembed } from '../src/domain/page-lookup.ts'
+import { pickPage, worthShowing } from '../src/link-cards/pick.ts'
+import { dto } from './dto-helper.ts'
+
+const US = 'https://rsc.test'
+const news = (over = {}) => dto({ origin: 'remote', title: 'Bridge reopens', permalink: 'https://news.test/bridge', content: '<a href="https://news.test/bridge">Article</a> · <a href="https://talk.test/1">Comments</a>', ...over })
+const note = (content: string, over = {}) => dto({ origin: 'remote', title: null, permalink: 'https://jane.test/1', content, ...over })
+const enclosure = (url: string, mimeType: string) => ({ url, mimeType, title: null, sizeBytes: null, durationSeconds: null })
+
+test('a titled post points to its own page', () => {
+  expect(pickPage(news(), US)).toEqual({ kind: 'own', asked: 'https://news.test/bridge' })
+  expect(pickPage(news({ permalink: 'https://news.test/bridge#top' }), null)).toEqual({ kind: 'own', asked: 'https://news.test/bridge' })
+})
+
+test.each([
+  ['500 characters', { content: `<p>${'x'.repeat(500)}</p>` }],
+  ['a picture', { content: '<img src="https://news.test/a.jpg">' }],
+  ['a picture among its enclosures', { enclosures: [enclosure('https://news.test/a.jpg', 'image/jpeg')] }],
+  ['a video among its enclosures', { enclosures: [enclosure('https://news.test/a.mp4', 'video/mp4')] }],
+  ['no address', { permalink: null }],
+  ['an address here', { permalink: 'https://www.rsc.test/post/1' }],
+])('a titled post with %s gets none', (_n, over) => { expect(pickPage(news(over), US)).toBeNull() })
+
+test.each([
+  '<img src="/p" width="1" height="1">',
+  '<img height=\'16\' src=x>',
+  '<img alt="" width=20 src="https://s.w.org/images/core/emoji/x.png">',
+  '<img src="https://s.w.org/x.png" class="wp-smiley" style="height: 1em; max-height: 1em;" />',
+  '<img src="/p" style="width:1px;height:1px">',
+])('a counting pixel or emoji is no picture: %s', (img) => {
+  expect(pickPage(news({ content: `Text ${img}` }), US)?.kind).toBe('own')
+})
+
+test.each([
+  '<img src="https://news.test/p.jpg?width=20">',
+  '<img src="https://news.test/p.jpg?a=1&amp;width=20" alt="">',
+  '<img data-width="1" width="640" src=x>',
+  '<img src="https://news.test/p.jpg" width="100%" style="max-width: 20px">',
+])('a picture is one: %s', (img) => {
+  expect(pickPage(news({ content: `Text ${img}` }), US)).toBeNull()
+})
+
+test('a post without a title points to its first link elsewhere', () => {
+  const c = '<a href="https://social.test/@ann" class="u-url mention">@<span>ann</span></a> <a href="https://social.test/tags/x">#x</a> <a href="https://jane.test/2">mine</a> <a href="https://rsc.test/post/9">here</a> <a href="https://x.test/cat.JPG?w=1">cat</a> <a href="https://x.test/a.pdf">pdf</a> <a href="https://garden.test/ferns#a">ferns</a> <a href="https://later.test/">x</a>'
+  expect(pickPage(note(c), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
+})
+
+test('a post written here: markdown, mentions left out', () => {
+  const local = (content: string, over = {}) => dto({ origin: 'local', title: null, content, permalink: 'https://rsc.test/post/1', ...over })
+  const said = '[@ann](https://o.test/u/ann) see https://garden.test/ferns'
+  expect(pickPage(local(said), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
+  // One with a title gets none: its own page is here.
+  expect(pickPage(local(said, { title: 'Ferns' }), US)).toBeNull()
+})
+
+test('a reply to a web page gets none, it has its card; a reply to a post may', () => {
+  const reply = (over = {}) => dto({ origin: 'local', content: 'see https://garden.test/ferns', replyAddress: 'https://web.test/page', ...over })
+  expect(pickPage(reply(), US)).toBeNull()
+  expect(pickPage(reply({ parentLogicalItemId: 'p0' }), US)?.asked).toBe('https://garden.test/ferns')
+})
+
+test('no link, only text', () => { expect(pickPage(note('<p>Hi</p>'), US)).toBeNull() })
+
+// What feeds really carry.
+test('hnrss: the linked article, not the discussion', () => {
+  const content = '\n<p>Article URL: <a href="https://blog.test/sqlite">https://blog.test/sqlite</a></p>\n<p>Comments URL: <a href="https://news.ycombinator.com/item?id=1">https://news.ycombinator.com/item?id=1</a></p>\n<p>Points: 12</p>\n<p># Comments: 3</p>\n'
+  expect(pickPage(news({ permalink: 'https://blog.test/sqlite', content }), US)).toEqual({ kind: 'own', asked: 'https://blog.test/sqlite' })
+})
+
+test('a WordPress excerpt: a summary that goes on is kept, the excerpt again is not', () => {
+  const item = news({ content: '<p>The crossing was closed since [&#8230;]</p>\n<p>The post <a href="https://news.test/bridge">Bridge reopens</a> appeared first on <a href="https://news.test">News</a>.</p>\n' })
+  expect(pickPage(item, US)?.kind).toBe('own')
+  const page = { title: 'T', picture: false }
+  expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since a freighter struck it […]' })).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it […]' })
+  expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since […]' })).toBeNull()
+})
+
+test('a Mastodon item: past the mention and the hashtag to the link', () => {
+  const content = '<p><span class="h-card" translate="no"><a href="https://other.test/@bob" class="u-url mention">@<span>bob</span></a></span> look <a href="https://garden.test/ferns" target="_blank" rel="nofollow noopener noreferrer" translate="no"><span class="invisible">https://</span><span class="">garden.test/ferns</span><span class="invisible"></span></a> <a href="https://social.test/tags/ferns" class="mention hashtag" rel="tag">#<span>ferns</span></a></p>'
+  expect(pickPage(note(content, { permalink: 'https://social.test/@ann/1' }), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
+})
+
+test('micro.blog: a picture in the note does not count, the link does', () => {
+  const content = '<p><a href="https://micro.blog/bob">@bob</a> Reading <a href="https://book.test/dune">Dune</a>.</p>\n<img src="https://jane.test/uploads/2026/a.jpg" width="600" height="450" alt="">'
+  expect(pickPage(note(content, { permalink: 'https://jane.test/2026/1.html' }), US)).toEqual({ kind: 'link', asked: 'https://book.test/dune' })
+})
+
+test('a short link post with a title points to its own page, not to what it links', () => {
+  const content = '<p><a href="https://video.test/1">A lovely short film</a> about ferns.</p>'
+  expect(pickPage(news({ permalink: 'https://kottke.test/26/12/ferns', content }), US)).toEqual({ kind: 'own', asked: 'https://kottke.test/26/12/ferns' })
+})
+
+test('a podcast episode keeps its page', () => {
+  const item = news({ content: '<p>This week: bridges.</p>', enclosures: [enclosure('https://cdn.test/e1.mp3', 'audio/mpeg')] })
+  expect(pickPage(item, US)).toEqual({ kind: 'own', asked: 'https://news.test/bridge' })
+})
+
+test('a post of another RSC site: names are no links, the sender\'s own site neither', () => {
+  const content = '<p><a href="https://rsc.test/u/ann" rel="noreferrer">@ann</a> <a href="https://peer.test/post/8" rel="noreferrer">as I said</a>, <a href="https://garden.test/ferns" rel="noreferrer">ferns</a></p>'
+  expect(pickPage(note(content, { permalink: 'https://peer.test/post/9' }), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
+})
+
+const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, ...over })
+
+test('own: a picture, or a summary that says more; never the title', () => {
+  const item = news({ content: 'The crossing was closed since […]' })
+  expect(worthShowing('own', item, page())).toEqual({ title: null, summary: 'S' })
+  expect(worthShowing('own', item, page({ summary: 'The crossing was closed since a freighter struck it.' }))).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it.' })
+  expect(worthShowing('own', item, page({ summary: 'The crossing was…' }))).toEqual({ title: null, summary: null })
+  expect(worthShowing('own', item, page({ summary: null, picture: false }))).toBeNull()
+  const curled = news({ content: '<p>It&rsquo;s been &ldquo;closed&rdquo; since [&hellip;]</p>' })
+  expect(worthShowing('own', curled, page({ summary: 'It\'s been "closed"…' }))).toEqual({ title: null, summary: null })
+  const blocks = news({ content: '<div>Closed since May.</div><div>Open again &amp; busy.</div>' })
+  expect(worthShowing('own', blocks, page({ summary: 'Closed since May. Open again & busy.' }))).toEqual({ title: null, summary: null })
+})
+
+test('link: a title or a summary', () => {
+  expect(worthShowing('link', note('x'), page({ picture: false }))).toEqual({ title: 'T', summary: 'S' })
+  expect(worthShowing('link', note('x'), page({ title: null, summary: null }))).toBeNull()
+})
+
+// This runs in the main thread over whatever a feed says.
+test.each([
+  '<img '.repeat(200_000), '<a href="'.repeat(100_000), '<b>'.repeat(300_000), '<div>'.repeat(100_000), '<p><b class=x>'.repeat(50_000),
+  '<a href="https://a.test/"><table>'.repeat(20_000), '<a href="https://a.test/"><div>'.repeat(20_000), '<a href="https://a.test/1">#</a>'.repeat(20_000),
+  `<img width=${' '.repeat(100_000)}>`, `<img ${'width= '.repeat(20_000)}>`, `a${' '.repeat(100_000)}b`, '&'.repeat(100_000),
+])('huge and hostile text costs little: %#', (content) => {
+  const t = performance.now()
+  pickPage(news({ content }), US)
+  pickPage(note(content), US)
+  worthShowing('own', news({ content }), page({ summary: `S${' '.repeat(2000)}x` }))
+  expect(performance.now() - t).toBeLessThan(500)
+})
+
+test('oEmbed: author, title and thumbnail as plain text; its html is not read', async () => {
+  const said = { author_name: 'Ann', author_url: 'https://video.test/ann', title: 'Ferns', thumbnail_url: 'https://video.test/t.jpg', html: '<script>' }
+  expect(await askOembed(async (url) => ({ kind: 'page', url, html: JSON.stringify(said) }), 'https://video.test/oembed'))
+    .toEqual({ author: { name: 'Ann', url: 'https://video.test/ann' }, title: 'Ferns', picture: 'https://video.test/t.jpg' })
+  expect(await askOembed(async () => ({ kind: 'gone' }), 'https://video.test/oembed')).toEqual({ author: null, title: null, picture: null })
+})

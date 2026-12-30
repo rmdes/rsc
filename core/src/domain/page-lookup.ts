@@ -50,6 +50,19 @@ export function pageAddress(v: unknown): URL | null {
   return u && /[^.]\.[^.]/.test(u.hostname) ? u : null
 }
 
+// What a page's oEmbed address says of it, as plain text. Its `html` is never used.
+// Throws on what is no JSON.
+export async function askOembed(fetchJson: (url: string) => Promise<PageAnswer>, address: string): Promise<{ author: { name: string; url: string | null } | null; title: string | null; picture: string | null }> {
+  const answer = await fetchJson(address)
+  const said = answer.kind === 'page' ? JSON.parse(answer.html) as Record<string, unknown> | null : null
+  const text = (key: string, max: number): string | null => { const v = said?.[key]; return typeof v === 'string' ? short(v, max) : null }
+  const name = text('author_name', 100)
+  return {
+    author: name ? { name, url: webUrl(said?.author_url)?.href ?? null } : null,
+    title: text('title', 200), picture: webUrl(said?.thumbnail_url)?.href ?? null,
+  }
+}
+
 export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetchPage, fetchJson, fetchPicture, readCard, limitMs = LIMIT_MS }: LookupDeps) {
   const members = fixedWindow(HOUR_MS, 30), waiting = fixedWindow(HOUR_MS, 5), all = fixedWindow(HOUR_MS, 200)
   const busy = new Set<string>()
@@ -102,17 +115,8 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
       return { title, picture, author: { ...author, name: author.name ?? owner?.name ?? null, photo: author.photo ?? owner?.photo ?? null } }
     }
     if (!oembed) return { author, title, picture }
-    // Its `html` is never used.
-    const said = await step(async () => {
-      const answer = await fetchJson(oembed)
-      return answer.kind === 'page' ? JSON.parse(answer.html) as Record<string, unknown> | null : null
-    })
-    const text = (key: string, max: number): string | null => { const v = said?.[key]; return typeof v === 'string' ? short(v, max) : null }
-    const name = text('author_name', 100)
-    return {
-      author: name ? { name, url: webUrl(said?.author_url)?.href ?? null, photo: null } : author,
-      title: title ?? text('title', 200), picture: picture ?? webUrl(said?.thumbnail_url)?.href ?? null,
-    }
+    const said = await step(() => askOembed(fetchJson, oembed))
+    return { author: said?.author ? { ...said.author, photo: null } : author, title: title ?? said?.title ?? null, picture: picture ?? said?.picture ?? null }
   }
 
   return async function lookUp(user: { id: string; waits: boolean }, typed: string): Promise<Found> {
