@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ReadTx, WriteTx } from './database.ts'
+import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
 import { isStructuralTombstone } from './projector.ts'
 import { linkKey } from '../domain/same-page.ts'
@@ -24,7 +24,7 @@ const WALK_BOUND = 1000
 // has PK(kind,key), so a permalink/scoped-opaque key maps to at most one item —
 // permalinks are never ambiguous by construction (spec §4.1).
 function lookupOwner(tx: WriteTx, kind: string, key: string): string | null {
-  const row = tx.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = ? AND key = ?`).get(kind, key) as { logical_item_id: string } | undefined
+  const row = keptQuery(tx, `SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = ? AND key = ?`).get(kind, key) as { logical_item_id: string } | undefined
   return row ? row.logical_item_id : null
 }
 
@@ -36,7 +36,7 @@ function ownerByLink(tx: ReadTx, ref: { key: string; near: string }, replyId: st
 }
 
 export function isDeletedMarker(tx: WriteTx, id: string): boolean {
-  return tx.prepare(`SELECT 1 FROM logical_deleted_local_v2 WHERE logical_item_id = ?`).get(id) !== undefined
+  return keptQuery(tx, `SELECT 1 FROM logical_deleted_local_v2 WHERE logical_item_id = ?`).get(id) !== undefined
 }
 
 // Edges from `id` to its derived root; MAX_DEPTH is measured in edges (root = 0).
@@ -147,7 +147,7 @@ function buildReference(inReplyTo: string | null, publisherId: string, near: str
 // reconcile.ts's createRemoteItem derivation (its first publisher claim's
 // observation-version normalized inReplyTo + that claim's publisher scope).
 function awaitedReference(tx: ReadTx, itemId: string): NormalizedReplyReference | null {
-  const row = tx.prepare(
+  const row = keptQuery(tx,
     `SELECT pc.publisher_id, v.normalized_json, s.id AS source_id, s.canonical_url,
        (SELECT kind FROM logical_identity_keys_v2 WHERE logical_item_id = pc.logical_item_id AND kind LIKE 'permalink:%' ORDER BY rowid LIMIT 1) AS link_kind
      FROM publisher_claims_v2 pc
@@ -221,9 +221,11 @@ export function scheduleOrphanWork(tx: WriteTx, input: NewOrphanWork): void {
   ).run(randomUUID(), input.aliasKind, input.aliasKey, input.candidateHighWater, input.createdAt)
 }
 
+// The one that looks furthest first: it looks at every candidate of the others too, so
+// adoptOrphans completes them with it. A feed brings two for each of its entries.
 export function claimOrphanWork(tx: WriteTx): OrphanClaim | null {
   const row = tx.prepare(
-    `SELECT id, candidate_high_water FROM orphan_work_v2 WHERE status = 'pending' ORDER BY created_at ASC, id ASC LIMIT 1`,
+    `SELECT id, candidate_high_water FROM orphan_work_v2 WHERE status = 'pending' ORDER BY candidate_high_water DESC, id ASC LIMIT 1`,
   ).get() as { id: string; candidate_high_water: string } | undefined
   if (!row) return null
   tx.prepare(`UPDATE orphan_work_v2 SET status = 'processing' WHERE id = ?`).run(row.id)
@@ -262,7 +264,8 @@ export function adoptOrphans(tx: WriteTx, input: AdoptOrphansInput): AdoptOrphan
   // upserts. An ambiguation-only batch changes no ancestry edge and appends none.
   if (adopted > 0) appendJournal(tx, { kind: 'reset', changeMask: 'ancestry' }, now)
   // Complete only once every candidate through the high-water has been examined.
-  if (!ripeRemaining) tx.prepare(`UPDATE orphan_work_v2 SET status = 'complete' WHERE id = ?`).run(claim.workId)
+  // This last batch began from the first one again, so it did the work of the others as well.
+  if (!ripeRemaining) tx.prepare(`UPDATE orphan_work_v2 SET status = 'complete' WHERE id = ? OR (status = 'pending' AND candidate_high_water <= ?)`).run(claim.workId, work.candidate_high_water)
   return { adopted, ambiguous, remaining: ripeRemaining }
 }
 

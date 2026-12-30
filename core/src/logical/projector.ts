@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { ReadTx } from './database.ts'
+import { keptQuery, type ReadTx } from './database.ts'
 import type {
   EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
@@ -836,7 +836,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
 // the reconciliation arrival guard and threading's adoption/parent guards so an
 // arriving delivery or reply never resurrects or adopts one.
 export function isStructuralTombstone(tx: ReadTx, id: string): boolean {
-  const r = tx.prepare(`SELECT structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { structural_tombstone: number } | undefined
+  const r = keptQuery(tx, `SELECT structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { structural_tombstone: number } | undefined
   return r?.structural_tombstone === 1
 }
 

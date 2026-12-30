@@ -24,3 +24,17 @@ export function createDatabaseContext(raw: BetterSqlite3.Database): DatabaseCont
     write: (fn) => raw.transaction(() => fn(raw)).immediate(),
   }
 }
+
+const kept = new WeakMap<BetterSqlite3.Database, Map<string, BetterSqlite3.Statement>>()
+
+// tx.prepare for a query that a loop asks once per entry of a feed. Every prepared statement
+// holds memory outside the heap until the event loop turns, and the drains do not let it turn.
+// For constant SQL that is read with .get() or .all(); never .pluck() or .iterate() on it,
+// which the next caller would find changed or busy.
+export function keptQuery(tx: ReadTx, sql: string): BetterSqlite3.Statement {
+  let mine = kept.get(tx)
+  if (!mine) kept.set(tx, mine = new Map())
+  let st = mine.get(sql)
+  if (!st) mine.set(sql, st = tx.prepare(sql))
+  return st
+}

@@ -33,3 +33,39 @@ test('many entries under one link: the work for one of them prepares no statemen
   expect(await read(61)).toBeLessThanOrEqual(one) // one more entry each time, among 10 and among 60
   expect(item()).toBe(shown)
 })
+
+// Each entry may be the page a waiting reply answers, so each asks for a look at all that wait.
+test('many replies to pages RSC does not have: one look at them for a whole feed, with a few statements', async () => {
+  const work = async (n: number): Promise<{ looks: number; prepared: number }> => {
+    const t = await makeTestApp()
+    const { raw } = t.repo
+    const url = 'https://notes.example/feed.xml'
+    let at = Date.parse('2026-12-30T10:00:00.000Z')
+    const now = () => new Date(at++).toISOString() // each entry is worked on at its own moment
+    raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`).run(url, url, now())
+    const items = Array.from({ length: n }, (_, i) => `<item><link>https://notes.example/${i}</link><guid isPermaLink="false">${i}</guid><description>Text ${i}</description><source:inReplyTo>https://gone.example/${i}</source:inReplyTo></item>`)
+    const xml = () => `<rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>Notes</title><link>https://notes.example/</link>${items.join('')}</channel></rss>`
+    const read = async () => {
+      await createAcquisition({ db: t.db, now, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml())) as unknown as typeof fetch }).acquireSource(url, { kind: 'scheduled' }, undefined)
+      drainReconciliation({ store: t.store, now })
+    }
+    await read()
+    items.push(items[0].replace('https://notes.example/0', 'https://gone.example/0').replace('>0</guid>', '>late</guid>').replace(/<source.*<\/source:inReplyTo>/, ''))
+    await read() // what the first one answers has come: the look must find it
+    expect(raw.prepare(`SELECT count(*) FROM logical_items_v2 WHERE parent_state = 'missing'`).pluck().get()).toBe(n)
+
+    const prepare = raw.prepare.bind(raw)
+    let looks = 0, prepared = 0
+    raw.prepare = ((sql: string) => { prepared++; return prepare(sql) }) as typeof raw.prepare
+    for (let claim; (claim = t.store.claimOrphanWork(now()));) {
+      looks++
+      while (t.store.adoptOrphans({ claim, now: now(), limit: 100 }).remaining) { /* the next batch */ }
+    }
+    expect(prepare(`SELECT count(*) FROM orphan_work_v2 WHERE status <> 'complete'`).pluck().get()).toBe(0)
+    expect(prepare(`SELECT count(*) FROM logical_items_v2 WHERE parent_state = 'missing'`).pluck().get()).toBe(n - 1)
+    return { looks, prepared }
+  }
+  const few = await work(5), many = await work(40)
+  expect(many.looks).toBe(1)
+  expect(many.prepared).toBeLessThanOrEqual(few.prepared)
+})
