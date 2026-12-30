@@ -17,7 +17,7 @@ export const readPageProfile = (html: string, url: string, opts?: { limitMs?: nu
 // at most four wait at a time, so a member waits 20 s at worst. A second queue if that is ever noticed.
 export const readPageResponse = (html: string, url: string, post: string, opts?: { limitMs?: number }): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, post)
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
-export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<{ metadata: string | null; endpoint: string | null }> => inLine('login', html, url, opts)
+export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('login', html, url, opts)
 
 type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'login'
 

@@ -18,7 +18,7 @@ export class WebsiteLoginError extends Error {
   }
 }
 
-export interface LoginServer { me: string; endpoint: string; issuer: string | null; sendsIssuer: boolean }
+export interface LoginServer { me: string; endpoint: string; issuer: string }
 
 // "Ann.example" is https://ann.example/. No port, user, dots in the path or address in numbers,
 // as the standard has it. Null: not usable.
@@ -77,12 +77,10 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
     const inHeader = endpointFromLink(page.link, page.url, 'indieauth-metadata')
     // The head is at the start: a long page is cut, not refused.
     const named = inHeader ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => { throw new WebsiteLoginError('unreachable') })
-    const metadataUrl = secure(inHeader ?? named?.metadata)
-    if (metadataUrl === null) {
-      const endpoint = secure(endpointFromLink(page.link, page.url, 'authorization_endpoint') ?? named?.endpoint)
-      if (endpoint === null) throw new WebsiteLoginError('no-login')
-      return { me, endpoint, issuer: null, sendsIssuer: false }
-    }
+    const metadataUrl = secure(inHeader ?? named)
+    // A site that names only an authorization_endpoint is of before 2022: its server has no name
+    // to check in the answer, and without that somebody else's server can stand in between.
+    if (metadataUrl === null) throw new WebsiteLoginError('no-login')
     const answer = await get(metadataUrl, 'application/json')
     let said: Record<string, unknown>
     try {
@@ -95,7 +93,7 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
     // keep their description at the root, so the host is compared.
     const issuer = secure(said.issuer) && new URL(said.issuer as string).origin === new URL(answer.url).origin ? (said.issuer as string) : null
     if (endpoint === null || issuer === null) throw new WebsiteLoginError('no-login')
-    return { me, endpoint, issuer, sendsIssuer: said.authorization_response_iss_parameter_supported === true }
+    return { me, endpoint, issuer }
   }
 
   return {

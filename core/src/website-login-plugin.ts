@@ -101,7 +101,9 @@ export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Da
         const { server } = pending
         if (ctx.params.server !== serverId(server)) throw back('refused')
         if (error || !code) throw back('refused')
-        if (iss === undefined ? server.sendsIssuer : server.issuer !== null && iss !== server.issuer) throw back('refused')
+        // Required, and checked although the address above should do: some servers do not tie the
+        // code to it.
+        if (iss !== server.issuer) throw back('refused')
         try {
           const website = await client.redeem({ server, asked: pending.asked, code, verifier: pending.verifier, clientId, redirectUri: wayBack(server) })
           if (pending.addTo) {

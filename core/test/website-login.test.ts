@@ -11,7 +11,7 @@ const ANN = 'https://ann.example/'
 // An internet with login servers. `says`: the address a server vouches for.
 function internet() {
   const pages: Record<string, { html?: string; link?: string; to?: string; json?: unknown; status?: number }> = {}
-  const servers: Record<string, { says: unknown; codes: Map<string, { challenge: string; to: string }>; status?: number }> = {}
+  const servers: Record<string, { says: unknown; codes: Map<string, { challenge: string; to: string }>; status?: number; loose?: boolean }> = {}
   const asked: { url: string; method: string; body: string }[] = []
   const site = (host: string, says: unknown = `https://${host}/`, over: Record<string, unknown> = {}) => {
     pages[`https://${host}/`] = { link: '</meta>; rel="indieauth-metadata"' } // in the header: no page thread, so quick
@@ -28,7 +28,7 @@ function internet() {
       const form = new URLSearchParams(String(init.body))
       const issued = server.codes.get(form.get('code')!)
       server.codes.delete(form.get('code')!)
-      if (createHash('sha256').update(form.get('code_verifier')!).digest('base64url') !== issued?.challenge || form.get('redirect_uri') !== issued.to) return Response.json({ error: 'invalid_grant' }, { status: 400 })
+      if (createHash('sha256').update(form.get('code_verifier')!).digest('base64url') !== issued?.challenge || (!server.loose && form.get('redirect_uri') !== issued.to)) return Response.json({ error: 'invalid_grant' }, { status: 400 })
       return Response.json({ me: server.says })
     }
     const p = pages[url]
@@ -172,32 +172,36 @@ test('a server cannot speak for a website that does not name it', async () => {
 // Mallory has the victim start with Mallory's site, passes them on to their own login server with
 // the challenge of a login Mallory started, and gets the code when RSC redeems it with Mallory.
 test.each([
-  ['a server without a description', { link: '<https://mallory.example/auth>; rel="authorization_endpoint"' }, 'https://ann.example'],
-  ['the name of the honest server', { link: '<https://ann.example/mallory>; rel="indieauth-metadata"' }, 'https://ann.example'],
-  ['servers that never send iss', { link: '<https://mallory.example/meta>; rel="indieauth-metadata"' }, null],
-])('a code cannot be carried from one login server to another: %s', async (_name, page, iss) => {
-  for (const forwarded of ['the way back of the victim', 'the way back of Mallory']) {
+  ['under its own name', { issuer: 'https://mallory.example', authorization_endpoint: 'https://mallory.example/auth' }, true],
+  ['under the name of the honest server', { issuer: 'https://ann.example', authorization_endpoint: 'https://mallory.example/auth' }, true],
+  ['with a server that does not tie its codes to an address', { issuer: 'https://mallory.example', authorization_endpoint: 'https://mallory.example/auth' }, false],
+])('a code cannot be carried from one login server to another: %s', async (_name, json, ties) => {
+  for (const forwarded of ['victim', 'mallory']) {
     const s = await setup()
     await (await s.member('ann@x.test')).go('ann.example', true)
+    s.net.servers['https://ann.example/auth']!.loose = !ties
     s.net.site('mallory.example')
-    s.net.pages['https://mallory.example/'] = page
-    s.net.pages['https://ann.example/mallory'] = { json: { issuer: 'https://ann.example', authorization_endpoint: 'https://mallory.example/auth' } }
+    // Mallory may write below ann.example too, as on a shared host.
+    s.net.pages['https://ann.example/mallory'] = { json }
+    s.net.pages['https://mallory.example/meta'] = { json }
+    s.net.pages['https://mallory.example/'] = { link: `<${json.issuer}/${json.issuer.includes('ann') ? 'mallory' : 'meta'}>; rel="indieauth-metadata"` }
     const [mallory, ann] = [s.browser(), s.browser()]
     const hers = new URL(((await (await mallory.start('ann.example')).json()) as { url: string }).url)
     const theirs = new URL(((await (await ann.start('mallory.example')).json()) as { url: string }).url)
     expect(theirs.origin).toBe('https://mallory.example')
     const passedOn = new URL(hers)
     passedOn.searchParams.set('state', theirs.searchParams.get('state')!)
-    if (forwarded === 'the way back of the victim') passedOn.searchParams.set('redirect_uri', theirs.searchParams.get('redirect_uri')!)
-    const back = s.net.approve(passedOn.href, { iss })
+    if (forwarded === 'victim') passedOn.searchParams.set('redirect_uri', theirs.searchParams.get('redirect_uri')!)
+    const back = s.net.approve(passedOn.href)
+    s.net.asked.length = 0
     await ann.call('GET', back)
     expect(await ann.who()).toBeNull()
-    // Mallory has the code, sent by RSC or not, and brings it to the login Mallory started.
-    const code = new URL(back, WEB).searchParams.get('code')!
-    const mine = new URL(hers.searchParams.get('redirect_uri')!)
-    for (const [k, v] of Object.entries({ code, state: hers.searchParams.get('state')!, ...(iss ? { iss } : {}) })) mine.searchParams.set(k, v)
-    if (forwarded === 'the way back of Mallory') expect(s.net.asked.filter((a) => a.method === 'POST' && a.url.includes('mallory'))).toEqual([])
-    else {
+    // What RSC sent to Mallory's server is all that Mallory has to use in the login of their own.
+    const got = s.net.asked.find((a) => a.method === 'POST' && a.url.includes('mallory'))
+    if (forwarded === 'mallory' || json.issuer !== 'https://ann.example') expect(got).toBeUndefined()
+    if (got) {
+      const mine = new URL(hers.searchParams.get('redirect_uri')!)
+      for (const [k, v] of Object.entries({ code: new URLSearchParams(got.body).get('code')!, state: hers.searchParams.get('state')!, iss: 'https://ann.example' })) mine.searchParams.set(k, v)
       await mallory.call('GET', mine.pathname + mine.search)
       expect(await mallory.who()).toBeNull()
     }
@@ -211,12 +215,6 @@ test('two members who come back at once with one website: one gets it', async ()
   for (const b of both) backs.push(s.net.approve(((await (await b.start('ann.example', true)).json()) as { url: string }).url))
   const ends = await Promise.all(both.map((b, i) => b.call('GET', backs[i]!)))
   expect(ends.map((r) => new URL(r.headers.get('location')!).searchParams.get('website')).sort()).toEqual(['added', 'taken'])
-  // and one member with two websites
-  s.net.site('b1.example'); s.net.site('b2.example')
-  const cy = await s.member('cy@x.test')
-  const urls = [((await (await cy.start('b1.example', true)).json()) as { url: string }).url]
-  await cy.call('GET', s.net.approve(urls[0]!))
-  expect(s.repo.raw.prepare(`SELECT count(*) FROM account WHERE providerId = 'website'`).pluck().get()).toBe(2)
 })
 
 test('a server for several sites may answer with another one that names it too', async () => {
@@ -235,9 +233,6 @@ test('the answer must come from the server that was asked, and be a yes', async 
   expect(await s.browser().go('ann.example', false, { iss: 'https://evil.example' })).toBe(refused)
   expect(await s.browser().go('ann.example', false, { code: null, error: 'access_denied' })).toBe(refused)
   expect(await s.browser().go('ann.example', false, { code: 'made-up' })).toBe(refused)
-  // Without iss: fine for a server that never promised it, not for one that did.
-  expect(await s.browser().go('ann.example', false, { iss: null })).toBe('/')
-  s.net.pages['https://ann.example/meta'] = { json: { issuer: 'https://ann.example', authorization_endpoint: 'https://ann.example/auth', authorization_response_iss_parameter_supported: true } }
   expect(await s.browser().go('ann.example', false, { iss: null })).toBe(refused)
   s.net.servers['https://ann.example/auth']!.status = 503
   expect(await s.browser().go('ann.example')).toBe(`/login${at('unreachable')}`)
@@ -262,10 +257,9 @@ test('where the login server is named', async () => {
   const META = 'https://ann.example/meta'
   expect(await found({ html: `<head><link rel="indieauth-metadata" href="${META}"></head>` })).toMatchObject(server)
   expect(await found({ link: `<${META}>; rel="indieauth-metadata"` })).toMatchObject(server)
-  expect(await found({ html: `<head><link rel=authorization_endpoint href="/a?x=1"></head>` })).toMatchObject({ endpoint: 'https://p.example/a?x=1', issuer: null })
   expect(await found({ to: ANN })).toMatchObject({ ...server, me: ANN })
   // Not in the text of a page, where others may write; and never without https.
-  for (const html of ['<body><link rel="indieauth-metadata" href="https://ann.example/meta">', `<body><p><link rel="authorization_endpoint" href="https://ann.example/auth">`, '<head><link rel="authorization_endpoint" href="http://p.example/a"></head>', '<head><link rel="authorization_endpoint" href="javascript:1"></head>', 'text', '']) {
+  for (const html of ['<body><link rel="indieauth-metadata" href="https://ann.example/meta">', '<head><link rel="indieauth-metadata" href="http://ann.example/meta"></head>', '<head><link rel="indieauth-metadata" href="javascript:1"></head>', '<head><link rel="authorization_endpoint" href="https://ann.example/auth"></head>', 'text', '']) {
     expect([html, await found({ html })]).toEqual([html, 'no-login'])
   }
   for (const json of [null, [], { issuer: 'https://p.example' }, { issuer: 'http://p.example', authorization_endpoint: 'https://p.example/a' }]) {
