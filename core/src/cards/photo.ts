@@ -1,3 +1,4 @@
+import { USER_AGENT } from '../domain/user-agent.ts'
 import { fetchBounded, readCappedBytes, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
 import { NO_ANSWER, type LookupFn } from '../domain/push-guard.ts'
 import { MAX_ACTIVE } from './cards.ts'
@@ -6,7 +7,7 @@ import { isReadable } from './draw.ts'
 // The address comes from someone else's post or profile, so it goes through the same
 // guarded fetch as feeds (private addresses refused on every redirect), https only.
 
-const HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'image/webp, image/png, image/jpeg, image/gif' }
+const HEADERS = { 'user-agent': USER_AGENT, accept: 'image/webp, image/png, image/jpeg, image/gif' }
 // ponytail: file size stands in for picture size, to skip icons and spacers. Read the
 // real dimensions if good small pictures get dropped.
 const CARD_MIN_BYTES = 5 * 1024

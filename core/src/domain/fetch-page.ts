@@ -1,3 +1,4 @@
+import { USER_AGENT } from './user-agent.ts'
 import { fetchBounded, readCappedBody, raceDeadline, type FetchCtx } from '../logical/acquisition.ts'
 import { NO_ANSWER, type LookupFn } from './push-guard.ts'
 import { MAX_CHARS } from './read-page.ts'
@@ -12,7 +13,7 @@ export function typedAddress(v: unknown): string | null {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`
 }
 
-export const FETCH_HEADERS = { 'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)', accept: 'text/html, application/xhtml+xml;q=0.9' }
+export const FETCH_HEADERS = { 'user-agent': USER_AGENT, accept: 'text/html, application/xhtml+xml;q=0.9' }
 
 // `why` is for the person who typed the address.
 // Never show them the kind: it tells a private name from one that does not exist.

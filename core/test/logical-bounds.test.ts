@@ -124,7 +124,7 @@ test('a connection dropped mid-body terminalizes the run as a network failure an
 
   const run = await eng.acquireSource('s1', { kind: 'scheduled' }, undefined).catch((err: unknown) => err)
   expect.soft(run).toMatchObject({ status: 'terminal', outcome: 'operational_failure' })
-  expect(runRow(raw)).toEqual({ status: 'terminal', outcome: 'operational_failure', failure_category: 'network' })
+  expect(runRow(raw)).toEqual({ status: 'terminal', outcome: 'operational_failure', failure_category: 'no_answer' })
   expect(count(raw, 'redirect_observations_v2')).toBe(1)
 })
 
@@ -207,7 +207,7 @@ test('Atom and RSS 1.0 feeds over the cap are kept the same way', async () => {
 
 test('a feed over the cap that starts with its OLDEST item is still refused: its news is past the cut', async () => {
   const { raw, run } = await acquireOne(RSS(Array.from({ length: 14 }, (_, n) => big(n, 100 - n)).join('')), { etag: '"v1"' })
-  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'body_limit'])
+  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'too_large'])
   expect(count(raw, 'observation_versions_v2')).toBe(0)
   expect(count(raw, 'source_validators_v2')).toBe(0)
 })
@@ -220,7 +220,7 @@ test.each([
   ['a web page', `<html><body>${'<p>about </item> tags</p>'.repeat(300_000)}</body></html>`],
 ])('over the cap and nothing whole to keep: %s', async (_n, body) => {
   const { raw, run } = await acquireOne(body)
-  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'body_limit'])
+  expect([run.outcome, run.failure_category]).toEqual(['operational_failure', 'too_large'])
   expect(count(raw, 'observation_versions_v2')).toBe(0)
 })
 

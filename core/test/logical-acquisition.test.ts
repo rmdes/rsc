@@ -361,7 +361,7 @@ test('an unparseable body terminalizes the run instead of leaving it processing'
   expect(run).toMatchObject({ status: 'terminal', outcome: 'operational_failure' })
   const row = raw.prepare(`SELECT status, outcome, failure_category FROM acquisition_runs_v2 WHERE source_id = 's1'`).get() as { status: string; outcome: string; failure_category: string }
   expect(row.status).toBe('terminal') // NOT stuck in 'processing'
-  expect(row.failure_category).toBe('feed_parse')
+  expect(row.failure_category).toBe('not_a_feed')
   expect(count(raw, 'acquisition_findings_v2', 'WHERE kind = ?', 'parser_item_error')).toBe(1)
   expect(count(raw, 'observation_versions_v2')).toBe(0)
 })

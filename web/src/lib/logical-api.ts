@@ -131,7 +131,7 @@ export interface AdminFetchProjection {
 	outcome: 'pending' | 'not_modified' | 'parsed' | 'completed_truncated' | 'redirect_conflict' | 'operational_failure' | 'cancelled' | 'superseded' | 'policy_rejected'
 	effectiveUrl: string | null
 	httpStatus: number | null
-	failureCategory: 'network' | 'timeout' | 'http' | 'body_limit' | 'feed_parse' | 'policy' | 'superseded' | null
+	failureCategory: string | null
 	diagnostic: string | null
 }
 export interface AdminAcquisitionCounters {

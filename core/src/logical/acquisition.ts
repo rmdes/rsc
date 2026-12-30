@@ -7,6 +7,8 @@ import { atomText, parseFeedWithMeta, mergeDiscovery } from '../domain/ingest.ts
 import { readPage } from '../domain/read-page.ts'
 import { choosePushTarget } from './push.ts'
 import { isTombstoned } from './tombstones.ts'
+import { USER_AGENT } from '../domain/user-agent.ts'
+import { reasonFor, reasonForFailure } from '../domain/fetch-reason.ts'
 import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { normalizePermalink } from './roots.ts'
 import { normalizeUtc } from './projector.ts'
@@ -45,9 +47,9 @@ export const BOUNDS = {
   fingerprintVersion: 1 as const,
 } as const
 
-const FEED_FETCH_HEADERS: Record<string, string> = {
-  'user-agent': 'RSC/0.1 (+https://github.com/rmdes/rsc)',
-  accept: 'application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
+export const FEED_FETCH_HEADERS: Record<string, string> = {
+  'user-agent': USER_AGENT,
+  accept: 'application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5',
 }
 
 // ---- string / evidence bounds (spec §1.5) -----------------------------------
@@ -197,12 +199,13 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
 // fall back to h-feed (mirroring ingest.ts's feed-first, then-h-feed, then-"no
 // feed found" order); a body that is neither rethrows so acquireSource can
 // terminalize the run instead of crashing the caller.
-async function extractRawItems(doc: string, pageUrl: string): Promise<{ adapter: ParseResult['adapter']; items: RawItem[] }> {
+async function extractRawItems(doc: string, pageUrl: string, readPages: boolean): Promise<{ adapter: ParseResult['adapter']; items: RawItem[] }> {
   const clean = doc.charCodeAt(0) === 0xfeff ? doc.slice(1) : doc
   let parsed
   try {
     parsed = parseFeed(clean)
   } catch (err) {
+    if (!readPages) throw err
     const items = await extractHfeed(clean, pageUrl)
     if (items.length > 0) return { adapter: 'hfeed', items }
     throw err
@@ -299,8 +302,8 @@ function canonicalMaterialFor(it: RawItem, keyKind: KeyKind, key: string): Buffe
   return Buffer.from(JSON.stringify(material), 'utf8')
 }
 
-export async function parseCandidates(doc: string, pageUrl = 'https://source.invalid/'): Promise<ParseResult> {
-  const { adapter, items } = await extractRawItems(doc, pageUrl)
+export async function parseCandidates(doc: string, pageUrl = 'https://source.invalid/', readPages = true): Promise<ParseResult> {
+  const { adapter, items } = await extractRawItems(doc, pageUrl, readPages)
   const candidateCount = items.length
   const examined = Math.min(candidateCount, BOUNDS.maxCandidates)
   const omitted = candidateCount - examined
@@ -491,6 +494,13 @@ function endCutFeed(cut: string): string | null {
 function oldestFirst(candidates: Candidate[]): boolean {
   const published = (c: Candidate | undefined): number => Date.parse((JSON.parse(c?.rawEvidenceJson ?? '{}') as { published?: string }).published ?? '')
   return published(candidates[0]) < published(candidates.at(-1))
+}
+
+// A feed's text, or as much as fits. Null: over the cap with nothing usable in that part.
+export async function readBody(res: Response): Promise<{ body: string | null; cut: boolean }> {
+  const read = await readUpToCap(res)
+  const text = read.bytes.toString('utf8')
+  return { body: read.exceeded ? endCutFeed(text) : text, cut: read.exceeded }
 }
 
 export function raceDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -803,7 +813,7 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
   for (const url of input.aliases) aliasStmt.run(url, sourceId, committedAt)
 
   // A feed over the size cap may still have been read in part: that is a success.
-  const failureCategory = input.outcome !== 'operational_failure' ? null : counters.bodyLimitExceeded ? 'body_limit' : 'network'
+  const failureCategory = input.outcome !== 'operational_failure' ? null : input.failureCategory ?? (counters.bodyLimitExceeded ? 'too_large' : 'no_answer')
   markTerminal(tx, { runId, now: committedAt, outcome: input.outcome, counters, failureCategory, diagnostic: null, committedAt, pushCapabilityJson: input.pushCapabilityJson })
   return { runId, sourceId, status: 'terminal', outcome: input.outcome }
 }
@@ -885,13 +895,15 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     // An unparseable body (not a feed, not an h-feed) must terminalize the run —
     // never reject and leave it stuck in 'processing'. Redirect evidence is
     // retained; nothing else is committed.
+    const ok = !res || res.status < 400
     let parsed: ParseResult
     try {
-      parsed = await parseCandidates(body, effectiveUrl)
+      parsed = await parseCandidates(body, effectiveUrl, ok)
     } catch (err) {
       if (cut) return overCap(input)
-      const message = err instanceof Error ? err.message : 'unparseable body'
-      return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: 'feed_parse', diagnostic: message, redirects, findings: [{ kind: 'parser_item_error', evidenceJson: JSON.stringify({ message }) }] }))
+      const reason = (res && reasonFor(res, body)) ?? 'not_a_feed'
+      const message = ok ? (err instanceof Error ? err.message : 'unparseable body') : `HTTP ${res!.status}`
+      return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: reason, diagnostic: message, redirects, findings: [{ kind: 'parser_item_error', evidenceJson: JSON.stringify({ message }) }] }))
     }
     if (cut && (parsed.candidates.length === 0 || oldestFirst(parsed.candidates))) return overCap(input)
     const observations: NewObservationVersion[] = parsed.candidates.map((c) => ({ id: randomUUID(), deliveryId: randomUUID(), wireOrdinal: c.wireOrdinal, arrivalAt: committedAt, fingerprintVersion: BOUNDS.fingerprintVersion, fingerprint: c.fingerprint, canonicalMaterial: c.canonicalMaterial, rawEvidenceJson: c.rawEvidenceJson, normalizedJson: c.normalizedJson }))
@@ -961,7 +973,7 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
 
       const failFetch = (err: unknown, redirects?: RedirectObservation[]): AcquisitionRun => {
         const timeout = err instanceof DeadlineError || (err instanceof Error && err.name === 'TimeoutError')
-        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: now(), outcome: 'operational_failure', category: timeout ? 'timeout' : 'network', diagnostic: err instanceof Error ? err.message : 'fetch failed', redirects }))
+        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: now(), outcome: 'operational_failure', category: timeout ? 'timeout' : 'no_answer', diagnostic: err instanceof Error ? err.message : 'fetch failed', redirects }))
       }
 
       let result: FetchResult
@@ -974,10 +986,10 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
       const committedAt = now()
 
       if (result.kind === 'failure') {
-        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: result.category, diagnostic: result.diagnostic, redirects: result.redirects }))
+        return db.write((tx) => failAcquisition(tx, { runId, sourceId, now: committedAt, outcome: 'operational_failure', category: reasonForFailure(result.diagnostic), diagnostic: result.diagnostic, redirects: result.redirects }))
       }
       if (result.kind === 'loop') {
-        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: null, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_loop', evidenceJson: JSON.stringify({ hops: result.redirects.length }) }], counters: { ...ZERO_COUNTERS }, outcome: 'operational_failure', pushCapabilityJson: null }))
+        return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: null, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_loop', evidenceJson: JSON.stringify({ hops: result.redirects.length }) }], counters: { ...ZERO_COUNTERS }, outcome: 'operational_failure', failureCategory: 'redirects', pushCapabilityJson: null }))
       }
       if (result.kind === 'ownership_collision') {
         return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, effectiveUrl: null, validators: null, redirects: result.redirects, aliases: [], observations: [], findings: [{ kind: 'redirect_ownership_conflict', evidenceJson: JSON.stringify({ collidedUrl: result.collidedUrl }) }], counters: { ...ZERO_COUNTERS }, outcome: 'redirect_conflict', pushCapabilityJson: null }))
@@ -989,17 +1001,16 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
 
       // A parsed response: read the body under the streaming cap. fetchSignal is
       // still live here, so a stalled or dropped body rejects and must terminalize.
-      let read: Awaited<ReturnType<typeof readUpToCap>>
+      let read: Awaited<ReturnType<typeof readBody>>
       try {
-        read = await readUpToCap(result.res)
+        read = await readBody(result.res)
       } catch (err) {
         return failFetch(err, result.redirects)
       }
-      const text = read.bytes.toString('utf8')
-      const body = read.exceeded ? endCutFeed(text) : text
+      const { body } = read
       if (body === null) return overCap({ runId, sourceId, effectiveUrl: result.effectiveUrl, redirects: result.redirects, committedAt })
 
-      return await commitFromBody({ runId, sourceId, body, cut: read.exceeded, effectiveUrl: result.effectiveUrl, res: result.res, redirects: result.redirects, aliases: result.provenAliases, committedAt })
+      return await commitFromBody({ runId, sourceId, body, cut: read.cut, effectiveUrl: result.effectiveUrl, res: result.res, redirects: result.redirects, aliases: result.provenAliases, committedAt })
     } finally {
       inFlightMap.delete(sourceId)
     }
