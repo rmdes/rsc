@@ -118,7 +118,7 @@ a page of posts, and one more for what the reader has pressed. This amends the i
 moderation stays apart, only these numbers add them up.
 
 **Who may:** registered, approved members. A guest is led to register, a visitor to log in, and somebody who waits reads that this comes with the approval.
-Replying stays as it is. They are posts, so the limit for posts holds; they get none of their own.
+Replying stays as it is.
 
 **A post that is only a like, repost or bookmark:** the bar, Reply too, acts on what it is about. With words of its own it is a post like any other.
 A post without an address of its own cannot be liked, reposted or bookmarked.
