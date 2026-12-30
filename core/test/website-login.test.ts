@@ -14,7 +14,7 @@ function internet() {
   const servers: Record<string, { says: unknown; codes: Map<string, string>; status?: number }> = {}
   const asked: { url: string; method: string; body: string }[] = []
   const site = (host: string, says: unknown = `https://${host}/`, over: Record<string, unknown> = {}) => {
-    pages[`https://${host}/`] = { html: `<html><head><link rel="indieauth-metadata" href="/meta"></head><body>hi</body></html>` }
+    pages[`https://${host}/`] = { link: '</meta>; rel="indieauth-metadata"' } // in the header: no page thread, so quick
     pages[`https://${host}/meta`] = { json: { issuer: `https://${host}`, authorization_endpoint: `https://${host}/auth`, ...over } }
     servers[`https://${host}/auth`] = { says, codes: new Map() }
   }
