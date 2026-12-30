@@ -1,12 +1,15 @@
 // Two sites that do not follow each other talk by webmention: two apps, each with its own
 // database, and between them only what one can fetch from the other.
 import { test, expect } from 'vitest'
-import { createPageFetcher } from '../src/domain/fetch-page.ts'
+import { mf2 } from 'microformats-parser'
+import { createPhotoFetcher } from '../src/cards/photo.ts'
+import { createPageFetcher, JSON_ANSWER } from '../src/domain/fetch-page.ts'
 import { readPageEndpoint, readPageResponse } from '../src/domain/read-page.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { createSender } from '../src/webmentions/send.ts'
 import { createWebmentionWorker } from '../src/webmentions/worker.ts'
+import type { LogicalItemDto } from '../src/logical/types.ts'
 import type { ListedResponse } from '../src/webmentions/store.ts'
 import { asLogicalThread, logicalToEntry, placeholderToEntry, threadResponses } from '../../web/src/lib/logical-types.ts'
 import { makeTestApp } from './approval-helper.ts'
@@ -16,13 +19,18 @@ const lookupFn = async () => [{ address: '93.184.216.34' }]
 type Site = Awaited<ReturnType<typeof site>>
 
 async function site(publicUrl: string, internet: typeof fetch, clock: () => Date, person: string) {
-  const t = await makeTestApp({ publicUrl })
+  const web = { fetchFn: internet, lookupFn, isTombstoned: () => false }
+  const fetchPage = createPageFetcher(web)
+  const t = await makeTestApp({ publicUrl, profiles: {
+    fetchPage, fetchJson: createPageFetcher(web, JSON_ANSWER), fetchPicture: createPhotoFetcher(web, { minBytes: 0, maxOpen: 3 }),
+    checker: { check: async () => {}, sweep: async () => 0 },
+  } })
   const cookie = await t.register(`${person}@x.test`)
   const { user } = await t.me(cookie)
   t.repo.people.stampApproved(user.id, clock().toISOString())
   const worker = createWebmentionWorker({
     store: t.webmentions, publicUrl, now: clock, readPageResponse,
-    fetchPage: createPageFetcher({ fetchFn: internet, lookupFn, isTombstoned: () => false }),
+    fetchPage,
     notify: createSender({ fetchFn: internet, lookupFn, readPageEndpoint }),
   })
 
@@ -35,6 +43,7 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
   // As nginx and web answer a stranger.
   const answer = async (url: URL, init?: RequestInit): Promise<Response> => {
     if (url.pathname === '/webmention') return t.app.request('/webmention', init)
+    if (!url.pathname.startsWith('/post/')) return new Response(null, { status: 404 }) // profile pages are not copied here
     const postId = url.pathname.replace('/post/', '')
     const { status, entries, ...page } = await thread(postId)
     return new Response(postPage({ ...page, postId, thread: entries }), { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
@@ -46,8 +55,9 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
   }
   const list = async (state: string) => (await ok<{ items: ListedResponse[] }>('GET', `/me/webmentions?state=${state}`)).items
   return {
-    ...t, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
-    write: async (content: string, to: { inReplyTo?: string; answers?: string } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
+    ...t, whoami: async () => (await t.me(cookie)).user, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
+    write: async (content: string, to: { inReplyTo?: string; answers?: string; replyPage?: { card: string } } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
+    lookUp: (url: string) => ok<{ kind: string; card: NonNullable<LogicalItemDto['pageCard']> }>('POST', '/me/page-cards', { url }),
     edit: (id: string, content: string) => ok('PATCH', `/posts/${id}`, { content }),
     remove: (id: string) => ok('DELETE', `/posts/${id}`),
     approve: async () => { for (const r of await list('waiting')) await ok('POST', `/me/webmentions/${r.id}`, { action: 'approve', changedAt: r.changedAt }) },
@@ -69,13 +79,15 @@ async function readElsewhere(s: Site, link: string): Promise<string> {
   return s.repo.raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE key = ?`).pluck().get(link) as string
 }
 
-test('reply, approve, answer, edit and delete between two sites that do not follow each other', async () => {
+async function twoSites() {
   let ahead = 0
   const clock = () => new Date(Date.now() + ahead)
   const asked: string[] = []
+  const notices: Record<string, string>[] = []
   const internet = (async (address: string, init?: RequestInit) => {
     const url = new URL(address)
     asked.push(`${init?.method ?? 'GET'} ${url.href}`)
+    if (init?.method === 'POST') notices.push(Object.fromEntries(new URLSearchParams(String(init.body))))
     return (url.host === 'a.test' ? a : b).answer(url, init)
   }) as unknown as typeof fetch
   const a = await site('https://a.test', internet, clock, 'ann')
@@ -85,6 +97,11 @@ test('reply, approve, answer, edit and delete between two sites that do not foll
     ahead += 31_000
     while (await a.worker.runDue() + await b.worker.runDue()) { /* one's notice is the other's job */ }
   }
+  return { a, b, asked, notices, settle }
+}
+
+test('reply, approve, answer, edit and delete between two sites that do not follow each other', async () => {
+  const { a, b, asked, settle } = await twoSites()
   const everywhere = async (s: Site) => JSON.stringify([
     await (await s.app.request('/timeline')).json(), await (await s.app.request('/users/rss.xml')).text(),
   ])
@@ -136,4 +153,23 @@ test('reply, approve, answer, edit and delete between two sites that do not foll
   expect(new Set(asked)).toEqual(new Set([
     `GET ${postAtB}`, `GET ${answerAtB}`, `GET ${replyAtA}`, 'POST https://a.test/webmention', 'POST https://b.test/webmention',
   ]))
+})
+
+test('a member answers a page of a site this one knows nothing of, by its address', async () => {
+  const { a, b, notices, settle } = await twoSites()
+  const post = `https://a.test/post/${await a.write('Beans, **mostly**')}`
+
+  const { kind, card } = await b.lookUp(post)
+  expect(kind).toBe('card')
+  expect(card).toMatchObject({ url: post, site: 'a.test', title: null, summary: 'Beans, mostly', author: { name: (await a.whoami()).displayName, url: a.author } })
+
+  const reply = await b.write('Peas here', { replyPage: { card: card.id } })
+  const replyAtB = `https://b.test/post/${reply}`
+  await settle()
+  expect(notices).toEqual([{ source: replyAtB, target: post }])
+  expect(await a.list('waiting')).toMatchObject([{ kind: 'reply', page: replyAtB, site: 'b.test', authorUrl: b.author, content: expect.stringContaining('Peas here') }])
+
+  // Bob's page names that same address, and says whose words stand there.
+  const [entry] = mf2(await (await b.answer(new URL(replyAtB))).text(), { baseUrl: replyAtB }).items
+  expect(entry.properties['in-reply-to']).toMatchObject([{ type: ['h-cite'], properties: { url: [post], content: ['Beans, mostly'], author: [{ properties: { url: [a.author] } }] } }])
 })

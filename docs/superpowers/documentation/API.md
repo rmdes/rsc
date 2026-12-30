@@ -207,6 +207,11 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
 
 - `deleted`: `true` for a deleted post, see below.
 - `replyAddress`, on every item: the address it answers, where the original stands, or `null`.
+- `pageCard`, on every item: what RSC read of the web page a member's post answers, or `null`. It has
+  `id`, `url`, `site` (the host), `title`, `summary`, `author` (`{name, url}`; any of these five can be
+  `null`), and `authorPhoto` and `picture`, `true` if there is one. The pictures are at
+  `/page-card/<id>/author.jpg` and `/page-card/<id>/picture.jpg` on the site, outside `/api/v1`.
+  The words are a stranger's, as plain text: escape them.
 - `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
   the ids of the members' posts that answer it.
@@ -265,7 +270,8 @@ DELETE /api/v1/me/posts/:id          # posts:write
 ```
 
 **Create** — `content` is Markdown, 1–100,000 characters. `inReplyTo` is
-optional and takes a post id; an unknown id returns `404`.
+optional and takes a post id; an unknown id returns `404`. A reply to a web page
+(`pageCard`) can only be written in the web UI, not through this API.
 
 ```bash
 curl -X POST https://rsc.example.org/api/v1/me/posts \

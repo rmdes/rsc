@@ -59,6 +59,25 @@ mention you, with the number of new ones.
 You can mention members of this site, and of RSC sites that are connected both ways. A post can
 mention 10 people.
 
+### Reply to any web page
+
+You can also answer a page that is not on RSC, such as a blog post. You need a registered account.
+
+1. Choose **Reply to a web page**, below the button *New post* or in the menu on a phone.
+2. Enter the address of the page and press **Read the page**.
+3. RSC shows a card: the title or first words of the page, its author and a picture, as far as the
+   page gives them. Write your reply and press **Publish reply**.
+
+The card stands above your reply for everyone. RSC reads the page once, so the card does not change
+when the page does. If the page cannot be read, you can still reply; then only its address is shown.
+If RSC already has that page as a post, you arrive at the post and reply there.
+
+If the page's site takes webmentions, RSC tells it about your reply. You cannot change the address
+later. Remove the reply and write a new one instead.
+
+**From your browser:** drag *Reply on RSC*, on the same page, to your bookmarks bar. Click it on any
+page to reply to that page.
+
 ## Your profile
 
 Under **Settings** you can add a picture, a bio and up to 10 links, or import them from your own

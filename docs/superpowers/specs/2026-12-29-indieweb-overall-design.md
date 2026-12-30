@@ -1,7 +1,7 @@
 # RSC on the IndieWeb — overall design
 
-**Status:** rev 2, approved by the operator 2026-12-29; pieces 1-3 built · **Date:** 2026-12-29
-**Detailed spec for pieces 1–3:** `2026-12-29-webmentions-design.md`
+**Status:** rev 2, approved by the operator 2026-12-29; pieces 1-4 built · **Date:** 2026-12-29
+**Detailed spec for pieces 1–3:** `2026-12-29-webmentions-design.md` · **piece 4:** `2026-12-30-reply-to-any-page-design.md`
 **Replaces:** the "IndieWeb layer" sketch in `../ideas.md`
 
 ## Purpose
@@ -72,7 +72,7 @@ document fixes what is known now, so that no piece blocks a later one.
 A member gives an address and writes a reply. RSC stores the post with that address as its
 "in reply to" and no parent; `posts.in_reply_to` already holds one apart from the parent.
 Piece 3 sends the webmention. If the address is a post RSC already has, it becomes an
-ordinary reply. To settle: whether RSC reads the page's title and author to show above it.
+ordinary reply. RSC reads the page once and shows its title and author above the reply.
 
 ## Piece 5: syndication links
 

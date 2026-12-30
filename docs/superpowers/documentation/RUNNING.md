@@ -562,6 +562,12 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
+**Going back to the image before replies to web pages** (database version 32). Do the same as
+below with `user_version = 32`. Published replies keep the address they answer and only lose
+the card above them; the cards are back after the next upgrade. While the older image runs, do not
+approve anyone whose waiting posts answer a web page: the older image does not show that they do,
+and would publish them without the address. If unsure, approve nobody until you have upgraded again.
+
 **Going back to the image before "one site, one post"** (database version 31). Do the same as
 below with `user_version = 31`. No post is lost. Entries that arrive while the older image runs
 are joined by its rule, and an entry whose link another one already has can show twice.

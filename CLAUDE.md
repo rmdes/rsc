@@ -112,6 +112,8 @@ Load-bearing invariants — don't break these without understanding why:
   microformats, or another site would read the wrong post. The home page is one `h-feed`.
   `replyAddress` (core) is the only source of `u-in-reply-to` and of the address a webmention
   is sent to: the receiver looks for exactly the one it was sent.
+- **A page card's words come only from what core read; the browser sends its id**
+  (`core/src/domain/page-lookup.ts`). Its reader, `page-card.ts`, runs in the page thread.
 - **Webmention moderation is separate from feed governance and from bans**
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
   exception: a post that came by feed from the page's own site keeps its webmention away while

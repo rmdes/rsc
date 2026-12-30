@@ -90,7 +90,8 @@ actually threads and interops with (detected from feeds that carry
 ([Webmention](https://www.w3.org/TR/webmention/)), and RSC tells the sites that its members
 answer or link to. Neither side has to follow the other. The member whose post it is approves
 a new sender once; after that the replies stand in the conversation and can be answered. Admins
-can overrule members, block a site, or switch it off.
+can overrule members, block a site, or switch it off. Registered members can answer any web page
+by its address, and readers see what is answered in a card above the reply.
 
 **Accounts.** Browse and post as an anonymous guest first (you get a
 `@guest-xxxxx` handle on first write); upgrade to a permanent email + password

@@ -312,6 +312,12 @@ test('core\'s copy of this page reads the same to another site', () => {
 		expect(read(copy, postId), postId).toEqual(read(real, postId))
 		expect(readEndpoint(copy, at(`/post/${postId}`))).toBe(readEndpoint(real, at(`/post/${postId}`)))
 	}
+	// The page a post answers: with a title, as a note, without an author, and the address alone.
+	for (const shown of [pageCard, { ...pageCard, title: null, authorPhoto: false }, { ...pageCard, author: null, summary: null }, null]) {
+		const entries = [answering({ pageCard: shown })]
+		const copy = postPage({ postId: 'p1', rootId: 'p1', thread: entries, replies: [], webmentionEndpoint: null })
+		expect(read(copy, 'p1')).toEqual(read(pageOf('p1', entries).html, 'p1'))
+	}
 })
 
 test('a line names the site when the author\'s address is on another one', () => {

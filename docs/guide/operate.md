@@ -111,6 +111,23 @@ make prod-logs                                # Docker
 cloudron logs --app rsc.example.com -f        # Cloudron
 ```
 
+## Replies to web pages
+
+Members can [answer any web page](using.md#reply-to-any-web-page). RSC then reads that page once.
+There is nothing to configure.
+
+| Limit | |
+|---|---|
+| Pages read in an hour | 30 for a member, 5 for someone waiting for approval, 200 for the site |
+| At the same time | 1 for a member, 3 for the site |
+| Time for one page, with its pictures | 20 seconds |
+
+Over a limit, people can still reply with the address alone.
+
+What was read is kept in the database: title, first words, author, address, and up to two pictures as
+JPEGs of 256 × 256. What no reply uses, or no longer uses, is
+deleted after about a day. Private addresses are never read.
+
 ## Problems
 
 **There is no HTTPS certificate (Docker).** Look at

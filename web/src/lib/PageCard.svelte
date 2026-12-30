@@ -11,7 +11,6 @@
 	const at = (which: 'author' | 'picture') => (card?.id ? `/page-card/${encodeURIComponent(card.id)}/${which}.jpg` : null)
 	const photo = $derived(card?.authorPhoto ? (authorSrc ?? at('author')) : null)
 	const picture = $derived(card?.picture ? (pictureSrc ?? at('picture')) : null)
-	const title = $derived(card?.title ?? null)
 	// With the query: without it two pages of one site can read the same.
 	const address = $derived(linkText(url) + (URL.parse(url)?.search ?? ''))
 </script>
@@ -31,8 +30,8 @@
 				<span class="site">{card.site}</span>
 			</div>
 			<!-- A note's text is not a title, so it does not look like one either. -->
-			<a class={['headline', !title && 'note', mf && 'u-url', mf && (title || !card.summary ? 'p-name' : 'p-content')]} href={url} rel="nofollow noopener">{title ?? card.summary ?? address}</a>
-			{#if title && card.summary}<p class="summary">{card.summary}</p>{/if}
+			<a class={['headline', !card.title && 'note', mf && 'u-url', mf && (card.title || !card.summary ? 'p-name' : 'p-content')]} href={url} rel="nofollow noopener">{card.title ?? card.summary ?? address}</a>
+			{#if card.title && card.summary}<p class="summary">{card.summary}</p>{/if}
 		{:else}
 			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{address}</a>
 		{/if}
@@ -47,6 +46,7 @@
 	.who strong { font-weight: var(--font-heading-weight); }
 	.site { color: var(--color-secondary); font-size: 0.8125rem; }
 	/* Not `.title`: the lists style that as a post's own title. */
+	.headline, .summary { max-width: 68ch; }
 	.headline { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
 	.headline.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
 	.headline:hover { color: var(--color-accent-text); }

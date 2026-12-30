@@ -570,6 +570,40 @@ rail sections: senders as a `.table`, the choice for new responses, and for admi
 decisions and failures, closed. An answer stands in the section of the form it belongs to and
 takes the focus (`Said.svelte`).
 
+### Page card (`PageCard.svelte`)
+
+The web page a post answers, between the byline and the text of the post; also in the list of
+waiting posts and in Admin → Review. A flat block in the surface colour with `--space-md` inside: no
+border, no radius, no shadow. From the top:
+
+- the 11px label "In reply to";
+- the author's photo (28px square) and name in weight 800, then the host in secondary, 13px.
+  The host always stands there, since a page can claim any name;
+- the title as a link, weight 800 at 17px. A page without a title is a note: its text stands there
+  instead, weight 400 at 15px, so that it does not look like a heading;
+- under a title, the summary in secondary, 14px.
+
+The page's picture stands at the right, 112px square, 80px at 767 and below. Both pictures go through
+`.grayscale`. Title and summary keep to 68ch. Without a card there is the label and the address,
+query included. The title's class is `.headline`, not `.title`: the lists style `.post .title` as
+the post's own title, at 30ch.
+
+### Reply to a web page (`/reply`)
+
+A page head, then one column of at most 47.5rem, flush left. First the address: a labelled field
+with the button "Read the page" beside it, wrapping below on a phone, and one hint line. An error
+stands under the field. Below a 2px rule is the bookmark button, outlined in ink because it is
+dragged and not pressed; it is left out without JavaScript and where nothing can be dragged
+(`hover: none`).
+
+Once the page is read, the field gives way to the card, "Use another address" and the composer with
+a filled "Publish reply". A page that could not be read has the reason as a `.notice` below its
+address. Signed out, guest and no answer from the server are each one sentence and one button. If
+there is no form to put a refused reply back into, its text stands in a read-only field.
+
+The way in is a plain 14px link "Reply to a web page" below the composer, and a row in the
+narrow menu.
+
 ### Auth pages (`login` / `register` / `forgot` / `reset`)
 
 No layout change needed; the token swap and the button/input rules carry them.

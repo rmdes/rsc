@@ -17,11 +17,23 @@ export function postPage({ postId, rootId, thread, replies, webmentionEndpoint }
     ${thread.filter((e) => parentOf(e) === id).map((e) => entry(e, below)).join('')}
     ${replies.filter((r) => r.postId === id).map((r) => response(r, below)).join('')}</ul>`
 
+  // PageCard.svelte: the web page the post answers.
+  const card = (url: string, c: TimelineEntry['pageCard']): string => {
+    const { name, url: home } = c?.author ?? {}
+    return `<div class="u-in-reply-to h-cite"><span class="label">In reply to</span>
+      ${name ? `<span class="p-author h-card">${c?.authorPhoto ? `<img class="u-photo" src="/page-card/${c.id}/author.jpg" alt="">` : ''}
+        <strong class="p-name">${esc(name)}</strong>${home ? `<a class="u-url" href="${esc(home)}" hidden>${esc(name)}</a>` : ''}</span>` : ''}
+      <a class="u-url ${c && !c.title && c.summary ? 'p-content' : 'p-name'}" href="${esc(url)}">${esc(c?.title ?? c?.summary ?? url.replace('https://', ''))}</a></div>`
+  }
+
   function entry(e: TimelineEntry, below: boolean): string {
     if (e.placeholder) return `<li class="post placeholder"><p>Post unavailable</p>${under(e.id, below)}</li>`
     const viewed = e.id === postId
     const mf = (names: string, on = viewed || below): string => (on ? names : '')
     const by = e.publisherId ? { href: `/p/${e.publisherId}`, name: e.author.displayName } : e.author.handle ? { href: `/u/${e.author.handle}`, name: `@${e.author.handle}` } : null
+    const answers = !viewed || !e.replyAddress ? ''
+      : e.source === 'local' && !e.inReplyToPostId ? card(e.replyAddress, e.pageCard)
+      : `<a class="u-in-reply-to" href="${esc(e.replyAddress)}" hidden>in reply to</a>`
     return `<li class="post ${viewed ? 'h-entry' : mf('u-comment h-cite')}">
       <div class="byline">
         <span class="byline-author ${mf('p-author h-card')}"><span class="avatar" aria-hidden="true">x</span> <strong class="${mf('p-name')}">${esc(e.author.displayName)}</strong>
@@ -30,7 +42,7 @@ export function postPage({ postId, rootId, thread, replies, webmentionEndpoint }
         ${e.editedAt ? `<a class="edited" href="/post/${e.id}/history"><time class="${mf('dt-updated', viewed)}" datetime="${e.editedAt}">edited</time></a>` : ''}
       </div>
       ${e.title ? `<h2 class="title ${mf('p-name', viewed)}">${esc(e.title)}</h2>` : ''}
-      ${viewed && e.replyAddress ? `<a class="u-in-reply-to" href="${esc(e.replyAddress)}" hidden>in reply to</a>` : ''}
+      ${answers}
       <div class="body ${mf('e-content')}">${e.contentHtml ?? renderPostHtml(e)}</div>
       ${under(e.id, viewed || below)}
     </li>`

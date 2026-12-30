@@ -31,6 +31,8 @@ type Data = Awaited<ReturnType<typeof load>> & { entries: { why: string; post: {
 const loaded = async (body: unknown, query = '') => (await load(event(core(body), query))) as Data
 const site = { name: 'RSC', description: '', imageUrl: null }
 const html = (data: unknown, form: unknown = null) => render(Page, { props: { data: { site, ...(data as object) }, form } } as never).body
+const marks = (body: string) => body.match(/>new</g)?.length ?? 0
+
 test('a mention in a post that answers a web page shows the card, unmarked', () => {
 	const pageCard = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: null, author: null, authorPhoto: false, picture: false }
 	const post = { id: 'a1', title: null, content: 'hi', contentHtml: '<p>I agree</p>', url: null, publishedAt: T(0), source: 'local', author: { id: 'u2', handle: 'mira', displayName: 'Mira', kind: 'local' }, replyAddress: pageCard.url, pageCard }
@@ -39,8 +41,6 @@ test('a mention in a post that answers a web page shows the card, unmarked', () 
 	expect(body.indexOf('Moving day')).toBeLessThan(body.indexOf('I agree'))
 	expect(body).not.toContain('u-in-reply-to')
 })
-
-const marks = (body: string) => body.match(/>new</g)?.length ?? 0
 
 describe('load', () => {
 	test('reads the page with the session, and never posts', async () => {
