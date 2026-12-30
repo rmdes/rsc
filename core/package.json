@@ -13,7 +13,7 @@
     "@atproto/oauth-client-node": "^0.7.0",
     "@better-auth/api-key": "1.7.32",
     "@hono/node-server": "^2.2.0",
-    "@paulrobertlloyd/mf2tojf2": "^3.0.0",
+    "@paulrobertlloyd/mf2tojf2": "^4.0.2",
     "better-auth": "1.7.32",
     "better-sqlite3": "^13.2.0",
     "feedsmith": "^3.1.0",
