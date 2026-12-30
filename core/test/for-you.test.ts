@@ -69,7 +69,7 @@ function all(t: Site, userId = 'paul', limit = 30) {
   expect(t.db.read((tx) => countForYou(tx, userId))).toBe(Math.min(100, entries.filter((e) => e.arrivedAt > (seenAt ?? '')).length))
   return entries
 }
-const list = (t: Site, userId = 'paul') => all(t, userId).map((e) => [e.why, e.item.id])
+const list = (t: Site, userId = 'paul') => all(t, userId).map((e) => [e.why, e.item!.id])
 
 test('replies and mentions from here and elsewhere, one entry for both, nothing of one\'s own', async () => {
   const t = await site()
@@ -83,7 +83,7 @@ test('replies and mentions from here and elsewhere, one entry for both, nothing 
   await receive(t, 8, [{ id: 'm', text: naming('paul') }])
   await receive(t, 9, [{ id: 'b', text: naming('paul'), replyTo: mine }])
   const p = page(t)
-  expect(p.entries.map((e) => [e.why, e.arrivedAt, e.item.id, e.yours?.id])).toEqual([
+  expect(p.entries.map((e) => [e.why, e.arrivedAt, e.item!.id, e.yours?.id])).toEqual([
     ['reply', at(9), itemId(t, 'b'), mine], ['mention', at(8), itemId(t, 'm'), undefined], ['reply', at(7), itemId(t, 'r'), mine],
     ['reply', at(4), both, mine], ['mention', at(3), mention, undefined], ['reply', at(2), reply, mine],
   ])
@@ -102,7 +102,7 @@ test('a reply that names the member later keeps its arrival and rings no second 
   const other = await write(t, 'ann', 'something', 3)
   seen(t, 3)
   for (const postId of [reply, other]) t.store.editLocalPost({ postId, authorId: 'ann', content: 'for @paul', now: at(9) })
-  expect(all(t).map((e) => [e.why, e.item.id, e.arrivedAt])).toEqual([['mention', other, at(9)], ['reply', reply, at(2)]])
+  expect(all(t).map((e) => [e.why, e.item!.id, e.arrivedAt])).toEqual([['mention', other, at(9)], ['reply', reply, at(2)]])
   expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(1)
   // The name goes again: the mention with it, the reply stays.
   for (const postId of [reply, other]) t.store.editLocalPost({ postId, authorId: 'ann', content: 'for nobody', now: at(10) })
@@ -159,7 +159,7 @@ test('by arrival, then by date: a post that comes late is on top', async () => {
   const mine = await write(t, 'paul', 'x', 1)
   const early = await write(t, 'ann', 'early', 5, mine)
   await receive(t, 9, [{ id: 'a', text: 'a', replyTo: mine, date: at(2) }, { id: 'c', text: 'c', replyTo: mine, date: at(4) }, { id: 'b', text: 'b', replyTo: mine, date: at(3) }])
-  expect(all(t).map((e) => e.item.id)).toEqual([...['c', 'b', 'a'].map((id) => itemId(t, id)), early])
+  expect(all(t).map((e) => e.item!.id)).toEqual([...['c', 'b', 'a'].map((id) => itemId(t, id)), early])
 })
 
 test.each([['different times', (i: number) => i], ['the same time', () => 5]])('31 entries over two pages, %s: no gap, none twice', async (_, minute) => {
@@ -172,9 +172,9 @@ test.each([['different times', (i: number) => i], ['the same time', () => 5]])('
   const second = page(t, 'paul', first.nextCursor)
   expect(second.nextCursor).toBeNull()
   expect(second.entries).toHaveLength(1)
-  const got = [...first.entries, ...second.entries].map((e) => e.item.id)
+  const got = [...first.entries, ...second.entries].map((e) => e.item!.id)
   expect([...got].sort()).toEqual([...ids].sort())
-  for (const limit of [1, 7, 31]) expect(all(t, 'paul', limit).map((e) => e.item.id)).toEqual(got)
+  for (const limit of [1, 7, 31]) expect(all(t, 'paul', limit).map((e) => e.item!.id)).toEqual(got)
 })
 
 test('the number stops at 100', async () => {
@@ -216,8 +216,8 @@ test('the routes: whose page, what is refused, and reading changes nothing', asy
 
   const before = t.repo.raw.prepare(`SELECT total_changes()`).pluck().get()
   const shown = await get(paul)
-  expect(shown.entries.map((e) => [e.why, e.item.id, e.yours])).toEqual([['reply', reply.post.id, { id: mine.id, text: 'my post' }]])
-  expect(shown.entries[0].item.classification).toBeDefined()
+  expect(shown.entries.map((e) => [e.why, e.item!.id, e.yours])).toEqual([['reply', reply.post.id, { id: mine.id, text: 'my post' }]])
+  expect(shown.entries[0].item!.classification).toBeDefined()
   expect([await fresh(paul), await fresh(paul), await fresh(ann), await fresh(guest)]).toEqual([1, 1, 0, null])
   expect((await get(ann)).entries).toEqual([])
   expect(t.repo.raw.prepare(`SELECT total_changes()`).pluck().get()).toBe(before)
@@ -266,6 +266,46 @@ test('an account from before the upgrade starts with nothing new', async () => {
   post.run('answer', 'ann', 'g2', AT, AT, 'mine')
   raw.close()
   const { raw: db } = await createSqliteRepository(file)
-  expect(projectForYou(db, { userId: 'paul', before: null, limit: 30 }).entries.map((e) => [e.why, e.item.id, e.arrivedAt])).toEqual([['reply', 'answer', AT]])
+  expect(projectForYou(db, { userId: 'paul', before: null, limit: 30 }).entries.map((e) => [e.why, e.item!.id, e.arrivedAt])).toEqual([['reply', 'answer', AT]])
   expect(countForYou(db, 'paul')).toBe(0)
+})
+
+// What another website sent, as the worker stores it.
+function interaction(t: Site, postId: string, id: string, minute: number, over: { kind?: string; site?: string; state?: string } = {}) {
+  const { kind = 'reply', site = 'micro.test', state = 'shown' } = over
+  const page = `https://${site}/${id}`
+  t.repo.raw.prepare(`INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state) VALUES (?, ?, ?, ?, ?, ?, 'Greg', '', '<p>maybe later</p>', ?, ?, ?)`)
+    .run(id, postId, page, page, site, kind, at(minute), at(minute), state)
+}
+
+test('replies and mentions from other websites, once shown; not likes, not what waits, not one\'s own site', async () => {
+  const t = await site()
+  const mine = await write(t, 'paul', 'Soup', 1)
+  const anns = await write(t, 'ann', 'an answer', 2, mine)
+  interaction(t, mine, 'w-reply', 3)
+  interaction(t, mine, 'w-mention', 4, { kind: 'mention' })
+  interaction(t, mine, 'w-like', 5, { kind: 'like' })
+  interaction(t, mine, 'w-waiting', 5, { state: 'waiting' })
+  interaction(t, mine, 'w-hidden', 5, { state: 'hidden' })
+  interaction(t, mine, 'w-own', 5, { site: 'paul.test' })
+  interaction(t, anns, 'w-anns', 5)
+  t.repo.raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES ('paul', 0, 'https://www.paul.test/', ?)`).run(AT)
+  const { entries } = page(t)
+  expect(entries.map((e) => [e.why, e.arrivedAt, (e.item ?? e.response)!.id, e.yours])).toEqual([
+    ['mention', at(4), 'w-mention', { id: mine, text: 'Soup' }],
+    ['reply', at(3), 'w-reply', { id: mine, text: 'Soup' }],
+    ['reply', at(2), anns, { id: mine, text: 'Soup' }],
+  ])
+  expect(entries[1]).toMatchObject({ item: null, response: { postId: mine, page: 'https://micro.test/w-reply', site: 'micro.test', authorName: 'Greg', authorUrl: null, content: '<p>maybe later</p>', publishedAt: at(3) } })
+  expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(3)
+  seen(t, 3)
+  expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(1)
+})
+
+test('an answer that also came by feed is there once', async () => {
+  const t = await site()
+  const mine = await write(t, 'paul', 'Soup', 1)
+  await receive(t, 2, [{ id: 'r', text: 'from afar', replyTo: mine }])
+  interaction(t, mine, 'post/r', 3, { site: 'peer.test' })
+  expect(page(t).entries.map((e) => e.item?.id)).toEqual([itemId(t, 'r')])
 })

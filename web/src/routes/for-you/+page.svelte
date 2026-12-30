@@ -11,6 +11,7 @@
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
+	import ResponseReply from '#lib/ResponseReply.svelte'
 	import { answeredPage } from '#lib/wedge.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
@@ -49,7 +50,7 @@
 <div class="lens">
 	<div class="page-head">
 		<h1>For you</h1>
-		<p>Posts that mention you and replies to yours.</p>
+		<p>Posts that mention you and replies to yours, from here and from other websites.</p>
 		{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 		{#if data.unseen}
@@ -63,55 +64,67 @@
 	</div>
 
 	<ul class="timeline">
-		{#each data.entries as { why, arrivedAt, yours, post } (post.id)}
-			{@const page = answeredPage(post)}
-			<li class={['post', post.source === 'remote' && 'remote']}>
+		{#each data.entries as { why, arrivedAt, yours, post, response } ((post ?? response)?.id)}
+			{#snippet reason()}
 				<div class="why">
 					{#if arrivedAt > since}<span class="new-mark">new</span>{/if}
-					<span>{why === 'reply' ? 'Replied to you' : 'Mentioned you'}</span>
+					<span>{why === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'}</span>
 				</div>
-				<div class="byline">
-					<span class="kind">{post.source}</span>
-					{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
-					<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-					<EditedMarker {post} />
-					<FeedIcon author={post.author} />
-				</div>
-				<div class="byline-name">
-					<Avatar author={post.author} />
-					<strong>{post.author.displayName}</strong>
-					{#if post.publisherId}
-						<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
-					{:else if post.author.handle}
-						<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
-					{/if}
-				</div>
+			{/snippet}
+			{#snippet written()}
 				{#if yours}
 					<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
 				{/if}
-				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
-				{#if page}<PageCard url={page} card={post.pageCard} />{/if}
-				<PostBody {post} />
-				<LinkCard {post} />
-				<div class="actions">
-					{#if post.replyCount}
-						<ReplyToggle
-							count={post.replyCount}
-							href="/post/{post.id}"
-							expanded={!!threads.open[post.id]}
-							busy={!!threads.loading[post.id]}
-							aria-describedby="by-{post.id}"
-							onactivate={() => threads.toggle(post.id)}
-						/>
+			{/snippet}
+			{#if response}
+				<ResponseReply {response} answerable={why === 'reply'}>
+					{#snippet head()}{@render reason()}{@render written()}{/snippet}
+				</ResponseReply>
+			{:else if post}
+				{@const page = answeredPage(post)}
+				<li class={['post', post.source === 'remote' && 'remote']}>
+					{@render reason()}
+					<div class="byline">
+						<span class="kind">{post.source}</span>
+						{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
+						<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
+						<EditedMarker {post} />
+						<FeedIcon author={post.author} />
+					</div>
+					<div class="byline-name">
+						<Avatar author={post.author} />
+						<strong>{post.author.displayName}</strong>
+						{#if post.publisherId}
+							<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
+						{:else if post.author.handle}
+							<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
+						{/if}
+					</div>
+					{@render written()}
+					{#if post.title}<h2 class="title">{post.title}</h2>{/if}
+					{#if page}<PageCard url={page} card={post.pageCard} />{/if}
+					<PostBody {post} />
+					<LinkCard {post} />
+					<div class="actions">
+						{#if post.replyCount}
+							<ReplyToggle
+								count={post.replyCount}
+								href="/post/{post.id}"
+								expanded={!!threads.open[post.id]}
+								busy={!!threads.loading[post.id]}
+								aria-describedby="by-{post.id}"
+								onactivate={() => threads.toggle(post.id)}
+							/>
+						{/if}
+						<a class="source" href="/post/{post.id}">Reply</a>
+						<ReplyContext {post} />
+						{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
+					</div>
+					{#if threads.open[post.id]}
+						<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
 					{/if}
-					<a class="source" href="/post/{post.id}">Reply</a>
-					<ReplyContext {post} />
-					{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
-				</div>
-				{#if threads.open[post.id]}
-					<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
-				{/if}
-			</li>
+				</li>
+			{/if}
 		{:else}
 			{#if !data.coreDown}
 				<li class="timeline-empty">Nothing here yet. When somebody mentions you or answers one of your posts, you find it here.</li>

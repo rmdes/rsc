@@ -90,7 +90,7 @@ What you follow is public, and so is its OPML file.
 ## Conversations
 
 **Reply** opens the whole conversation. **for you** lists replies to your posts and posts that
-mention you, with the number of new ones.
+mention you, from here and from other websites, with the number of new ones.
 
 You can mention members of this site, and of RSC sites that are connected both ways. A post can
 mention 10 people.

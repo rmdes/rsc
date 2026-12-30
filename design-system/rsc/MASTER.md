@@ -514,7 +514,9 @@ section rather than a boxed panel.
 ### For you (`/for-you`)
 
 A page head, then the standard ruled river. Above each byline one 14px line in
-secondary says why the post is here: "Mentioned you" or "Replied to you". Under the
+secondary says why the post is here: "Mentioned you" or "Replied to you". What another
+website sent by webmention stands there as in a conversation (`ResponseReply.svelte`), with "Replied to you" or
+"Mentioned your post"; only a reply has a Reply link. Under the
 byline of a reply stands the start of the member's own post, linked, in secondary on a
 2px rule. What is new carries the word `new` in a solid accent square (`.new-mark`,
 13px, weight 800).

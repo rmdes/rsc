@@ -8,12 +8,14 @@
 
 	// A reply from another site, by webmention. It has no page here: "source" is the original.
 	// `mf`: inside the page's main entry, so in its microformats. `children`: its answers.
-	let { response, mf = false, children }: { response: ThreadReply; mf?: boolean; children: Snippet } = $props()
+	// `head`: what stands above it. `answerable`: a mention has no Reply.
+	let { response, mf = false, answerable = true, head, children }: { response: ThreadReply; mf?: boolean; answerable?: boolean; head?: Snippet; children?: Snippet } = $props()
 	// The letter, never a picture from the sender's site.
 	const author = $derived({ id: '', handle: '', displayName: response.authorName, kind: 'remote' as const })
 </script>
 
 <li class={['post remote', mf && 'u-comment h-cite']}>
+	{@render head?.()}
 	<div class="byline">
 		<span class={['byline-author', mf && 'p-author h-card']}>
 			<Avatar {author} />
@@ -28,10 +30,10 @@
 	</div>
 	<PostBody post={response} {mf} />
 	<div class="actions">
-		<a class="source" href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply">Reply</a>
+		{#if answerable}<a class="source" href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply">Reply</a>{/if}
 		{#if isWeb(response.page)}<a class={['source', mf && 'u-url']} href={response.page} rel="nofollow noopener">source</a>{/if}
 	</div>
-	{@render children()}
+	{@render children?.()}
 </li>
 
 <style>

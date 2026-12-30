@@ -2,7 +2,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
 import { markForYouSeen } from '#lib/api.ts'
 import { getForYou } from '#lib/logical-api.ts'
-import { enrichEntries } from '#lib/server/render.ts'
+import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 
 // Changes nothing: the browser loads this as soon as somebody points at the link. And no
@@ -14,11 +14,10 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 	const isFirstPage = !before
 	try {
 		const { entries, nextCursor, asOf, seenAt } = await getForYou(fetcher({ fetch, url, cookies }), before)
-		const posts = enrichEntries(entries.map((e) => e.post))
 		// Older pages: by now the first one was marked as seen. Its times came along in the link.
 		const newest = (!isFirstPage && url.searchParams.get('asOf')) || asOf
 		return {
-			entries: entries.map((e, i) => ({ ...e, post: posts[i] })),
+			entries: entries.map((e) => ({ ...e, post: e.post && enrichEntries([e.post])[0], response: e.response && enrichReplies([e.response])[0] })),
 			nextCursor,
 			isFirstPage,
 			asOf: newest,
