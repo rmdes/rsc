@@ -1,15 +1,18 @@
 // What a page is, for the card above a reply (spec 2026-12-30-reply-to-any-page §2). Runs in
 // the page thread only. Everything returned is plain text or an http(s) address.
 import { html as spec, parse } from 'parse5'
-import { attr, authorOf, entryIn, RECEIVED, walk } from '../webmentions/read.ts'
+import { attr, authorOf, entryIn, KINDS, RECEIVED, walk } from '../webmentions/read.ts'
+import type { Kind } from '../webmentions/rules.ts'
 import { baseOf, cardsIn, first, itemsIn, takeOutPrivate, text, webAddress, type Found } from './hcard.ts'
 import { seen, short } from './profile.ts'
 import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
+// What the page's entry does with another page: likes, bookmarks, reposts or answers it.
+export interface PageAct { does: Exclude<Kind, 'mention'>; url: string }
 // owner: the page's own h-card, whoever wrote the entry on it.
 // shared: the picture for link cards elsewhere (OpenGraph), and whether it is no wide one.
-export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
+export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; act: PageAct | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
 
 // Whether an entry's own address is this page. A page is often opened with a query added
 // (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.
@@ -26,6 +29,16 @@ const ADDRESS_ATTRS = new Set(['href', 'src', 'data', 'value', 'poster'])
 // The addresses a card is made from. No others: u-email and its like must keep their class to be taken out.
 const USED = /^(?:url|u-(?:url|uid|author|photo|featured))$/
 const ITEM = /^(?:h-.*|vcard|hentry)$/
+
+function actOf(said: Record<string, unknown[] | undefined>): PageAct | null {
+  for (const [name, does] of KINDS) {
+    const target = said[name]?.[0]
+    const cited = typeof target === 'object' && target !== null ? (target as { properties?: Record<string, unknown[] | undefined> }).properties?.url?.[0] : null
+    const url = webAddress(text(cited)) ?? webAddress(text(target))
+    if (url) return { does, url }
+  }
+  return null
+}
 
 export function readCard(html: string, page: string): PageRead {
   const doc = parse(html)
@@ -110,6 +123,7 @@ export function readCard(html: string, page: string): PageRead {
     summary: short((said && first(said, 'summary')) || (note ? content : null) || tags.get('og:description') || tags.get('description'), 300),
     picture: (said ? webAddress(first(said, 'featured')) ?? webAddress(first(said, 'photo')) : null) ?? address(tags.get('og:image')),
     shared: image ? { image, whole } : null,
+    act: said ? actOf(said) : null,
     author,
     owner,
     oembed: said || author ? null : address(oembed),

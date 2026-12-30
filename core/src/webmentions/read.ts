@@ -21,7 +21,7 @@ const INCLUDES = new Set(['itemref', 'headers'])
 const PROPERTY = /^(?:(?:p|u|e|dt)-.*|author|photo|url)$/
 // What a page shows of others: a link in there is not its author's.
 export const RECEIVED = /^[up]-(?:comment|like|repost)$/
-const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
+export const KINDS: [string, Exclude<Kind, 'mention'>][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
 
 export const attr = (e: Tree.Element, name: string): string | undefined => e.attrs.find((a) => a.name === name)?.value
 

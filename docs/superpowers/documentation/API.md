@@ -251,6 +251,7 @@ Every item in a timeline, a thread and `/post/:id` has `linkCard`:
 | `title` | the page's title or `null`; always `null` for `own`, since the post has it |
 | `summary` | the page's description, or `null`; also `null` if the post has the same words |
 | `picture` | the `https` address of the page's picture on its own site, or `null` |
+| `does` | `like`, `bookmark`, `repost` or `reply` if the post's own page says that it does that with another page: then the card is of that page. Else `null` |
 | `whole` | `true` if the picture is square or upright, so that a wide frame would cut it |
 
 These are the page's OpenGraph tags, or what stands in for them. Title and summary are a stranger's words,

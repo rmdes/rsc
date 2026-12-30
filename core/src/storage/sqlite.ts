@@ -1057,6 +1057,17 @@ export const MIGRATIONS: string[][] = [
       ORDER BY li.timeline_sort_at DESC LIMIT 1000
      ON CONFLICT (logical_item_id) DO NOTHING`,
   ],
+  // Migration 39 (2026-12-30): a post that likes, bookmarks, reposts or answers a page shows that
+  // page. Cards of posts' own pages from the last week are read again to find out.
+  [
+    `CREATE TABLE IF NOT EXISTS link_card_acts (
+      logical_item_id TEXT PRIMARY KEY REFERENCES link_cards(logical_item_id) ON DELETE CASCADE,
+      does TEXT NOT NULL CHECK (does IN ('reply', 'repost', 'like', 'bookmark'))
+    )`,
+    `UPDATE link_cards SET state = 'waiting', attempts = 0, asked = NULL, queued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), due_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE state = 'shown' AND source_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM link_card_acts)
+        AND (SELECT timeline_sort_at FROM logical_items_v2 WHERE id = logical_item_id) > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

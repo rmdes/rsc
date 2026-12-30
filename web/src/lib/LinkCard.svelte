@@ -15,6 +15,7 @@
 
 	const me = $derived(page.data?.me)
 	const card = $derived(post.linkCard && isWeb(post.linkCard.url) && !answeredPage(post) && me?.linkCards !== false ? post.linkCard : null)
+	const DOES = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked' }
 	const wordless = $derived(card !== null && !card.title && !card.summary)
 	let failed = $state<string | null>(null) // the address of a picture that did not load
 	const picture = $derived(card?.picture?.startsWith('https://') && card.picture !== failed ? card.picture : null)
@@ -23,6 +24,7 @@
 </script>
 
 {#if card && (picture || !wordless)}
+	{#if card.does}<p class="does">{DOES[card.does]}</p>{/if}
 	<a class={['link-card', card.whole && 'whole', wordless && 'wordless']} href={card.url} rel="nofollow noopener" aria-label={wordless ? `Open the page at ${card.site}` : undefined}>
 		{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (failed = picture)} {@attach check} />{/if}
 		{#if !wordless}
@@ -44,6 +46,7 @@
 {/if}
 
 <style>
+	.does { margin: 0 0 var(--space-sm); color: var(--color-secondary); font-size: 0.6875rem; font-weight: var(--font-heading-weight); letter-spacing: 0.1em; text-transform: uppercase; }
 	.link-card { display: block; max-width: 68ch; border: 1px solid var(--color-border); color: var(--color-foreground); text-decoration: none; overflow-wrap: anywhere; }
 	.link-card:hover strong, .link-card:hover .alone { color: var(--color-accent-text); }
 	/* The form nearly every site draws its picture for; its place is kept while it loads. */

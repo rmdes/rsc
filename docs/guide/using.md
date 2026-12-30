@@ -34,7 +34,8 @@ The site may have renamed them. New posts appear without reloading.
 
 Below a post that points to a web page stands a card with that page's picture, title and first words, as
 the page itself gives them. A post with a title shows its own page, a post without a title the first page
-it links to. The card is there a few minutes after the post, when you next load the timeline. Pages that
+it links to. The card is there a few minutes after the post, when you next load the timeline. A like, bookmark, repost or reply from
+an IndieWeb site shows the page that it is about. Pages that
 describe themselves nowhere, or refuse to be read, give no card, and posts by guests get none.
 
 - **You do not want to see them:** turn off **Show link cards** under **Settings**.

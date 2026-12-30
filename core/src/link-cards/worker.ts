@@ -5,6 +5,7 @@ import { decodeEntities } from '@rsc/render/src/plaintext.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
 import { askOembed, knownOembed } from '../domain/page-lookup.ts'
 import type { readPageCard } from '../domain/read-page.ts'
+import type { PageAct } from '../domain/page-card.ts'
 import { seen } from '../domain/profile.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
@@ -60,18 +61,44 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
       return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
     }
 
-    const video = knownOembed(pick.asked)
-    const told = video ? await askOembed(fetchJson, video).catch(() => null) : null
+    const page = await read(pick.asked)
     if (stopped) return // it waits for the next start
-    if (told?.title) return write(job, item, pick.kind, { asked: pick.asked, url: pick.asked, title: told.title, summary: told.author?.name ?? null, picture: secure(told.picture), whole: false, readAt: now().toISOString() })
-
-    const answer = await fetchPage(pick.asked)
-    if (stopped) return
-    if (answer.kind === 'unreachable') return job.attempts > 0 ? drop() : store.putOff(job, later(), true)
-    const url = answer.kind === 'page' ? webUrl(answer.url)?.href : undefined
-    if (answer.kind !== 'page' || !url || siteOf(url) === us) return drop()
-    const page = await readCard(answer.html, url).catch(() => null)
+    if (page === 'away') return job.attempts > 0 ? drop() : store.putOff(job, later(), true)
     if (!page) return drop()
+    const { act, ...card } = page
+    // What the post does with another page is what it is about: that page is shown. An answer
+    // whose feed says so already shows it above the text.
+    const theirs = !job.local && pick.asked === webUrl(item.permalink)?.href
+    if (!theirs || !act || (act.does === 'reply' && (item.inReplyToRef || item.parentLogicalItemId))) return write(job, item, pick.kind, { ...card, asked: pick.asked })
+
+    const target = webUrl(act.url)!.href
+    if (siteOf(target) !== us && !hosts.take(countingHost(siteOf(target)))) return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
+    // Of a post here only the address: its words must go when it is hidden or deleted.
+    const about = siteOf(target) === us ? null : await read(target)
+    if (stopped) return
+    if (about === 'away' && job.attempts === 0) return store.putOff(job, later(), true)
+    const { act: _its, ...shown } = about && about !== 'away' ? about : { ...nothing(target), act: null }
+    write(job, item, 'link', { ...shown, title: shown.title ?? (shown.summary ? null : addressOf(target)), asked: pick.asked, does: act.does })
+  }
+
+  type Read = Omit<Result, 'kind' | 'asked' | 'does'> & { act: PageAct | null }
+  const nothing = (url: string): Read => ({ url, title: null, summary: null, picture: null, whole: false, act: null, readAt: now().toISOString() })
+  const addressOf = (url: string): string => decodeURI(url).replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/$/, '')
+
+  // null: it says nothing. 'away': it may answer later.
+  async function read(asked: string): Promise<Read | 'away' | null> {
+    const video = knownOembed(asked)
+    const told = video ? await askOembed(fetchJson, video).catch(() => null) : null
+    if (told?.title) return { ...nothing(asked), title: told.title, summary: told.author?.name ?? null, picture: secure(told.picture) }
+
+    if (stopped) return null
+    const answer = await fetchPage(asked)
+    if (answer.kind === 'unreachable') return 'away'
+    if (stopped) return null
+    const url = answer.kind === 'page' ? webUrl(answer.url)?.href : undefined
+    if (answer.kind !== 'page' || !url || siteOf(url) === us) return null
+    const page = await readCard(answer.html, url).catch(() => null)
+    if (!page) return null
 
     let { title } = page, picture = page.shared?.image ?? page.picture
     if (page.oembed && (!title || !picture)) {
@@ -81,7 +108,7 @@ export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetc
     }
     // Some sites escape twice. Text only: it is never read as HTML.
     const plain = (s: string | null): string | null => (s && seen(decodeEntities(s))) || null
-    write(job, item, pick.kind, { asked: pick.asked, url, title: plain(title), summary: plain(page.summary), picture: secure(picture), whole: page.shared?.whole ?? false, readAt: now().toISOString() })
+    return { url, title: plain(title), summary: plain(page.summary), picture: secure(picture), whole: page.shared?.whole ?? false, act: page.act, readAt: now().toISOString() }
   }
 
   // A switch may have been thrown while the page was read. While the site is off, it waits.

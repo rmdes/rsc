@@ -12,7 +12,7 @@ test('an entry with a title, its author, summary and picture', () => {
     <p class="p-summary">Ten years.</p><img class="u-featured" src="/pic.jpg"><div class="e-content">Long text</div>`, og)
   expect(readCard(html, PAGE)).toEqual({
     title: 'Why I moved', summary: 'Ten years.', picture: 'https://jane.example/pic.jpg', oembed: null,
-    shared: { image: 'https://jane.example/og.jpg', whole: false },
+    shared: { image: 'https://jane.example/og.jpg', whole: false }, act: null,
     author: { name: 'Jane Doe', url: 'https://jane.example/', photo: 'https://jane.example/me.jpg' }, owner: null,
   })
 })
@@ -29,7 +29,7 @@ test('tags stand in for what the entry does not say, and for a page without one'
   expect(readCard(`<head><title>Tab</title>${og}<meta name="author" content="Ann"></head><p>x`, PAGE))
     .toMatchObject({ title: 'OG title', author: { name: 'Ann', url: null, photo: null } })
   expect(readCard('<title> Only  this </title><meta name="description" content="About">', PAGE)).toMatchObject({ title: 'Only this', summary: 'About', author: null, picture: null })
-  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, shared: null, author: null, owner: null, oembed: null })
+  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, shared: null, act: null, author: null, owner: null, oembed: null })
 })
 
 const meta = (tags: Record<string, string>) => Object.entries(tags).map(([name, content]) => `<meta property="${name}" content="${content}">`).join('')

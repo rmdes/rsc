@@ -102,8 +102,8 @@ test('a news item gets the card of its own page, a note that of its link', async
   expect(await s.after(29_000)).toBe(0) // due after thirty seconds
   const [note] = await s.read('https://jane.example/feed.xml', { link: 'https://jane.example/1', text: `Reading <a href="${FERNS}">this</a>.` })
   expect(await s.after(MIN)).toBe(2)
-  expect(s.card(item)).toEqual({ kind: 'own', url: ICE, site: 'news.example', title: null, summary: 'Skaters came early, and the city kept the locks shut until noon.', picture: 'https://news.example/img/ice.jpg', whole: false })
-  expect(s.card(note)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'On ferns', summary: 'They grow in the shade.', picture: null, whole: false })
+  expect(s.card(item)).toEqual({ kind: 'own', url: ICE, site: 'news.example', title: null, summary: 'Skaters came early, and the city kept the locks shut until noon.', picture: 'https://news.example/img/ice.jpg', whole: false, does: null })
+  expect(s.card(note)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'On ferns', summary: 'They grow in the shade.', picture: null, whole: false, does: null })
   expect(await s.after(DAY)).toBe(0)
 })
 
@@ -145,7 +145,7 @@ test.each([
   s.web[FERNS] = shared(tags)
   const ids = [s.write(FERNS), s.write(`see ${FERNS}`)] // the second is a copy of the first
   await s.after(MIN)
-  for (const id of ids) expect(s.card(id)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'Ferns', summary: null, picture: 'https://img.example/fern.jpg?a=1&b=2', whole })
+  for (const id of ids) expect(s.card(id)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'Ferns', summary: null, picture: 'https://img.example/fern.jpg?a=1&b=2', whole, does: null })
   expect(s.asked()).toContain(FERNS)
 })
 
@@ -489,7 +489,7 @@ test('a video is asked for where YouTube says what it is, not on its page', asyn
   s.web[ASK] = { kind: 'page', url: ASK, html: JSON.stringify({ title: 'Inside the works', author_name: '60 Minutes', thumbnail_url: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' }) }
   const id = s.write(`look: ${VIDEO}`)
   await s.after(MIN)
-  expect(s.card(id)).toEqual({ kind: 'link', url: VIDEO, title: 'Inside the works', summary: '60 Minutes', site: 'youtube.com', picture: 'https://i.ytimg.com/vi/abc/hqdefault.jpg', whole: false })
+  expect(s.card(id)).toEqual({ kind: 'link', url: VIDEO, title: 'Inside the works', summary: '60 Minutes', site: 'youtube.com', picture: 'https://i.ytimg.com/vi/abc/hqdefault.jpg', whole: false, does: null })
   expect(s.asked()).toEqual([])
 })
 
@@ -518,4 +518,70 @@ test('what is hidden in a title twice escaped does not get into a card', async (
   const id = s.write(FERNS)
   await s.after(MIN)
   expect(s.card(id)?.title).toBe('On & ferns')
+})
+
+// ---- what a post does with another page ----------------------------------------
+
+const JANES = 'https://jane.example/feed.xml', DEED = 'https://jane.example/deeds/1'
+// As Indiekit writes such a post, comments below it included.
+const deed = (mark: string, target: string, text = '') => `<title>Jane</title><meta property="og:image" content="https://jane.example/untitled.png">
+  <article class="h-entry"><div class="${mark} h-cite"><a class="u-url" href="${target}">there</a></div><div class="e-content">${text}</div><a class="u-url" href="${DEED}">1</a>
+  <div class="u-comment h-cite"><a class="u-like-of" href="https://bob.example/">no</a></div></article>`
+
+test.each([['u-like-of', 'like'], ['u-bookmark-of', 'bookmark'], ['u-repost-of', 'repost'], ['u-in-reply-to', 'reply']])('a post whose page says %s shows the other page', async (mark, does) => {
+  const s = await setup()
+  s.web[DEED] = deed(mark, FERNS)
+  s.web[FERNS] = plain
+  const ids = await s.read(JANES, { link: DEED, text: '' })
+  await s.after(MIN)
+  expect(s.asked()).toEqual([DEED, FERNS])
+  expect(s.card(ids[0])).toMatchObject({ kind: 'link', does, url: FERNS, site: 'garden.example', title: 'On ferns', summary: 'They grow in the shade.', picture: null })
+})
+
+test('an answer with a title and words of its own shows what it answers', async () => {
+  const s = await setup()
+  s.web[DEED] = deed('u-in-reply-to', FERNS, 'I agree')
+  s.web[FERNS] = plain
+  const [id] = await s.read(JANES, { link: DEED, title: 'I agree', text: 'I agree' })
+  await s.after(MIN)
+  expect(s.card(id)).toMatchObject({ does: 'reply', url: FERNS, title: 'On ferns' })
+})
+
+test('a page that cannot be read, or not at first, is shown by its address', async () => {
+  const s = await setup()
+  s.web[DEED] = deed('u-like-of', 'https://www.closed.example/a/b/')
+  s.web['https://www.closed.example/a/b/'] = { kind: 'unreachable', why: 'x' }
+  const [id] = await s.read(JANES, { link: DEED, text: '' })
+  await s.after(MIN)
+  expect(s.card(id)).toBeNull()
+  await s.after(11 * MIN)
+  expect(s.card(id)).toMatchObject({ does: 'like', url: 'https://www.closed.example/a/b/', title: 'closed.example/a/b', summary: null })
+})
+
+test('of a post here only the address is kept, without a request: its words must go with it', async () => {
+  const s = await setup()
+  const mine = `${PUB}/post/${s.write('Ferns uncurl at night.')}`
+  s.web[DEED] = deed('u-like-of', mine)
+  const [id] = await s.read(JANES, { link: DEED, text: '' })
+  await s.after(MIN)
+  expect(s.asked()).toEqual([DEED])
+  expect(s.card(id)).toMatchObject({ does: 'like', url: mine, title: mine.replace('https://', ''), summary: null })
+})
+
+test('a page that a note links to is shown itself, whatever it likes', async () => {
+  const s = await setup()
+  s.web[DEED] = deed('u-like-of', FERNS)
+  const id = s.write(`look ${DEED}`)
+  await s.after(MIN)
+  expect(s.asked()).toEqual([DEED])
+  expect(s.card(id)).toMatchObject({ url: DEED, does: null })
+})
+
+test('the pages that posts like count toward the hour of their site too', async () => {
+  const s = await setup()
+  const deeds = Array.from({ length: 70 }, (_, i) => `https://d${i}.example/1`)
+  for (const [i, u] of deeds.entries()) s.web[u] = deed('u-like-of', `https://victim.example/${i}`).replaceAll(DEED, u)
+  await s.read(JANES, ...deeds.map((link) => ({ link, text: '' })))
+  await s.after(MIN)
+  expect(s.asked().filter((u) => u.startsWith('https://victim'))).toHaveLength(60)
 })

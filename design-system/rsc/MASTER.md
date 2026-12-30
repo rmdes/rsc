@@ -605,7 +605,8 @@ for), under it the host in secondary at 13px, the title in weight 800 at 17px, a
 summary at 14px. The post's own page gives no title, since the post has it. A square or upright picture
 stands at the left, 200px (128px on a phone), whole. Only a picture: no words, no padding. No label, no
 microformats. **In colour, not through `.grayscale`**: it is another site's picture, as those in the text of
-posts. If it does not load, the words stand alone.
+posts. If it does not load, the words stand alone. Above the card of a page that the post likes, bookmarks,
+reposts or answers stands the 11px label for it: "Liked", "Bookmarked", "Reposted", "In reply to".
 
 On the page of your own post, "Remove card" stands under it as a `.danger-link`.
 

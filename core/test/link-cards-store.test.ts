@@ -366,7 +366,7 @@ test('the item carries its card; not while it waits, the site is off or the feed
   const [id] = s.remote()
   expect(s.card(id)).toBeNull()
   s.show(id, { kind: 'own', url: 'https://www.news.example/ice', title: null, whole: true })
-  const card = { kind: 'own', url: 'https://www.news.example/ice', site: 'news.example', title: null, summary: 'A summary', picture: PICTURE, whole: true }
+  const card = { kind: 'own', url: 'https://www.news.example/ice', site: 'news.example', title: null, summary: 'A summary', picture: PICTURE, whole: true, does: null }
   expect(s.card(id)).toEqual(card)
   const { timeline } = (await (await s.send('GET', '/timeline')).json()) as { timeline: LogicalItemDto[] }
   expect(timeline.map((i) => i.linkCard)).toEqual([card])
@@ -408,7 +408,7 @@ test('recent: the newest whole card of the same kind and address within a day, a
   s.show(b, { readAt: ago(1000), title: 'newer', whole: true })
   s.show(c, { readAt: ago(500), title: 'without a summary', summary: null })
   const now = ago(0)
-  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: PICTURE, whole: true, readAt: expect.any(String) })
+  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: PICTURE, whole: true, does: null, readAt: expect.any(String) })
   s.cards.remove(b)
   s.edit(a, 'see https://other.example/')
   expect(s.cards.recent('link', PAGE, now)).toMatchObject({ title: 'older', picture: PICTURE, whole: false })
@@ -514,7 +514,7 @@ test('a timeline of 50 posts finds each card by its key', async () => {
   expect(asked).toHaveLength(50)
   const [sql] = new Set(asked)
   expect(new Set(asked).size).toBe(1)
-  expect(s.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('x', null).map((r) => (r as { detail: string }).detail)).toEqual([expect.stringMatching(/^SEARCH link_cards USING INDEX sqlite_autoindex_link_cards_1/)])
+  expect(s.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('x', null).map((r) => (r as { detail: string }).detail).filter((d) => d.startsWith('SEARCH') || d.startsWith('SCAN'))).toEqual([expect.stringMatching(/^SEARCH link_cards USING INDEX sqlite_autoindex_link_cards_1/), expect.stringMatching(/^SEARCH a USING INDEX/)])
 })
 
 // RUNNING.md, "Going back".
@@ -530,7 +530,7 @@ test('back to version 33 and forward again: the cards are read again, the switch
   first.raw.pragma('user_version = 33')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(38)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(39)
   expect(again.linkCards.next(later(clock(), DAY))?.itemId).toBe('i')
   expect(again.linkCards.shownTo('ann')).toBe(false)
   again.raw.close()

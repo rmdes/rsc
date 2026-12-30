@@ -11,7 +11,7 @@ import type { LinkKind } from './pick.ts'
 // queuedAt is the claim: whatever queues the post again changes it, and then the result of
 // this job is not written.
 export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null; authorId: string | null }
-export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string }
+export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; does?: LinkCardDto['does']; readAt: string }
 
 const DAY_MS = 86_400_000
 const DUE_AFTER_MS = 30_000
@@ -78,12 +78,12 @@ export function dropCard(tx: WriteTx, itemId: string): void {
 // the copy it was made for.
 export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null): LinkCardDto | null {
   const r = tx.prepare(
-    `SELECT kind, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
-  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
+    `SELECT kind, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
+  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number; does: LinkCardDto['does'] } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
   const picture = typeof r.picture === 'string' ? r.picture : null // until version 37 it was the picture itself
   if (!r.title && !r.summary && !picture) return null
-  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2 }
+  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2, does: r.does }
 }
 
 const STILL_WAITS = `logical_item_id = @itemId AND state = 'waiting' AND queued_at = @queuedAt`
@@ -117,7 +117,7 @@ export class LinkCardStore {
   // another card it may be gone because its own post had said it.
   recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined {
     const r = this.raw.prepare(
-      `SELECT asked, url, title, summary, picture, has_picture AS form, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL ORDER BY read_at DESC LIMIT 1`,
+      `SELECT asked, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL ORDER BY read_at DESC LIMIT 1`,
     ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number } | undefined
     if (!r) return undefined
     const { form, ...card } = r
@@ -128,10 +128,14 @@ export class LinkCardStore {
   finish(job: CardJob, result: Result | null): boolean {
     const claim = { itemId: job.itemId, queuedAt: job.queuedAt }
     if (!result) return this.raw.prepare(`DELETE FROM link_cards WHERE ${STILL_WAITS}`).run(claim).changes > 0
-    return this.raw.prepare(
+    const written = this.raw.prepare(
       `UPDATE link_cards SET state = 'shown', source_id = @sourceId, kind = @kind, asked = @asked, url = @url, title = @title, summary = @summary,
          read_at = @readAt, has_picture = @form, picture = @picture WHERE ${STILL_WAITS}`,
-    ).run({ ...result, ...claim, whole: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
+    ).run({ ...result, ...claim, whole: undefined, does: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
+    if (!written) return false
+    this.raw.prepare(`DELETE FROM link_card_acts WHERE logical_item_id = ?`).run(job.itemId)
+    if (result.does) this.raw.prepare(`INSERT INTO link_card_acts (logical_item_id, does) VALUES (?, ?)`).run(job.itemId, result.does)
+    return true
   }
 
   putOff(job: CardJob, until: string, attempt: boolean): void {

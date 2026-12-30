@@ -175,3 +175,7 @@ replaces what stands above about pictures, limits and what is worth showing.
 - **Limits** only against floods: 1,000 cards a day for one feed or member, 60 pages an hour for one site, the
   rest waits.
 - Of 130 real posts 113 have a card, 102 with a picture. The rest refuse RSC or describe nothing.
+- **Likes, bookmarks, reposts and replies show their target** (operator, the same day). If the post's own page
+  marks one (`u-like-of`, `u-bookmark-of`, `u-repost-of`, `u-in-reply-to`), the card is that of the other page, with
+  the word above it. A target that cannot be read shows as its address, and so does a post here,
+  whose words must go when it is deleted.
