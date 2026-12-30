@@ -261,6 +261,10 @@ export async function revokeSession(f: typeof fetch, sessionToken: string): Prom
 	return res
 }
 
+// Signed in on this browser. handle: null before the first page an account opens.
+export interface HeldAccount { id: string; email: string; handle: string | null; displayName: string; avatar: string | null; active: boolean }
+export const getAccounts = async (f: typeof fetch) => (await call<{ accounts: HeldAccount[] }>(f, 'GET', '/me/accounts')).accounts
+
 export interface AdminSettings {
 	maxSubsPerUser: number
 	maxRemoteItemsPerSource: number

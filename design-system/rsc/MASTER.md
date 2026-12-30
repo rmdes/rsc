@@ -468,7 +468,8 @@ grid runs edge to edge and the rules do the dividing.
 There is one header row, not two. Identity is no longer a separate strip above
 the nav — it is the `AccountMenu` control, right-aligned in the `.nav` row
 itself, present at every width. Guests see `Log in · Register`; anyone with a
-session sees an `@handle` disclosure that opens identity, a nudge to
+session sees an `@handle` disclosure that opens identity, the other accounts on this browser
+(picture, name, `@name`; the whole row switches) with *Add another account*, a nudge to
 register and keep the account (anonymous sessions only), Your lens, Settings, Admin (if applicable), the
 theme toggle, and Log out. This is the one place all of that lives, at any
 width — there is no separate desktop vs. mobile account surface to keep in

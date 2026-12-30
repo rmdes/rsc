@@ -43,6 +43,12 @@ describe themselves nowhere, or refuse to be read, give no card, and posts by gu
 - **You do not want one below your own post:** open the post and press **Remove card**. It stays
   away, also after an edit.
 
+## Several accounts
+
+Click your name at the top right. **Add another account** logs in a second or third account in the same browser.
+From then on they stand in that menu: one click switches, and you stay on the page you are reading. **Log out
+@name** logs out only the account in use.
+
 ## Post
 
 Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`

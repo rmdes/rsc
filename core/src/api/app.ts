@@ -416,6 +416,22 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
+  // The accounts signed in on this browser, for switching. No session token leaves here: web
+  // finds it again by the id (routes/accounts).
+  app.get('/me/accounts', authed, async (c) => {
+    // The multiSession plugin's own; the list of plugins in auth.ts hides its type.
+    const api = deps.auth.api as unknown as { listDeviceSessions(o: { headers: Headers }): Promise<{ user: { id: string; email: string; isAnonymous?: boolean | null } }[]> }
+    const held = await api.listDeviceSessions({ headers: c.req.raw.headers })
+    const accounts = await Promise.all(held.filter(({ user }) => !user.isAnonymous).map(async ({ user }) => {
+      const person = await deps.users.getUserByAuthUserId(user.id) // none before the first page it opens
+      return {
+        id: user.id, email: user.email, handle: person?.handle ?? null, displayName: person?.displayName ?? user.email,
+        avatar: person && service.people.isVisible(person.id) ? service.profiles.get(person.id).avatar : null,
+        active: user.id === c.get('coreUser').authUserId,
+      }
+    }))
+    return c.json({ accounts })
+  })
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.showHeld(c.get('coreUser').id) }))
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))

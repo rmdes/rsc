@@ -550,6 +550,30 @@ a {
 	letter-spacing: -0.015em;
 }
 
+/* The other accounts on this browser: picture, name, @name. */
+.nav-menu-list button.account-other {
+	justify-content: flex-start;
+	min-height: 52px;
+}
+
+.account-other > span:last-child {
+	display: grid;
+	min-width: 0;
+}
+
+.account-other strong,
+.account-current {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.account-current {
+	color: var(--color-secondary);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
 /* Account menu — the one control carrying identity/settings/admin/theme
    content at every width. Unlike .nav-menu, this is never display:none'd —
    that asymmetry was the actual bug (Admin was unreachable on desktop

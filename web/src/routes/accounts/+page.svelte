@@ -12,7 +12,7 @@
 	<ul class="accounts">
 		{#each data.accounts as account (account.id)}
 			<li class:active={account.active}>
-				<span class="account-email">{account.email}</span>
+				<span class="account-email">{account.displayName}{#if account.handle}{' '}<span class="account-current">@{account.handle}</span>{/if}<span class="field-hint">{account.displayName === account.email ? '' : account.email}</span></span>
 				{#if account.active}
 					<span class="badge-kind on">current</span>
 					<form method="POST" action="?/logoutOne"><button>Log out</button></form>
@@ -65,6 +65,12 @@
 		font-weight: 600;
 		overflow-wrap: anywhere;
 		margin-right: auto;
+		min-width: 0;
+	}
+
+	.account-email .field-hint {
+		display: block;
+		font-weight: 400;
 	}
 
 	/* Compact row buttons (Switch / Log out), matching the density of

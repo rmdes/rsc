@@ -1,31 +1,17 @@
 import type { PageServerLoad, Actions } from './$types'
 import { redirect } from '@sveltejs/kit'
 import { fetcher, relaySetCookies, signOutAll } from '#lib/server/session.ts'
-import { listDeviceSessions, getActiveAuthUserId, setActiveSession, revokeSession } from '#lib/api.ts'
+import { getAccounts, listDeviceSessions, getActiveAuthUserId, setActiveSession, revokeSession } from '#lib/api.ts'
 
 // Registered-only (M4): a guest/anon or signed-out visitor never sees the switcher.
 function guard(me: { isAnonymous?: boolean } | null): asserts me is { isAnonymous?: boolean } {
 	if (!me || me.isAnonymous) throw redirect(303, '/')
 }
 
-// Explicit OutputData (not the bare `PageServerLoad`): the default generic's
-// OutputDataShape wraps the return in `T | void`, which the test's direct
-// `out.accounts` access (no cast, matching the brief) can't see through.
-export const load: PageServerLoad<{ accounts: { id: string; email: string; active: boolean }[] }> = async ({
-	fetch,
-	cookies,
-	url,
-	parent,
-}) => {
-	const { me } = await parent()
-	guard(me)
-	const f = fetcher({ fetch, url, cookies })
-	const [sessions, activeId] = await Promise.all([listDeviceSessions(f), getActiveAuthUserId(f)])
-	const accounts = sessions
-		.filter((s) => !s.user.isAnonymous) // M1: hide the guest slot
-		.map((s) => ({ id: s.user.id, email: s.user.email, active: s.user.id === activeId }))
-	return { accounts }
-}
+export const load = (async (event) => {
+	guard((await event.parent()).me)
+	return { accounts: await getAccounts(fetcher(event)) }
+}) satisfies PageServerLoad
 
 // Resolve an opaque auth-user id → its session token, server-side (M5: never
 // trust a token from the form). Returns null if the id isn't a held registered
@@ -36,13 +22,22 @@ async function tokenForId(f: typeof fetch, id: string): Promise<string | null> {
 	return hit?.session.token ?? null
 }
 
+// Where the menu was opened: the same page as the other account. Only pages that every account
+// may open; from anywhere else to the front page.
+function stay(to: string, origin: string): string {
+	const at = URL.parse(to, origin)
+	const everybodys = /^\/($|post\/[^/]+$|u\/|p\/|about$|for-you$|responses$|settings$)/
+	return at?.origin === origin && everybodys.test(at.pathname) ? at.pathname + (at.pathname === '/' && at.searchParams.has('tab') ? `?tab=${encodeURIComponent(at.searchParams.get('tab')!)}` : '') : '/'
+}
+
 export const actions = {
 	switch: async ({ request, fetch, cookies, url }) => {
-		const id = String((await request.formData()).get('id') ?? '')
+		const form = await request.formData()
+		const id = String(form.get('id') ?? '')
 		const f = fetcher({ fetch, url, cookies })
 		const token = await tokenForId(f, id)
 		if (token) relaySetCookies(cookies, await setActiveSession(f, token))
-		throw redirect(303, '/accounts')
+		throw redirect(303, form.has('to') ? stay(String(form.get('to')), url.origin) : '/accounts')
 	},
 
 	// M2: switch to another registered account FIRST, then revoke the old active

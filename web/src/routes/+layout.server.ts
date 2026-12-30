@@ -1,11 +1,19 @@
 import type { LayoutServerLoad } from './$types'
-import { getMe, getInstanceConfig } from '#lib/api.ts'
+import type { Cookies } from '@sveltejs/kit'
+import { getAccounts, getMe, getInstanceConfig } from '#lib/api.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
 import type { Site } from '#lib/types.ts'
 import { DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
 
 const DEFAULT_SITE_DESCRIPTION = 'A social timeline built on open feeds, where people who post here and people who post from their own site are equal citizens.'
+
+// The accounts one click away in the menu. Asked for only when this browser holds more than one.
+async function otherAccounts(f: typeof fetch, cookies: Cookies) {
+	if (cookies.getAll().filter((c) => c.name.includes('_multi-')).length < 2) return undefined
+	const all = await getAccounts(f).catch(() => [])
+	return all.filter((a) => !a.active).map(({ id, handle, displayName, avatar }) => ({ id, handle, displayName, avatar }))
+}
 
 export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
@@ -21,8 +29,9 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) =
 	const commonExtras = { mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
-		const me = await getMe(fetcher({ fetch, url, cookies }))
-		return { me, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
+		const f = fetcher({ fetch, url, cookies })
+		const [me, accounts] = await Promise.all([getMe(f), otherAccounts(f, cookies)])
+		return { me, accounts, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {
 		return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	}

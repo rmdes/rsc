@@ -89,7 +89,7 @@
 		     .nav .new-post-mobile in app.css. -->
 		<a class="spacer btn new-post-mobile" href="#compose" onclick={openComposer}>New post</a>
 	{/if}
-	<AccountMenu me={data.me} registrationOpen={data.registrationOpen} />
+	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 
 	{#if page.url.pathname === '/'}
 		<details class="nav-menu" bind:open={menuOpen}>

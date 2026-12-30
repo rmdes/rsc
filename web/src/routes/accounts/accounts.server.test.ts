@@ -22,22 +22,20 @@ test('load redirects when signed out entirely', async () => {
   await expect(load(event as never)).rejects.toMatchObject({ status: 303, location: '/' })
 })
 
-test('load lists registered accounts, filters the guest, marks active (M1/M8)', async () => {
-  const list = [
-    { session: { token: 't1' }, user: { id: 'u1', email: 'admin@x', name: 'admin@x' } },
-    { session: { token: 't2' }, user: { id: 'u2', email: 'me@x', name: 'me@x' } },
-    { session: { token: 'tg' }, user: { id: 'ug', email: 'guest', name: 'guest', isAnonymous: true } },
-  ]
-  const fetch = vi.fn(async (url: string) =>
-    url.includes('get-session')
-      ? new Response(JSON.stringify({ user: { id: 'u2' } }), { status: 200 })
-      : new Response(JSON.stringify(list), { status: 200 })
-  )
-  const out = await load(ctx({ fetch }) as never)
-  expect(out.accounts).toEqual([
-    { id: 'u1', email: 'admin@x', active: false },
-    { id: 'u2', email: 'me@x', active: true },
-  ])
+test('load lists the accounts core names', async () => {
+  const accounts = [{ id: 'u2', email: 'me@x', handle: 'me', displayName: 'Me', avatar: null, active: true }]
+  const fetch = vi.fn(async (..._a: unknown[]) => Response.json({ accounts }))
+  expect(await load(ctx({ fetch }) as never)).toEqual({ accounts })
+  expect(String(fetch.mock.calls[0][0])).toMatch(/\/me\/accounts$/)
+})
+
+test.each([
+  ['/post/abc', '/post/abc'], ['/?tab=local', '/?tab=local'], ['/u/ann/following', '/u/ann/following'], ['/settings', '/settings'],
+  ['/admin/users', '/'], ['/post/abc/edit', '/'], ['/accounts?/switch', '/'], ['//evil.test/u/x', '/'], ['https://evil.test/u/x', '/'], ['/\\evil.test/u/x', '/'],
+])('switch from the menu on %s goes to %s', async (to, where) => {
+  const fetch = vi.fn(async (url: string) => (url.includes('list-device') ? Response.json([{ session: { token: 't1' }, user: { id: 'u1', email: 'a@x', name: 'a@x' } }]) : Response.json({})))
+  const event = ctx({ fetch, request: new Request('http://x/accounts?/switch', { method: 'POST', body: new URLSearchParams({ id: 'u1', to }) }) })
+  await expect(actions.switch(event as never)).rejects.toMatchObject({ status: 303, location: where })
 })
 
 test('switch resolves the opaque id → token server-side and relays cookies (M5)', async () => {

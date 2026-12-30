@@ -109,3 +109,11 @@ test('the menu can be asked for again on its own', async () => {
 	await load({ depends, fetch: vi.fn(async () => configResponse(true)), cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect(depends).toHaveBeenCalledWith('app:me')
 })
+
+test('the other accounts are asked for only when the browser holds more than one, without their addresses', async () => {
+	const accounts = [{ id: 'u1', email: 'a@x', handle: 'a', displayName: 'A', avatar: null, active: true }, { id: 'u2', email: 'b@x', handle: 'b', displayName: 'B', avatar: null, active: false }]
+	const fetch = vi.fn(async (u: unknown) => (String(u).includes('/instance/config') ? configResponse(true) : String(u).endsWith('/me/accounts') ? Response.json({ accounts }) : Response.json({ user: { id: 'u1', handle: 'a' }, isAnonymous: false })))
+	const at = async (names: string[]) => (await load({ depends, fetch, cookies: { getAll: () => names.map((name) => ({ name, value: 's' })) }, url: new URL('http://x/') } as never)) as { accounts?: unknown[] }
+	expect((await at(['rsc.session_token', 'rsc.session_token_multi-1'])).accounts).toBeUndefined()
+	expect((await at(['rsc.session_token', 'rsc.session_token_multi-1', 'rsc.session_token_multi-2'])).accounts).toEqual([{ id: 'u2', handle: 'b', displayName: 'B', avatar: null }])
+})

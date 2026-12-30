@@ -1,26 +1,34 @@
 <script lang="ts">
+	import Avatar from '#lib/Avatar.svelte'
 	import ThemeToggle from '#lib/ThemeToggle.svelte'
 	import { page } from '$app/state'
 
 	type Me = {
-		user: { displayName: string; handle: string }
+		user: { displayName: string; handle: string; avatar?: string | null }
 		isAnonymous: boolean
 		isAdmin?: boolean
 		isWaiting?: boolean
 		waitingResponses?: number
 	} | null
 
-	let { me, registrationOpen = true }: { me: Me; registrationOpen?: boolean } = $props()
+	let { me, accounts = [], registrationOpen = true }: {
+		me: Me
+		accounts?: { id: string; handle: string | null; displayName: string; avatar: string | null }[] // the others on this browser
+		registrationOpen?: boolean
+	} = $props()
 	const needsAttention = $derived(me?.isAnonymous)
 
 	// This layout persists across SvelteKit's client-side navigation, so a
 	// native <details>'s open/closed state otherwise survives a route change —
 	// close it whenever the actual page changes (a link inside was clicked).
-	let open = $state(false)
+	// Not bind:open: that writes its own value when the scripts start, and closed a menu that had
+	// been opened before.
+	let menu = $state<HTMLDetailsElement>()
 	const routeKey = $derived(page.url.pathname + page.url.search)
+	let shownOn: string | undefined
 	$effect(() => {
-		routeKey
-		open = false
+		if (shownOn !== undefined && shownOn !== routeKey && menu) menu.open = false
+		shownOn = routeKey
 	})
 </script>
 
@@ -30,7 +38,7 @@
 		<ThemeToggle />
 	</div>
 {:else}
-	<details class="account-menu" bind:open>
+	<details class="account-menu" bind:this={menu}>
 		<summary class="account-menu-toggle">
 			{#if needsAttention}<span class="account-menu-dot" aria-hidden="true"></span><span class="visually-hidden">Needs attention</span>{/if}
 			<span class="account-menu-handle">@{me.user.handle}</span>
@@ -38,7 +46,27 @@
 		<div class="account-menu-panel">
 			<div class="nav-menu-group">
 				<div class="nav-menu-identity">{me.user.displayName}</div>
+				{#if accounts.length}<div class="account-current">@{me.user.handle} · in use</div>{/if}
 			</div>
+			{#if !me.isAnonymous}
+				<div class="nav-menu-group">
+					{#if accounts.length}<h6>Switch to</h6>{/if}
+					<div class="nav-menu-list">
+						{#each accounts as a (a.id)}
+							<!-- A plain form: the whole page starts again as the other account. -->
+							<form method="POST" action="/accounts?/switch">
+								<input type="hidden" name="id" value={a.id} />
+								<input type="hidden" name="to" value={routeKey} />
+								<button class="account-other">
+									<Avatar author={{ id: a.id, handle: a.handle ?? '', displayName: a.displayName, kind: 'local', avatar: a.avatar }} />
+									<span><strong>{a.displayName}</strong>{#if a.handle}<span class="account-current">@{a.handle}</span>{/if}</span>
+								</button>
+							</form>
+						{/each}
+						{#if accounts.length < 2}<a href="/login">Add another account</a>{/if}
+					</div>
+				</div>
+			{/if}
 			<div class="nav-menu-group">
 				<div class="nav-menu-list">
 					{#if me.isAnonymous && registrationOpen}
@@ -49,8 +77,13 @@
 					<a href="/settings">Settings</a>
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}
+						{#if accounts.length}
+							<form method="POST" action="/accounts?/logoutOne">
+								<button class="destructive" type="submit">Log out @{me.user.handle}</button>
+							</form>
+						{/if}
 						<form method="POST" action="/login?/logout">
-							<button class="destructive" type="submit">Log out</button>
+							<button class="destructive" type="submit">{accounts.length ? 'Log out of all accounts' : 'Log out'}</button>
 						</form>
 					{/if}
 				</div>
