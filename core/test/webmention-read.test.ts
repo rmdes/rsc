@@ -387,8 +387,14 @@ test.each([
   ['our post answers no usable address', microblog(), 'nonsense'],
   ['it answers another page', microblog({ to: 'https://first.example/2026/other' }), FIRST],
   ['it is for somebody else', microblog({ at: 'https://bob.example/' }), FIRST],
-])('not a reply when %s: a mention by nobody', (_n, page, answers) => {
-  expect(readResponse(page, PAGE, POST, answers)).toMatchObject({ kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' })
+])('nothing when %s: the page is an answer to something else', (_n, page, answers) => {
+  expect(readResponse(page, PAGE, POST, answers)).toBeNull()
+})
+
+test('a page that answers nothing, or only itself, and shows the post beside its entry still mentions it', () => {
+  const mention = { kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' }
+  expect(readResponse(microblog({ to: PAGE }), PAGE, POST, FIRST)).toMatchObject(mention)
+  expect(read(html(`${LINK}<div class="h-entry"><a class="u-like-of" href="${FIRST}">l</a></div>`))).toMatchObject(mention)
 })
 
 test('nothing at all when the page does not link to the post', () => {

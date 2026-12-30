@@ -346,7 +346,8 @@ page of the post it answers.
   It does not touch what comes by feed: if you follow that site, its posts stay.
 - On Micro.blog, every answer in a conversation says that it replies to the first post. If your
   post replies to that same first post, an answer that links to this site, as `@rsc.example` does
-  there, is shown as a reply to yours.
+  there, is shown as a reply to yours. An answer to somebody else is not shown, although Micro.blog
+  announces it to every post in the conversation.
 - Your own site does not wait: while its front page (`https://ann.example/`) is marked verified on
   your profile, what comes from that host is shown at once. A page on a shared site, such as
   `https://github.com/ann`, does not do this. What was already waiting still waits for you.

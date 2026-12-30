@@ -149,6 +149,10 @@ export function readResponse(html: string, page: string, post: string, answers: 
   const toUs = !held && answers !== null && URL.canParse(answers)
     && links.some(([href, own]) => own && resolve(href, base)?.hostname === ourHost)
     && holds('in-reply-to', (v) => resolve(v, base)?.href === new URL(answers).href)
+  // An answer to something else, with our post only beside it: not about us. Micro.blog tells every
+  // post in a conversation of each answer in it.
+  const elsewhere = (v: string): boolean => { const u = resolve(v, base); return u !== null && ![target, plain(new URL(page))].includes(plain(u)) }
+  if (!held && !toUs && holds('in-reply-to', elsewhere)) return null
   // Any other entry that does not link the post says nothing about it: nobody is its author.
   const kind = toUs ? 'reply' : held ? KINDS.find(([name]) => holds(name))?.[1] : undefined
   const said = held || toUs ? first ?? {} : {}

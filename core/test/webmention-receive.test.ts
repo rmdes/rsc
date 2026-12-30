@@ -534,13 +534,15 @@ test('a member who takes no responses uses up places like any other, so nobody h
   expect(status).toEqual([...Array(600).fill(202), 429])
 })
 
-test('an answer on a page with the whole conversation is a reply, also where only a mention was stored', async () => {
+test('an answer on a page with the whole conversation is a reply; one to somebody else is none, and takes back a stored mention', async () => {
   const s = await setup()
   const first = 'https://first.example/2026/start'
   const post = s.store.createLocalPost({ author: { ...s.user, kind: 'local', feedUrl: null, createdAt: T, authUserId: null }, content: 'nice', replyToId: null, now: T, publicUrl: PUB, replyPage: { url: first, title: null, authorName: null, text: null } as never }).id
   const page = (to: string): PageAnswer => ({ kind: 'page', url: JANE, html: `<p>nice <a href="${PUB}/post/${post}">link</a></p>
     <div class="h-entry"><a class="u-in-reply-to" href="${to}">re</a><div class="e-content"><a href="${PUB}">@us</a> thanks</div></div>` })
   const told = async (to: string) => { s.pages.set(JANE, page(to)); s.queue(JANE, post); await s.w.runDue(); return s.rows() }
-  expect(await told('https://other.example/')).toMatchObject([{ kind: 'mention', content: '' }])
+  expect(await told(JANE)).toMatchObject([{ kind: 'mention', content: '' }]) // answers nothing
   expect(await told(first)).toMatchObject([{ kind: 'reply', content: expect.stringContaining('thanks') }])
+  await told(JANE)
+  expect(await told('https://other.example/')).toEqual([])
 })

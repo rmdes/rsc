@@ -297,7 +297,7 @@ test('the receiver reads a reply\'s page as that reply, whatever hangs around it
 		kind: 'reply', authorName: 'Alice', authorUrl: at('/u/alice'), content: expect.stringContaining('my text'), publishedAt: '2026-07-20T00:00:00.000Z'
 	})
 	// What others said is theirs: Alice says nothing to Jane here.
-	expect(readResponse(html, at('/post/mine'), 'https://jane.example/1')).toMatchObject({ kind: 'mention', authorName: 'rsc.test', content: '' })
+	expect(readResponse(html, at('/post/mine'), 'https://jane.example/1')).toBeNull()
 })
 
 // core/test/post-page.ts stands in for this page in core's test between two sites.
