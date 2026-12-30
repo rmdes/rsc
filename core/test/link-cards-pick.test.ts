@@ -139,3 +139,90 @@ test('oEmbed: author, title and thumbnail as plain text; its html is not read', 
     .toEqual({ author: { name: 'Ann', url: 'https://video.test/ann' }, title: 'Ferns', picture: 'https://video.test/t.jpg' })
   expect(await askOembed(async () => ({ kind: 'gone' }), 'https://video.test/oembed')).toEqual({ author: null, title: null, picture: null })
 })
+
+// What a visitor sees, not only what `content` holds.
+test('a link with nothing in it is not picked, a linked picture is', () => {
+  const bridgy = '<a class="u-bridgy-fed" href="https://fed.brid.gy/" hidden="from-humans"></a>'
+  expect(pickPage(note(`<p>Just a thought.</p> ${bridgy}`), US)).toBeNull()
+  expect(pickPage(note(`${bridgy} <a href="https://garden.test/ferns">ferns</a>`), US)?.asked).toBe('https://garden.test/ferns')
+  expect(pickPage(note('<a href="https://garden.test/ferns"> \u200b </a> <a href="https://later.test/">x</a> <a href="https://garden.test/ferns">ferns</a>'), US)?.asked).toBe('https://later.test/')
+  expect(pickPage(note('<a href="https://garden.test/ferns"><img src="https://jane.test/a.jpg"></a>'), US)?.asked).toBe('https://garden.test/ferns')
+  expect(pickPage(dto({ origin: 'local', content: '[](https://fed.brid.gy/) Hi' }), US)).toBeNull()
+})
+
+test.each([
+  ['500 characters of markdown', { content: '', contentMarkdown: 'x'.repeat(500) }],
+  ['a longer text in markdown than the excerpt', { content: 'x…', contentMarkdown: 'word '.repeat(120) }],
+  ['a markdown picture', { content: '', contentMarkdown: 'Look ![a fern](https://news.test/a.jpg)' }],
+  ['an <img> in its markdown', { content: '', contentMarkdown: 'Look <img src="https://news.test/a.jpg">' }],
+])('a titled post with %s gets none', (_n, over) => { expect(pickPage(news(over), US)).toBeNull() })
+
+test('a summary the markdown already says is dropped', () => {
+  const item = news({ content: '', contentMarkdown: 'The **crossing** was [closed](https://news.test/closed) since May, and more.' })
+  expect(pickPage(item, US)?.kind).toBe('own')
+  expect(worthShowing('own', item, page({ picture: false, summary: 'The crossing was closed since May…' }))).toBeNull()
+})
+
+test.each([
+  ['a bare address', 'Ferns: https://garden.test/ferns.', 'https://garden.test/ferns'],
+  ['a bracketed one', 'Read [about ferns](https://garden.test/ferns "title") today', 'https://garden.test/ferns'],
+  ['one in angle brackets', '<https://garden.test/ferns>', 'https://garden.test/ferns'],
+  ['one with brackets of its own', '(see https://wiki.test/Fern_(plant))', 'https://wiki.test/Fern_(plant)'],
+  ['past names, tags, pictures, files and own site', '[@ann](https://o.test/u/ann) [#x](https://o.test/tags/x) ![a](https://img.test/a) https://jane.test/2 https://rsc.test/post/1 https://x.test/a.pdf https://m.test/@bob [ferns](https://garden.test/ferns)', 'https://garden.test/ferns'],
+  ['a linked picture', '[![a](https://img.test/a.jpg)](https://garden.test/ferns)', 'https://garden.test/ferns'],
+])('a post that has only markdown: %s', (_n, contentMarkdown, asked) => {
+  expect(pickPage(note('', { contentMarkdown }), US)).toEqual({ kind: 'link', asked })
+})
+
+test('markdown without a link gives none, and HTML in `content` is what is read when there', () => {
+  expect(pickPage(note('', { contentMarkdown: 'Hi [](https://fed.brid.gy/) ![a](https://img.test/a)' }), US)).toBeNull()
+  expect(pickPage(note('<p>Hi</p>', { contentMarkdown: 'https://garden.test/ferns' }), US)).toBeNull()
+})
+
+test.each([
+  [null, 'https://news.test/a.JPG?w=1'],
+  ['application/octet-stream', 'https://news.test/a.mp4'],
+])('an enclosure typed %s counts by its extension', (mime, url) => {
+  expect(pickPage(news({ enclosures: [{ ...enclosure(url, 'x'), mimeType: mime }] }), US)).toBeNull()
+})
+
+test('an enclosure that is no picture by type or extension does not count', () => {
+  expect(pickPage(news({ enclosures: [{ ...enclosure('https://news.test/e.mp3', 'x'), mimeType: null }, enclosure('https://news.test/a.mp4', 'audio/mp4')] }), US)?.kind).toBe('own')
+})
+
+test('a summary that is only the title is dropped', () => {
+  expect(worthShowing('own', news(), page({ picture: false, summary: 'Bridge Reopens.' }))).toBeNull()
+})
+
+test.each([
+  ['Wait... it is 1990-2000 now', 'Wait… it is 1990–2000 now.'],
+  ['The 5\' gap — closed!', 'the 5′ gap - closed'],
+  ['Closed since May, they say', 'Closed since May […]'],
+  ['Closed since May', 'closed since may:'],
+])('the same words told apart by nothing: %s / %s', (content, summary) => {
+  expect(worthShowing('own', news({ content }), page({ picture: false, summary }))).toBeNull()
+})
+
+test.each([
+  '<img src=x width="0">', '<img src=x style="width:0;height:0">', '<img src=x style="display: none">', '<img src=x width="1.5">',
+])('nobody sees this picture: %s', (img) => { expect(pickPage(news({ content: `Text ${img}` }), US)?.kind).toBe('own') })
+
+test.each(['\u200b@ann', '\u2066 #ferns'])('invisible characters hide no name or tag: %s', (text) => {
+  expect(pickPage(note(`<a href="https://social.test/x">${text}</a>`), US)).toBeNull()
+})
+
+test('a person\'s page is not what a post is about', () => {
+  expect(pickPage(note('<a href="https://m.test/@ann">Ann</a> <a href="https://m.test/@bob@n.test/">https://m.test/@bob@n.test/</a>'), US)).toBeNull()
+  expect(pickPage(note('<a href="https://m.test/@ann/123">her post</a>'), US)?.asked).toBe('https://m.test/@ann/123')
+})
+
+test.each([
+  '!['.repeat(100_000), '[a](http://'.repeat(20_000), '![](' .repeat(50_000), `https://a.test/${'.'.repeat(100_000)}a`,
+  '.'.repeat(100_000) + 'a', '['.repeat(100_000), 'https://a.test/('.repeat(20_000), 'http://'.repeat(20_000), `> ${' '.repeat(100_000)}`, '\n'.repeat(100_000),
+])('huge and hostile markdown costs little: %#', (contentMarkdown) => {
+  const t = performance.now()
+  pickPage(news({ content: '', contentMarkdown }), US)
+  pickPage(note('', { contentMarkdown }), US)
+  worthShowing('own', news({ content: contentMarkdown, contentMarkdown }), page({ summary: `${'.'.repeat(2000)}x` }))
+  expect(performance.now() - t).toBeLessThan(500)
+})

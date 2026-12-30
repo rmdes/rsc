@@ -27,19 +27,25 @@ The rule runs over the post as a visitor sees it (`projectItem`), when its turn 
 
 - **With a title:** the page the post's "source" link leads to (`permalink`), if the post has under 500
   characters of plain text and brings no picture. For a link blog or a Hacker News feed that is the
-  linked article. Kind `own`. A picture is an `<img>` in the feed's own text, except one that says it is at most 32
-  pixels wide or high (counting pixels, emoji), or an image or video among the enclosures.
+  linked article. Kind `own`. A picture is an `<img>` in the feed's own text, except one that is not shown or
+  says it is at most 32 pixels wide or high (counting pixels, emoji), or an enclosure shown as a picture or video
+  (by its type, or by the end of its address where the type says neither).
 - **Without a title:** the first link in its text that leads to another site. `linksIn` (`webmentions/send.ts`)
-  finds them and leaves RSC's own mentions out. Not counted either: links whose text begins with `@` or `#` (as
-  Mastodon writes them), links to the post's own site, and addresses that end like a file (picture, audio, video,
-  PDF, archive). The rule does this, not `linksIn`, which decides who gets webmentions. For feed
-  posts it reads the sanitized HTML and never renders their markdown. Kind `link`.
+  finds them and leaves RSC's own mentions out. Not counted either: links that show neither words nor a picture,
+  links whose text begins with `@` or `#` (as Mastodon writes them), addresses whose path is only `/@name` (a
+  person), links to the post's own site, and addresses that end like a file (picture, audio, video, PDF, archive).
+  The rule does this, not `linksIn`, which decides who gets webmentions. For feed posts it reads the sanitized
+  HTML and never renders their markdown. Kind `link`.
+- **A feed post's markdown** is what visitors see when it is there, so it counts too, unrendered: the longer of
+  the two texts for the 500 characters, a picture in it, and a summary it already says. A post without a title
+  whose HTML is empty takes the first http(s) address in its markdown, under the same exclusions.
 - **Neither kind** reads this site, asked or answered.
 - **No card:** a reply to a web page (it has one), a guest's post.
 
 A card must add something. `own` needs a picture, or a summary that says more than the
-post: it is dropped if the post's text begins with it, compared without "…" and "[…]". `link` needs a title or a
-summary. Otherwise there is none.
+post: it is dropped if it is the post's title, or if the post's text begins with it, compared without spacing,
+case, "…", "[…]" or closing punctuation, and with one kind of quote and dash. `link` needs a title or a summary.
+Otherwise there is none.
 
 ## 2. Reading
 

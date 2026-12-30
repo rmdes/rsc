@@ -34,8 +34,18 @@ function textOf(a: Tree.Element): string {
   return text
 }
 
+function hasPicture(a: Tree.Element): boolean {
+  const queue: Tree.ChildNode[] = [...a.childNodes]
+  for (let node = queue.pop(); node; node = queue.pop()) {
+    if (node.nodeName === 'img') return true
+    if ('childNodes' in node) for (const child of node.childNodes) queue.push(child)
+  }
+  return false
+}
+
 // The links of our own HTML, as written: a receiver looks for exactly what it was sent.
-// Without the mentions in it. withText: each with the words of its <a>.
+// Without the mentions in it. withText: each with the words of its <a>, and without those
+// that show neither words nor a picture: nobody can follow them.
 export function linksIn(html: string): string[]
 export function linksIn(html: string, withText: true): { href: string; text: string }[]
 export function linksIn(html: string, withText?: true): string[] | { href: string; text: string }[] {
@@ -45,7 +55,8 @@ export function linksIn(html: string, withText?: true): string[] | { href: strin
     const href = 'tagName' in node && node.tagName === 'a' ? node.attrs.find((a) => a.name === 'href')?.value : undefined
     const page = webUrl(href)?.href
     if (href !== undefined && page && !found.has(page) && !isMention(node as Tree.Element, page)) {
-      found.set(page, { href, text: withText ? textOf(node as Tree.Element).trim().slice(0, 100) : '' })
+      const text = withText ? textOf(node as Tree.Element).trim().slice(0, 100) : ''
+      if (!withText || !/^[\p{Cf}\s]*$/u.test(text) || hasPicture(node as Tree.Element)) found.set(page, { href, text })
     }
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]

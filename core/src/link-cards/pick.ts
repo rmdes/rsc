@@ -14,20 +14,54 @@ const SHORT = 500
 // ponytail: a link or picture past this much of a stranger's HTML is not seen.
 const ENOUGH = 50_000
 const FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|mp3|m4a|ogg|oga|opus|wav|flac|mp4|m4v|webm|mov|avi|mkv|pdf|epub|zip|gz|tgz|rar|7z|dmg|exe)$/i
-// An attribute or style that makes a picture at most 32px: counting pixels, emoji.
-const SMALL = /[\s"';](?:width|height)\s*(?:=\s*(?:["']\s*)?(?:[0-2]?\d|3[0-2])(?:px)?\s*(?=["'\s/>])|:\s*(?:(?:[0-2]?\d|3[0-2])(?:\.\d+)?px|[0-2](?:\.\d+)?em)\s*(?=[;"'!\s]))/i
+// A picture at most 32px, or not shown: counting pixels, emoji.
+const SMALL = /[\s"';](?:(?:width|height)\s*(?:=\s*(?:["']\s*)?(?:[0-2]?\d|3[0-2])(?:\.\d+)?(?:px)?\s*(?=["'\s/>])|:\s*(?:(?:[0-2]?\d|3[0-2])(?:\.\d+)?px|[0-2](?:\.\d+)?em|0)\s*(?=[;"'!\s]))|display\s*:\s*none)/i
 
 // The `&` of `?a=1&amp;width=20` must not read as the start of an attribute.
 const isSmall = (img: string): boolean => SMALL.test(img.replace(/&[#a-z0-9]+;/gi, '&'))
 
+// The address as a card would ask for it; null: not what a post is about.
+function elsewhere(href: string, text: string, notOn: (string | null)[]): string | null {
+  const u = webUrl(href)
+  // `@…` and `#…` are names and tags; a path of only /@name is a person too.
+  if (!u || /^[\p{Cf}\s]*[@#]/u.test(text) || /^\/@[^/]+\/?$/.test(u.pathname)) return null
+  return FILE.test(u.pathname) || notOn.includes(siteOf(u.href)) ? null : u.href
+}
+
 export function firstLink(html: string, notOn: (string | null)[]): string | null {
   for (const { href, text } of linksIn(html, true)) {
-    const u = webUrl(href)
-    if (!u || /^[@#]/.test(text) || FILE.test(u.pathname) || notOn.includes(siteOf(u.href))) continue
-    return u.href
+    const found = elsewhere(href, text, notOn)
+    if (found) return found
   }
   return null
 }
+
+// Without these characters at its end. A loop: `[…]+$` is quadratic on a long run of them.
+function trimEnd(s: string, marks: string): string {
+  let end = s.length
+  while (end && marks.includes(s[end - 1])) end--
+  return s.slice(0, end)
+}
+
+// An image (passed over), a bracketed link, or a bare address. An address may hold a pair
+// of brackets, as Wikipedia's do.
+const URL_TEXT = String.raw`https?:\/\/(?:[^\s<>()\[\]"'\x60]|\([^\s<>()]*\))+`
+const MD_LINK = new RegExp(String.raw`!\[[^\[\]]*\]\([^()\s]*\)|\[([^\[\]]*)\]\(\s*<?(${URL_TEXT})|(${URL_TEXT})`, 'gi')
+
+// The first link of markdown that is never rendered.
+// ponytail: an address in a code block counts too.
+function firstMarkdownLink(markdown: string, notOn: (string | null)[]): string | null {
+  for (const [, label, target, address] of markdown.matchAll(MD_LINK)) {
+    const href = target ?? (address && trimEnd(address, '.,;:!?*_~'))
+    if (!href || label?.trim() === '') continue
+    const found = elsewhere(href, label ?? '', notOn)
+    if (found) return found
+  }
+  return null
+}
+
+// The words of markdown, near enough to count and to compare.
+const words = (markdown: string): string => plaintext(markdown.replace(/!?\[|\]\([^()\s]*\)|\]|[*_`~]|^[ \t]*(?:#+|>)/gm, ''))
 
 const siteOrNull = (address: string | null): string | null => (address ? siteOf(address) || null : null)
 
@@ -35,23 +69,33 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
   const local = item.origin === 'local', us = siteOrNull(publicUrl)
   if (local && !item.parentLogicalItemId && item.replyAddress) return null // the page it answers is its card
   const raw = (item.content ?? '').slice(0, ENOUGH)
+  const markdown = (item.contentMarkdown ?? '').slice(0, ENOUGH) // shown instead of `content` when there
   if (item.title) {
     const own = webUrl(item.permalink)?.href
     if (local || !own || siteOf(own) === us) return null
     const pictured = (raw.match(/<img\b[^<>]*>/gi) ?? []).some((img) => !isSmall(img))
-      || item.enclosures.some((e) => /^(?:image|video)\//i.test(e.mimeType ?? ''))
-    return pictured || plaintext(raw).length >= SHORT ? null : { kind: 'own', asked: own }
+      || /!\[[^\[\]]*\]\(|<img\b/i.test(markdown)
+      || item.enclosures.some(isSeen)
+    return pictured || Math.max(plaintext(raw).length, words(markdown).length) >= SHORT ? null : { kind: 'own', asked: own }
   }
+  const notOn = [us, local ? null : siteOrNull(item.permalink)]
   // A stranger's markdown is never rendered here: it can take a second.
-  const html = local ? renderPostHtml({ content: item.content ?? '', source: 'local' }) : sanitize(raw)
-  const asked = firstLink(html, [us, local ? null : siteOrNull(item.permalink)])
+  const asked = !local && !raw && markdown ? firstMarkdownLink(markdown, notOn)
+    : firstLink(local ? renderPostHtml({ content: item.content ?? '', source: 'local' }) : sanitize(raw), notOn)
   return asked === null ? null : { kind: 'link', asked }
 }
 
-// The words alone, to compare: no spacing (tags leave it uneven), no mark of a cut, and
-// plain quotes (WordPress curls them in one place only).
-const bare = (s: string): string => s.replace(/\s+/g, '').replace(/(?:…|\.\.\.|\[…\]|\[\.\.\.\])$/, '')
-  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+// Shown as a picture or a video under the post, as kindOf in web's PostBody.svelte decides.
+function isSeen({ mimeType, url }: LogicalItemDto['enclosures'][number]): boolean {
+  const mime = mimeType ?? ''
+  if (mime.startsWith('audio/')) return false
+  return /^(?:image|video)\//.test(mime) || /\.(?:mp4|webm|mov|png|jpe?g|gif|webp|avif)(?:\?|$)/i.test(url)
+}
+
+// The words alone, to compare: no spacing (tags leave it uneven), one spelling for quotes and
+// dashes (WordPress curls them in one place only), no case, no mark of a cut or end.
+const bare = (s: string): string => trimEnd(s.replace(/\s+/g, '').replace(/…/g, '...').replace(/[‘’′]/g, "'")
+  .replace(/[“”]/g, '"').replace(/[–—]/g, '-').toLowerCase().replace(/\[\.\.\.\]$/, ''), '.,;:!?-')
 
 // What the page says of itself; `picture`: whether it has one.
 export interface Said { title: string | null; summary: string | null; picture: boolean }
@@ -59,7 +103,12 @@ export interface Said { title: string | null; summary: string | null; picture: b
 // Null: the card would say nothing new.
 export function worthShowing(kind: LinkKind, item: LogicalItemDto, page: Said): { title: string | null; summary: string | null } | null {
   if (kind === 'link') return page.title || page.summary ? { title: page.title, summary: page.summary } : null
-  const text = bare(plaintext(sanitize((item.content ?? '').slice(0, ENOUGH)))) // sanitize decodes every entity
-  const summary = page.summary && !text.startsWith(bare(page.summary)) ? page.summary : null
+  const said = [
+    plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
+    words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
+  ].map(bare)
+  const found = page.summary ? bare(page.summary) : null
+  const repeats = found === null || found === bare(item.title ?? '') || said.some((text) => text.startsWith(found))
+  const summary = repeats ? null : page.summary
   return summary || page.picture ? { title: null, summary } : null
 }
