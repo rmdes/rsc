@@ -87,6 +87,9 @@ export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null):
   return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture: r.picture ? r.readAt : null }
 }
 
+// One page under its usual addresses: another query, a slash at the end, index.html, AMP.
+const pageOf = (url: string): string => new URL(url).pathname.replace(/\/index\.[a-z]+$/, '/').replace(/\/amp\/?$/, '/').replace(/\/$/, '')
+
 const STILL_WAITS = `logical_item_id = @itemId AND state = 'waiting' AND queued_at = @queuedAt`
 
 export class LinkCardStore {
@@ -121,23 +124,32 @@ export class LinkCardStore {
     ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind'> | undefined
   }
 
-  // Whether another page of the same site showed these words or this picture before. Then they
-  // tell nothing about either page, and that one's card loses them too.
-  isOfSite(url: string, what: string | Buffer, now: string): boolean {
-    const said = createHash('sha256').update(what).digest('hex')
-    const site = siteOf(url), path = (u: string): string => new URL(u).pathname
-    const first = this.raw.prepare(`SELECT page FROM link_card_words WHERE site = ? AND said = ?`).pluck().get(site, said) as string | undefined
-    if (first === undefined) {
-      this.raw.prepare(`INSERT INTO link_card_words (site, said, page, seen_at) VALUES (?, ?, ?, ?)`).run(site, said, url, now)
+  // Whether these words, or this picture, are the site's and not the page's: another page of it,
+  // from the same feed, had them too (for a picture two others: news sites share photos). Then
+  // those pages' cards lose them as well. Per feed, or anyone could strip somebody else's card.
+  isOfSite(sourceId: string, url: string, what: string | Buffer, now: string): boolean {
+    const key = { sourceId, site: siteOf(url), said: createHash('sha256').update(what).digest('hex') }
+    const known = this.raw.prepare(`SELECT pages FROM link_card_words WHERE source_id = @sourceId AND site = @site AND said = @said`).pluck().get(key) as string | undefined
+    const save = (pages: string[]): void => void this.raw.prepare(
+      `INSERT INTO link_card_words (source_id, site, said, pages, seen_at) VALUES (@sourceId, @site, @said, @pages, @now) ON CONFLICT DO UPDATE SET pages = excluded.pages, seen_at = excluded.seen_at`,
+    ).run({ ...key, pages: pages.join('\n'), now })
+    if (known === '') { // found out before
+      save([])
+      return true
+    }
+    const pages = known?.split('\n') ?? []
+    if (!pages.some((page) => pageOf(page) === pageOf(url))) pages.push(url)
+    if (pages.length < (typeof what === 'string' ? 2 : 3)) {
+      save(pages)
       return false
     }
-    this.raw.prepare(`UPDATE link_card_words SET seen_at = ? WHERE site = ? AND said = ?`).run(now, site, said)
-    // Only by the path: an address often comes with another query for the same page.
-    if (path(first) === path(url)) return false
-    const OF_FIRST = `(url = @page OR (url > @page || '?' AND url < @page || '@'))` // '@' comes after '?'
-    const page = new URL(first).origin + path(first)
-    if (typeof what === 'string') this.raw.prepare(`UPDATE link_cards SET summary = NULL WHERE ${OF_FIRST} AND summary = @what`).run({ page, what })
-    else this.raw.prepare(`UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE ${OF_FIRST} AND picture = @what`).run({ page, what })
+    save([])
+    const rows = this.raw.prepare(`SELECT logical_item_id AS id, url FROM link_cards WHERE source_id = ? AND state = 'shown'`).all(sourceId) as { id: string; url: string }[]
+    const strip = this.raw.prepare(typeof what === 'string'
+      ? `UPDATE link_cards SET summary = NULL WHERE logical_item_id = ? AND summary = ?`
+      : `UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE logical_item_id = ? AND picture = ?`)
+    const theirs = new Set(pages.map(pageOf))
+    for (const row of rows) if (theirs.has(pageOf(row.url))) strip.run(row.id, what)
     return true
   }
 

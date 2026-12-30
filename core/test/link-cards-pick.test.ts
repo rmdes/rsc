@@ -271,6 +271,12 @@ test('own: what the page adds to the words of the post is shown', () => {
   expect(worthShowing('own', news(), page({ summary: 'Attached: 1 image A new release for you all, with many fixes.' }))?.summary).toBe('A new release for you all, with many fixes.')
 })
 
+test('a Chinese or Japanese sentence says as much with fewer signs; a brand with a picture stays', () => {
+  const summary = '港の橋が二年ぶりに再び開通しました。'
+  expect(worthShowing('own', news(), page({ summary }))?.summary).toBe(summary)
+  expect(worthShowing('link', note('look'), page({ title: 'Obsidian', summary: null, site: 'obsidian.md' }))).toEqual({ title: 'Obsidian', summary: null })
+})
+
 test('link: a site\'s name alone is no title, and what the post says is not said again', () => {
   for (const [title, site] of [['Facebook', 'facebook.com'], ['X', 'x.com'], ['- YouTube', 'youtube.com'], ['dave.podcatch.com', 'dave.podcatch.com']]) {
     expect(worthShowing('link', note('look'), page({ title, summary: null, picture: false, site }))).toBeNull()

@@ -27,11 +27,13 @@ interface Want { accept: string; type: RegExp; maxChars: number; not: string }
 const HTML: Want = { accept: FETCH_HEADERS.accept, type: /^(text\/html|application\/xhtml\+xml)\s*(;|$)/i, maxChars: MAX_CHARS, not: 'that address is not a web page' }
 export const JSON_ANSWER: Want = { accept: 'application/json', type: /^(application|text)\/([a-z0-9.+-]*\+)?(json|javascript)(\+oembed)?\s*(;|$)/i, maxChars: 100_000, not: 'that address does not give JSON' }
 
-// In the encoding the answer names, else the page itself near its beginning. Many Japanese
-// pages are not in UTF-8.
+// As browsers choose the encoding: a mark at the beginning, the answer, then a <meta> of the
+// page. Many Japanese pages are not in UTF-8.
 function decoded(bytes: Buffer, type: string): string {
-  const named = /charset\s*=\s*["']?([\w-]+)/i
-  const label = (named.exec(type) ?? named.exec(bytes.toString('latin1', 0, 2048)))?.[1] ?? 'utf-8'
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return bytes.toString('utf8', 3)
+  const inPage = /^text\/html/i.test(type) ? /<meta\b[^<>]{0,300}?charset\s*=\s*["']?\s*([\w-]+)/i.exec(bytes.toString('latin1', 0, 4096))?.[1] : undefined
+  // A page whose <meta> could be read is not in UTF-16, whatever it says.
+  const label = /charset\s*=\s*["']?([\w-]+)/i.exec(type)?.[1] ?? (inPage && !/^utf-?16/i.test(inPage) ? inPage : 'utf-8')
   try {
     return new TextDecoder(label).decode(bytes)
   } catch { // no such encoding

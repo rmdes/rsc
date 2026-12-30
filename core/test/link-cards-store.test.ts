@@ -541,7 +541,8 @@ test('back to version 33 and forward again keeps the cards and the switches', as
   first.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at) VALUES ('i', 'waiting', ?, ?)`).run(now, now)
   first.linkCards.setShownTo('ann', false)
   expect(first.linkCards.finish(first.linkCards.next(now)!, result())).toBe(true)
-  first.linkCards.isOfSite('https://news.test/a', 'words', now) // as the worker asks before it finishes
+  first.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://f.test/', 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`).run(now)
+  first.linkCards.isOfSite('f', 'https://news.test/a', 'words', now) // as the worker asks before it finishes
   first.raw.pragma('user_version = 33')
   first.raw.close()
   const again = await createSqliteRepository(file)

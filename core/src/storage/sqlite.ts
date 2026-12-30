@@ -998,15 +998,22 @@ export const MIGRATIONS: string[][] = [
     `DROP TABLE joined_in_feed`,
   ],
   // Migration 36 (2026-12-30): what pages say of themselves, to tell a site's slogan and logo
-  // from what is about one page. said: a hash of the summary or the drawn picture.
+  // from what is about one page. said: a hash of the summary or the drawn picture. pages: where
+  // it was seen, by line; empty once it is known to be the site's.
   [
     `CREATE TABLE IF NOT EXISTS link_card_words (
-      site TEXT NOT NULL, said TEXT NOT NULL, page TEXT NOT NULL, seen_at TEXT NOT NULL,
-      PRIMARY KEY (site, said)
+      source_id TEXT NOT NULL REFERENCES remote_sources_v2(id) ON DELETE CASCADE,
+      site TEXT NOT NULL, said TEXT NOT NULL, pages TEXT NOT NULL, seen_at TEXT NOT NULL,
+      PRIMARY KEY (source_id, site, said)
     ) WITHOUT ROWID`,
-    // The first cards were made without these rules: the latest are read once more.
+    // The first cards were made without these rules: the latest are read once more, no more of
+    // them than a day's limits let through, or the rest would be lost.
     `UPDATE link_cards SET state = 'waiting', attempts = 0, asked = NULL, queued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), due_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      WHERE state = 'shown' AND read_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day') AND NOT EXISTS (SELECT 1 FROM link_card_words)`,
+      WHERE NOT EXISTS (SELECT 1 FROM link_card_words) AND logical_item_id IN (
+        SELECT logical_item_id FROM (
+          SELECT logical_item_id, read_at, row_number() OVER (PARTITION BY source_id ORDER BY read_at DESC) AS nth FROM link_cards
+          WHERE state = 'shown' AND read_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
+        ) WHERE nth <= 30 ORDER BY read_at DESC LIMIT 100)`,
   ],
 ]
 

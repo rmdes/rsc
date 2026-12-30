@@ -114,6 +114,9 @@ const wordsOf = (item: LogicalItemDto): string[] => [
   words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
 ].map(bare)
 
+// How much a text says: a Chinese or Japanese sign counts double.
+const size = (s: string): number => s.length + (s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0)
+
 // Whether a page's summary says something that its post does not. Sites put their own words
 // around the post's ("Listen to <title> on <site>. <text>"), or give their name alone.
 function saysMore(summary: string, item: LogicalItemDto): boolean {
@@ -123,10 +126,10 @@ function saysMore(summary: string, item: LogicalItemDto): boolean {
   // Also without the title; not only so, since the title may be the beginning of the text.
   return [all, title ? all.replace(title, () => '') : all].every((found) => texts.every((text) => {
     const at = text.length < 8 ? -1 : found.indexOf(text.slice(0, 20))
-    if (at < 0) return found.length >= 25 && !text.includes(found)
+    if (at < 0) return size(found) >= 25 && !text.includes(found)
     let end = at
     while (end < found.length && found[end] === text[end - at]) end++
-    return at >= 25 || found.length - end >= 15
+    return size(found.slice(0, at)) >= 25 || size(found.slice(end)) >= 15
   }))
 }
 
@@ -140,7 +143,7 @@ export function worthShowing(kind: LinkKind, item: LogicalItemDto, page: Said): 
   const post = wordsOf(item)
   if (summary && post.some((text) => text.includes(bare(summary!).slice(0, 60)))) summary = null
   // "Facebook" is all that a page behind a login says of itself.
-  if (title && [page.site, ...page.site.split('.')].some((name) => letters(name) === letters(title!))) title = null
+  if (title && (summary || !page.picture) && [page.site, ...page.site.split('.')].some((name) => letters(name) === letters(title!))) title = null
   if (title && summary && bare(title).includes(bare(summary))) summary = null
   // The words of the link, or of the post around it, once more.
   if (title && !summary && !page.picture && post.some((text) => text.includes(bare(title!)))) return null

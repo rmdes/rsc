@@ -482,19 +482,75 @@ test('a video that YouTube says nothing of falls back to its page', async () => 
   expect(s.card(id)?.title).toBe('On ferns')
 })
 
-test('a slogan and a logo on two pages of a site are shown on neither; one page twice keeps them', async () => {
+const SLOGAN = 'All the news of the harbour, collected for you every day.'
+const framed = (title: string) => `<title>${title}</title><meta property="og:image" content="https://news.example/logo.jpg"><meta name="description" content="${SLOGAN}">`
+const linking = (n: string, to: string): Entry => ({ link: `https://jane.example/${n}`, text: `<a href="${to}">x</a>` })
+const JANE = 'https://jane.example/feed.xml'
+
+test('a slogan on a second page, a logo on a third: none of the cards keeps it, and it does not come back', async () => {
   const s = await setup()
-  const slogan = 'All the news of the harbour, collected for you every day.'
-  const page = (title: string) => `<title>${title}</title><meta property="og:image" content="https://news.example/logo.jpg"><meta name="description" content="${slogan}">`
-  s.web['https://news.example/a'] = page('First'); s.web['https://news.example/a?utm=1'] = page('First'); s.web['https://news.example/b'] = page('Second')
-  const [first, again] = [s.write('https://news.example/a'), s.write('https://news.example/a?utm=1')]
+  for (const p of ['a', 'b', 'c', 'd']) s.web[`https://news.example/${p}`] = framed(p.toUpperCase().repeat(3))
+  const [a] = await s.read(JANE, linking('1', 'https://news.example/a'))
   await s.after(MIN)
-  for (const id of [first, again]) expect(s.card(id)).toMatchObject({ title: 'First', summary: slogan, picture: expect.any(String) })
-  const second = s.write('https://news.example/b')
+  expect(s.card(a)).toMatchObject({ title: 'AAA', summary: SLOGAN, picture: expect.any(String) })
+  const [b] = await s.read(JANE, linking('2', 'https://news.example/b'))
   await s.after(MIN)
-  expect(s.card(second)).toMatchObject({ title: 'Second', summary: null, picture: null })
-  for (const id of [first, again]) expect(s.card(id)).toMatchObject({ title: 'First', summary: null, picture: null })
-  expect(s.cards.picture(first)).toBeNull()
+  for (const id of [a, b]) expect(s.card(id)).toMatchObject({ summary: null, picture: expect.any(String) })
+  const [c] = await s.read(JANE, linking('3', 'https://news.example/c'))
+  await s.after(MIN)
+  for (const id of [a, b, c]) expect(s.card(id)).toMatchObject({ summary: null, picture: null })
+  expect(s.cards.picture(a)).toBeNull()
+  await s.after(2 * DAY)
+  const [again] = await s.read(JANE, linking('4', 'https://news.example/a'))
+  await s.after(MIN)
+  expect(s.card(again)).toMatchObject({ title: 'AAA', summary: null, picture: null })
+})
+
+test('one page under its usual addresses keeps its words', async () => {
+  const s = await setup()
+  const urls = ['a', 'a/', 'a/index.html', 'a/amp', 'a?utm_source=x'].map((p) => `https://news.example/${p}`)
+  for (const u of urls) s.web[u] = framed('AAA')
+  const ids = await s.read(JANE, ...urls.map((u, i) => linking(String(i), u)))
+  await s.after(MIN)
+  for (const id of ids) expect(s.card(id)).toMatchObject({ summary: SLOGAN, picture: expect.any(String) })
+})
+
+test('another feed cannot take the words off a card, nor can a member', async () => {
+  const s = await setup()
+  for (const p of ['vic', 'evil', 'evil2']) s.web[`https://multi.example/@${p}/1`] = framed(p)
+  const [vic] = await s.read(JANE, linking('1', 'https://multi.example/@vic/1'))
+  await s.after(MIN)
+  await s.read('https://evil.example/feed.xml', ...['evil', 'evil2'].map((p) => ({ link: `https://evil.example/${p}`, text: `<a href="https://multi.example/@${p}/1">x</a>` })))
+  s.write('https://multi.example/@evil/1')
+  await s.after(MIN)
+  expect(s.card(vic)).toMatchObject({ summary: SLOGAN, picture: expect.any(String) })
+})
+
+test('two videos of one channel both name it', async () => {
+  const s = await setup()
+  const ids: string[] = []
+  const videos = ['https://youtu.be/a', 'https://youtu.be/b']
+  for (const u of videos) s.web[`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(u)}`] = { kind: 'page', url: u, html: JSON.stringify({ title: `Film ${u}`, author_name: '60 Minutes' }) }
+  ids.push(...await s.read(JANE, ...videos.map((u, i) => linking(String(i), u))))
+  await s.after(MIN)
+  expect(ids.map((id) => s.card(id)?.summary)).toEqual(['60 Minutes', '60 Minutes'])
+})
+
+test('what is hidden in a title twice escaped does not get into a card', async () => {
+  const s = await setup()
+  s.web[FERNS] = '<title>On &amp;amp; ferns&amp;#x202e;\n</title>'
+  const id = s.write(FERNS)
+  await s.after(MIN)
+  expect(s.card(id)?.title).toBe('On & ferns')
+})
+
+test('a feed of links that nobody answers has its limit too', async () => {
+  const s = await setup()
+  const urls = Array.from({ length: 200 }, (_, i) => `https://s${i}.example/`)
+  for (const u of urls) s.web[u] = { kind: 'unreachable', why: 'x' }
+  await s.read(NEWS, ...urls.map((u, i) => ({ link: `https://news.example/${i}`, text: `<a href="${u}">x</a>` })))
+  await s.after(MIN)
+  expect(s.asked().length).toBe(100) // 50 that do not count, 50 that do
 })
 
 test('version 36 has the latest cards read once more, and only once', async () => {
@@ -504,11 +560,12 @@ test('version 36 has the latest cards read once more, and only once', async () =
   const id = s.write(FERNS)
   await s.after(MIN)
   s.asked()
-  s.raw.exec('DELETE FROM link_card_words') // as version 35 left it
   for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
   expect(s.row(id)?.state).toBe('waiting')
   await s.after(2 * MIN)
   expect([s.asked(), s.card(id)?.title]).toEqual([[FERNS], 'On ferns'])
+  s.raw.exec(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://f.example/', 'single_publisher', 'enabled', 'allowed', 'admin_federation', '2026-01-01')`)
+  s.cards.isOfSite('f', FERNS, 'words', new Date().toISOString())
   for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
   expect(s.row(id)?.state).toBe('shown')
 })

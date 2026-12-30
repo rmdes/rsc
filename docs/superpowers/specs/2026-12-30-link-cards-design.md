@@ -163,12 +163,16 @@ sites · choosing which link · cards in feeds · names or photos of authors.
 - **Said already.** A summary is left out if, without addresses and the post's title, it adds fewer than
   about 25 letters to the post: sites frame their texts ("Listen to <title> on <site>. <text>"). The same
   holds for pages a post links to. A title that is only the site's name is none.
-- **The site's own.** A summary or picture that a second page of the same site has too is its slogan or
-  logo. It is left out there and taken off the first card (`link_card_words`, version 36).
+- **The site's own.** A summary that a second page of the same site has too is its slogan, a picture on a
+  third page its logo. It is left out from then on and taken off the cards before (`link_card_words`,
+  version 36). Counted for each feed by itself: otherwise a stranger could strip somebody else's card.
+  Two addresses of one page (`?utm=`, `/index.html`, `/amp`) are one page. Two languages of a page are not.
 - **Plain pictures** are left out: three quarters one colour means a logo on nothing, or a title drawn as
   a picture, whose words our square cuts in half (GitHub). Some diagrams go with them; accepted.
 - **YouTube** gives servers a page without a word about the video. Its oEmbed address is asked instead,
   also for replies.
 - **Encodings** other than UTF-8 are read as the page names them.
-- **A site that refuses RSC** counts once toward the day's limits, not twice.
+- **A site that refuses RSC** counts once toward the day's limits, not twice, for at most 50
+  posts of a feed in a day.
 - A card with only a picture is small, without an empty box beside it.
+- The upgrade reads the newest cards of the last day once more: 30 of a feed, 100 in all.
