@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { ReadTx } from './database.ts'
 import type {
-  EnclosureDto, LogicalItemDto, SelectedAuthor, TimelineLens, TimelineQuery,
+  EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
@@ -12,6 +12,7 @@ import { personVisibleSql } from '../storage/person-visible.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { cut } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
+import { cardDto } from '../storage/page-cards-sqlite.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -714,6 +715,11 @@ function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string)
   return rows.reduce((a, b) => (LEVEL_RANK[a.evidence_level] <= LEVEL_RANK[b.evidence_level] ? a : b)).normalized_name
 }
 
+function pageCardOf(tx: ReadTx, postId: string): PageCardDto | null {
+  const id = tx.prepare(`SELECT card_id FROM post_page_cards WHERE post_id = ?`).pluck().get(postId) as string | undefined
+  return id === undefined ? null : cardDto(tx, id)
+}
+
 function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): LogicalItemDto {
   const author = tx.prepare(
     `SELECT u.handle, u.display_name, p.picture_version AS avatar FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?`,
@@ -742,6 +748,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     // whose parent has no identity keys left has nothing to re-derive from.
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
     replyAddress: replyAddressOf(tx, post),
+    pageCard: post.in_reply_to && !post.in_reply_to_post_id ? pageCardOf(tx, post.id) : null,
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -803,6 +810,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
       ? parentReplyRef(tx, item.parent_logical_item_id)
       : null) ?? mat.material.inReplyTo),
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
+    pageCard: null,
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: projectEnclosures(mat.normalized.enclosures),
@@ -963,7 +971,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))

@@ -11,6 +11,7 @@ import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './jour
 import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved } from './schema.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
+import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
 import { BOUNDS, answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
@@ -385,7 +386,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx)))
     },
-    createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string }): LogicalItemDto {
+    createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage }): LogicalItemDto {
       return db.write((tx) => createLocalPost({ tx, ...input }))
     },
     // The reply-target gate: true iff the id is a local post or an

@@ -50,6 +50,9 @@ export type EnclosureDto = {
   durationSeconds: number | null
 }
 
+// What RSC read of a page that a post answers, when that page is not a post here.
+export type PageCardDto = { id: string; url: string; site: string; title: string | null; summary: string | null; author: { name: string | null; url: string | null } | null; authorPhoto: boolean; picture: boolean }
+
 export type LogicalItemDto = {
   kind: 'logical_item'
   id: LogicalItemId
@@ -77,6 +80,7 @@ export type LogicalItemDto = {
   // the same. http(s) or null. For an answer to a webmention response it is that page, while
   // inReplyToRef stays the RSC post.
   replyAddress: string | null
+  pageCard: PageCardDto | null // set only on a local post with no parent
   sourceLink: string | null
   replyContext: ReplyContextDto | null
   enclosures: EnclosureDto[]

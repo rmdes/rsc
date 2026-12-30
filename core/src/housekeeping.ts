@@ -29,6 +29,7 @@ export async function sweepHousekeeping(
   config: Config,
   logical?: AccountDeleter,
   webmentions?: { sweep(now: string): number },
+  pageCards?: { sweep(now: string): number },
 ): Promise<{ anonSwept: number; unverifiedSwept: number; deadSourcesSwept: number }> {
   const { swept } = repo.sweepAnonymousUsers(config.anonTtlDays, logical)
   // F-3: anonymous first, so a row that is both (guests are emailVerified = 0)
@@ -41,5 +42,6 @@ export async function sweepHousekeeping(
   const now = new Date().toISOString()
   await repo.purgeExpiredSubscriptions(now)
   webmentions?.sweep(now)
+  pageCards?.sweep(now)
   return { anonSwept: swept, unverifiedSwept, deadSourcesSwept }
 }

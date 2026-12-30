@@ -136,7 +136,7 @@ bus.onNewPost((e) => { void push.onLocalPost(e) })
 let sweepTimer: NodeJS.Timeout
 async function sweepLoop() {
   try {
-    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore, webmentions)
+    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore, webmentions, repo.pageCards)
     if (anonSwept > 0) console.log(`swept ${anonSwept} abandoned anonymous account(s)`)
     if (unverifiedSwept > 0) console.log(`swept ${unverifiedSwept} never-verified account(s)`)
     // This one DELETES source rows and their evidence, so it is never silent.

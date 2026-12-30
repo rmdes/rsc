@@ -12,6 +12,7 @@ import { parentReplyRef } from './projector.ts'
 import { queueExpand } from '../webmentions/store.ts'
 import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
+import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 
 export { resolveInitialParent }
 
@@ -129,6 +130,7 @@ function buildDto(
     originGuid: null, // local items derive their guid from permalink/id (localGuid)
     inReplyToRef: post.inReplyToRef,
     replyAddress: null,
+    pageCard: null,
     sourceLink: null,
     replyContext: null,
     enclosures: [],
@@ -142,7 +144,8 @@ function buildDto(
 }
 
 // answersPage: the page of the webmention response this post answers.
-export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string }): LogicalItemDto {
+// replyPage: the web page a post with no parent here answers.
+export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -170,11 +173,13 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   // Store the parent's absolute wire reference (v1 parity) so the outbound feed
   // emits <source:inReplyTo> and cross-instance conversations reassemble.
   const inReplyToRef = parentLogicalItemId ? parentReplyRef(tx, parentLogicalItemId) : null
+  const page = parentLogicalItemId ? undefined : input.replyPage
 
   tx.prepare(
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
      VALUES (?, ?, 'local', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
-  ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+  ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+  if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
   safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
@@ -183,7 +188,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   if (url && !isGuest) queueExpand(tx, id, now)
 
   return buildDto(
-    { id, title: null, content, contentMarkdown: null, permalink: url, inReplyToRef, publishedAt: now, editedAt: null },
+    { id, title: null, content, contentMarkdown: null, permalink: url, inReplyToRef: inReplyToRef ?? page?.url ?? null, publishedAt: now, editedAt: null },
     author,
     { state: parentLogicalItemId ? 'resolved' : 'none', parentLogicalItemId, threadRootId },
   )

@@ -49,6 +49,12 @@ const SPELLINGS = ['https://', 'http://', 'https://www.', 'http://www.'].map((st
 const copyWhere = (cond: string): string =>
   `EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN logical_items_v2 li ON li.id = k.logical_item_id
            WHERE k.kind = 'permalink' AND k.key IN (${SPELLINGS}) AND (${cond}))`
+// The items whose permalink this page is, under the usual spellings.
+export function itemsAt(raw: Database.Database, page: string): string[] {
+  return raw.prepare(
+    `SELECT k.logical_item_id FROM (SELECT ? AS page) w JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${SPELLINGS})`,
+  ).pluck().all(page) as string[]
+}
 // `id` hangs somewhere below `from`: as far as a thread goes (threading.ts, MAX_DEPTH).
 const under = (id: string, from: string): string =>
   `EXISTS (WITH RECURSIVE up(id) AS (

@@ -13,6 +13,7 @@ import { deleteObservationVersions } from '../logical/tombstones.ts'
 import { SqliteSourceRepository } from './source-sqlite.ts'
 import { SqlitePeople } from './people-sqlite.ts'
 import { SqliteProfiles } from './profiles-sqlite.ts'
+import { SqlitePageCards } from './page-cards-sqlite.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
@@ -50,6 +51,7 @@ export class SqliteRepository implements Repository {
   readonly sources: SqliteSourceRepository
   readonly people: SqlitePeople
   readonly profiles: SqliteProfiles
+  readonly pageCards: SqlitePageCards
 
   // Plain assignment instead of a parameter property: Node's native type
   // stripping (which replaced tsx) can't erase parameter properties.
@@ -59,6 +61,7 @@ export class SqliteRepository implements Repository {
     this.sources = new SqliteSourceRepository(sqlite)
     this.people = new SqlitePeople(sqlite)
     this.profiles = new SqliteProfiles(sqlite)
+    this.pageCards = new SqlitePageCards(sqlite)
   }
 
   get raw(): Database.Database {
@@ -901,6 +904,37 @@ export const MIGRATIONS: string[][] = [
        AND logical_item_id IN (SELECT id FROM logical_items_v2 WHERE origin = 'remote')
        AND NOT EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key JOIN remote_sources_v2 s ON s.id = d.source_id
          WHERE k.kind = 'delivery' AND k.logical_item_id = logical_identity_keys_v2.logical_item_id AND same_host(s.canonical_url, logical_identity_keys_v2.key))`,
+  ],
+  // Migration 33 (2026-12-30, spec reply-to-any-page). Tables, not columns: see migration 31.
+  // The pictures are last: SQLite reads through a blob to reach any column after it.
+  [
+    `CREATE TABLE IF NOT EXISTS page_cards (
+      id TEXT PRIMARY KEY,
+      read_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      asked TEXT NOT NULL,
+      url TEXT NOT NULL,
+      title TEXT,
+      summary TEXT,
+      author_name TEXT,
+      author_url TEXT,
+      read_at TEXT NOT NULL,
+      has_author_photo INTEGER NOT NULL,
+      has_picture INTEGER NOT NULL,
+      author_photo BLOB,
+      picture BLOB
+    )`,
+    `CREATE INDEX IF NOT EXISTS page_cards_asked_idx ON page_cards(read_by, asked)`,
+    `CREATE TABLE IF NOT EXISTS post_page_cards (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+      card_id TEXT NOT NULL REFERENCES page_cards(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS post_page_cards_card_idx ON post_page_cards(card_id)`,
+    `CREATE TABLE IF NOT EXISTS held_page_replies (
+      held_post_id TEXT PRIMARY KEY REFERENCES held_posts(id) ON DELETE CASCADE,
+      url TEXT NOT NULL,
+      card_id TEXT REFERENCES page_cards(id) ON DELETE SET NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS held_page_replies_card_idx ON held_page_replies(card_id)`,
   ],
 ]
 

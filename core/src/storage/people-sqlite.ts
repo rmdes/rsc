@@ -1,7 +1,9 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from './person-visible.ts'
-import { SqliteProfiles, type ReviewProfile } from './profiles-sqlite.ts'
+import { jpegUri, SqliteProfiles, type ReviewProfile } from './profiles-sqlite.ts'
+import { cardDto, SqlitePageCards, type ReplyPage } from './page-cards-sqlite.ts'
+import type { PageCardDto } from '../logical/types.ts'
 import { bannableDomain, banMatches, type BanKind } from '../domain/bans.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
@@ -14,7 +16,9 @@ export const MAX_HELD = 10
 // Lower than an approved person's 100,000: a waiting post is text nobody has vetted yet.
 export const MAX_HELD_CHARS = 10_000
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; answers: string | null } // answers: a response's id
+export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; answers: string | null; page: HeldPage | null } // answers: a response's id
+// The web page a waiting post answers. Pictures as data: URIs: before approval they have no address.
+export interface HeldPage { url: string; card: PageCardDto | null; authorPhoto: string | null; picture: string | null }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: HeldPost[]; profile: ReviewProfile }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
@@ -30,11 +34,13 @@ export class SqlitePeople {
   private raw: Database.Database
   private profiles: SqliteProfiles
   private webmentions: WebmentionStore
+  private pageCards: SqlitePageCards
 
   constructor(raw: Database.Database) {
     this.raw = raw
     this.profiles = new SqliteProfiles(raw)
     this.webmentions = new WebmentionStore(raw)
+    this.pageCards = new SqlitePageCards(raw)
   }
 
   // One transaction for work that spans stores; nested writes become savepoints.
@@ -59,7 +65,7 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; replyPage?: ReplyPage; now: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
@@ -68,16 +74,25 @@ export class SqlitePeople {
       this.raw.prepare(`INSERT INTO held_posts (id, author_id, content, in_reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)`)
         .run(id, input.authorId, input.content, input.replyToId, input.now)
       if (input.answers) this.raw.prepare(`INSERT INTO held_answers (held_post_id, webmention_id) VALUES (?, ?)`).run(id, input.answers)
+      if (input.replyPage) this.raw.prepare(`INSERT INTO held_page_replies (held_post_id, url, card_id) VALUES (?, ?, ?)`).run(id, input.replyPage.url, input.replyPage.cardId)
       return 'held'
     })
   }
 
   // rowid breaks ties: two posts can share a millisecond.
   listHeld(authorId: string): HeldPost[] {
-    return this.raw.prepare(
-      `SELECT h.id, h.content, h.in_reply_to_id AS inReplyToId, h.created_at AS createdAt, a.webmention_id AS answers
-       FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id WHERE h.author_id = ? ORDER BY h.created_at, h.rowid`,
-    ).all(authorId) as HeldPost[]
+    const rows = this.raw.prepare(
+      `SELECT h.id, h.content, h.in_reply_to_id AS inReplyToId, h.created_at AS createdAt, a.webmention_id AS answers, p.url AS pageUrl, p.card_id AS cardId
+       FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id LEFT JOIN held_page_replies p ON p.held_post_id = h.id
+       WHERE h.author_id = ? ORDER BY h.created_at, h.rowid`,
+    ).all(authorId) as (Omit<HeldPost, 'page'> & { pageUrl: string | null; cardId: string | null })[]
+    return rows.map(({ pageUrl, cardId, ...h }) => ({ ...h, page: pageUrl === null ? null : this.heldPage(pageUrl, cardId) }))
+  }
+
+  private heldPage(url: string, cardId: string | null): HeldPage {
+    const card = cardId ? cardDto(this.raw, cardId) : null
+    const pictures = card ? this.pageCards.pictures(card.id) : undefined
+    return { url, card, authorPhoto: pictures?.author ? jpegUri(pictures.author) : null, picture: pictures?.picture ? jpegUri(pictures.picture) : null }
   }
 
   deleteHeld(authorId: string, id: string): boolean {
@@ -129,7 +144,7 @@ export class SqlitePeople {
         const answersPage = h.answers && h.inReplyToId ? this.webmentions.shownPage(h.answers, h.inReplyToId) : undefined
         if (h.answers && !answersPage) { dropped++; continue } // no longer shown
         // One millisecond apart: equal times would sort by random id.
-        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage })
+        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
         published++
       }
       this.raw.prepare(`DELETE FROM held_posts WHERE author_id = ?`).run(u.id)
