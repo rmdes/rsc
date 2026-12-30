@@ -73,12 +73,13 @@ You can switch that off:
   you switch it on again, the cards that were there come back.
 - **For a feed or an instance:** open it under **Admin > Feeds** or **Admin > Instances**, *Link cards*.
   An instance's switch covers all its authors.
-- **For one post:** choose the post under *Recent posts* of its feed, then **Remove card**. A
-  member's post has the same page at `/admin/items/<id>`, with the id at the end of the post's address.
-  This cannot be undone.
+- **For one post:** open the post and press **Remove card**, then again on the page that opens. This
+  cannot be undone.
 
 Switch cards off for private feeds, such as a newsletter with your personal links. RSC's visit can use
-up a link that works only once, for example to log in or unsubscribe. See also
+up a link that works only once, for example to log in or unsubscribe. The first visits come within a
+minute after you add a feed. For a private feed, switch cards off for the site first, add the feed,
+switch them off for the feed, and then switch the site on again. See also
 [the limits](operate.md#link-cards).
 
 ## Users

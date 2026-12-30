@@ -1,6 +1,7 @@
 // Which page a post points to, and whether a card says more than the post (spec
 // 2026-12-30-link-cards §1). No network, no database. It runs over what strangers' feeds
 // say, in the main thread: every pattern here must stay linear.
+import { kindOf } from '@rsc/render/src/enclosure.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
@@ -83,7 +84,7 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
     if (local || !own || siteOf(own) === us) return null
     const pictured = (raw.match(/<img\b[^<>]*>/gi) ?? []).some((img) => !isSmall(img))
       || MD_PICTURE.test(markdown)
-      || item.enclosures.some(isSeen)
+      || item.enclosures.some((e) => ['image', 'video'].includes(kindOf(e.mimeType, e.url)))
     return pictured || Math.max(plaintext(raw).length, words(markdown).length) >= SHORT ? null : { kind: 'own', asked: own }
   }
   const notOn = [us, local ? null : siteOrNull(item.permalink)]
@@ -91,13 +92,6 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
   const asked = !local && !raw && markdown ? firstMarkdownLink(markdown, notOn)
     : firstLink(local ? renderPostHtml({ content: item.content ?? '', source: 'local' }) : sanitize(raw), notOn)
   return asked === null ? null : { kind: 'link', asked }
-}
-
-// Shown as a picture or a video under the post, as kindOf in web's PostBody.svelte decides.
-function isSeen({ mimeType, url }: LogicalItemDto['enclosures'][number]): boolean {
-  const mime = mimeType ?? ''
-  if (mime.startsWith('audio/')) return false
-  return /^(?:image|video)\//.test(mime) || /\.(?:mp4|webm|mov|png|jpe?g|gif|webp|avif)(?:\?|$)/i.test(url)
 }
 
 // The words alone, to compare: no spacing (tags leave it uneven), one spelling for quotes and

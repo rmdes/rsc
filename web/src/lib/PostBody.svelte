@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kindOf } from '@rsc/render/src/enclosure.ts'
 	import { plaintext } from '@rsc/render/src/plaintext.ts'
 	import { toggleClamp, markClipped } from './expand'
 	import PersonCard from './PersonCard.svelte'
@@ -17,16 +18,6 @@
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
 	// (feed-supplied values; anything else falls to nothing, not to a link).
 	const httpUrl = (u: string): boolean => u.startsWith('https://') || u.startsWith('http://')
-	const kindOf = (mime: string | null, url: string): 'audio' | 'video' | 'image' | 'file' => {
-		const m = mime ?? ''
-		if (m.startsWith('audio/')) return 'audio'
-		if (m.startsWith('video/')) return 'video'
-		if (m.startsWith('image/')) return 'image'
-		if (/\.(mp3|m4a|ogg|oga|opus|wav)(\?|$)/i.test(url)) return 'audio'
-		if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) return 'video'
-		if (/\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url)) return 'image'
-		return 'file'
-	}
 	const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 	const label = (e: { url: string; title: string | null; durationSeconds: number | null }): string =>
 		e.title ?? (e.durationSeconds ? `Audio · ${mmss(e.durationSeconds)}` : new URL(e.url).hostname)

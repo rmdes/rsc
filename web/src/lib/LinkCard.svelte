@@ -28,5 +28,7 @@
 			<input type="hidden" name="id" value={post.id} />
 			<button class="danger-link" type="submit">Remove card</button>
 		</form>
+	{:else if removable && me?.isAdmin}
+		<a class="danger-link" href="/admin/items/{encodeURIComponent(post.id)}">Remove card</a>
 	{/if}
 {/if}

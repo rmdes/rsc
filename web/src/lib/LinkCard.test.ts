@@ -78,6 +78,16 @@ test('a member who switched them off sees none; visitors and guests do', () => {
 	}
 })
 
+test('an admin gets a link to the admin page of the post, not the form', () => {
+	at.page.data = { me: { user: { ...ann, id: 'admin' }, isAnonymous: false, linkCards: true, isAdmin: true } }
+	for (const source of ['local', 'remote'] as const) {
+		const html = card({ source }, { removable: true })
+		expect(html).toMatch(/<a class="danger-link[^"]*" href="\/admin\/items\/p1">Remove card<\/a>/)
+		expect(html).not.toContain('<form')
+	}
+	expect(card()).not.toContain('Remove card')
+})
+
 test('"Remove card" is offered only where asked for, to the author, as a plain form', () => {
 	at.page.data = { me: { user: ann, isAnonymous: false, linkCards: true } }
 	const html = card({}, { removable: true })

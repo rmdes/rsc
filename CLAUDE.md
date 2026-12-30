@@ -43,7 +43,8 @@ Four npm workspaces in one repo:
   server-side via `CORE_API_URL`.
 - **`render/`** — the XSS gate (`@rsc/render`) and the text rules a page's
   preview tags (web) and its drawn card (core) share (`src/card-text.ts`,
-  `src/plaintext.ts`, which also runs in the browser). Source only: `src/`
+  `src/plaintext.ts`, which also runs in the browser), and what an attachment is
+  (`src/enclosure.ts`). Source only: `src/`
   plus a `package.json`; no build, no tsconfig, no test runner of its own.
   core and web import it by deep path (`@rsc/render/src/render.ts`) without
   declaring it — it resolves through the npm-workspace link, exactly like
