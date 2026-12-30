@@ -124,6 +124,13 @@ can also block a site for everyone or turn interactions off.
 This is separate from feeds. Blocking a feed does not block interactions from that site, or the
 reverse.
 
+## Answers from Mastodon and Bluesky
+
+[What comes back](using.md#what-comes-back) to the copies of members' posts shows at once, unless the member chose
+otherwise. **Admin > Other networks** lists the newest of all members. There, and below a post, you can **Remove** one or
+**Block for all**. Your decision overrules the member's. This is separate from webmentions, feeds and
+bans: a block in one does nothing in the others.
+
 ## The about page
 
 **Admin > About page** holds the text of `/about`: what your site is about, who it is for, its rules. It is

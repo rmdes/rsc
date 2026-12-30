@@ -94,6 +94,20 @@ Connect once in each browser you write in: the key to your accounts is in that b
 only the locked half. If you clear your cookies, connect again. RSC can write, change and delete posts there
 and add pictures, and on Mastodon also search. It can never read your messages.
 
+### What comes back
+
+Likes, shares and answers to your copies appear below your post, under **From Mastodon and Bluesky**. Answers are
+also in **For you**. You do not have to do anything. The first look is after five minutes, later ones less and less
+often, for 30 days.
+
+- **Reply** answers from here. Tick the box of that network, and it becomes a real reply there.
+- **Remove** takes one answer away. **Block** takes away everything from that person, now and later.
+- Under **Settings > Other networks** you can show removed things again, lift blocks, and act on people who only liked or
+  shared. There you can also choose to hold everything until you approve it, or switch it off.
+
+These people are not told that you removed or blocked them here. *Interactions* in the settings are something else: they
+come from websites.
+
 ## Follow
 
 - **A person here:** open the menu under your name, then *Profile* and *Following & followers*.

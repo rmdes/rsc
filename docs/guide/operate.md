@@ -162,6 +162,10 @@ backup or database opens nobody's account. It still shows who is connected to wh
 controls the running server can catch these cookies while members use the site. After a break-in, tell your members to
 disconnect under **Settings > Other networks**, or to remove RSC in the settings of the other network.
 
+RSC reads likes, shares and answers to the copies from the public pages of both networks, without a login: first after five
+minutes, then less and less often, at most once a day, for 30 days. It keeps at most 200 answers and
+100 names of likes and of shares for each copy.
+
 A copy that gets no answer is tried again after 1, 5 and 15 minutes. After a restart RSC stops trying, and
 the member sees **Try again**.
 
