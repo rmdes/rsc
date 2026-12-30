@@ -5,6 +5,8 @@
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
+	import FeedChoices from '#lib/FeedChoices.svelte'
+	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
@@ -150,11 +152,11 @@
 
 		{#if data.me && !data.me.isAnonymous}
 			<a class="reply-page" href="/reply">Reply to a web page</a>
-			<details class="panel">
+			<details class="panel" open={!!form?.url}>
 				<summary>Subscribe to a feed</summary>
 				<form method="POST" action="?tab={data.tab}&/subscribe" class="add-remote">
-					<label class="visually-hidden" for="sub-url">Feed URL</label>
-					<input id="sub-url" name="url" type="url" placeholder="https://their-site.com/feed.xml" required />
+					<label class="visually-hidden" for="sub-url">Address of a site or a feed</label>
+					<input id="sub-url" name="url" value={form?.url ?? ''} type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="their-site.com" required />
 					<!-- v2 derives the kind from the feed itself; the id makes a no-JS
 					     resubmit replay the same command instead of subscribing twice. -->
 					<input type="hidden" name="commandId" value={data.subscribeCommandId} />
@@ -188,6 +190,8 @@
 		{/if}
 
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+		{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
+		{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 		{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 		{#if data.held?.length}
 			<section class="held" aria-labelledby="held-h">

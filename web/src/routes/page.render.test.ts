@@ -163,3 +163,14 @@ test('a note with no author is not named after the whole card', () => {
 	expect(replies(body)).toMatchObject([{ properties: { url: [address], content: ['Boxes everywhere.'] } }])
 	expect((replies(body)![0] as { properties: object }).properties).not.toHaveProperty('name')
 })
+
+test('the answer to an address that is no feed stands above the timeline, with the address back in the field', () => {
+	const me = { user: { id: 'u9', handle: 'me', displayName: 'Me', kind: 'local' }, isAnonymous: false }
+	const form = { url: 'a.test', answer: { reason: 'not_a_feed', status: null, canForce: false, choices: [], more: false } }
+	const { body } = render(Page, { props: { data: baseData({ me }), form } } as never)
+	expect(body.indexOf('RSC found no feed on it.')).toBeGreaterThan(0)
+	expect(body.indexOf('RSC found no feed on it.')).toBeLessThan(body.indexOf('class="timeline'))
+	const field = body.match(/<input id="sub-url"[^>]*>/)![0]
+	expect(field).toContain('value="a.test"')
+	expect(field).toContain('type="text"')
+})

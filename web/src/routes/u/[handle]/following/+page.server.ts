@@ -1,10 +1,11 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail } from '@sveltejs/kit'
-import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2 } from '#lib/api.ts'
+import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain } from '#lib/api.ts'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
+import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 
 // The owner's own projection: the only one that can carry a pending source.
 // One command id per rendered unsubscribe form, so a no-JS retry replays it.
@@ -16,7 +17,8 @@ const ownerRows = (v: OwnerFollowingView): FollowRow[] => [
 		url: s.url,
 		label: s.url,
 		pending: s.subscriptionState !== 'active',
-		commandId: crypto.randomUUID()
+		commandId: crypto.randomUUID(),
+		...(s.problem && { problem: s.problem })
 	}))
 ]
 
@@ -97,6 +99,34 @@ export const actions = {
 			return fail(400, { error: err instanceof Error ? err.message : 'unsubscribe failed' })
 		}
 		return { ok: true }
+	},
+	// "Find the feed again" on a feed that brings nothing.
+	find: async (event) => {
+		const sourceId = String((await event.request.formData()).get('sourceId') ?? '')
+		try {
+			const answer = await findFeedAgain(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), sourceId)
+			return answer ? fail(422, { sourceId, answer }) : { sourceId, works: true }
+		} catch (err) {
+			return fail(400, { error: err instanceof Error ? err.message : 'find failed' })
+		}
+	},
+	// Another feed in its place: the new one first, so a failure leaves the old one.
+	replace: async (event) => {
+		const form = await event.request.formData()
+		const sourceId = String(form.get('sourceId') ?? '')
+		const { urls, commandId, typed } = readPicked(form)
+		if (!sourceId || urls.length === 0) return fail(400, { error: 'Tick at least one feed.' })
+		const f = authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies))
+		const outcomes = await subscribePicked(f, urls, commandId)
+		// One that waits for review brings nothing yet; the old feed's own address was ticked too.
+		if (outcomes.some((o) => !o.error && !o.pending) && !urls.includes(typed)) {
+			try {
+				await unsubscribeSource(f, sourceId, `${commandId.slice(0, 100)}:old`)
+			} catch (err) {
+				return fail(400, { outcomes, error: `The old feed is still there: ${err instanceof Error ? err.message : 'unsubscribe failed'}` })
+			}
+		}
+		return outcomes.some((o) => o.error) ? fail(400, { outcomes }) : { outcomes }
 	},
 	import: async (event) => {
 		const form = await event.request.formData()

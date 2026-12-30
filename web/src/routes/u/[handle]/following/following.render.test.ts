@@ -30,3 +30,25 @@ test('a followed post that answers a web page shows the address, unmarked', () =
 	expect(body).toContain('href="https://jane.example/moving"')
 	expect(body).not.toContain('u-in-reply-to')
 })
+
+const rowsPage = (isOwner: boolean, problem?: object, form: object | null = null) => {
+	const rows = [{ kind: 'source', sourceId: 's1', url: 'https://a.test/f', label: 'https://a.test/f', pending: false, commandId: 'c1', ...(problem && { problem }) }]
+	const data = { handle: 'new', isOwner, me: { user: { id: 'u1', handle: 'new' }, isAnonymous: false }, timeline: [], following: [], rows, nextCursor: null, isFirstPage: true }
+	return render(Page, { props: { data, form } } as never).body
+}
+const REFUSED = { reason: 'refused', status: 403, lastReadAt: '2026-12-12T08:00:00.000Z' }
+
+test('a feed that brings nothing says why, since when, and what to do', () => {
+	const html = rowsPage(true, REFUSED)
+	for (const text of ['not working', 'The site refused RSC (error 403). Last read on 12 December 2026.', 'Find the feed again', 'Unsubscribe']) expect(html).toContain(text)
+	expect(rowsPage(true, { ...REFUSED, lastReadAt: null })).toContain('Never read.')
+	expect(rowsPage(true)).not.toContain('not working')
+	expect(rowsPage(false, REFUSED)).not.toContain('not working')
+})
+
+test('the answer of "Find the feed again" stands under its feed', () => {
+	expect(rowsPage(true, REFUSED, { sourceId: 's1', works: true })).toContain('works again')
+	const answer = { reason: 'not_found', status: 404, canForce: false, choices: [], more: false }
+	expect(rowsPage(true, REFUSED, { sourceId: 's1', answer })).toContain('There is nothing at this address (error 404).')
+	expect(rowsPage(true, REFUSED, { sourceId: 'other', answer })).not.toContain('There is nothing at this address')
+})

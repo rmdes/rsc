@@ -1,3 +1,5 @@
+import type { SourceProblem } from '#lib/types.ts'
+
 export interface AdminSource {
 	source: { id: string; canonicalUrl: string; attributionMode: 'single_publisher' | 'aggregate'; createdAt: string }
 	group: 'instance' | 'author' | 'feed'
@@ -7,6 +9,7 @@ export interface AdminSource {
 	federationStatus: 'none' | 'pending' | 'approved'
 	subscriptionCounts: { active: number; pending: number; pendingReview: number }
 	addedBy: { handle: string; displayName: string }[]
+	problem?: SourceProblem
 }
 export interface DeleteCounts { posts: number; followers: number; authors: number; keptAuthors: number }
 export interface AdminSourceDetail extends AdminSource {

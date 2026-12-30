@@ -3,6 +3,9 @@
 	import type { TimelineEntry } from '#lib/types.ts'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
+	import FeedChoices from '#lib/FeedChoices.svelte'
+	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
+	import { reasonText } from '#lib/feed-reasons.ts'
 	import FeedIcon from '#lib/FeedIcon.svelte'
 	import Avatar from '#lib/Avatar.svelte'
 	import PersonName from '#lib/PersonName.svelte'
@@ -17,6 +20,7 @@
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
 	const posts = $derived(data.timeline)
+	const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 	let expanded = $state<Record<string, TimelineEntry[]>>({})
 	let loading = $state<Record<string, boolean>>({})
@@ -50,10 +54,11 @@
 
 	{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+	{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 	{#if form?.ok && form.result}
 		{@const r = form.result}
 		<!-- unavailable and not-subscribable are one indistinguishable outcome. -->
-		<p class="notice confirm" role="status">Imported: {r.localFollowed} followed, {r.active} subscribed, {r.pending} awaiting review, {r.unavailable + r.notSubscribable} unavailable, {r.capSkipped} over your subscription cap.</p>
+		<p class="notice confirm" role="status">Imported: {r.localFollowed} followed, {r.active} subscribed, {r.pending} awaiting review, {r.unavailable + r.notSubscribable} unavailable, {r.capSkipped} over your subscription cap. Feeds that cannot be read show here after their first round.</p>
 	{/if}
 
 	{#if !data.isOwner}
@@ -64,8 +69,8 @@
 		<details class="panel">
 			<summary>Subscribe to a feed</summary>
 			<form method="POST" action="/?/subscribe" class="add-remote">
-				<label class="visually-hidden" for="sub-url">Feed URL</label>
-				<input id="sub-url" name="url" type="url" placeholder="https://their-site.com/feed.xml" required />
+				<label class="visually-hidden" for="sub-url">Address of a site or a feed</label>
+				<input id="sub-url" name="url" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="their-site.com" required />
 				<input type="hidden" name="commandId" value={data.commandIds?.subscribe} />
 				<button>Subscribe</button>
 			</form>
@@ -108,7 +113,17 @@
 						<tr>
 							<td data-label="Label">{#if row.kind === 'local'}<PersonName handle={row.handle} />{:else}<a href={row.url} rel="noreferrer">{row.label}</a>{/if}</td>
 							<td data-label="Kind">{row.kind === 'local' ? 'local' : 'source'}</td>
-							<td data-label="State">{row.kind === 'source' && row.pending ? 'awaiting review' : '—'}</td>
+							<td data-label="State">{#if row.kind === 'source' && data.isOwner && row.problem}
+									{@const { reason, status, lastReadAt } = row.problem}
+									<details class="broken">
+										<summary>not working <span class="visually-hidden">: {row.label}</span></summary>
+										<p>{reasonText(reason, status)} {lastReadAt ? `Last read on ${day(lastReadAt)}.` : 'Never read.'}</p>
+										<form method="POST" action="?/find" class="follow-form">
+											<input type="hidden" name="sourceId" value={row.sourceId} />
+											<button>Find the feed again</button>
+										</form>
+									</details>
+								{:else}{row.kind === 'source' && row.pending ? 'awaiting review' : '—'}{/if}</td>
 							<td data-label="Action">
 								{#if row.kind === 'local'}
 									<form method="POST" action={data.isOwner ? '?/unfollow' : '?/follow'} class="unfollow-form" class:follow-row={!data.isOwner}>
@@ -126,6 +141,17 @@
 								{/if}
 							</td>
 						</tr>
+						{#if row.kind === 'source' && data.isOwner && form?.sourceId === row.sourceId}
+							<tr class="found">
+								<td colspan="4">
+									{#if form.answer}
+										<FeedChoices answer={form.answer} url={row.url} commandId={row.commandId} action="?/replace" sourceId={row.sourceId} />
+									{:else}
+										<p class="notice confirm" role="status">{row.label} works again. New posts arrive with the next round.</p>
+									{/if}
+								</td>
+							</tr>
+						{/if}
 					{/each}
 				</tbody>
 			</table>
@@ -186,3 +212,10 @@
 		{/if}
 	</section>
 </div>
+
+<style>
+	.broken summary { display: list-item; min-height: 44px; align-content: center; cursor: pointer; }
+	.broken p { max-width: 24rem; margin: 0 0 var(--space-sm); }
+	.found td { font: inherit; } /* not a label, which the first cell is on a phone */
+	.found :global(.feed-choices), .found .notice { margin: var(--space-sm) 0; }
+</style>

@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { NamedPerson, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -418,16 +418,24 @@ export type SubscribeOutcome =
 	| { kind: 'source'; created: boolean }
 	| { kind: 'pending' }
 	| { kind: 'local'; handle: string; created: boolean }
+	| { kind: 'answer'; answer: FeedAnswer }
+
+// A 422: the address is no feed. What core found there instead.
+async function readAnswer(res: Response): Promise<FeedAnswer> {
+	const { reason, status, canForce, choices, more } = (await res.json()) as FeedAnswer
+	return { reason, status, canForce, choices, more }
+}
 
 // v2 subscribe: no `type` (core derives it), a durable `commandId` instead.
 // Replaying an id returns the original result AND its original status, so
-// `created` comes from the status line, not the body.
-export async function subscribeToSource(f: typeof fetch, input: { url: string; commandId: string }): Promise<SubscribeOutcome> {
+// `created` comes from the status line, not the body. `check: false` saves without reading it.
+export async function subscribeToSource(f: typeof fetch, input: { url: string; commandId: string; check?: false }): Promise<SubscribeOutcome> {
 	const res = await f(`${base()}/me/subscriptions`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
+	if (res.status === 422) return { kind: 'answer', answer: await readAnswer(res) }
 	if (!res.ok) throw new Error(await errorMessage(res, `subscribe ${res.status}`))
 	const body = (await res.json()) as { subscription?: unknown; follow?: { handle: string } }
 	const created = res.status === 201
@@ -446,6 +454,14 @@ export async function unsubscribeSource(f: typeof fetch, sourceId: string, comma
 		body: JSON.stringify({ commandId })
 	})
 	if (!res.ok) throw new Error(await errorMessage(res, `unsubscribe ${res.status}`))
+}
+
+// Null: it works again.
+export async function findFeedAgain(f: typeof fetch, sourceId: string): Promise<FeedAnswer | null> {
+	const res = await f(`${base()}/me/subscriptions/${encodeURIComponent(sourceId)}/find`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+	if (res.status === 422) return readAnswer(res)
+	if (!res.ok) throw new Error(await errorMessage(res, `find ${res.status}`))
+	return null
 }
 
 export async function getOwnerFollowing(f: typeof fetch): Promise<OwnerFollowingView> {
