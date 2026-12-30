@@ -1,6 +1,6 @@
 # Link cards
 
-**Status:** rev 1, design approved by the operator 2026-12-30 · **Date:** 2026-12-30
+**Status:** rev 2, design approved by the operator 2026-12-30; rev 2 folds in the review · **Date:** 2026-12-30
 **Follows:** `2026-12-30-reply-to-any-page-design.md` (the reader and the card) · **Needs:** nothing else
 
 ## Purpose
@@ -25,72 +25,90 @@ pages: hence decision 2.
 
 The rule runs over the post as a visitor sees it (`projectItem`), when its turn comes, not when it arrives.
 
-- **With a title:** the page the title links to (`permalink`, else `sourceLink`), if the post has under 500
-  characters of plain text and brings no picture: no `<img>` in the text, no image or
-  video among its enclosures. Kind `own`.
-- **Without a title:** the first link in its rendered HTML that leads to another site. `linksIn`
-  (`webmentions/send.ts`) finds them and already leaves mentions out. Not counted: links to the
-  post's own site or to this one, and addresses that end like a file (picture, audio, video, PDF,
-  archive). Kind `link`.
-- **No card:** a reply to a web page (it has one), a guest's post, whatever a visitor cannot see.
+- **With a title:** the page the post's "source" link leads to (`permalink`), if the post has under 500
+  characters of plain text and brings no picture. For a link blog or a Hacker News feed that is the
+  linked article. Kind `own`. A picture is an `<img>` in the feed's own text, except one that says it is at most 32
+  pixels wide or high (counting pixels, emoji), or an image or video among the enclosures.
+- **Without a title:** the first link in its text that leads to another site. `linksIn` (`webmentions/send.ts`)
+  finds them and leaves RSC's own mentions out. Not counted either: links whose text begins with `@` or `#` (as
+  Mastodon writes them), links to the post's own site, and addresses that end like a file (picture, audio, video,
+  PDF, archive). The rule does this, not `linksIn`, which decides who gets webmentions. For feed
+  posts it reads the sanitized HTML and never renders their markdown. Kind `link`.
+- **Neither kind** reads this site, asked or answered.
+- **No card:** a reply to a web page (it has one), a guest's post.
 
-A card must add something. `own` needs a picture, or a summary that is not the beginning of the
-post's text (it is dropped if so). `link` needs a title or a summary. Otherwise there is none.
+A card must add something. `own` needs a picture, or a summary that says more than the
+post: compared without "…" and "[…]", neither is the beginning of the other. `link` needs a title or a
+summary. Otherwise there is none.
 
 ## 2. Reading
 
-- **Queued** in the write that creates the post (`createLocalPost`, `createRemoteItem`), due after 30
-  seconds. A feed post dated more than two days back is not queued: a new feed brings its whole past.
-- **Read** by one worker, one page at a time, newest post first, with the guarded fetch and the `card` job of the
-  page thread. The page, one picture, and oEmbed only if the page has no title or no picture. The
-  author's page is not read: link cards name the site, not a person.
-- **Once per page:** what was read for the same address within a day is used again.
-- An answer that will not change (gone, no HTML, too large, a private address) ends it. No answer or
-  a server error: once more after ten minutes. After a day unread, a post is left without.
-- **Limits:** 50 pages a day for a feed, 50 for a member, 500 for the site, 30 an hour from one host. What does not fit is
-  dropped, not kept for later. They are counted in memory, like the others.
-- **Editing** a post here: if the rule now names another page, it is queued again and the old card
-  goes at once. An edited feed post keeps its card.
-- No page is changed under a reader: the card is there on the next load. No journal entry is
-  written, so feeds, the firehose and other sites hear nothing.
+- **Queued** in the write that creates a post here, and in the write that gives a feed post the copy that is shown
+  (`deliveryChanged` in `reconcile.ts` and `verification.ts`: when it arrives, and when another feed's copy takes over).
+  Due after 30 seconds. Not queued: a feed post dated more than two days back, or without a
+  date on the feed's first read, since a new feed brings its whole past.
+- **Read** by one worker, one page at a time: posts written here first, then the newest. Guarded fetch,
+  the `card` job of the page thread, and a picture fetcher of its own with one place, so that a busy
+  moment elsewhere never costs a picture and members at a form never wait for it. The page, one
+  picture, and oEmbed only if the page has no title or no picture. The author's page is not read:
+  link cards name the site, not a person.
+- **Once per page:** what was read for the same address within a day is copied.
+- **Not visible yet** (its feed or its author waits for approval, or it is hidden): put off, without
+  using an attempt or a place in a limit, until its day is over.
+- An answer that will not change (gone, no HTML, too large, a private address) ends it. Anything
+  else, also 401 and 403, is tried once more after ten minutes. A day after it was queued, a
+  post is left without.
+- **Limits:** a day, 50 pages for one feed, 400 for all feeds, and apart from those 50 for one member and 100 for all
+  posts written here; what does not fit is dropped. An hour, 30 from one site (its last two labels, as for
+  webmentions); what does not fit is put off to the next hour. Counted in memory, like the others.
+- **The result is written** only if the row still waits for the address that was read. So an
+  edit, "Remove card" or a deletion in the meantime wins.
+- **Editing** a post here: if the rule now names another page, the old card goes at once and the
+  post is queued again, unless its card was removed. An edited feed post keeps its card.
+- **Nothing changes under a reader.** No journal entry is written, so feeds, the firehose and other sites
+  hear nothing. When a live update replaces a post on the page for another reason, a card that
+  the page did not show is left out until the next load.
 
 ## 3. Storing
 
-The next free migration (34 if nothing else comes first):
+The next free migration (34 if nothing else comes first), with `IF NOT EXISTS`:
 
-- **`link_pages`**: `id`, `asked`, `url` (the address that answered, through `webUrl`), `title`, `summary`,
-  `read_at`, `has_picture`, `picture` (JPEG 256×256, last column).
-- **`link_cards`**: `logical_item_id` (primary key, CASCADE), `kind`, `state` (`waiting`, `shown`, `none`,
-  `removed`), `page_id` (SET NULL), `due_at`, `attempts`. Queue and result in one row.
+- **`link_cards`**: `logical_item_id` (primary key, CASCADE), `kind`, `state` (`waiting`, `shown`, `removed`), `asked`,
+  `queued_at`, `due_at`, `attempts`, `url` (the address that answered, through `webUrl`), `title`, `summary`, `read_at`,
+  `has_picture`, `picture` (JPEG 256×256, last column). Queue and result in one row. No card: the row is deleted.
 - **`link_cards_off`**: `source_id` (primary key, CASCADE): feeds without cards.
 - **`link_cards_hidden`**: `user_id` (primary key, CASCADE): members who do not want them.
 - The site switch is `instance_settings` key `link_cards`, `off` or absent.
 
-Tables of their own beside `page_cards`, whose rows belong to a member and go with them.
+`page_cards` cannot hold these: its rows belong to the member who had the page read, and go with
+them, and its uses point to posts written here.
 
 - A deleted post's row goes with it. Where the item row stays as a marker (`terminallyDelete`,
   `convertToStructuralTombstone`), the card row is deleted there.
-- Hourly: pages no card uses are deleted after a day; **pictures** 90 days after they were read. Title and
-  summary stay with the post.
+- Hourly: **pictures** go 90 days after they were read. Title and summary stay with the post. An `own`
+  card that had only a picture is then not shown any more.
+- **Going back** (RUNNING.md gets an entry): `user_version = 33`; the tables stay, and the cards are back after
+  the next upgrade.
 
 ## 4. Showing
 
 The projected item gains `linkCard`: `{ kind, url, site, title, summary, picture } | null`, in timelines,
-lenses, "For you", threads and `/api/v1`. It is null while the site switch is off, or the
-feed of the copy that is shown is switched off.
+lenses, "For you", threads and `/api/v1`. `picture` is its version (`read_at`) or null. The whole is null while
+the site switch is off, or the feed of the copy that is shown is switched off.
 
 - `PageCard.svelte` draws it **below** the text (reply cards stand above). `own`: host, summary, picture,
   the picture linked to the page, and no title, since the post has it. `link`: label "Link", host, title, summary, picture.
 - No microformats: it is RSC's reading of a page, not something its author said.
-- A member who switched them off: web leaves them out (`/me` says so). Visitors see them.
-- Pictures at `/link-card/:itemId/picture.jpg`, while that post is visible and its card shown; kept by
+- A member who switched them off: `/me` says so, and the card is not drawn. That is decided where it is drawn, so that
+  the page, live updates and opened threads all obey. Visitors see them.
+- Pictures at `/link-card/:itemId/picture.jpg?v=<version>`, while that post is visible and its card shown; kept by
   browsers for ten minutes.
 
 ## 5. Switching off
 
 | Who | Where | What |
 |---|---|---|
-| Admin | Admin → Settings, "Link cards" | nothing is read, nothing shown; on again, what was read is back |
+| Admin | Admin → Settings, "Link cards" | nothing is queued, read or shown; on again, what was read is back |
 | Admin | the feed's page (`/admin/sources/:id`) | the same for that feed |
 | Admin | an item's page (`/admin/items/:id`) | "Remove card" from any post |
 | Member | their own post | "Remove card"; it stays away, also after an edit |
@@ -103,18 +121,26 @@ All are plain forms and work without JavaScript.
 As for reply cards: every request goes through the guarded fetch, every picture is drawn anew,
 strangers' words are plain text cut to length, and the host shown is the one that answered.
 New here is that **a feed's author decides which address is read**, without a member doing
-anything. The limits per feed and per host bound that; blocked and quarantined feeds are never read for.
+anything. The limits per feed and per site bound that, and nothing is read for feeds that are
+blocked or wait for approval.
+
+**Accepted:** RSC may open a link that was meant for one person, once (confirm, unsubscribe, a personal
+tracking address), if it is the first link of an untitled post or the page of a titled one. That
+cannot be told reliably. For posts written here, webmentions already ask every link. The admin can
+switch such a feed off.
 
 ## 7. Testing
 
 - **The rule:** each line of §1, with real shapes: a news item with "Article · Comments", a podcast episode, a note
-  with a mention before its link, a link to a PDF, a post of another RSC site.
-- **The queue:** a new feed with old posts; the limits; a page asked twice; a retry; a post deleted, hidden
+  with a mention before its link, a Mastodon post, a link to a PDF, a post of another RSC site, a
+  feed whose pictures are counting pixels, a feed that links to a post here.
+- **The queue:** a new feed with old posts; the limits; one member's feeds against another's posts; a page asked twice; a retry; a feed
+  approved later; another copy taking over; a post deleted, hidden
   or edited while it waits; a restart in the middle; a switch thrown while reading.
-- **Showing and switches:** each row of §5; the picture's address once the post is hidden; hostile text; one
+- **Showing and switches:** each row of §5; a live update of a post whose card came meanwhile; the picture's address once the post is hidden; hostile text; one
   `in-reply-to` and no new microformats on a post with a card.
 - **Cost:** a timeline page of 50 posts with cards against the same without.
-- **Clean-up:** pictures after 90 days, pages after a day, both kinds of deleted post.
+- **Clean-up:** pictures after 90 days, both kinds of deleted post; back to version 33 and forward.
 - In a browser at 360 and 1280px, light and dark. The real image, with a copy of a grown database.
 
 ## Not included
