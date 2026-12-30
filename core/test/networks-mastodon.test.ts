@@ -361,6 +361,15 @@ test('an edit of a copy that is gone is refused, one without an answer is unclea
   expect(await kind(throws('ECONNREFUSED'))).toEqual(['later'])
 })
 
+test('an edit waits until it knows what it would overwrite', async () => {
+  for (const [status, end] of [[503, 'later'], [429, 'later'], [404, 'refused'], [410, 'refused'], [401, 'refused']] as const) {
+    const t = server({ 'GET /api/v1/statuses/900': () => json({}, status) }), s = session()
+    expect(Object.keys(await t.client.edit(s, SENT, post()))).toEqual([end])
+    expect(t.of('PUT /api/v1/statuses/900')).toEqual([])
+    expect(s.over).not.toHaveBeenCalled() // it was asked without the key
+  }
+})
+
 test('deleting takes the pictures along, and what is gone already is deleted', async () => {
   const t = server()
   expect(await t.client.remove(session(), SENT)).toEqual({ ok: null })

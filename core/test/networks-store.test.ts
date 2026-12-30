@@ -127,6 +127,21 @@ test('an old session neither overwrites nor deletes a new connection, and brings
   expect(last.keys).toEqual({ token: 'later' }) // still there for giving the access back
 })
 
+test('a session never gets the keys of an account connected after it, not even the same number elsewhere', async () => {
+  const s = await setup()
+  for (const other of [{ accountId: 'acc-2' }, { server: 'https://other.example' }]) {
+    s.connect('mastodon', s.unlock, {}, { token: 'old' })
+    const old = s.session()!
+    s.net.drop(s.ann.id, 'mastodon')
+    s.connect('mastodon', s.unlock, other, { token: 'new' })
+    expect(old.keys).toEqual({ token: 'old' })
+    old.save({ token: 'later' })
+    old.over()
+    expect(s.session()?.keys).toEqual({ token: 'new' })
+    s.net.drop(s.ann.id, 'mastodon')
+  }
+})
+
 test('when the network ends the access, only this browser\'s row goes', async () => {
   const s = await setup()
   const second = unlockKey()

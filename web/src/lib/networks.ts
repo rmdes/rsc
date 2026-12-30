@@ -56,6 +56,10 @@ export function troubleText({ network, state, why, postGone }: Pick<Trouble, 'ne
 	return state === 'unclear' ? `RSC does not know whether this reached ${name}.${said}` : `Not posted to ${name}.${said}`
 }
 
+// A copy that is there, but not as the post is now.
+export const missedChange = ({ network, state, why }: Pick<OwnCopy, 'network' | 'state' | 'why'>): string | null =>
+	state === 'sent' && why !== null ? `The copy on ${NETWORK_NAMES[network]} does not have your last change. ${why}` : null
+
 export function editNote({ network, state, edit }: OwnCopy): string {
 	const name = NETWORK_NAMES[network]
 	if (state === 'waiting' || state === 'sending') return `The copy on ${name} is on its way and takes this change.`

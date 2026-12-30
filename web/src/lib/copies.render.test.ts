@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render } from 'svelte/server'
 import type { TimelineEntry } from './types.ts'
+import { missedChange } from './networks.ts'
 
 const at = vi.hoisted(() => ({ page: { data: {} as Record<string, unknown> } }))
 vi.mock('$app/state', () => at)
@@ -40,6 +41,12 @@ test('the plain form for a new post has them', () => {
 	expect(html(ComposerDialog, { action: '?/compose' })).not.toContain('Also post to')
 	at.page.data = { copies }
 	expect(html(ComposerDialog, { action: '?/compose' })).toMatch(/<form[\s\S]*name="copy"[\s\S]*Post<\/button>/)
+})
+
+test('the author reads that a change did not reach a copy', () => {
+	expect(missedChange({ network: 'mastodon', state: 'sent', why: 'It did not answer.' })).toBe('The copy on Mastodon does not have your last change. It did not answer.')
+	expect(missedChange({ network: 'mastodon', state: 'sent', why: null })).toBeNull()
+	expect(missedChange({ network: 'mastodon', state: 'refused', why: 'No.' })).toBeNull()
 })
 
 test('where the copies are, for everybody', () => {

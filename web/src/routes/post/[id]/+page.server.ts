@@ -2,6 +2,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { createPost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
+import { missedChange } from '#lib/networks.ts'
 import { actOnCopy, ownCopies, readCopies } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
@@ -33,7 +34,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 	// Copies on other networks that did not go out; only the author learns of them.
 	const troubles = own.filter((c) => c.state === 'refused' || c.state === 'unclear').map((c) => ({ ...c, postId: params.id, postGone: false }))
 	return {
-		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles,
+		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles, missed: own.flatMap((c) => missedChange(c) ?? []),
 		responses: { replies, lines: t.responses.lines }, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint
 	}
 }

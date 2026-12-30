@@ -170,6 +170,7 @@ export function createNetworkWorker({ store, out, clients, now = Date.now }: {
       failed(network)
       end = { later: OURS }
     }
+    store.noteEdit(postId, network, 'ok' in end ? null : (Object.values(end)[0] as string))
     if ('ok' in end) run.editClaimed = false
     // To write the same text twice does no harm, so an unclear end is no matter here.
     else if (!('refused' in end)) later(run)

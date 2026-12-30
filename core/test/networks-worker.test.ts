@@ -342,6 +342,23 @@ test('an edit that found nobody is tried again, on Bluesky only within the five 
   expect(vi.getTimerCount()).toBe(0)
 })
 
+test('the author can see that a change did not arrive, until one does', async () => {
+  const s = await setup()
+  const id = s.publish('one')
+  await s.send(id)
+  const change = async (text: string, end: Outcome<Sent>) => {
+    s.edit(id, text)
+    s.mastodon.edit.mockResolvedValueOnce(end)
+    s.w.editCopies(id, [s.session('mastodon')])
+    await s.settled()
+    return s.row(id)
+  }
+  expect(await change('two', NO)).toMatchObject({ state: 'sent', why: 'no' })
+  expect(await change('three', LATER)).toMatchObject({ state: 'sent', why: 'busy' })
+  await s.after(MIN)
+  expect(s.row(id)).toMatchObject({ state: 'sent', why: null })
+})
+
 test('another account is not used for a copy, though its number may be the same', async () => {
   const s = await setup()
   const id = s.publish('one')

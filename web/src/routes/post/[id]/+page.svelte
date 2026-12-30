@@ -91,6 +91,7 @@
 
 <!-- Only for its author: copies on other networks that did not go out. -->
 {#snippet own()}
+	{#each data.missed ?? [] as text (text)}<p class="field-hint">{text}</p>{/each}
 	{#each data.troubles ?? [] as copy (copy.network)}<CopyTrouble {copy} action="?/copy" />{/each}
 {/snippet}
 

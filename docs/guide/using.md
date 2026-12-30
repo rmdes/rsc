@@ -88,6 +88,7 @@ go along. Otherwise a link in your post gets its card there too.
 - **Remove:** the copies are deleted as well. If one cannot be, RSC tells you and lists it under
   **Settings > Other networks**.
 - **A copy fails:** you see it below your post and in those settings, with **Try again**.
+  If a change does not reach a copy, your post says so.
 
 Connect once in each browser you write in: the key to your accounts is in that browser, and RSC's server keeps
 only the locked half. If you clear your cookies, connect again. RSC can write, change and delete posts there

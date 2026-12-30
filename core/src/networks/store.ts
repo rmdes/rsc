@@ -76,12 +76,15 @@ export class NetworkStore {
     let sealed: Buffer | null = null
     let keys: Sealed | null = null
     // Bluesky's keys work once, so another open session may have new ones by now. Once the row
-    // is gone the last ones stay, for giving the access back.
+    // is gone the last ones stay, for giving the access back. Never those of another account
+    // connected since: a request on its way would carry them to the old one's server.
+    const was = row as Link
     const read = (): Sealed | null => {
-      const now = this.raw.prepare(`SELECT sealed FROM network_links ${where}`).pluck().get(id) as Buffer | undefined
-      if (now && !(sealed && now.equals(sealed))) {
-        const opened = open(unlock, id, now)
-        if (opened) [sealed, keys] = [now, opened]
+      const now = this.raw.prepare(`SELECT account_id AS accountId, server, sealed FROM network_links ${where}`).get(id) as (Link & { sealed: Buffer }) | undefined
+      if (now && (now.accountId !== was.accountId || (network !== 'bluesky' && now.server !== was.server))) return keys
+      if (now && !(sealed && now.sealed.equals(sealed))) {
+        const opened = open(unlock, id, now.sealed)
+        if (opened) [sealed, keys] = [now.sealed, opened]
       }
       return keys
     }
@@ -157,6 +160,11 @@ export class NetworkStore {
   // No further attempt by itself.
   giveUp(postId: string, network: Network, why: string): void {
     this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = ? WHERE post_id = ? AND network = ? AND state = 'waiting'`).run(why, postId, network)
+  }
+
+  // Whether the last change arrived. For the author.
+  noteEdit(postId: string, network: Network, why: string | null): void {
+    this.raw.prepare(`UPDATE post_copies SET why = ? WHERE post_id = ? AND network = ? AND state = 'sent'`).run(why, postId, network)
   }
 
   // Bluesky takes one edit. True for the first caller only.

@@ -194,13 +194,16 @@ export function createMastodon({ waitMs = 2000, ...deps }: RequestDeps & { waitM
     const path = `/api/v1/statuses/${encodeURIComponent(sent.remoteId)}`
     // Mastodon forgets what an edit leaves out: pictures, and a warning the member set there.
     // Asked without the key, which does not cover reading; the copy is public.
-    let now: Record<string, unknown>
+    let read: Answer
     try {
-      const got = await ask(s.link.server + path)
-      now = good(got) ? fields(got.body) : {}
+      read = await ask(s.link.server + path)
     } catch {
       return { later: NO_ANSWER }
     }
+    if (read.status === 404 || read.status === 410) return { refused: GONE }
+    if (read.status === 429 || read.status >= 500) return { later: NO_ANSWER }
+    if (!good(read)) return { refused: `The Mastodon server does not show the copy to RSC (${read.status}).` }
+    const now = fields(read.body)
     const named = (Array.isArray(now.mentions) ? now.mentions : []).find((m) => fields(m).id === now.in_reply_to_account_id)
     const warning = typeof now.spoiler_text === 'string' ? now.spoiler_text : ''
     const media = await upload(s, post.pictures)
