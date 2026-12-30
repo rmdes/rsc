@@ -17,28 +17,29 @@ export const readPageProfile = (html: string, url: string, opts?: { limitMs?: nu
 // ponytail: webmention pages, reply lookups and link cards share the one page queue with feed
 // discovery and profile import; up to four pages, three lookups and one link card wait at a time,
 // so a member waits 40 s at worst (a lookup gives up after 20). A second queue if that is ever noticed.
-export const readPageResponse = (html: string, url: string, post: string, opts?: { limitMs?: number }): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, post)
+export const readPageResponse = (html: string, url: string, post: string, { answers = null, ...opts }: { limitMs?: number; answers?: string | null } = {}): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, { post, answers })
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
 export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
 export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('login', html, url, opts)
 
+interface About { post: string; answers: string | null } // as in readResponse
 type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card' | 'login'
 
 // Whether it would end the same way again: too large, too slow, too deep or too much memory.
 export const unreadable = (err: unknown): boolean =>
   err instanceof Error && (/too large|took too long|call stack size/.test(err.message) || (err as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY')
 
-function inLine<T>(job: Job, html: string, url: string, { limitMs = LIMIT_MS }: { limitMs?: number } = {}, post?: string): Promise<T> {
+function inLine<T>(job: Job, html: string, url: string, { limitMs = LIMIT_MS }: { limitMs?: number } = {}, about?: About): Promise<T> {
   if (html.length > MAX_CHARS) return Promise.reject(new Error('web page too large to read'))
-  const mine = last.then(() => inThread<T>(job, html, url, limitMs, post))
+  const mine = last.then(() => inThread<T>(job, html, url, limitMs, about))
   last = mine.catch(() => {})
   return mine
 }
 
-async function inThread<T>(job: Job, html: string, url: string, limitMs: number, post?: string): Promise<T> {
+async function inThread<T>(job: Job, html: string, url: string, limitMs: number, about?: About): Promise<T> {
   // No environment and no inherited flags: it reads a stranger's page and needs neither.
   const worker = new Worker(new URL('./page-worker.ts', import.meta.url), {
-    workerData: { job, html, url, post }, env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 192 },
+    workerData: { job, html, url, ...about }, env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 192 },
   })
   let timer: NodeJS.Timeout | undefined
   try {

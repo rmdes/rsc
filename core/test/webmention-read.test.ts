@@ -363,3 +363,34 @@ test.each([
   await expect(job()).rejects.toThrow('took too long')
   expect(performance.now() - started).toBeLessThan(2000)
 })
+
+// How Micro.blog says it: a page with the whole conversation, where every answer replies to its
+// first post and names who it is for by a link to their site.
+const FIRST = 'https://first.example/2026/start'
+const microblog = ({ to = FIRST, at = 'http://rsc.test', shown = LINK } = {}) => html(`
+  <div class="post"><div class="post_text e-content p-name">my post</div><cite>${shown}</cite></div>
+  <div class="post h-entry post_selected">
+    <a href="${to}" class="u-in-reply-to replyto_hidden">In reply to</a>
+    <div class="p-author h-card"><a href="/greg" class="u-url"><img src="/greg.jpg" class="u-photo" alt="greg" /></a></div>
+    <div class="post_text e-content p-name"><p><a href="${at}">@rsc.test</a> maybe later</p></div>
+    <blockquote><cite><a href="${PAGE}" class="u-in-reply-to">embed</a></cite></blockquote>
+  </div>`)
+
+test('an answer in the same conversation that names our site is a reply to the post', () => {
+  expect(readResponse(microblog(), PAGE, POST, FIRST)).toMatchObject({
+    kind: 'reply', authorName: 'greg', authorUrl: 'https://jane.example./greg', content: '<p><a href="http://rsc.test">@rsc.test</a> maybe later</p>',
+  })
+})
+
+test.each([
+  ['our post answers nothing', microblog(), null],
+  ['our post answers no usable address', microblog(), 'nonsense'],
+  ['it answers another page', microblog({ to: 'https://first.example/2026/other' }), FIRST],
+  ['it is for somebody else', microblog({ at: 'https://bob.example/' }), FIRST],
+])('not a reply when %s: a mention by nobody', (_n, page, answers) => {
+  expect(readResponse(page, PAGE, POST, answers)).toMatchObject({ kind: 'mention', authorName: 'jane.example', authorUrl: '', content: '' })
+})
+
+test('nothing at all when the page does not link to the post', () => {
+  expect(readResponse(microblog({ shown: '' }), PAGE, POST, FIRST)).toBeNull()
+})
