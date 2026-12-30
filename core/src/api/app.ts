@@ -622,7 +622,10 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/admin/sources/:id', async (c) => {
     const detail = await v2repo.getSourceDetail(c.req.param('id') ?? '')
     if (!detail) return c.json({ error: 'unknown source' }, 404)
-    return c.json({ ...detail, linkCards: service.linkCards.ownSwitch(detail.source.id) })
+    const linkCards = service.linkCards.ownSwitch(detail.source.id)
+    // Its own switch says on, and still no cards: the page has to say why.
+    const linkCardsOffBy = linkCards && !service.linkCards.feedOn(detail.source.id) ? 'instance' : null
+    return c.json({ ...detail, linkCards, linkCardsOffBy })
   })
 
   app.get('/admin/sources/:id/subscriptions', async (c) => {

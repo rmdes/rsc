@@ -835,6 +835,16 @@ export function isStructuralTombstone(tx: ReadTx, id: string): boolean {
   return r?.structural_tombstone === 1
 }
 
+// projectItem's linkCard and nothing else of it: a picture is asked for without the replies
+// below its post being counted.
+export function shownLinkCard(tx: ReadTx, id: string): LogicalItemDto['linkCard'] {
+  if (tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)) return linkCardOf(tx, id, null)
+  const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow | undefined
+  if (!li || li.origin !== 'remote' || !ordinaryItemVisible(li)) return null
+  const cur = currentPresentation(tx, li)
+  return cur && materialOf(tx, cur.entry.observation_version_id) ? linkCardOf(tx, id, cur.delivery.sourceId) : null
+}
+
 // Project one logical item to its ordinary DTO, or undefined when it is not
 // currently ordinary-visible (spec §3.4). Local id === post.id; a live local post
 // projects directly (no logical row needed); a deleted one has no row ⇒ undefined.

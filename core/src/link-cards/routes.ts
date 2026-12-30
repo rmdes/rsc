@@ -16,12 +16,11 @@ export function mountLinkCardRoutes(app: Hono, { store, service, sources, authed
 }): void {
   const cards = service.linkCards
 
-  // Read as an anonymous visitor: a hidden post, a removed card and a switched-off feed answer
+  // What an anonymous visitor is shown: a hidden post, a removed card and a switched-off feed answer
   // like a post that never was.
   app.get('/link-cards/:itemId/picture.jpg', (c) => {
     const id = c.req.param('itemId')
-    const item = store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))
-    const jpeg = item?.linkCard?.picture ? cards.picture(id) : null
+    const jpeg = store.snapshot((tx) => tx.shownLinkCard(id))?.picture ? cards.picture(id) : null
     if (!jpeg) return c.json({ error: 'not found' }, 404)
     return c.body(new Uint8Array(jpeg), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' })
   })

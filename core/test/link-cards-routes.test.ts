@@ -50,8 +50,9 @@ async function setup() {
   const settings = (over: Record<string, unknown>) =>
     t.send('PATCH', '/admin/settings', boss, { maxSubsPerUser: 500, maxRemoteItemsPerSource: 0, maxRemoteItemAgeDays: 0, feedItemLimit: 50, ...over })
   const feedSwitch = (id: string, body: unknown, cookie = boss) => t.send('PUT', `/admin/sources/${encodeURIComponent(id)}/link-cards`, cookie, body)
-  const ownSwitch = async (id: string) => ((await (await t.send('GET', `/admin/sources/${encodeURIComponent(id)}`, boss)).json()) as { linkCards: boolean }).linkCards
-  return { ...t, raw, boss, ann, annId, post, show, card, feedCard, picture, itemCard, state, settings, feedSwitch, ownSwitch }
+  const sourcePage = async (id: string) => (await (await t.send('GET', `/admin/sources/${encodeURIComponent(id)}`, boss)).json()) as { linkCards: boolean; linkCardsOffBy: 'instance' | null }
+  const ownSwitch = async (id: string) => (await sourcePage(id)).linkCards
+  return { ...t, raw, boss, ann, annId, post, show, card, feedCard, picture, itemCard, state, settings, feedSwitch, ownSwitch, sourcePage }
 }
 
 // ---- the picture --------------------------------------------------------------
@@ -72,12 +73,10 @@ test('no picture for an unknown post, a post without a card, one still waiting o
   const s = await setup()
   const bare = await s.post('no link')
   s.raw.prepare(`DELETE FROM link_cards WHERE logical_item_id = ?`).run(bare)
-  const waits = await s.post(`look ${PAGE}`)
   const gone = await s.card(`see ${PAGE}`)
-  s.raw.prepare(`DELETE FROM link_cards WHERE logical_item_id = ?`).run(waits)
   const stillWaiting = await s.post(`again ${PAGE}`)
   expect((await s.send('DELETE', `/posts/${gone}`, s.ann)).status).toBe(200)
-  for (const id of ['nope', bare, waits, stillWaiting, gone]) {
+  for (const id of ['nope', bare, stillWaiting, gone]) {
     const res = await s.picture(id)
     expect(res.status).toBe(404)
     expect(await res.json()).toEqual({ error: 'not found' })
@@ -117,6 +116,17 @@ test('the author removes the card of their post: it is gone and an edit brings n
   expect((await s.send('PATCH', `/posts/${id}`, s.ann, { content: 'now https://other.example/b' })).status).toBe(200)
   expect(s.state(id)).toBe('removed')
   expect(s.service.linkCards.next('9999')).toBeUndefined()
+})
+
+test('a card removed while its page is read is not written', async () => {
+  const s = await setup()
+  const id = await s.post(`look ${PAGE}`)
+  s.raw.prepare(`UPDATE link_cards SET due_at = '2000' WHERE logical_item_id = ?`).run(id)
+  const job = s.service.linkCards.next('2001')!
+  expect(job.itemId).toBe(id)
+  expect((await s.send('DELETE', `/posts/${id}/link-card`, s.ann)).status).toBe(200)
+  expect(s.service.linkCards.finish(job, { kind: 'link', asked: PAGE, url: PAGE, title: 'Late', summary: null, picture: JPEG, readAt: new Date().toISOString() })).toBe(false)
+  expect(s.state(id)).toBe('removed')
 })
 
 test('nobody removes the card of another\'s post: not a guest, a member, a waiting one or the admin', async () => {
@@ -221,8 +231,15 @@ test('an instance that is off covers its member feed, whose own switch still say
   s.raw.prepare(`INSERT INTO federation_relationships_v2 (source_id, status, created_at, updated_at) VALUES (?, 'approved', ?, ?)`).run(instance, now, now)
   expect((await s.feedSwitch(instance, { on: false })).status).toBe(200)
   expect(await s.ownSwitch(instance)).toBe(false)
-  expect(await s.ownSwitch(member)).toBe(true)
+  expect(await s.sourcePage(member)).toMatchObject({ linkCards: true, linkCardsOffBy: 'instance' })
+  expect(await s.sourcePage(instance)).toMatchObject({ linkCards: false, linkCardsOffBy: null })
   expect((await s.picture(id)).status).toBe(404)
+  // Off by its own switch as well: that one is what the page says.
+  expect((await s.feedSwitch(member, { on: false })).status).toBe(200)
+  expect(await s.sourcePage(member)).toMatchObject({ linkCards: false, linkCardsOffBy: null })
+  expect((await s.feedSwitch(member, { on: true })).status).toBe(200)
+  expect((await s.feedSwitch(instance, { on: true })).status).toBe(200)
+  expect(await s.sourcePage(member)).toMatchObject({ linkCards: true, linkCardsOffBy: null })
 })
 
 test('a feed switch is the admin\'s, for a feed that exists, with a yes or no', async () => {

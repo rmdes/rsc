@@ -215,7 +215,7 @@ test('the admin reads paginate and project summary/detail/subresources', async (
   const detail = await app.request(`/admin/sources/${first}`, { headers: { cookie } })
   expect(detail.status).toBe(200)
   const detailJson = await detail.json()
-  expect(Object.keys(detailJson).sort()).toEqual(['addedBy', 'deletePreview', 'federationStatus', 'group', 'lastFetchedAt', 'latestAudit', 'linkCards', 'name', 'push', 'pushExpiresAt', 'retention', 'source', 'status', 'subscriptionCounts'])
+  expect(Object.keys(detailJson).sort()).toEqual(['addedBy', 'deletePreview', 'federationStatus', 'group', 'lastFetchedAt', 'latestAudit', 'linkCards', 'linkCardsOffBy', 'name', 'push', 'pushExpiresAt', 'retention', 'source', 'status', 'subscriptionCounts'])
   expect(detailJson.subscriptionCounts).toEqual({ active: 1, pending: 0, pendingReview: 0 })
   expect((await app.request(`/admin/sources/${randomUUID()}`, { headers: { cookie } })).status).toBe(404)
 
