@@ -628,6 +628,37 @@ a {
 
 /* Site footer — label-style row; carries the About link */
 
+/* A new version is out (+layout.svelte). It stays in sight on a long page. */
+.update {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+}
+
+.update p {
+	margin: 0;
+	padding: 0 var(--space-md);
+	border-bottom: 2px solid var(--color-accent);
+	background: var(--color-surface);
+	font-size: 0.875rem;
+}
+
+.update button {
+	display: inline;
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color-accent-text);
+	font: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+}
+
+.update button:is(:hover, :active) {
+	background: none; /* over the filled button's */
+}
+
 .site-footer {
 	display: flex;
 	flex-wrap: wrap;

@@ -8,7 +8,7 @@
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
 	import MetaTags from '#lib/MetaTags.svelte'
-	import { page } from '$app/state'
+	import { page, updated } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
 	import { loadDraft, saveDraft } from '#lib/draft.ts'
 
@@ -119,6 +119,13 @@
 		</details>
 	{/if}
 </nav>
+
+<!-- A page left open keeps the version it was loaded with. SvelteKit looks for a newer one on every
+     load, when the tab is looked at again, and once an hour. It never reloads by itself: somebody may
+     be writing. -->
+<div class="update" role="status">
+	{#if updated.current}<p>RSC was updated. <button type="button" onclick={() => location.reload()}>Reload</button> to get the new version.</p>{/if}
+</div>
 
 {@render children()}
 

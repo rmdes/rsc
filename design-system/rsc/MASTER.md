@@ -569,6 +569,11 @@ rail sections: senders as a `.table`, the choice for new responses, and for admi
 decisions and failures, closed. An answer stands in the section of the form it belongs to and
 takes the focus (`Said.svelte`).
 
+### New version (`+layout.svelte`)
+
+One line below the menu on a 2px accent rule, sticky: "RSC was updated. **Reload** to get the new version."
+Reload is an underlined text button, 44px high. Nothing reloads by itself.
+
 ### Feed choices (`FeedChoices.svelte`)
 
 What RSC found at an address, above the timeline or under a followed feed: one ruled row for each feed

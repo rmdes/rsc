@@ -28,7 +28,8 @@ cannot add feeds.
 | **following** | You, and the people and feeds you follow |
 | **explore** | Everything |
 
-The site may have renamed them. New posts appear without reloading.
+The site may have renamed them. New posts appear without reloading. When
+the site itself was updated, a line at the top offers to reload.
 
 ### Link cards
 

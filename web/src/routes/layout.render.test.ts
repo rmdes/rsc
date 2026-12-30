@@ -4,7 +4,8 @@ import { createRawSnippet } from 'svelte';
 
 const route = vi.hoisted(() => ({ id: '/' as string }));
 const nav = vi.hoisted(() => ({ arrived: (() => {}) as (n: object) => void, goto: vi.fn() }));
-vi.mock('$app/state', () => ({ page: { route, url: new URL('http://web.test/'), data: {}, params: {} }, navigating: {} }));
+const updated = vi.hoisted(() => ({ current: false }))
+vi.mock('$app/state', () => ({ page: { route, url: new URL('http://web.test/'), data: {}, params: {} }, navigating: {}, updated }));
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }));
 vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afterNavigate: (f: typeof nav.arrived) => void (nav.arrived = f), beforeNavigate: vi.fn() }));
@@ -86,4 +87,14 @@ it('the draft of a reply to a web page goes only when it was sent and has arrive
 	expect(String(nav.goto.mock.lastCall![0])).toBe('http://web.test/?held=1');
 	expect(nav.goto).toHaveBeenLastCalledWith(expect.anything(), { shallow: true, replace: true });
 	vi.unstubAllGlobals();
+});
+
+describe('the notice of a new version', () => {
+	it('is there only once the site was updated, and only offers to reload', () => {
+		expect(layout('/').body).not.toContain('RSC was updated');
+		updated.current = true;
+		const { body } = layout('/');
+		updated.current = false;
+		expect(body).toMatch(/RSC was updated\.[\s\S]*<button type="button"[^>]*>Reload<\/button>/);
+	});
 });
