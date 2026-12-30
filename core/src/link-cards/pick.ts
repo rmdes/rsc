@@ -90,7 +90,10 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
   // A stranger's markdown is never rendered here: it can take a second.
   const asked = !local && !raw && markdown ? firstMarkdownLink(markdown, notOn)
     : firstLink(local ? renderPostHtml({ content: item.content ?? '', source: 'local' }) : sanitize(raw), notOn)
-  return asked === null ? null : { kind: 'link', asked }
+  if (asked !== null) return { kind: 'link', asked }
+  // Nothing to see at all, as a bookmark or a like whose feed names only its address: its page.
+  const own = local || item.enclosures.length > 0 || plaintext(raw).trim() || words(markdown).trim() ? undefined : webUrl(item.permalink)?.href
+  return own && siteOf(own) !== us ? { kind: 'link', asked: own } : null
 }
 
 // The words alone, to compare: no spacing (tags leave it uneven), one spelling for quotes and

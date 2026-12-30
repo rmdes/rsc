@@ -24,7 +24,7 @@ import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 import { createPhotoFetcher } from './cards/photo.ts'
-import { createPageFetcher, JSON_ANSWER } from './domain/fetch-page.ts'
+import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
 import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-page.ts'
 import { createLinkCardWorker } from './link-cards/worker.ts'
 import { siteOf } from './webmentions/rules.ts'
@@ -89,7 +89,7 @@ const linkCardWorker = createLinkCardWorker({
   store: repo.linkCards,
   publicUrl: config.publicUrl,
   itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })),
-  fetchPage: createPageFetcher(outside),
+  fetchPage: createPageFetcher(outside, HTML_BEGINNING),
   fetchJson: createPageFetcher(outside, JSON_ANSWER),
   readCard: readPageCard,
 })
