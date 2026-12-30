@@ -17,7 +17,7 @@
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
 	import type { SubmitFunction } from '$app/forms'
-	import { loadDraft, saveDraft } from '#lib/draft.ts'
+	import { restoredText, saveDraft } from '#lib/draft.ts'
 	import { confirmSubmit } from '#lib/confirm.ts'
 	import { AUDIT_CATEGORIES } from '#lib/logical-types.ts'
 
@@ -32,8 +32,9 @@
 	let replyError = $state('')
 	let restored = $state(false)
 	$effect(() => {
-		const d = loadDraft(draftKey)
-		content = refused() ?? d.content ?? ''
+		// Later runs are for another post: what the field holds then belongs to the last one.
+		const now = untrack(() => (restored ? (refused() ?? '') : content))
+		content = restoredText(draftKey, now, refused())
 		restored = true
 	})
 	$effect(() => {

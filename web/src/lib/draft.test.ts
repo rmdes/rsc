@@ -1,5 +1,5 @@
 import { test, expect, beforeEach } from 'vitest'
-import { loadDraft, saveDraft } from './draft.ts'
+import { loadDraft, restoredText, saveDraft } from './draft.ts'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -40,4 +40,37 @@ test('keys are namespaced per composer', () => {
 	saveDraft('reply:p-1', { content: 'b' })
 	expect(loadDraft('compose').content).toBe('a')
 	expect(loadDraft('reply:p-1').content).toBe('b')
+})
+
+const tab = () => {
+	const own = new Map<string, string>()
+	return { getItem: (k: string) => own.get(k) ?? null, setItem: (k: string, v: string) => void own.set(k, v), removeItem: (k: string) => void own.delete(k) } as Storage
+}
+
+test('a draft of one tab is not touched by another, nor by the shared ones', () => {
+	const a = tab(), b = tab()
+	globalThis.sessionStorage = b
+	saveDraft('reply-page', { content: 'B, unfinished' }, 'tab')
+	globalThis.sessionStorage = a
+	expect(loadDraft('reply-page', 'tab')).toEqual({})
+	saveDraft('reply-page', { content: 'A', sent: '1' }, 'tab')
+	saveDraft('reply-page', {}, 'tab') // published
+	globalThis.sessionStorage = b
+	expect(loadDraft('reply-page', 'tab').content).toBe('B, unfinished')
+	expect(loadDraft('reply-page')).toEqual({})
+})
+
+test('a browser that refuses the storage itself: no draft, no error', () => {
+	Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, get: () => { throw new Error('SecurityError') } })
+	expect(loadDraft('x', 'tab')).toEqual({})
+	expect(() => saveDraft('x', { content: 'a' }, 'tab')).not.toThrow()
+})
+
+test('what stands in the field once the scripts run: typed early, then refused, then the draft', () => {
+	saveDraft('k', { content: 'draft' })
+	expect(restoredText('k', '', undefined)).toBe('draft')
+	expect(restoredText('k', 'refused', 'refused')).toBe('refused')
+	expect(restoredText('k', 'typed', undefined)).toBe('typed')
+	expect(restoredText('k', 'refused and more', 'refused')).toBe('refused and more')
+	expect(restoredText('none', '', undefined)).toBe('')
 })

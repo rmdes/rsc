@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
+	import { untrack } from 'svelte'
 	import MarkdownComposer from './MarkdownComposer.svelte'
-	import { loadDraft, saveDraft } from './draft'
+	import { restoredText, saveDraft } from './draft'
 
 	let {
 		draftKey,
@@ -38,8 +39,7 @@
 	// so the enhanced branch never renders un-seeded fields.
 	let enhanced = $state(false)
 	$effect(() => {
-		const d = loadDraft(draftKey)
-		content = d.content ?? ''
+		content = restoredText(draftKey, untrack(() => content), undefined)
 		enhanced = true
 	})
 
@@ -107,7 +107,7 @@
 	<details class="panel" open>
 		<summary>{title}</summary>
 		<form method="POST" {action} class="composer">
-			<MarkdownComposer {placeholder} />
+			<MarkdownComposer {placeholder} bind:value={content} />
 			<button>{submitLabel}</button>
 		</form>
 	</details>

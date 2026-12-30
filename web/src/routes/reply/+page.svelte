@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PageCard from '#lib/PageCard.svelte'
-	import { loadDraft, saveDraft } from '#lib/draft.ts'
+	import { restoredText, saveDraft } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import type { PageData, ActionData } from './$types'
 
@@ -15,20 +15,20 @@
 
 	const next = $derived(!form?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
 
-	// One draft, whatever the address. A refused reply comes back with its text, which goes first.
+	// One draft for this tab, whatever the address. A refused reply comes back with its text, which goes first.
 	const refusedText = untrack(() => form?.content)
 	let content = $state(refusedText ?? '')
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
-		content = refusedText ?? loadDraft('reply-page').content ?? ''
+		content = restoredText('reply-page', untrack(() => content), refusedText, 'tab')
 		js = true
 	})
 	$effect(() => {
-		if (js) saveDraft('reply-page', { content })
+		if (js) saveDraft('reply-page', { content }, 'tab')
 	})
 	// The layout forgets a draft that was sent, once the reply is published: this form gives no answer here.
-	const sent = () => saveDraft('reply-page', { content, sent: '1' })
+	const sent = () => saveDraft('reply-page', { content, sent: '1' }, 'tab')
 
 	let told = $state(false)
 </script>

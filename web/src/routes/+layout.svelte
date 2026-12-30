@@ -34,7 +34,7 @@
 	// the mark, so only a draft that was sent goes.
 	afterNavigate(({ to }) => {
 		if (!to?.url.searchParams.has('replied')) return;
-		if (loadDraft('reply-page').sent) saveDraft('reply-page', {});
+		if (loadDraft('reply-page', 'tab').sent) saveDraft('reply-page', {}, 'tab');
 		const url = new URL(to.url);
 		url.searchParams.delete('replied');
 		goto(url, { shallow: true, replace: true });

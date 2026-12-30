@@ -68,21 +68,21 @@ it('the mobile menu leads registered members to "Reply to a web page"', () => {
 
 it('the draft of a reply to a web page goes only when it was sent and has arrived', () => {
 	const store = new Map<string, string>();
-	vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+	vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
 	layout('/');
 	const arrive = (path: string) => nav.arrived({ to: { url: new URL(path, 'http://web.test') } });
 
-	saveDraft('reply-page', { content: 'words', sent: '1' });
+	saveDraft('reply-page', { content: 'words', sent: '1' }, 'tab');
 	arrive('/post/p1'); // the request may have failed
-	expect(loadDraft('reply-page').content).toBe('words');
+	expect(loadDraft('reply-page', 'tab').content).toBe('words');
 
-	saveDraft('reply-page', { content: 'words' });
+	saveDraft('reply-page', { content: 'words' }, 'tab');
 	arrive('/post/p1?replied=1'); // anybody can write such a link
-	expect(loadDraft('reply-page').content).toBe('words');
+	expect(loadDraft('reply-page', 'tab').content).toBe('words');
 
-	saveDraft('reply-page', { content: 'words', sent: '1' });
+	saveDraft('reply-page', { content: 'words', sent: '1' }, 'tab');
 	arrive('/?held=1&replied=1');
-	expect(loadDraft('reply-page')).toEqual({});
+	expect(loadDraft('reply-page', 'tab')).toEqual({});
 	expect(String(nav.goto.mock.lastCall![0])).toBe('http://web.test/?held=1');
 	expect(nav.goto).toHaveBeenLastCalledWith(expect.anything(), { shallow: true, replace: true });
 	vi.unstubAllGlobals();
