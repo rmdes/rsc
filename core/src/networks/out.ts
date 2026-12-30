@@ -1,0 +1,112 @@
+// Makes from a post what goes to another network (spec 2026-12-30-other-networks §3).
+import type Database from 'better-sqlite3'
+import { cardText } from '@rsc/render/src/card-text.ts'
+import { renderPostHtml } from '@rsc/render/src/render.ts'
+import type { Cards } from '../cards/cards.ts'
+import { fitPicture } from '../cards/draw.ts'
+import type { ReadLink } from '../link-cards/worker.ts'
+import type { LogicalItemDto } from '../logical/types.ts'
+import { personVisibleSql } from '../storage/person-visible.ts'
+import { picturesOf, SqlitePictures } from '../storage/pictures-sqlite.ts'
+import { siteOf, webUrl } from '../webmentions/rules.ts'
+import type { NetworkStore } from './store.ts'
+import { firstLink } from './text.ts'
+import type { CopyCard, CopyPicture, Network, Outgoing } from './types.ts'
+
+const MAX_PICTURES = 4
+const BLUESKY_PICTURE = 2_000_000
+const BLUESKY_CARD_PICTURE = 1_000_000
+
+// What tells one state of a post from another.
+export interface Version { text: string; pictures: string; edited: boolean }
+// Noted when a copy begins, so that edits and further attempts use the same.
+export type Answered = Pick<Outgoing, 'replyTo' | 'answers'>
+
+export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhoto, cards, siteName }: {
+  raw: Database.Database
+  publicUrl: string
+  itemOf: (id: string) => LogicalItemDto | undefined // as an anonymous visitor sees it
+  copiesOf: NetworkStore['of']
+  readLink: ReadLink
+  loadPhoto: (url: string) => Promise<Buffer | null>
+  cards: Cards
+  siteName: () => Promise<string>
+}) {
+  const jpegs = new SqlitePictures(raw)
+
+  // Null: the post is gone, or not everybody may see it.
+  function version(postId: string): Version | null {
+    const post = raw.prepare(
+      `SELECT p.content, p.content_markdown AS markdown, p.edited_at AS editedAt FROM posts p JOIN users u ON u.id = p.author_id
+       WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND p.url IS NOT NULL AND ${personVisibleSql('u')}`,
+    ).get(postId) as { content: string; markdown: string | null; editedAt: string | null } | undefined
+    return post ? { text: JSON.stringify([post.content, post.markdown]), pictures: JSON.stringify(picturesOf(raw, postId)), edited: post.editedAt !== null } : null
+  }
+
+  // Every older text of a post is kept with the time of the change.
+  const textChangedSince = (postId: string, at: string): boolean =>
+    raw.prepare(`SELECT 1 FROM post_revisions WHERE post_id = ? AND seen_at >= ?`).get(postId, at) !== undefined
+
+  function answered(postId: string, network: Network): Answered {
+    const item = itemOf(postId)
+    const answers = item?.replyAddress ?? null
+    const parent = item?.parentLogicalItemId
+    return { answers, replyTo: parent ? copiesOf([parent]).get(parent)?.find((c) => c.network === network)?.url ?? null : answers }
+  }
+
+  async function pictures(postId: string, network: Network): Promise<CopyPicture[]> {
+    const found: CopyPicture[] = []
+    for (const { id, alt } of picturesOf(raw, postId).slice(0, MAX_PICTURES)) {
+      const jpeg = jpegs.publicJpeg(id)
+      if (jpeg) found.push({ jpeg: network === 'bluesky' && jpeg.length > BLUESKY_PICTURE ? await fitPicture(jpeg, BLUESKY_PICTURE) : jpeg, alt })
+    }
+    return found
+  }
+
+  async function pageCard(url: string): Promise<CopyCard | null> {
+    const page = await readLink(webUrl(url)?.href ?? url) // without its #
+    if (!page || page === 'away' || !(page.title || page.summary || page.picture)) return null
+    const photo = page.picture ? await loadPhoto(page.picture) : null
+    return {
+      url, title: page.title ?? siteOf(url), description: page.summary ?? '',
+      picture: photo && await fitPicture(photo, BLUESKY_CARD_PICTURE).catch(() => null),
+    }
+  }
+
+  // The post itself, with the words and the picture of its link previews (api/card-routes.ts).
+  async function ownCard(item: LogicalItemDto, html: string): Promise<CopyCard> {
+    const site = await siteName(), author = item.selectedAuthor.displayName
+    const t = cardText({ title: item.title, author, html, enclosures: item.enclosures, siteName: site })
+    const drawn = t.drawable ? await cards.get({ name: author, body: t.body, site, photoUrl: t.photo }).catch(() => 'busy' as const) : 'busy'
+    return {
+      url: item.permalink!, title: t.ogTitle, description: t.description,
+      picture: drawn !== 'busy' && drawn.jpeg.length <= BLUESKY_CARD_PICTURE ? drawn.jpeg : null,
+    }
+  }
+
+  async function card(item: LogicalItemDto, html: string): Promise<CopyCard | null> {
+    const page = item.parentLogicalItemId ? null : item.replyAddress
+    // Below a real reply on Bluesky stands the post it answers: no card of that one.
+    const url = page && !/^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(page) ? page : firstLink(html, publicUrl)
+    return url ? pageCard(url) : item.replyAddress || item.parentLogicalItemId ? null : ownCard(item, html)
+  }
+
+  // Null: as for `version`, which is the one the post was made from: it may have changed since.
+  // textOnly: for an edit on Bluesky, which takes nothing else.
+  async function build(postId: string, network: Network, { replyTo, answers }: Answered, textOnly: boolean): Promise<{ post: Outgoing; version: Version } | null> {
+    const from = version(postId), item = itemOf(postId)
+    if (!from || !item?.permalink) return null
+    const html = renderPostHtml({ content: item.content ?? '', contentMarkdown: item.contentMarkdown, source: 'local' })
+    const shown = textOnly ? [] : await pictures(postId, network)
+    return {
+      version: from,
+      post: {
+        key: postId, createdAt: item.publishedAt, url: item.permalink, html, answers, replyTo, pictures: shown,
+        card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
+      },
+    }
+  }
+
+  return { version, textChangedSince, answered, build }
+}
+export type Out = ReturnType<typeof createOut>

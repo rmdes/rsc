@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server'
+import { DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { loadConfig } from './config.ts'
@@ -6,6 +7,7 @@ import { createSqliteRepository } from './storage/sqlite.ts'
 import { createEventBus } from './domain/bus.ts'
 import { createService } from './domain/service.ts'
 import { createApp } from './api/app.ts'
+import { ownPictures } from './api/picture-routes.ts'
 import { createProfileTools } from './api/profile-routes.ts'
 import { mountLogicalStreamRoute, mountLogicalHandleRoute, mountPublicFirehoseRoute } from './api/logical-routes.ts'
 import { createAuth } from './auth.ts'
@@ -25,7 +27,14 @@ import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
 import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-page.ts'
-import { createLinkCardWorker } from './link-cards/worker.ts'
+import { createCards } from './cards/cards.ts'
+import { createPhotoLoader } from './cards/photo.ts'
+import { createLinkCardWorker, createLinkReader } from './link-cards/worker.ts'
+import { blueskyClientKey, createBluesky } from './networks/bluesky.ts'
+import { createMastodon } from './networks/mastodon.ts'
+import { createOut } from './networks/out.ts'
+import { NetworkStore } from './networks/store.ts'
+import { createNetworkWorker } from './networks/worker.ts'
 import { siteOf } from './webmentions/rules.ts'
 import { createSender } from './webmentions/send.ts'
 import { WebmentionStore } from './webmentions/store.ts'
@@ -84,16 +93,38 @@ const webmentionWorker = config.publicUrl
 // Never this site either, on no redirect: a feed's author chooses the address.
 const ownSite = config.publicUrl && siteOf(config.publicUrl)
 const outside = { isTombstoned: (url: string): boolean => siteOf(url) === ownSite || logicalStore.isTombstoned(url) }
-const linkCardWorker = createLinkCardWorker({
-  store: repo.linkCards,
+const itemOf = (id: string) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))
+const linkPages = {
   publicUrl: config.publicUrl,
-  itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null })),
   fetchPage: createPageFetcher(outside, HTML_BEGINNING),
   fetchJson: createPageFetcher(outside, JSON_ANSWER),
   readCard: readPageCard,
-})
+}
+const linkCardWorker = createLinkCardWorker({ store: repo.linkCards, itemOf, ...linkPages })
+const cards = createCards({ loadPhoto: ownPictures(service, config.publicUrl, createPhotoLoader({ isTombstoned: (url) => logicalStore.isTombstoned(url) })) })
+
+// Copies on other networks. They need an address the networks and the members can come back to.
+const networkStore = new NetworkStore(repo.raw)
+networkStore.restart()
+async function startNetworks(publicUrl: string) {
+  let clientKey = await repo.getSetting('bluesky_client_key')
+  if (!clientKey) await repo.setSetting('bluesky_client_key', clientKey = blueskyClientKey())
+  const mastodon = createMastodon(), bluesky = createBluesky({ publicUrl, clientKey })
+  const worker = createNetworkWorker({
+    store: networkStore,
+    clients: { mastodon, bluesky },
+    out: createOut({
+      raw: repo.raw, publicUrl, itemOf, copiesOf: (ids) => networkStore.of(ids), readLink: createLinkReader(linkPages), loadPhoto: createPhotoLoader(outside),
+      cards, siteName: async () => (await repo.getSetting('site_name')) || DEFAULT_SITE_NAME,
+    }),
+  })
+  return { mastodon, bluesky, worker }
+}
+// The routes get this and networkStore through createApp.
+const networks = config.publicUrl ? await startNetworks(config.publicUrl) : null
 const app = createApp({
   service,
+  cards,
   profiles,
   webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
   token: config.token,
@@ -179,6 +210,6 @@ console.log(`rsc core listening on :${config.port}`)
 readPeers()
 const peerTimer = setInterval(readPeers, 3660_000)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void networks?.worker.stop(); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

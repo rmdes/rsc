@@ -101,18 +101,23 @@ export async function squarePicture(photo: Buffer): Promise<Buffer> {
 }
 
 // A picture of a post: whole, upright, at most this long on either side, on white, and drawn
-// anew as above. Photo bytes must have passed isReadable.
+// anew as above. Photo bytes must have passed isReadable. maxBytes: for other networks, which
+// take no larger file: it is drawn smaller until it fits.
 const LONGEST = 1600
-export async function fitPicture(photo: Buffer): Promise<Buffer> {
+export async function fitPicture(photo: Buffer, maxBytes = Infinity): Promise<Buffer> {
   const images = [{ src: PHOTO, data: photo, cache: 'none' as const }]
-  return Buffer.from(await onePhoto(async () => {
-    const stored = await measure(image({ src: PHOTO }), { emoji: false, images })
-    const [w, h] = orientationOf(photo) >= 5 ? [stored.height, stored.width] : [stored.width, stored.height]
-    const scale = Math.min(1, LONGEST / Math.max(w, h))
-    const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale))
-    const node = container({ style: { width, height, display: 'flex', backgroundColor: '#ffffff' }, children: [upright(photo, width, height)] })
-    return render(node, { width, height, format: 'jpeg', quality: 85, emoji: false, images })
-  }))
+  for (let longest = LONGEST; ;) {
+    const [jpeg, long] = await onePhoto(async () => {
+      const stored = await measure(image({ src: PHOTO }), { emoji: false, images })
+      const [w, h] = orientationOf(photo) >= 5 ? [stored.height, stored.width] : [stored.width, stored.height]
+      const scale = Math.min(1, longest / Math.max(w, h))
+      const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale))
+      const node = container({ style: { width, height, display: 'flex', backgroundColor: '#ffffff' }, children: [upright(photo, width, height)] })
+      return [Buffer.from(await render(node, { width, height, format: 'jpeg', quality: 85, emoji: false, images })), Math.max(width, height)] as const
+    })
+    if (jpeg.length <= maxBytes) return jpeg
+    longest = long * Math.min(0.9, Math.sqrt(maxBytes / jpeg.length))
+  }
 }
 
 export interface CardContent { name: string; body: string; site: string }
