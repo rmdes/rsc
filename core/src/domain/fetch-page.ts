@@ -23,8 +23,10 @@ export type PageAnswer =
   | { kind: 'refused'; why: string }
   | { kind: 'unreachable'; why: string }
 
-interface Want { accept: string; type: RegExp; maxChars: number; not: string }
+interface Want { accept: string; type: RegExp; maxChars: number; not: string; beginning?: true }
 const HTML: Want = { accept: FETCH_HEADERS.accept, type: /^(text\/html|application\/xhtml\+xml)\s*(;|$)/i, maxChars: MAX_CHARS, not: 'that address is not a web page' }
+// For what a page says of itself, which stands at its beginning: the rest of a long one is left out.
+export const HTML_BEGINNING: Want = { ...HTML, beginning: true }
 export const JSON_ANSWER: Want = { accept: 'application/json', type: /^(application|text)\/([a-z0-9.+-]*\+)?(json|javascript)(\+oembed)?\s*(;|$)/i, maxChars: 100_000, not: 'that address does not give JSON' }
 
 // As browsers choose the encoding: a mark at the beginning, the answer, then a <meta> of the
@@ -69,8 +71,8 @@ export function createPageFetcher({ fetchFn = fetch, lookupFn, isTombstoned, dea
       if (!want.type.test(res.headers.get('content-type') ?? '')) return { kind: 'refused', why: want.not }
       const bytes = await readCappedBytes(res)
       const body = bytes && decoded(bytes, res.headers.get('content-type') ?? '')
-      if (body === null || body.length > want.maxChars) return { kind: 'refused', why: 'that page is too large' }
-      return { kind: 'page', html: body, url: effectiveUrl }
+      if (body === null || (body.length > want.maxChars && !want.beginning)) return { kind: 'refused', why: 'that page is too large' }
+      return { kind: 'page', html: body.slice(0, want.maxChars), url: effectiveUrl }
     } finally {
       done.abort()
     }

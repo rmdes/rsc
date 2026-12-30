@@ -1046,6 +1046,17 @@ export const MIGRATIONS: string[][] = [
       WHERE k.kind LIKE 'permalink:%' AND instr(k.key, '#') > 0 AND same_host(s.canonical_url, k.key)
         AND NOT EXISTS (SELECT 1 FROM redirect_observations_v2 r WHERE r.run_id = d.last_seen_run_id AND NOT same_host(s.canonical_url, r.to_evidence))`,
   ],
+  // Migration 38 (2026-12-30): posts of the last week that got no card are tried once more: long
+  // pages were refused, and posts without a word had none.
+  [
+    `INSERT INTO link_cards (logical_item_id, state, queued_at, due_at)
+     SELECT li.id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       FROM logical_items_v2 li JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
+      WHERE li.origin = 'remote' AND li.structural_tombstone = 0 AND li.hidden_at IS NULL AND li.timeline_sort_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
+        AND s.governance = 'allowed' AND s.id NOT IN (SELECT source_id FROM link_cards_off)
+      ORDER BY li.timeline_sort_at DESC LIMIT 1000
+     ON CONFLICT (logical_item_id) DO NOTHING`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {

@@ -588,7 +588,8 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
-**Going back to an image before link cards showed the page's own picture** (database versions 36 and 35).
+**Going back to an image before link cards showed the page's own picture** (database versions 36 and 35;
+from 38 to 37 set `user_version = 37`, nothing changes).
 Do the same as below, under webmentions, with `user_version = 35` for both. Nothing is lost, but the
 cards show broken pictures there.
 

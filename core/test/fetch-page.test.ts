@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { createPageFetcher, JSON_ANSWER } from '../src/domain/fetch-page.ts'
+import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from '../src/domain/fetch-page.ts'
 
 const lookupFn = async (host: string) => {
   if (host === 'nowhere.test') throw new Error('ENOTFOUND')
@@ -114,4 +114,12 @@ test.each<[string, string, Buffer, string]>([
 ])('a page in another encoding: %s', async (_n, type, bytes, want) => {
   const got = await fetcher(() => new Response(new Uint8Array(bytes), { headers: { 'content-type': type } })).fetchPage('https://a.test/')
   expect(got).toMatchObject({ kind: 'page', html: want })
+})
+
+test('of a long page the beginning, where only that is asked for', async () => {
+  const long = `<title>Long</title>${'x'.repeat(3 * 1024 * 1024)}`
+  const fetchFn = (async () => html(long)) as unknown as typeof fetch
+  expect(await createPageFetcher({ fetchFn, lookupFn, isTombstoned: () => false })('https://a.test/')).toMatchObject({ kind: 'refused' })
+  const got = await createPageFetcher({ fetchFn, lookupFn, isTombstoned: () => false }, HTML_BEGINNING)('https://a.test/')
+  expect(got.kind === 'page' && [got.html.startsWith('<title>Long'), got.html.length]).toEqual([true, 2 * 1024 * 1024])
 })

@@ -258,3 +258,10 @@ test('a summary counts as said when its first sixty characters are, spaces left 
   expect(worthShowing('own', news({ content: `${start} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBeNull()
   expect(worthShowing('own', news({ content: `${start.slice(1)} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBe(`${start}, or not`)
 })
+
+test('a post without a word shows its own page, as a bookmark or like whose feed gives only the address', () => {
+  const like = note('', { permalink: 'https://jane.test/likes/1' })
+  expect(pickPage(like, US)).toEqual({ kind: 'link', asked: 'https://jane.test/likes/1' })
+  expect(pickPage(note('<p> </p>', { permalink: 'https://jane.test/likes/1' }), US)?.asked).toBe('https://jane.test/likes/1')
+  for (const other of [note('nice'), note('', { enclosures: [enclosure('https://jane.test/a.mp3', 'audio/mpeg')] }), note('', { permalink: 'https://rsc.test/post/1' }), note('', { permalink: null })]) expect(pickPage(other, US)).toBeNull()
+})
