@@ -100,6 +100,21 @@ export async function squarePicture(photo: Buffer): Promise<Buffer> {
   })))
 }
 
+// A picture of a post: whole, upright, at most this long on either side, on white, and drawn
+// anew as above. Photo bytes must have passed isReadable.
+const LONGEST = 1600
+export async function fitPicture(photo: Buffer): Promise<Buffer> {
+  const images = [{ src: PHOTO, data: photo, cache: 'none' as const }]
+  return Buffer.from(await onePhoto(async () => {
+    const stored = await measure(image({ src: PHOTO }), { emoji: false, images })
+    const [w, h] = orientationOf(photo) >= 5 ? [stored.height, stored.width] : [stored.width, stored.height]
+    const scale = Math.min(1, LONGEST / Math.max(w, h))
+    const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale))
+    const node = container({ style: { width, height, display: 'flex', backgroundColor: '#ffffff' }, children: [upright(photo, width, height)] })
+    return render(node, { width, height, format: 'jpeg', quality: 85, emoji: false, images })
+  }))
+}
+
 export interface CardContent { name: string; body: string; site: string }
 
 // Photo bytes must have passed isReadable.

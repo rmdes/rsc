@@ -41,7 +41,7 @@
 <header class={['page-head', displayName && 'p-author h-card']}>
 	<div class="who">
 		{#if src}
-			<img class="picture grayscale u-photo" {src} alt="" width="152" height="152" />
+			<img class="picture u-photo" {src} alt="" width="152" height="152" />
 		{:else}
 			<div class="letter"><Avatar author={{ id: '', handle, displayName: displayName ?? handle, kind: 'local' }} /></div>
 		{/if}

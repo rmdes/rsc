@@ -1688,13 +1688,6 @@ img.avatar {
 	padding-left: var(--space-lg);
 }
 
-/* Content photographs print in pure black and white. */
-
-.grayscale,
-.grayscale img {
-	filter: grayscale(1) contrast(1.08);
-}
-
 /* Meta-rail widgets: the firehose feed badge (classic RSS square) and the
    Textcasting-peers list. */
 

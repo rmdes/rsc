@@ -17,6 +17,7 @@ import { SqlitePageCards } from './page-cards-sqlite.ts'
 import { LinkCardStore } from '../link-cards/store.ts'
 import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
+import { SqlitePictures } from './pictures-sqlite.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
 import { sortAt } from '../logical/reconcile.ts'
 import { partOfPage } from '../logical/roots.ts'
@@ -56,6 +57,7 @@ export class SqliteRepository implements Repository {
   readonly profiles: SqliteProfiles
   readonly pageCards: SqlitePageCards
   readonly linkCards: LinkCardStore
+  readonly pictures: SqlitePictures
 
   // Plain assignment instead of a parameter property: Node's native type
   // stripping (which replaced tsx) can't erase parameter properties.
@@ -67,6 +69,7 @@ export class SqliteRepository implements Repository {
     this.profiles = new SqliteProfiles(sqlite)
     this.pageCards = new SqlitePageCards(sqlite)
     this.linkCards = new LinkCardStore(sqlite)
+    this.pictures = new SqlitePictures(sqlite)
   }
 
   get raw(): Database.Database {
@@ -1045,6 +1048,24 @@ export const MIGRATIONS: string[][] = [
        JOIN logical_items_v2 li ON li.id = k.logical_item_id JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
       WHERE k.kind LIKE 'permalink:%' AND instr(k.key, '#') > 0 AND same_host(s.canonical_url, k.key)
         AND NOT EXISTS (SELECT 1 FROM redirect_observations_v2 r WHERE r.run_id = d.last_seen_run_id AND NOT same_host(s.canonical_url, r.to_evidence))`,
+  ],
+  // Migration 39 (2026-12-30, spec post-pictures): pictures in posts. jpeg is last: SQLite reads
+  // through a blob to reach any column after it.
+  [
+    `CREATE TABLE IF NOT EXISTS post_pictures (
+      id TEXT PRIMARY KEY,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      post_id TEXT REFERENCES posts(id) ON DELETE CASCADE,
+      held_id TEXT REFERENCES held_posts(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL DEFAULT 0,
+      alt TEXT NOT NULL DEFAULT '',
+      size INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      jpeg BLOB NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS post_pictures_post ON post_pictures(post_id)`,
+    `CREATE INDEX IF NOT EXISTS post_pictures_held ON post_pictures(held_id)`,
+    `CREATE INDEX IF NOT EXISTS post_pictures_author ON post_pictures(author_id)`,
   ],
 ]
 

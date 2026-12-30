@@ -1,3 +1,4 @@
+import { setPictures, SqlitePictures, type PictureRef } from './pictures-sqlite.ts'
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from './person-visible.ts'
@@ -20,7 +21,7 @@ export interface HeldPost { id: string; content: string; inReplyToId: string | n
 export interface HeldPage { url: string; card: PageCardDto | null } // the web page a waiting post answers
 // Pictures as data: URIs: before approval they have no address.
 interface HeldPictures { authorPhoto: string | null; picture: string | null }
-export interface ShownHeldPost extends HeldPost { page: (HeldPage & HeldPictures) | null }
+export interface ShownHeldPost extends HeldPost { page: (HeldPage & HeldPictures) | null; pictures: { src: string; alt: string }[] }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; createdAt: string; banDomain: string | null; posts: ShownHeldPost[]; profile: ReviewProfile }
 export interface ApproveInput { userId: string; handle: string; displayName: string; postIds: string[]; profileUpdatedAt: string | null; now: string; publicUrl: string | null }
 export type ApproveResult = { kind: 'approved'; published: number; dropped: number } | { kind: 'changed' } | { kind: 'unknown' }
@@ -37,12 +38,14 @@ export class SqlitePeople {
   private profiles: SqliteProfiles
   private webmentions: WebmentionStore
   private pageCards: SqlitePageCards
+  private pictures: SqlitePictures
 
   constructor(raw: Database.Database) {
     this.raw = raw
     this.profiles = new SqliteProfiles(raw)
     this.webmentions = new WebmentionStore(raw)
     this.pageCards = new SqlitePageCards(raw)
+    this.pictures = new SqlitePictures(raw)
   }
 
   // One transaction for work that spans stores; nested writes become savepoints.
@@ -75,7 +78,7 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; replyPage?: ReplyPage; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
@@ -85,6 +88,7 @@ export class SqlitePeople {
         .run(id, input.authorId, input.content, input.replyToId, input.now)
       if (input.answers) this.raw.prepare(`INSERT INTO held_answers (held_post_id, webmention_id) VALUES (?, ?)`).run(id, input.answers)
       if (input.replyPage) this.raw.prepare(`INSERT INTO held_page_replies (held_post_id, url, card_id) VALUES (?, ?, ?)`).run(id, input.replyPage.url, input.replyPage.cardId)
+      if (input.pictures?.length) setPictures(this.raw, input.authorId, { held: id }, input.pictures)
       return 'held'
     })
   }
@@ -111,7 +115,7 @@ export class SqlitePeople {
       }
       return found
     }
-    return this.listHeld(authorId).map((h) => ({ ...h, page: h.page && { ...h.page, ...(h.page.card ? picturesOf(h.page.card.id) : { authorPhoto: null, picture: null }) } }))
+    return this.listHeld(authorId).map((h) => ({ ...h, pictures: this.pictures.ofHeld(h.id).map((p) => ({ src: jpegUri(p.jpeg), alt: p.alt })), page: h.page && { ...h.page, ...(h.page.card ? picturesOf(h.page.card.id) : { authorPhoto: null, picture: null }) } }))
   }
 
   deleteHeld(authorId: string, id: string): boolean {
@@ -163,7 +167,10 @@ export class SqlitePeople {
         const answersPage = h.answers && h.inReplyToId ? this.webmentions.shownPage(h.answers, h.inReplyToId) : undefined
         if (h.answers && !answersPage) { dropped++; continue } // no longer shown
         // One millisecond apart: equal times would sort by random id.
-        createLocalPost({ tx: this.raw, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
+        // Free for the post to take; what a dropped post had goes with the waiting list.
+        const pictures = this.raw.prepare(`SELECT id, alt FROM post_pictures WHERE held_id = ? ORDER BY position`).all(h.id) as PictureRef[]
+        this.raw.prepare(`UPDATE post_pictures SET held_id = NULL WHERE held_id = ?`).run(h.id)
+        createLocalPost({ tx: this.raw, pictures, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
         published++
       }
       this.raw.prepare(`DELETE FROM held_posts WHERE author_id = ?`).run(u.id)

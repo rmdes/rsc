@@ -3,6 +3,7 @@ import { error, fail, redirect } from '@sveltejs/kit'
 import { createPost, deletePost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import type { AuditCategory } from '#lib/logical-types.ts'
+import { sendPictures } from '#lib/server/pictures.ts'
 import { postMeta } from '#lib/server/meta.ts'
 import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
@@ -40,7 +41,7 @@ export const actions = {
 		let held: boolean
 		try {
 			const f = await ensureSessionFetch(event)
-			held = (await createPost(f, { content, inReplyTo: event.params.id, answers })).held
+			held = (await createPost(f, { content, inReplyTo: event.params.id, answers, pictures: await sendPictures(f, form) })).held
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'reply failed'
 			// Hidden while it was being answered. The page reads the thread anew and has the ordinary form.

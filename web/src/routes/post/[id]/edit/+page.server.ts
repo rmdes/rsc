@@ -2,6 +2,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { editPost, getPostText } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
+import { sendPictures } from '#lib/server/pictures.ts'
 import { authedFetch, cookieHeader, ensureSessionFetch } from '#lib/server/session.ts'
 
 export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies }) => {
@@ -16,16 +17,22 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies
 	if (!post) throw error(404, 'no such post')
 	if (post.source !== 'local' || !me || me.user.id !== post.author.id) throw error(403, 'not your post')
 	const text = await getPostText(authedFetch(fetch, url.origin, cookieHeader(cookies)), post.id).catch(() => post.content)
-	return { post, text }
+	// By the address each is shown at.
+	const had = (post.enclosures ?? []).flatMap((e) => {
+		const id = /\/pictures\/([^/]+)\.jpg$/.exec(e.url)?.[1]
+		return id ? [{ id, src: `/pictures/${id}.jpg`, alt: e.title ?? '' }] : []
+	})
+	return { post, text, had }
 }
 
 export const actions = {
 	edit: async (event) => {
-		const content = String((await event.request.formData()).get('content') ?? '').trim()
+		const form = await event.request.formData()
+		const content = String(form.get('content') ?? '').trim()
 		if (!content) return fail(400, { error: 'content is required' })
 		try {
 			const f = await ensureSessionFetch(event)
-			await editPost(f, event.params.id, content)
+			await editPost(f, event.params.id, content, await sendPictures(f, form))
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'edit failed' })
 		}

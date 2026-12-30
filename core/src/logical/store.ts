@@ -10,6 +10,7 @@ import type { PushRowV2 } from './push.ts'
 import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './journal.ts'
 import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
+import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
@@ -387,7 +388,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx)))
     },
-    createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage }): LogicalItemDto {
+    createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
       return db.write((tx) => createLocalPost({ tx, ...input }))
     },
     // The reply-target gate: true iff the id is a local post or an
@@ -400,7 +401,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     itemsAt(page: string): string[] {
       return db.read((tx) => itemsAt(tx, page))
     },
-    editLocalPost(input: { postId: string; authorId: string; content: string; now: string }): ReturnType<typeof editLocalPost> {
+    editLocalPost(input: { postId: string; authorId: string; content: string; now: string; pictures?: PictureRef[] }): ReturnType<typeof editLocalPost> {
       return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {

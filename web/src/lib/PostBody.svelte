@@ -17,11 +17,14 @@
 	// MASTER.md "text first, enclosures second": native elements only, an
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
 	// (feed-supplied values; anything else falls to nothing, not to a link).
-	const httpUrl = (u: string): boolean => u.startsWith('https://') || u.startsWith('http://')
+	// A picture of this site has only a path while the site has no public address.
+	const httpUrl = (u: string): boolean => u.startsWith('https://') || u.startsWith('http://') || u.startsWith('/pictures/')
 	const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 	const label = (e: { url: string; title: string | null; durationSeconds: number | null }): string =>
 		e.title ?? (e.durationSeconds ? `Audio · ${mmss(e.durationSeconds)}` : new URL(e.url).hostname)
 	const enclosures = $derived((post.enclosures ?? []).filter((e) => httpUrl(e.url)))
+	const isImage = (e: { url: string; mimeType: string | null }): boolean => kindOf(e.mimeType, e.url) === 'image'
+	const images = $derived(enclosures.filter(isImage))
 </script>
 
 <!-- The card opens on the mentions in the text. -->
@@ -44,7 +47,14 @@
 </PersonCard>
 {#if enclosures.length > 0}
 	<div class="enclosures">
-		{#each enclosures as e (e.url)}
+		{#if images.length > 0}
+			<div class={['images', images.length > 1 && 'several']}>
+				{#each images as e, i (e.url)}
+					<a href={e.url} rel="noreferrer" aria-label={e.title ? undefined : `Picture ${i + 1}`}><img class={[mf && 'u-photo']} loading="lazy" src={e.url} alt={e.title ?? ''} /></a>
+				{/each}
+			</div>
+		{/if}
+		{#each enclosures.filter((e) => !isImage(e)) as e (e.url)}
 			{#if kindOf(e.mimeType, e.url) === 'audio'}
 				<figure>
 					<figcaption>{label(e)}</figcaption>
@@ -53,8 +63,6 @@
 			{:else if kindOf(e.mimeType, e.url) === 'video'}
 				<!-- svelte-ignore a11y_media_has_caption — remote feed media ships no track -->
 				<video controls preload="none" src={e.url}></video>
-			{:else if kindOf(e.mimeType, e.url) === 'image'}
-				<img class="grayscale" loading="lazy" src={e.url} alt={e.title ?? ''} />
 			{:else}
 				<a href={e.url} rel="noopener nofollow" download>{label(e)}</a>
 			{/if}
@@ -78,12 +86,14 @@
 		margin-bottom: 0.25rem;
 	}
 	.enclosures audio,
-	.enclosures video,
-	.enclosures img {
+	.enclosures video {
 		width: 100%;
 		max-width: 100%;
 	}
-	.enclosures img,
+	.images a { display: block; }
+	.images img { display: block; max-width: 100%; max-height: 36rem; }
+	.several { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+	.several img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
 	.enclosures video {
 		border-radius: var(--radius);
 		height: auto;

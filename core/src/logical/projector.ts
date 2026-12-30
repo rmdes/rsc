@@ -1,3 +1,4 @@
+import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
 import type {
@@ -674,6 +675,8 @@ function replyAddressOf(tx: ReadTx, post: PostRow): string | null {
   return permalinkOf(tx, post.in_reply_to_post_id) ?? stored
 }
 
+const mentions = (text: string | null, url: string): boolean => !!text && (text.includes(url) || text.includes(url.replaceAll('&', '&amp;')))
+
 function projectEnclosures(encs: EnclosureDto[] | undefined): EnclosureDto[] {
   return (encs ?? [])
     .filter((e) => safeUrl(e.url) != null)
@@ -729,6 +732,12 @@ function pageCardOf(tx: ReadTx, postId: string): PageCardDto | null {
   return id === undefined ? null : cardDto(tx, id)
 }
 
+// Absolute on a site with a public address, as the post's own; else a path on this site.
+const pictureUrl = (id: string, postUrl: string | null): string => {
+  const path = `/pictures/${id}.jpg`
+  return URL.parse(path, postUrl ?? undefined)?.href ?? path
+}
+
 function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): LogicalItemDto {
   const author = tx.prepare(
     `SELECT u.handle, u.display_name, p.picture_version AS avatar FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?`,
@@ -761,7 +770,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     linkCard: linkCardOf(tx, post.id, null),
     sourceLink: null,
     replyContext: null,
-    enclosures: [],
+    enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
     publishedAt: post.published_at,
     updatedAt: post.edited_at,
     updatedAtProvenance: post.edited_at ? 'explicit' : null,
@@ -824,7 +833,8 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     linkCard: linkCardOf(tx, item.id, display.sourceId),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
-    enclosures: projectEnclosures(mat.normalized.enclosures),
+    // Not twice: what is shown may have the picture in its text already.
+    enclosures: projectEnclosures(mat.normalized.enclosures).filter((e) => !mentions(mat.normalized.contentMarkdown ?? mat.material.content, e.url)),
     publishedAt: item.timeline_sort_at,
     updatedAt: pres.effective_updated_at,
     updatedAtProvenance: pres.provenance,

@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { sendPictures } from '#lib/server/pictures.ts'
 import { authedFetch, cookieHeader, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -53,7 +54,8 @@ export const actions = {
 		const card = String(form.get('card') ?? '')
 		let done: { held: boolean; id: string | null }
 		try {
-			done = await createPost(authedFetch(fetch, url.origin, cookieHeader(cookies)), { content, replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
+			const f = authedFetch(fetch, url.origin, cookieHeader(cookies))
+			done = await createPost(f, { content, pictures: await sendPictures(f, form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
 		} catch (err) {
 			const { status, message } = err as Error & { status?: number }
 			// 409 also says that ten posts wait already. The form is a plain one, so this load

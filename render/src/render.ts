@@ -26,7 +26,7 @@ import type { Element, Root, Text } from 'hast'
 // deliberate path for remote HTML displayed by web.)
 const SANITIZE_CONFIG: sanitizeHtml.IOptions = {
   allowedTags: ['p', 'br', 'a', 'em', 'strong', 'b', 'i', 'blockquote', 'code', 'pre', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'img', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'del', 'span'],
-  allowedAttributes: { a: ['href', 'rel'], img: ['src', 'loading'] },
+  allowedAttributes: { a: ['href', 'rel'], img: ['src', 'alt', 'loading'] },
   // The ONLY class surface: highlight.js tokens. allowedClasses is the whole
   // mechanism — `class` must never join allowedAttributes (that would open
   // arbitrary class values). Bare `hljs*` on code is deliberate: rehype-

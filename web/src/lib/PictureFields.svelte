@@ -1,0 +1,142 @@
+<script lang="ts">
+	import { untrack } from 'svelte'
+	import { shrink } from './shrink.ts'
+
+	// Pictures for the post of the surrounding form, which must be multipart. Read by
+	// lib/server/pictures.ts. Without JavaScript: one row for each picture. With it: one
+	// button, and pictures can be pasted or dropped anywhere in the form.
+	let { limits, had = [] }: {
+		limits: { perPost: number; maxMb: number }
+		had?: { id: string; src: string; alt: string }[] // of the post being edited
+	} = $props()
+
+	const uid = $props.id()
+	const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
+	type Item = { key: number; id?: string; file?: File; src: string; alt: string }
+
+	let js = $state(false)
+	let next = 0
+	let items = $state<Item[]>([])
+	let said = $state('')
+	let root = $state<HTMLElement>()
+	const room = $derived(Math.max(0, limits.perPost - items.length))
+	const start = (): Item[] => had.map((h) => ({ key: next++, ...h }))
+	const free = (list: Item[]) => list.forEach((i) => i.file && URL.revokeObjectURL(i.src))
+
+	async function add(files: File[]) {
+		const pictures = files.filter((f) => f.type.startsWith('image/'))
+		if (pictures.length === 0) return
+		said = pictures.length > room ? `At most ${limits.perPost} pictures in one post.` : ''
+		for (const f of pictures.slice(0, room)) {
+			const file = await shrink(f)
+			if (file.size > limits.maxMb * 1024 * 1024) said = `${f.name} is too large: at most ${limits.maxMb} MB.`
+			else if (items.length < limits.perPost) items.push({ key: next++, file, src: URL.createObjectURL(file), alt: '' })
+		}
+	}
+	function take(item: Item) {
+		free([item])
+		items = items.filter((i) => i.key !== item.key)
+		said = 'Picture taken out.'
+	}
+
+	$effect(() => {
+		untrack(() => { items = start() })
+		js = true
+		const form = root?.closest('form')
+		if (!form) return
+		const done = new AbortController()
+		const { signal } = done
+		// Text that comes with a picture (from a word processor) is pasted as always.
+		form.addEventListener('paste', (e) => {
+			const files = [...(e.clipboardData?.files ?? [])]
+			if (files.length === 0 || e.clipboardData?.types.includes('text/plain')) return
+			e.preventDefault()
+			void add(files)
+		}, { signal, capture: true })
+		form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }, { signal, capture: true })
+		form.addEventListener('drop', (e) => {
+			if (!e.dataTransfer?.files.length) return
+			e.preventDefault()
+			e.stopPropagation()
+			void add([...e.dataTransfer.files])
+		}, { signal, capture: true })
+		// The post is out (ComposerDialog.svelte resets its form then).
+		form.addEventListener('reset', () => { free(items); items = start(); said = '' }, { signal })
+		return () => { done.abort(); free(untrack(() => items)) }
+	})
+
+	// A file chosen by script goes into an ordinary field, so the form is sent as any other.
+	const holds = (file: File) => (input: HTMLInputElement) => {
+		const list = new DataTransfer()
+		list.items.add(file)
+		input.files = list.files
+	}
+</script>
+
+<div class="pictures" bind:this={root}>
+	<input type="hidden" name="pictures" value="1" />
+	{#if js}
+		{#if items.length}
+			<ul>
+				{#each items as item, n (item.key)}
+					<li>
+						<img src={item.src} alt="" width="92" height="72" />
+						<div>
+							{#if item.file}<input type="file" name="p{n}.file" hidden {@attach holds(item.file)} />{:else}<input type="hidden" name="p{n}.id" value={item.id} />{/if}
+							<label for="{uid}-{item.key}">Describe picture {n + 1} for people who can't see it</label>
+							<input id="{uid}-{item.key}" name="p{n}.alt" maxlength="1000" autocomplete="off" bind:value={item.alt} />
+							<button type="button" class="out" onclick={() => take(item)}>Take out<span class="visually-hidden"> picture {n + 1}</span></button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if room}
+			<label class="add">
+				<input type="file" accept={ACCEPT} multiple class="visually-hidden" onchange={(e) => { void add([...(e.currentTarget.files ?? [])]); e.currentTarget.value = '' }} />
+				Add pictures
+			</label>
+		{/if}
+		<p class="field-hint" role="status">{said}</p>
+	{:else}
+		{#each had as h, n (h.id)}
+			<div class="row">
+				<img src={h.src} alt="" width="92" height="72" />
+				<input type="hidden" name="p{n}.id" value={h.id} />
+				<label for="{uid}-a{n}">Description</label>
+				<input id="{uid}-a{n}" name="p{n}.alt" maxlength="1000" value={h.alt} />
+				<label class="check"><input type="checkbox" name="p{n}.remove" /> Take this picture out</label>
+			</div>
+		{/each}
+		<details>
+			<summary>Add pictures</summary>
+			<p class="field-hint">JPEG, PNG, WebP or GIF, at most {limits.maxMb} MB together.</p>
+			{#each { length: Math.max(0, limits.perPost - had.length) }, i (i)}
+				{@const n = had.length + i}
+				<div class="row">
+					<label for="{uid}-f{n}">Picture {n + 1}</label>
+					<input id="{uid}-f{n}" type="file" name="p{n}.file" accept={ACCEPT} />
+					<label for="{uid}-a{n}">Describe it for people who can't see it</label>
+					<input id="{uid}-a{n}" name="p{n}.alt" maxlength="1000" />
+				</div>
+			{/each}
+		</details>
+	{/if}
+</div>
+
+<style>
+	.pictures { display: grid; gap: var(--space-sm); min-width: 0; }
+	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
+	li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--space-3); align-items: start; border-top: 1px solid var(--color-border); padding-top: var(--space-sm); }
+	li > div, .row { display: grid; gap: var(--space-xs); min-width: 0; }
+	.row { border-top: 1px solid var(--color-border); padding: var(--space-sm) 0; }
+	img { width: 92px; height: 72px; object-fit: cover; }
+	label { font-size: 0.8125rem; }
+	.check { display: flex; gap: var(--space-sm); align-items: center; min-height: 44px; }
+	summary { min-height: 44px; align-content: center; cursor: pointer; font-size: 0.875rem; }
+	.add { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-divider); font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+	.add:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
+	.add:focus-within { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+	.out { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-destructive); font-size: 0.8125rem; font-weight: 600; }
+	.field-hint:empty { display: none; }
+</style>

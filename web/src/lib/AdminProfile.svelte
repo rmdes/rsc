@@ -12,7 +12,7 @@
 
 {#if facts || profile.bio || profile.links.length || picture}
 	<div class="profile">
-		{#if picture}<img class="grayscale" src={picture} alt="Profile of @{handle}" width="96" height="96" />{/if}
+		{#if picture}<img src={picture} alt="Profile of @{handle}" width="96" height="96" />{/if}
 		<div class="text">
 			{#if facts}<p>{facts}</p>{/if}
 			<!-- Both scroll when someone fills them to the limit, so the keyboard must reach them. -->

@@ -1,3 +1,4 @@
+import { setPictures, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { randomUUID } from 'node:crypto'
 import type { WriteTx } from './database.ts'
 import type { LogicalItemDto } from './types.ts'
@@ -149,7 +150,7 @@ function buildDto(
 
 // answersPage: the page of the webmention response this post answers.
 // replyPage: the web page a post with no parent here answers.
-export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage }): LogicalItemDto {
+export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -183,6 +184,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
      VALUES (?, ?, 'local', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
   ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+  if (input.pictures?.length) setPictures(tx, author.id, { post: id }, input.pictures)
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
@@ -203,7 +205,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
 // route's lookup and this write. A distinct class so service.ts can answer it.
 export class PostRemovedError extends Error {}
 
-export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string; publicUrl?: string | null }): LogicalItemDto & { unchanged?: true } {
+export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[] }): LogicalItemDto & { unchanged?: true } {
   const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
@@ -217,11 +219,13 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
     { id: authorId, handle: '', displayName: '' },
     { state: cur.in_reply_to_post_id ? 'resolved' : 'none', parentLogicalItemId: cur.in_reply_to_post_id, threadRootId: cur.thread_root_id },
   )
-  if (content === cur.content) return { ...dto(cur.edited_at), unchanged: true }
+  // The history of a post keeps its texts only, so a change of pictures leaves no version.
+  const newPictures = input.pictures !== undefined && setPictures(tx, authorId, { post: postId }, input.pictures)
+  if (content === cur.content && !newPictures) return { ...dto(cur.edited_at), unchanged: true }
 
   // Snapshot the superseded version, then overwrite (posts is the sole content
   // authority; post_revisions is the sole history authority — spec §2.6).
-  tx.prepare(
+  if (content !== cur.content) tx.prepare(
     `INSERT INTO post_revisions (id, post_id, title, content, content_markdown, seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(randomUUID(), postId, cur.title, cur.content, cur.content_markdown, now)
   tx.prepare(`UPDATE posts SET content = ?, edited_at = ? WHERE id = ?`).run(content, now, postId)

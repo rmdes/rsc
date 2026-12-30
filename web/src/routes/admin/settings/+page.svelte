@@ -58,6 +58,23 @@
 		<label class="switch"><input name="registrationOpen" type="checkbox" checked={data.settings.registrationOpen} /> New accounts can register</label>
 		<p class="field-hint">Covers email sign-up and first-time login links.</p>
 	</div>
+	<h3>Pictures in posts</h3>
+	<p class="field-hint">For members, not for guests. A lower limit deletes nothing.</p>
+	<div class="field">
+		<label for="pictures-per-post">Pictures in one post</label>
+		<input id="pictures-per-post" name="picturesPerPost" type="number" min="0" max="10" required value={data.settings.picturesPerPost} aria-describedby="pictures-per-post-hint" />
+		<p class="field-hint" id="pictures-per-post-hint">0 to 10. Default 4. 0 turns pictures off for new posts.</p>
+	</div>
+	<div class="field">
+		<label for="picture-max">Largest upload (MB)</label>
+		<input id="picture-max" name="pictureMaxMb" type="number" min="1" max="10" required value={data.settings.pictureMaxMb} aria-describedby="picture-max-hint" />
+		<p class="field-hint" id="picture-max-hint">1 to 10. Default 10. RSC keeps a smaller copy of each picture.</p>
+	</div>
+	<div class="field">
+		<label for="picture-space">Space for each member (MB)</label>
+		<input id="picture-space" name="pictureSpaceMb" type="number" min="1" max="100000" required value={data.settings.pictureSpaceMb} aria-describedby="picture-space-hint" />
+		<p class="field-hint" id="picture-space-hint">Default 200, room for about 700 pictures. They are part of the database and its backups.</p>
+	</div>
 	<h3>Link cards</h3>
 	<input type="hidden" name="linkCardsSwitch" value="1" />
 	<div class="field">

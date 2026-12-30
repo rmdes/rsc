@@ -1,11 +1,11 @@
 import { base } from '#lib/server/session.ts'
-import type { NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
+import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, TimelineEntry } from './types.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
 import type { PersonCard } from './person-card.ts'
 
-async function errorMessage(res: Response, fallback: string): Promise<string> {
+export async function errorMessage(res: Response, fallback: string): Promise<string> {
 	try {
 		const body = (await res.json()) as { error?: unknown }
 		if (typeof body.error === 'string') return body.error
@@ -69,7 +69,9 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `removeFollow ${res.status}`)), { status: res.status })
 }
 
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string } }): Promise<{ held: boolean; id: string | null }> {
+// Uploaded before (lib/server/pictures.ts). For an edit the whole new list; left out, no change.
+export interface PictureRef { id: string; alt: string }
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[] }): Promise<{ held: boolean; id: string | null }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -81,11 +83,11 @@ export async function createPost(f: typeof fetch, input: { content: string; inRe
 	return { held: false, id: body?.post?.id ?? null }
 }
 
-export async function editPost(f: typeof fetch, id: string, content: string): Promise<void> {
+export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[]): Promise<void> {
 	const res = await f(`${base()}/posts/${encodeURIComponent(id)}`, {
 		method: 'PATCH',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ content })
+		body: JSON.stringify({ content, pictures })
 	})
 	if (!res.ok) throw new Error(await errorMessage(res, `editPost ${res.status}`))
 }
@@ -110,11 +112,11 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 // see auth.ts). Typed here so the identity bar's verify-nudge branch (which
 // can never fire yet) is ready without another core change.
 // forYouNew: up to 100; null for guests, and when core could not count.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean } | null> {
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; emailVerified?: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {
@@ -268,6 +270,9 @@ export interface AdminSettings {
 	maxRemoteItemsPerSource: number
 	maxRemoteItemAgeDays: number
 	fetchHistoryDays: number
+	picturesPerPost: number
+	pictureMaxMb: number
+	pictureSpaceMb: number
 	feedItemLimit: number
 	guestPosting: boolean
 	registrationOpen: boolean
@@ -291,6 +296,9 @@ export async function patchAdminSettings(
 		maxRemoteItemsPerSource: number
 		maxRemoteItemAgeDays: number
 		fetchHistoryDays?: number
+		picturesPerPost?: number
+		pictureMaxMb?: number
+		pictureSpaceMb?: number
 		feedItemLimit: number
 		guestPosting?: boolean
 		registrationOpen?: boolean
@@ -483,7 +491,7 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 
 // --- approval, review, bans ----------------------------------------------------
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; page?: HeldPage | null }
+export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; page?: HeldPage | null; pictures?: { src: string; alt: string }[] }
 // The web page a waiting post answers. Its pictures are data: URIs.
 export interface HeldPage { url: string; card: PageCardInfo | null; authorPhoto: string | null; picture: string | null }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[]; profile: ReviewProfile }
