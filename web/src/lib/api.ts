@@ -471,7 +471,9 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 
 // --- approval, review, bans ----------------------------------------------------
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string }
+export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; page?: HeldPage | null }
+// The web page a waiting post answers. Its pictures are data: URIs.
+export interface HeldPage { url: string; card: PageCardInfo | null; authorPhoto: string | null; picture: string | null }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[]; profile: ReviewProfile }
 // links and picture (a data: URI) as the person gave them; nobody has looked at them yet.
 export interface ReviewProfile { bio: string; role: string; pronouns: string; place: string; links: string[]; picture: string | null; updatedAt: string | null }

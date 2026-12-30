@@ -12,6 +12,8 @@
 	const photo = $derived(card?.authorPhoto ? (authorSrc ?? at('author')) : null)
 	const picture = $derived(card?.picture ? (pictureSrc ?? at('picture')) : null)
 	const title = $derived(card?.title ?? null)
+	// With the query: without it two pages of one site can read the same.
+	const address = $derived(linkText(url) + (URL.parse(url)?.search ?? ''))
 </script>
 
 <div class={['page-card', mf && 'u-in-reply-to h-cite']}>
@@ -29,10 +31,10 @@
 				<span class="site">{card.site}</span>
 			</div>
 			<!-- A note's text is not a title, so it does not look like one either. -->
-			<a class={['title', !title && 'note', mf && 'u-url', mf && (title || !card.summary) && 'p-name']} href={url} rel="nofollow noopener">{title ?? card.summary ?? linkText(url)}</a>
+			<a class={['headline', !title && 'note', mf && 'u-url', mf && (title || !card.summary ? 'p-name' : 'p-content')]} href={url} rel="nofollow noopener">{title ?? card.summary ?? address}</a>
 			{#if title && card.summary}<p class="summary">{card.summary}</p>{/if}
 		{:else}
-			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{linkText(url)}</a>
+			<a class={mf ? 'u-url p-name' : undefined} href={url} rel="nofollow noopener">{address}</a>
 		{/if}
 	</div>
 	{#if picture}<img class="picture grayscale" src={picture} alt="" width="112" height="112" loading="lazy" />{/if}
@@ -44,9 +46,10 @@
 	.who, .by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
 	.who strong { font-weight: var(--font-heading-weight); }
 	.site { color: var(--color-secondary); font-size: 0.8125rem; }
-	.title { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
-	.title.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
-	.title:hover { color: var(--color-accent-text); }
+	/* Not `.title`: the lists style that as a post's own title. */
+	.headline { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
+	.headline.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
+	.headline:hover { color: var(--color-accent-text); }
 	.summary { margin: 0; color: var(--color-secondary); font-size: 0.875rem; line-height: 1.5; }
 	.picture { flex: none; display: block; object-fit: cover; }
 	@media (max-width: 767px) { .picture { width: 80px; height: 80px; } }

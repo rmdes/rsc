@@ -8,8 +8,9 @@
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { fetchThread } from '#lib/wedge.ts'
+	import { answeredPage, fetchThread } from '#lib/wedge.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	const emptyNote = $derived(data.isOwner ? "You're not following anything yet — subscribe above." : `@${data.handle} isn't following anything yet.`)
@@ -135,6 +136,7 @@
 		<h2>Timeline</h2>
 		<ul class="timeline">
 			{#each posts as post (post.id)}
+				{@const page = answeredPage(post)}
 				<li class="post" class:remote={post.source === 'remote'}>
 					<div class="byline">
 						<Avatar author={post.author} />
@@ -149,6 +151,7 @@
 						<FeedIcon author={post.author} sourceFeedUrl={post.sourceFeedUrl} />
 					</div>
 					{#if post.title}<h3 class="title">{post.title}</h3>{/if}
+					{#if page}<PageCard url={page} card={post.pageCard} />{/if}
 					<PostBody {post} />
 					{#if post.replyCount}
 						<ReplyToggle

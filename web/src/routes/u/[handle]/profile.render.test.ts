@@ -1,6 +1,7 @@
 /// <reference path="../../../../../core/src/domain/mf2tojf2.d.ts" />
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
+import { mf2 } from 'microformats-parser'
 import type { OwnProfile, TimelineEntry } from '#lib/types.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { readProfile } from '../../../../../core/src/domain/hcard.ts'
@@ -105,4 +106,15 @@ test('a feed reader finds the posts, their dates and what they answer', () => {
 		{ title: null, content: 'Odd', inReplyTo: null }
 	])
 	expect(discoverFeed(html(full, { timeline: [post()] }), ADDRESS).hentries).toHaveLength(1)
+})
+
+test('a post that answers a web page shows its card, which is its only in-reply-to', () => {
+	const address = 'https://jane.example/moving'
+	const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
+	for (const pageCard of [card, null]) {
+		const found = html(full, { timeline: [post({ content: 'I agree', replyAddress: address, pageCard })] })
+		const entry = mf2(found, { baseUrl: ADDRESS }).items[0].children![0]
+		expect(entry.properties['in-reply-to']).toMatchObject([{ type: ['h-cite'], properties: { url: [address], ...(pageCard && { name: ['Moving day'], author: [{ properties: { name: ['Jane Doe'] } }] }) } }])
+		expect(discoverFeed(found, ADDRESS).hentries).toMatchObject([{ content: 'I agree', inReplyTo: address }])
+	}
 })

@@ -9,9 +9,10 @@
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
-	import { replyTarget } from '#lib/wedge.ts'
+	import { answeredPage, replyTarget } from '#lib/wedge.ts'
 	import { untrack } from 'svelte'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
@@ -108,6 +109,7 @@
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
 			{@const answers = isRoot ? replyTarget(root) : null}
+			{@const page = answeredPage(root)}
 			<li class={['post', isRoot && 'h-entry']} class:remote={root.source === 'remote'} class:highlight={isRoot}>
 				<div class="byline">
 					<span class={['byline-author', isRoot && 'p-author h-card']}>
@@ -125,7 +127,7 @@
 					{#if isRoot}<span class="here">You are here</span>{/if}
 				</div>
 				{#if root.title}<h2 class="title" class:p-name={isRoot}>{root.title}</h2>{/if}
-				{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+				{#if page}<PageCard url={page} card={root.pageCard} mf={isRoot} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody post={root} mf={isRoot} />
 				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
 				{#if root.source === 'local' && data.me?.user.id === root.author.id}

@@ -8,8 +8,9 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { fetchThread, replyTarget } from '#lib/wedge.ts'
+	import { answeredPage, fetchThread, replyTarget } from '#lib/wedge.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
@@ -95,6 +96,7 @@
 	<ul class="timeline">
 		{#each groups as { top: post, others } (post.threadRootId ?? post.id)}
 			{@const answers = replyTarget(post)}
+			{@const page = answeredPage(post)}
 			<li class="post h-entry" class:remote={post.source === 'remote'} class:stacked={others.length > 0}>
 				<!-- the date permalink lives top-right like every byline, not in the action row -->
 				<div class="byline">
@@ -105,7 +107,7 @@
 					<EditedMarker {post} mf />
 				</div>
 				{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
-				{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+				{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody {post} mf />
 				{#if post.replyCount}
 					<ReplyToggle

@@ -115,3 +115,51 @@ test('registered members find the way to reply to a web page below the composer'
 	expect(shown(false)).toMatch(/<a[^>]* href="\/reply"[^>]*>Reply to a web page<\/a>/)
 	expect(shown(true)).not.toContain('/reply"')
 })
+
+const address = 'https://jane.example/moving'
+const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
+const answer = (over: Partial<TimelineEntry> = {}) => post({ replyAddress: address, pageCard: card, contentHtml: '<p>I agree</p>', ...over })
+const home = (over: Record<string, unknown>) => render(Page, { props: { data: baseData(over), form: null } } as never).body
+const replies = (body: string) => mf2(body, { baseUrl: 'https://rsc.test/' }).items[0].children![0].properties['in-reply-to']
+
+test('a post that answers a web page shows its card, which is its only in-reply-to', () => {
+	const body = home({ timeline: [answer()] })
+	expect(replies(body)).toMatchObject([{ type: ['h-cite'], properties: { url: [address], name: ['Moving day'], author: [{ type: ['h-card'], properties: { name: ['Jane Doe'] } }] } }])
+	expect(body.indexOf('Moving day')).toBeLessThan(body.indexOf('I agree'))
+	expect(body).not.toContain('in reply to ↗')
+	expect(discoverFeed(body, 'https://rsc.test/').hentries).toMatchObject([{ content: 'I agree', inReplyTo: address }])
+})
+
+test('without a card the address stands there, with its query', () => {
+	const url = 'https://jane.example/?p=12&q=<b>'
+	const body = home({ timeline: [answer({ replyAddress: url, pageCard: null })] })
+	expect(replies(body)).toMatchObject([{ type: ['h-cite'], properties: { url: [url] } }])
+	expect(body).toContain('>jane.example?p=12&amp;q=%3Cb%3E</a>')
+})
+
+test('what a stranger wrote on a card stays text', () => {
+	const evil = '<img src=x onerror=alert(1)>{@html}'
+	const body = home({ timeline: [answer({ pageCard: { ...card, title: evil, summary: evil, site: evil, author: { name: evil, url: 'javascript:alert(1)' }, authorPhoto: false, picture: false } })] })
+	expect(body).not.toMatch(/<img|javascript:/)
+	expect(body).toContain('&lt;img src=x onerror=alert(1)>')
+})
+
+test('a waiting post shows the card or the address it answers, its pictures inside the page', () => {
+	const held = [
+		{ id: 'h1', content: 'one', inReplyToId: null, createdAt: '', page: { url: address, card, authorPhoto: 'data:image/jpeg;base64,AAAA', picture: 'data:image/jpeg;base64,BBBB' } },
+		{ id: 'h2', content: 'two', inReplyToId: null, createdAt: '', page: { url: 'https://bare.example/x', card: null, authorPhoto: null, picture: null } }
+	]
+	const body = home({ timeline: [], held })
+	expect(body).toContain('src="data:image/jpeg;base64,AAAA"')
+	expect(body).toContain('src="data:image/jpeg;base64,BBBB"')
+	expect(body).not.toContain('/page-card/')
+	expect(body).toContain('href="https://bare.example/x"')
+	expect(body.indexOf('Moving day')).toBeLessThan(body.indexOf('>one</pre>'))
+	expect(body).not.toMatch(/u-in-reply-to/)
+})
+
+test('a note with no author is not named after the whole card', () => {
+	const body = home({ timeline: [answer({ pageCard: { ...card, title: null, author: null, authorPhoto: false } })] })
+	expect(replies(body)).toMatchObject([{ properties: { url: [address], content: ['Boxes everywhere.'] } }])
+	expect((replies(body)![0] as { properties: object }).properties).not.toHaveProperty('name')
+})

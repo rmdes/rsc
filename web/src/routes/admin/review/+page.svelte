@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms'
 	import AdminProfile from '#lib/AdminProfile.svelte'
 	import EnterGuard from '#lib/EnterGuard.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import type { PageData, ActionData } from './$types'
 
@@ -46,6 +47,7 @@
 				{#if !e.isGuest}<AdminProfile profile={e.profile} handle={e.handle} />{/if}
 				{#each e.posts as p, i (p.id)}
 					<div class="held-post">
+						{#if p.page}<PageCard url={p.page.url} card={p.page.card} authorSrc={p.page.authorPhoto} pictureSrc={p.page.picture} />{/if}
 						<!-- Plain text, never markdown: rendering unvetted posts here could block the
 						     server, load a stranger's images, or hide where a link goes. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
@@ -111,7 +113,7 @@
 <style>
 	.people { list-style: none; margin: 0; padding: 0; }
 	.people > li { border-top: 1px solid var(--color-divider); padding: var(--space-md) 0; }
-	.held-post { border-left: 2px solid var(--color-divider); padding-left: var(--space-md); margin: var(--space-sm) 0; }
+	.held-post { border-left: 2px solid var(--color-divider); padding-left: var(--space-md); margin: var(--space-sm) 0; display: grid; gap: var(--space-sm); }
 	.held-post .source { color: var(--color-accent-text); font-size: 0.8125rem; }
 	.row { display: inline-block; margin-right: var(--space-md); vertical-align: top; }
 	.row button { min-height: 44px; }

@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { childrenOf, fetchThread, replyTarget, underResponses } from './wedge'
+import { answeredPage, childrenOf, fetchThread, replyTarget, underResponses } from './wedge'
 import type { ThreadReply, TimelineEntry } from './types'
 
 const entry = (id: string, parent: string | null): TimelineEntry => ({
@@ -48,4 +48,12 @@ test('fetchThread takes the conversation of a deleted post, but not an empty one
 		await expect(fetchThread('root')).rejects.toThrow(`thread ${status}`)
 	}
 	vi.unstubAllGlobals()
+})
+
+test('answeredPage: the page elsewhere that a member\'s post answers, else nothing', () => {
+	const of = (over: Partial<TimelineEntry>) => answeredPage({ ...entry('p', null), ...over })
+	expect(of({ replyAddress: 'https://far.example/1' })).toBe('https://far.example/1')
+	expect(of({ replyAddress: 'https://far.example/1', inReplyToPostId: 'x' })).toBeNull() // a reply to a post here
+	expect(of({ replyAddress: 'https://far.example/1', source: 'remote' })).toBeNull()
+	for (const bare of [undefined, null, '', 'urn:x:1', 'javascript:alert(1)']) expect(of({ replyAddress: bare })).toBeNull()
 })

@@ -10,9 +10,10 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
-	import { fetchThread, replyTarget } from '#lib/wedge.ts'
+	import { answeredPage, fetchThread, replyTarget } from '#lib/wedge.ts'
 	import { isWeb } from '#lib/link.ts'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
@@ -195,6 +196,7 @@
 				<ul>
 					{#each data.held as p, i (p.id)}
 						<li>
+							{#if p.page}<PageCard url={p.page.url} card={p.page.card} authorSrc={p.page.authorPhoto} pictureSrc={p.page.picture} />{/if}
 							<!-- Plain text, never markdown: rendering unvetted posts here could block the
 							     server, load a stranger's images, or hide where a link goes. -->
 							<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
@@ -222,6 +224,7 @@
 		<ul class="timeline h-feed">
 			{#each posts as post (post.id)}
 				{@const answers = replyTarget(post)}
+				{@const page = answeredPage(post)}
 				<li class="post h-entry" class:remote={post.source === 'remote'}>
 					<div class="byline">
 						<span class="kind">{post.source}</span>
@@ -240,7 +243,7 @@
 						{/if}
 					</div>
 					{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
-					{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+					{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 					<PostBody {post} mf />
 					<div class="actions">
 						{#if post.replyCount}
@@ -354,6 +357,7 @@
 	.reply-page { margin-block: calc(-1 * var(--space-md)); padding-block: 11px; font-size: 0.875rem; }
 	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
+	.held li { display: grid; gap: var(--space-sm); }
 	.held .source { color: var(--color-accent-text); font-size: 0.8125rem; }
 	.held summary { padding: var(--space-3) 0; }
 	.held button { min-height: 44px; margin-top: var(--space-sm); }

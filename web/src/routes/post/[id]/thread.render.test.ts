@@ -318,3 +318,31 @@ test('a line names the site when the author\'s address is on another one', () =>
 	const { body } = show('root', { lines: [{ postId: 'root', kind: 'like', count: 3, senders: [{ name: 'Jane', url: 'https://bank.example/jane', site: 'shop.example' }, { name: 'Bo', url: 'https://bo.example/' }, { name: 'Cy', url: 'data:x', site: 'b\u00fccher.example' }] }] })
 	expect(words(body).replace(/ ([,)])/g, '$1')).toContain('3 likes · Jane (from shop.example), Bo, Cy (from xn--bcher-kva.example)')
 })
+
+const answered = 'https://jane.example/moving'
+const pageCard = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
+const answering = (over: Partial<TimelineEntry> = {}) => card({ id: 'p1', inReplyToPostId: undefined, contentHtml: '<p>I agree</p>', replyAddress: answered, pageCard, ...over })
+const pageOf = (postId: string, entries: TimelineEntry[]) => {
+	const { head, body } = render(Page, { props: { data: { postId, rootId: 'p1', thread: entries }, form: null } } as never)
+	return { body, html: `<!doctype html><html><head>${head}</head><body>${body}</body></html>` }
+}
+
+test('the asked-for post names the page it answers once, as an h-cite', () => {
+	for (const shown of [pageCard, null]) {
+		const { body, html } = pageOf('p1', [answering({ pageCard: shown })])
+		const [entry] = mf2(html, { baseUrl: 'https://rsc.test/post/p1' }).items
+		expect(entry.properties['in-reply-to']).toMatchObject([{ type: ['h-cite'], properties: { url: [answered], ...(shown && { name: ['Moving day'] }) } }])
+		expect(body.match(/u-in-reply-to/g)).toHaveLength(1)
+		expect(readResponse(html.replace(/<!--.*?-->/g, ''), 'https://rsc.test/post/p1', answered)).toMatchObject({ kind: 'reply', authorName: 'Alice', content: '<p>I agree</p>' })
+	}
+})
+
+test('above another post the card is shown, but the page answers nothing by it', () => {
+	const reply = card({ id: 'r', inReplyToPostId: 'p1', replyAddress: 'https://rsc.test/post/p1' })
+	const { body, html } = pageOf('r', [answering(), reply])
+	expect(body).toContain('Moving day')
+	const [entry, ...rest] = mf2(html, { baseUrl: 'https://rsc.test/post/r' }).items
+	expect(rest).toEqual([])
+	expect(entry.properties['in-reply-to']).toEqual(['https://rsc.test/post/p1'])
+	expect(body.slice(0, body.indexOf('<ul class="replies'))).not.toMatch(/u-|p-name|p-author|h-c/)
+})

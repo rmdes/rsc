@@ -99,3 +99,17 @@ test('Enter on a tick box approves, deletes and bans nobody', async () => {
     expect(fetch).not.toHaveBeenCalled()
   }
 })
+
+test('a waiting post shows the page it answers, as a card or as the bare address', () => {
+  const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
+  const waiting = { ...entry, posts: [
+    { ...entry.posts[0], page: { url: card.url, card: { ...card, title: '<b>Moving</b>' }, authorPhoto: 'data:image/jpeg;base64,AAAA', picture: 'data:image/jpeg;base64,BBBB' } },
+    { ...entry.posts[0], id: 'h2', page: { url: 'https://bare.example/?p=1', card: null, authorPhoto: null, picture: null } }
+  ] }
+  const html = page([waiting])
+  expect(html).toContain('&lt;b>Moving&lt;/b>')
+  expect(html).toContain('src="data:image/jpeg;base64,AAAA"')
+  expect(html).toContain('src="data:image/jpeg;base64,BBBB"')
+  expect(html).toContain('>bare.example?p=1</a>')
+  expect(html).not.toMatch(/u-in-reply-to|\/page-card\//)
+})

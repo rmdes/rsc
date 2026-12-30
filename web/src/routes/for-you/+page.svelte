@@ -4,13 +4,14 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import FeedIcon from '#lib/FeedIcon.svelte'
+	import PageCard from '#lib/PageCard.svelte'
 	import PersonName from '#lib/PersonName.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
-	import { fetchThread } from '#lib/wedge.ts'
+	import { answeredPage, fetchThread } from '#lib/wedge.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -78,6 +79,7 @@
 
 	<ul class="timeline">
 		{#each data.entries as { why, arrivedAt, yours, post } (post.id)}
+			{@const page = answeredPage(post)}
 			<li class={['post', post.source === 'remote' && 'remote']}>
 				<div class="why">
 					{#if arrivedAt > since}<span class="new-mark">new</span>{/if}
@@ -103,6 +105,7 @@
 					<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
 				{/if}
 				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
+				{#if page}<PageCard url={page} card={post.pageCard} />{/if}
 				<PostBody {post} />
 				<div class="actions">
 					{#if post.replyCount}

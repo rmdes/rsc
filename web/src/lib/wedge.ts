@@ -13,6 +13,11 @@ export function replyTarget(entry: TimelineEntry): string | null {
 	return entry.inReplyToPostId && entry.inReplyToRef === entry.inReplyToPostId ? `/post/${entry.inReplyToPostId}` : null
 }
 
+// The page elsewhere that a member's post answers, else null.
+export function answeredPage(entry: TimelineEntry): string | null {
+	return entry.source === 'local' && !entry.inReplyToPostId && isWeb(entry.replyAddress) ? entry.replyAddress : null
+}
+
 // Hangs members' answers under the responses they answer. In core they hang from the post,
 // so they are back there once the response is no longer shown.
 export function underResponses<T extends TimelineEntry>(thread: T[], replies: ThreadReply[]): T[] {
