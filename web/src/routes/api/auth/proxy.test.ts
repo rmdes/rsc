@@ -68,3 +68,13 @@ test('proxy still forwards a normal auth path to core', async () => {
   expect(upstream).toHaveBeenCalledOnce()
   expect(res.status).toBe(200)
 })
+
+test('the unlock cookie stays here: it opens the member\'s accounts on other networks', async () => {
+  const upstream = vi.fn(async (..._: unknown[]) => new Response('{}'))
+  vi.stubGlobal('fetch', upstream)
+  const e = { ...event('get-session'), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }, { name: 'rsc.unlock', value: 'k'.repeat(43) }], set: vi.fn(), delete: vi.fn() } }
+  await GET(e as never)
+  const headers = [...new Headers((upstream.mock.calls[0][1] as RequestInit).headers)]
+  expect(headers).toContainEqual(['cookie', 'rsc.session_token=s'])
+  expect(JSON.stringify(headers)).not.toContain('kkk')
+})

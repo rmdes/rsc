@@ -1,7 +1,9 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { readCopies } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
+import { withUnlock } from '#lib/server/unlock.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
@@ -56,7 +58,7 @@ export const actions = {
 		let done: { held: boolean; id: string | null }
 		try {
 			const f = fetcher({ fetch, url, cookies })
-			done = await createPost(f, { content, pictures: await sendPictures(f, form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
+			done = await createPost(withUnlock({ cookies }, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
 		} catch (err) {
 			const { status, message, picture } = err as Error & { status?: number; picture?: boolean }
 			// 409 also says that ten posts wait already. The form is a plain one, so this load

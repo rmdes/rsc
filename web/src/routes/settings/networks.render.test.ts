@@ -1,0 +1,60 @@
+import { expect, test, vi } from 'vitest'
+import { render } from 'svelte/server'
+vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
+vi.mock('$app/navigation', () => ({ invalidateAll: () => {} }))
+vi.mock('$app/state', () => ({ page: { data: {} } }))
+const { default: Page } = await import('./networks/+page.svelte')
+
+const net = (network: string, here: object | null = null, elsewhere: string | null = null) => ({ network, here, elsewhere })
+const member = { who: 'member', available: true, networks: [net('mastodon'), net('bluesky')], open: [], done: null, problem: null }
+const page = (data: object, form: object | null = null) => render(Page, { props: { data, form } } as never).body.replace(/<!--.*?-->/g, '')
+const words = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+
+test('nothing connected: a labelled field for each, and what RSC may do there', () => {
+	const html = page(member)
+	expect(html).toMatch(/<label for="mastodon">[^<]*server[^<]*<\/label>[\s\S]*<input id="mastodon" name="address"[^>]*required/)
+	expect(html).toMatch(/<label for="bluesky">[^<]*handle[^<]*<\/label>[\s\S]*<input id="bluesky" name="address"/)
+	expect(html.match(/action="\?\/connect"/g)).toHaveLength(2)
+	expect(html).not.toContain('?/disconnect')
+	expect(words(html)).toMatch(/write, change and delete posts/)
+	expect(words(html)).toMatch(/pictures/)
+	expect(words(html)).toMatch(/never[^.]*direct messages/)
+	expect(words(html)).not.toMatch(/token|oauth|\bkeys?\b/i)
+})
+
+test('connected: the address and Disconnect behind a second step; on another device: the same account offered', () => {
+	const html = page({ ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true }), net('bluesky', null, 'ann.example')] })
+	expect(html).toContain('@ann@garden.example')
+	expect(html).toMatch(/<details class="confirm-gate[\s\S]*Copies that are already there stay[\s\S]*Confirm disconnect/)
+	expect(words(html)).toContain('Connected on another device as @ann.example.')
+	expect(html).toMatch(/<input id="bluesky"[^>]*value="ann\.example"/)
+	expect(html).toContain('Connect here too')
+	expect(html.match(/action="\?\/disconnect"/g)).toHaveLength(2) // the only way to another account
+	expect(page({ ...member, networks: [net('mastodon', null, 'ann@garden.example')] })).toMatch(/<input id="mastodon"[^>]*value="garden\.example"/)
+	expect(page({ ...member, networks: [net('bluesky', null, 'did:plc:abc')] })).toMatch(/<input id="bluesky"[^>]*value=""/)
+})
+
+test('a problem stands with its network, tied to the field, and what was typed stays', () => {
+	const html = page(member, { network: 'bluesky', typed: 'ann', problem: 'No account.' })
+	expect(html).toMatch(/<input id="bluesky"[^>]*value="ann"[^>]*aria-invalid="true" aria-describedby="bluesky-problem"/)
+	expect(html).toMatch(/id="bluesky-problem"[^>]*role="alert"[^>]*>No account\./)
+	expect(html).not.toContain('mastodon-problem')
+	expect(page({ ...member, problem: { network: 'mastodon', text: 'Too long.' } })).toMatch(/id="mastodon-problem"[^>]*role="alert"[^>]*>Too long\./)
+})
+
+test('not here: without a public address, for guests and for people who wait', () => {
+	expect(words(page({ ...member, available: false }))).toMatch(/public address/)
+	expect(words(page({ who: 'guest', registrationOpen: true }))).toMatch(/registered members/)
+	expect(words(page({ who: 'waiting' }))).toMatch(/approved/)
+	for (const d of [{ ...member, available: false }, { who: 'guest' }, { who: 'waiting' }]) expect(page(d)).not.toContain('<form')
+})
+
+test('what is open: each copy with the start of its post', () => {
+	expect(page(member)).not.toContain('Unfinished copies')
+	const open = [{ postId: 'p1', network: 'mastodon', server: 'https://garden.example', url: null, state: 'refused', why: null, postGone: false, text: 'The ferns <b>', here: true }]
+	const html = page({ ...member, open }, { copy: 'Taken off the list.' })
+	expect(html).toContain('Unfinished copies')
+	expect(html).toMatch(/href="\/post\/p1"[^>]*>The ferns &lt;b/)
+	expect(html).toMatch(/role="status"[^>]*>Taken off the list\./)
+	expect(page({ ...member, open }, { error: 'No.' })).toMatch(/role="alert"[^>]*>No\./)
+})

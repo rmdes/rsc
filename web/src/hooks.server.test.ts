@@ -1,5 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
-import { handle } from './hooks.server.ts'
+import { handle, handleFetch } from './hooks.server.ts'
 
 // Matches the raw-fetch-mock convention this codebase's *.server.test.ts
 // files already use for #lib/api calls (e.g. admin/api-keys/api-keys.server.test.ts,
@@ -107,4 +107,11 @@ describe('hooks.server handle — large requests', () => {
 		expect(await send('application/json', true)).toBe(413)
 		expect(await send('application/json', false, 900_000)).toBe(200)
 	})
+})
+
+test('SvelteKit adds no cookies of its own to what web asks core', async () => {
+	const fetch = vi.fn(async (_: Request) => new Response('ok'))
+	await handleFetch({ request: new Request('http://localhost:8787/posts', { method: 'POST', body: 'x', headers: { cookie: 'a=1' } }), fetch } as never)
+	const got = fetch.mock.calls[0][0]
+	expect([got.credentials, got.headers.get('cookie'), got.method, await got.text()]).toEqual(['omit', 'a=1', 'POST', 'x'])
 })

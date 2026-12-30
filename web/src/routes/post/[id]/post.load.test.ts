@@ -71,5 +71,5 @@ test('removing the post you are viewing goes home; removing another one stays', 
 		cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
 	} as never)
 	await expect(run('p1')).rejects.toMatchObject({ status: 303, location: '/' })
-	expect(await run('p2')).toEqual({ removed: true })
+	expect(await run('p2')).toEqual({ removed: true, left: [] })
 })

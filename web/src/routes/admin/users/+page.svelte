@@ -23,6 +23,7 @@
 <!-- Beside the button too: the message at the top may be out of sight. -->
 {#snippet refusal()}{#if f?.error}<p class="error">{f.error}</p>{/if}{/snippet}
 {#snippet feedsBox()}
+	{#if d?.email}<p>Copies of their posts on other networks stay there.</p>{/if}
 	{#if d?.feedsGone}<p>{count(d.feedsGone, 'feed')} only they follow will go too.</p>{/if}
 	{#if d?.otherFeeds.length}<label><input type="checkbox" name="feeds" value="1" /> Also delete the {count(d.otherFeeds.length, 'other feed')} they added</label>{/if}
 {/snippet}
@@ -61,7 +62,7 @@
 				<details>
 					<summary>With the ticked users</summary>
 					<div class="ask">
-						<p>Delete them with their posts? This can't be undone.</p>
+						<p>Delete them with their posts? This can't be undone. Copies of their posts on other networks stay there.</p>
 						<button class="btn-danger" name="verb" value="delete">Delete ticked</button>
 						<button class="btn-danger" name="verb" value="ban">Delete and ban ticked</button>
 					</div>

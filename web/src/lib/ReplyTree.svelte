@@ -1,8 +1,10 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte'
 	import type { ThreadResponses, TimelineEntry } from './types'
 	import { childrenOf, replyTarget } from './wedge'
 	import PersonName from './PersonName.svelte'
 	import LinkCard from './LinkCard.svelte'
+	import CopiesLine from './CopiesLine.svelte'
 	import PostBody from './PostBody.svelte'
 	import Avatar from './Avatar.svelte'
 	import ReplyTree from './ReplyTree.svelte'
@@ -19,7 +21,8 @@
 		parentId,
 		openAll = false,
 		highlightId = null,
-		below = false
+		below = false,
+		own
 	}: {
 		thread: TimelineEntry[]
 		responses?: ThreadResponses // conversation page: what other sites answered
@@ -29,6 +32,7 @@
 		// Under the highlighted post: its comments, in the page's microformats. Only the
 		// highlighted post and what is under it carry any.
 		below?: boolean
+		own?: Snippet // for its author, under the highlighted post
 	} = $props()
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
@@ -44,7 +48,7 @@
 			<!-- D11: an unavailable ancestor — a neutral marker, then its subtree -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} {below} />
+				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} {below} {own} />
 			</li>
 		{:else}
 		{@const viewed = reply.id === highlightId}
@@ -70,6 +74,8 @@
 			{#if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 			<PostBody post={reply} {mf} />
 			<LinkCard post={reply} removable={viewed} />
+			<CopiesLine post={reply} {mf} />
+			{#if viewed}{@render own?.()}{/if}
 			{#if hangingFrom(reply.id) > 0}
 				<ReplyToggle
 					count={hangingFrom(reply.id)}
@@ -84,7 +90,7 @@
 			{#if reply.source === 'remote' && reply.url}<a class="source" href={reply.url} rel="noreferrer">source</a>{/if}
 			<ResponseLines {responses} postId={reply.id} />
 			{#if isOpen(reply.id)}
-				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} below={mf} />
+				<ReplyTree {thread} {responses} parentId={reply.id} {openAll} {highlightId} below={mf} {own} />
 			{/if}
 		</li>
 		{/if}
@@ -92,7 +98,7 @@
 	{#each responsesTo(parentId) as response (response.id)}
 		<ResponseReply {response} mf={below}>
 			{#if childrenOf(thread, response.id).length > 0}
-				<ReplyTree {thread} {responses} parentId={response.id} {openAll} {highlightId} {below} />
+				<ReplyTree {thread} {responses} parentId={response.id} {openAll} {highlightId} {below} {own} />
 			{/if}
 		</ResponseReply>
 	{/each}

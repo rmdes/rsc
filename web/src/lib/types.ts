@@ -1,4 +1,5 @@
 import type { EnclosureDto } from './logical-types.ts'
+import type { Network } from './networks.ts'
 export interface TimelineEntry {
 	id: string
 	title: string | null
@@ -19,6 +20,8 @@ export interface TimelineEntry {
 	pageCard?: PageCardInfo | null
 	// What RSC read on the page it points to.
 	linkCard?: LinkCardInfo | null
+	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
+	copies?: { network: Network; url: string }[]
 	replyContextAuthor?: string | null
 	replyContextSnippet?: string | null
 	threadRootId?: string | null

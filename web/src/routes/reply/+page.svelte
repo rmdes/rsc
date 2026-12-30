@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte'
 	import PictureFields from '#lib/PictureFields.svelte'
+	import CopyTicks from '#lib/CopyTicks.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import { restoredText, saveDraft } from '#lib/draft.ts'
@@ -92,6 +93,7 @@
 					<MarkdownComposer placeholder="write a reply" labelledby="your-reply" describedby={form?.error ? 'reply-error' : undefined} bind:value={content} />
 				</div>
 				{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
+				<CopyTicks />
 				<div class="send">
 					<button>Publish reply</button>
 					<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your reply.</p>

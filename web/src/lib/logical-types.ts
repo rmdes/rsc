@@ -39,6 +39,7 @@ export type LogicalItemDto = {
 	replyAddress?: string | null
 	pageCard?: PageCardInfo | null
 	linkCard?: LinkCardInfo | null
+	copies?: TimelineEntry['copies']
 	sourceLink: string | null
 	replyContext: ReplyContextDto | null
 	enclosures: EnclosureDto[]
@@ -257,6 +258,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		replyAddress: dto.replyAddress ?? null,
 		pageCard: dto.pageCard ?? null,
 		linkCard: dto.linkCard ?? null,
+		copies: dto.copies,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
 		replyContextSnippet: dto.replyContext?.snippet ?? null,
 		threadRootId: dto.threadRootId,

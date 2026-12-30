@@ -12,6 +12,7 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
+	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { answeredPage } from '#lib/wedge.ts'
@@ -161,6 +162,7 @@
 					{#if page}<PageCard url={page} card={post.pageCard} />{/if}
 					<PostBody {post} />
 					<LinkCard {post} />
+					<CopiesLine {post} />
 					{#if post.replyCount}
 						<ReplyToggle
 							count={post.replyCount}

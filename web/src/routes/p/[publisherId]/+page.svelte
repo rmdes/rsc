@@ -2,6 +2,7 @@
 	import type { PageData } from './$types'
 	import Avatar from '#lib/Avatar.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
+	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
@@ -35,6 +36,7 @@
 				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
 				<PostBody {post} />
 				<LinkCard {post} />
+				<CopiesLine {post} />
 				{#if post.replyCount}
 					<a class="source" href="/post/{post.id}">{post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}</a>
 				{/if}

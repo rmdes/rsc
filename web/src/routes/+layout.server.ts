@@ -1,6 +1,7 @@
 import type { LayoutServerLoad } from './$types'
 import type { Cookies } from '@sveltejs/kit'
 import { getAccounts, getMe, getInstanceConfig } from '#lib/api.ts'
+import { copyChoice } from '#lib/server/networks.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
 import type { Site } from '#lib/types.ts'
@@ -14,6 +15,9 @@ async function otherAccounts(f: typeof fetch, cookies: Cookies) {
 	const all = await getAccounts(f).catch(() => [])
 	return all.filter((a) => !a.active).map(({ id, handle, displayName, avatar }) => ({ id, handle, displayName, avatar }))
 }
+
+// The pages with an editor for a new post or a reply.
+const WRITING = /^\/(reply|post\/[^/]+)?$/
 
 export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
@@ -30,8 +34,9 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) =
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const f = fetcher({ fetch, url, cookies })
-		const [me, accounts] = await Promise.all([getMe(f), otherAccounts(f, cookies)])
-		return { me, accounts, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
+		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), WRITING.test(url.pathname) ? copyChoice({ fetch, url, cookies }) : undefined])
+		const copies = choice && me && !me.isAnonymous && !me.isWaiting ? { ...choice, member: me.user.id } : undefined
+		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {
 		return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	}

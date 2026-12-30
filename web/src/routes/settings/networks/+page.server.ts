@@ -1,0 +1,63 @@
+import type { Actions, PageServerLoad } from './$types'
+import { error, fail, redirect } from '@sveltejs/kit'
+import { disconnectNetwork, startConnecting } from '#lib/api.ts'
+import { NETWORK_NAMES, accountName, connectProblem, isNetwork } from '#lib/networks.ts'
+import { PAGE, STATE, actOnCopy, connections, statePath } from '#lib/server/networks.ts'
+import { fetcher, hasSession } from '#lib/server/session.ts'
+import { ensureUnlock, withUnlock } from '#lib/server/unlock.ts'
+
+export const load: PageServerLoad = async (event) => {
+	const { me } = await event.parent()
+	if (!hasSession(event.cookies) || !me) redirect(303, '/login')
+	if (me.isAnonymous) return { who: 'guest' as const }
+	if (me.isWaiting) return { who: 'waiting' as const }
+	const found = await connections(event).catch(() => error(503, "Can't load this page right now — try again shortly."))
+	// Anybody can write an address, so it only says what is so.
+	const asked = (name: string) => {
+		const network = event.url.searchParams.get(name)
+		return isNetwork(network) ? { network, now: found.networks.find((n) => n.network === network) } : null
+	}
+	const connected = asked('connected'), gone = asked('disconnected'), failed = asked('network'), problem = event.url.searchParams.get('problem')
+	return {
+		who: 'member' as const,
+		...found,
+		done: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address)}.`
+			: gone?.now && !gone.now.here && !gone.now.elsewhere ? `Disconnected from ${NETWORK_NAMES[gone.network]}.`
+			: null,
+		problem: failed && problem ? { network: failed.network, text: connectProblem(failed.network, problem) } : null
+	}
+}
+
+export const actions = {
+	connect: async (event) => {
+		const form = await event.request.formData()
+		const network = form.get('network'), typed = String(form.get('address') ?? '').trim()
+		if (!isNetwork(network)) return fail(400, { problem: null })
+		let started: { url: string; state: string }
+		try {
+			// People also give their whole name there: @ann@garden.social.
+			started = await startConnecting(fetcher(event), network, network === 'mastodon' ? { server: typed.replace(/^@?[^@/]+@/, '') } : { handle: typed })
+		} catch (err) {
+			const { status, message } = err as Error & { status?: number }
+			if (status === 401) redirect(303, '/login')
+			if (status === 403) redirect(303, PAGE)
+			return fail(status ?? 503, { network, typed, problem: connectProblem(network, message) })
+		}
+		ensureUnlock(event.cookies)
+		event.cookies.set(STATE, started.state, { path: statePath(network), httpOnly: true, sameSite: 'lax', maxAge: 600 })
+		redirect(303, started.url, { external: true }) // the login of the member's network; core allows only https
+	},
+	disconnect: async (event) => {
+		const network = (await event.request.formData()).get('network')
+		if (!isNetwork(network)) return fail(400, { problem: null })
+		try {
+			await disconnectNetwork(withUnlock(event, fetcher(event)), network)
+		} catch (err) {
+			const { status } = err as { status?: number }
+			if (status === 401) redirect(303, '/login')
+			return fail(status ?? 503, { network, problem: connectProblem(network, 'failed') })
+		}
+		redirect(303, `${PAGE}?disconnected=${network}`)
+	},
+	copy: actOnCopy
+} satisfies Actions

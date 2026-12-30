@@ -129,3 +129,10 @@ describe('overlayVisibleRootCount', () => {
 		expect(overlayVisibleRootCount({ root: e('root', 'T1', { replyCount: 2 }) }, posts, 'root', 3).root.replyCount).toBe(3)
 	})
 })
+
+it('an update from the stream says nothing about copies on other networks, so those shown stay', () => {
+	const copies = [{ network: 'mastodon' as const, url: 'https://garden.example/@ann/1' }]
+	const once = applyLiveEvent(empty(), upsert(e('p', 't', { title: 'new' })), ctx([e('p', 't', { copies })])).edited.p
+	expect([once.title, once.copies]).toEqual(['new', copies])
+	expect(applyLiveEvent(empty(), upsert(e('p', 't')), ctx([e('p', 't')])).edited.p.copies).toBeUndefined()
+})

@@ -4,6 +4,8 @@ import { getPeers, createPost, subscribeToSource, getHeldPosts, deleteHeldPost }
 import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
+import { withUnlock } from '#lib/server/unlock.ts'
+import { leftOf, readCopies } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
@@ -35,7 +37,10 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	// Not gated on me.isWaiting: posts stay held when their author is approved another
 	// way (the setting turned off), and must stay visible and deletable.
 	const held = me ? await getHeldPosts(authed).catch(() => []) : []
-	const waiting = { heldFlash: url.searchParams.get('held') === '1', held }
+	// A post was deleted on its own page (remove-post.ts): what core says is left of it elsewhere.
+	const gone = url.searchParams.get('left')
+	const left = gone && me && !me.isAnonymous ? await leftOf({ fetch, url, cookies }, gone) : undefined
+	const waiting = { left, heldFlash: url.searchParams.get('held') === '1', held }
 	try {
 		// The PRIMARY home river validates + maps the logical envelope. A malformed
 		// envelope FAILS CLOSED (spec §5.6 carve 2) by throwing LogicalContractError,
@@ -82,7 +87,7 @@ export const actions = {
 		let held: boolean
 		try {
 			const f = await ensureSessionFetch(event)
-			held = (await createPost(f, { content, pictures: await sendPictures(f, form) })).held
+			held = (await createPost(withUnlock(event, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form) })).held
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'createPost failed' })
 		}

@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
+	import CopyTicks from './CopyTicks.svelte'
 	import type { PictureLimits } from './types'
 	import { restoredText, saveDraft } from './draft'
 
@@ -96,6 +97,7 @@
 					<MarkdownComposer placeholder="what's happening?" bind:value={content} />
 				{/if}
 				{#if pictures}<PictureFields limits={pictures} />{/if}
+				<CopyTicks />
 				<button>Post</button>
 			</form>
 		</div>
@@ -106,6 +108,7 @@
 		<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined}>
 			<MarkdownComposer placeholder="what's happening?" bind:value={content} />
 			{#if pictures}<PictureFields limits={pictures} />{/if}
+			<CopyTicks />
 			<button>Post</button>
 		</form>
 	</details>

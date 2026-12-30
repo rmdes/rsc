@@ -562,7 +562,7 @@ and feeds are `.table`s.
 ### Settings (`/settings/*`)
 
 One tab for each subject, as a nav row over a 2px rule like Admin's: Profile, Account, Your website, Reading,
-Interactions, API keys. A new setting goes under the tab of its subject, or gets one; nothing is stacked below
+Interactions, Other networks, API keys. A new setting goes under the tab of its subject, or gets one; nothing is stacked below
 the profile. Guests have no tabs: they set only their name.
 
 ### Interactions (`/settings/interactions`, `/admin/webmentions`)
@@ -577,6 +577,21 @@ ink. Both blocks open a `confirm-gate` on a line of its own, with what will happ
 rail sections: senders as a `.table`, the choice for new interactions, and for admins the latest
 decisions and failures, closed. An answer stands in the section of the form it belongs to and
 takes the focus (`Said.svelte`).
+
+### Other networks (`/settings/networks`)
+
+One ruled row for Mastodon and one for Bluesky: the name, then a labelled field with **Connect**, or the
+address with **Disconnect** behind a `confirm-gate`. A problem stands in its row, above the field. What RSC
+may do there follows in two hint lines. Below a 2px rule, only when there are any, the copies that failed or
+are left over (`CopyTrouble.svelte`): one sentence, the address, and only the buttons that can work. The same
+piece stands below the post on its own page, for its author.
+
+### Copies on other networks (`CopyTicks.svelte`, `CopiesLine.svelte`)
+
+Below an editor, before its button: "Also post to" in weight 600, a plain checkbox for each connected network,
+44px high, and "Copies are public" in secondary. No box is there for a network that this browser is not
+connected to. A post that has copies says "Also on Mastodon and Bluesky" in one 13px line in secondary, below
+its link card. Beside Remove stands that the copies go too.
 
 ### New version (`+layout.svelte`)
 

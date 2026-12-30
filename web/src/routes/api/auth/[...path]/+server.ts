@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types'
-import { base, relaySetCookies } from '#lib/server/session.ts'
+import { base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
 
 // C1 (final review): better-auth's baseURL is the WEB origin, so every emailed
 // link — verify, magic-link, password-reset — points at `<web>/api/auth/*`.
@@ -36,7 +36,7 @@ const proxy: RequestHandler = async ({ request, params, url, cookies, getClientA
 		return new Response(null, { status: 404 })
 	}
 	const headers = new Headers()
-	const cookie = cookies.getAll().map((c) => `${c.name}=${c.value}`).join('; ')
+	const cookie = cookieHeader(cookies)
 	if (cookie) headers.set('cookie', cookie)
 	headers.set('origin', url.origin) // trustedOrigin; better-auth 403s cookie-bearing requests without it
 	headers.set('x-forwarded-for', getClientAddress())

@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit/hooks'
+import type { Handle, HandleFetch } from '@sveltejs/kit/hooks'
 import { error } from '@sveltejs/kit'
 import { getMe } from '#lib/api.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
@@ -36,3 +36,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	return response
 }
+
+// SvelteKit gives a request the browser's cookies where core has this site's host name, or a name
+// under it. Core gets only what session.ts puts in the header: rsc.unlock is not for every call.
+export const handleFetch: HandleFetch = ({ request, fetch }) => fetch(new Request(request, { credentials: 'omit' }))

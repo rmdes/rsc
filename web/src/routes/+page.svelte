@@ -15,8 +15,10 @@
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
+	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RemovePost from '#lib/RemovePost.svelte'
+	import LeftCopies from '#lib/LeftCopies.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -161,6 +163,7 @@
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 		{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
 		{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
+		<LeftCopies left={form && 'left' in form ? form.left : data.left} />
 		{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 		{#if data.held?.length}
 			<section class="held" aria-labelledby="held-h">
@@ -220,6 +223,7 @@
 					{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 					<PostBody {post} mf />
 					<LinkCard {post} />
+					<CopiesLine {post} mf />
 					<div class="actions">
 						{#if post.replyCount}
 							<ReplyToggle

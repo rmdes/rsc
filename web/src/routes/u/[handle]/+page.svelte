@@ -9,6 +9,7 @@
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
+	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -96,6 +97,7 @@
 				{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody {post} mf />
 				<LinkCard {post} />
+				<CopiesLine {post} mf />
 				{#if post.replyCount}
 					<ReplyToggle
 						count={post.replyCount}
@@ -136,6 +138,7 @@
 									{#if p.title}<h3 class="title">{p.title}</h3>{/if}
 									<PostBody post={p} />
 									<LinkCard post={p} />
+									<CopiesLine post={p} />
 									{#if p.source === 'local' && data.me?.user.id === p.author.id}
 										<a class="edit" href="/post/{p.id}/edit">Edit</a>
 									{/if}

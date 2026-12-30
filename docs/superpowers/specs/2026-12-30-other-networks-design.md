@@ -64,7 +64,7 @@ key in them (as `redeem` in `website-login.ts`; not `fetchBounded`, which would 
 - Nothing opened is written to the database, a file or a log. Errors do not leave `core/src/networks/`: the package's carry the
   whole request with its key, and `app.onError` prints objects. Only a code or a message goes to the log.
 - The row goes when the network says that the access is over: a 401 to a Mastodon request with the key, or the
-  package's "session is gone". Then the tab says "Connect again".
+  package's "session is gone". Then the tab offers "Connect" as at first, and the copy that failed says why.
 
 **A stolen backup, database or disk opens nobody's account.** It does show who is connected to which account, and holds RSC's
 own Bluesky key, with which a thief can pose as RSC but open nothing.

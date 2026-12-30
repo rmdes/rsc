@@ -2,14 +2,16 @@ import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { createPost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
+import { actOnCopy, ownCopies, readCopies } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { postMeta } from '#lib/server/meta.ts'
 import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
+import { withUnlock } from '#lib/server/unlock.ts'
 import { underResponses } from '#lib/wedge.ts'
 
-export const load: PageServerLoad = async ({ fetch, params, url, parent, locals }) => {
+export const load: PageServerLoad = async ({ fetch, params, url, parent, locals, cookies }) => {
 	const heldFlash = url.searchParams.get('held') === '1'
 	// A malformed reply throws like an outage does: neither is "no such conversation".
 	// Placeholder (unavailable-ancestor) nodes ride through as neutral marker entries;
@@ -25,9 +27,13 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals 
 	// The response to answer. One that is unknown or not shown leaves the ordinary form.
 	const to = url.searchParams.get('to')
 	const answerTo = replies.find((r) => r.id === to && r.postId === params.id) ?? null
-	const { site } = await parent()
+	const { site, me } = await parent()
+	const viewed = thread.find((e) => e.id === params.id)
+	const own = viewed?.source === 'local' && me && !me.isAnonymous && me.user.id === viewed.author.id ? await ownCopies({ fetch, url, cookies }, params.id) : []
+	// Copies on other networks that did not go out; only the author learns of them.
+	const troubles = own.filter((c) => c.state === 'refused' || c.state === 'unclear').map((c) => ({ ...c, postId: params.id, postGone: false }))
 	return {
-		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(thread.find((e) => e.id === params.id), site.name),
+		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles,
 		responses: { replies, lines: t.responses.lines }, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint
 	}
 }
@@ -41,7 +47,7 @@ export const actions = {
 		let held: boolean
 		try {
 			const f = await ensureSessionFetch(event)
-			held = (await createPost(f, { content, inReplyTo: event.params.id, answers, pictures: await sendPictures(f, form) })).held
+			held = (await createPost(withUnlock(event, f), { content, inReplyTo: event.params.id, answers, pictures: await sendPictures(f, form), copies: readCopies(form) })).held
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'reply failed'
 			// Hidden while it was being answered. The page reads the thread anew and has the ordinary form.
@@ -51,6 +57,7 @@ export const actions = {
 		throw redirect(303, `/post/${event.params.id}${held ? '?held=1' : ''}`)
 	},
 	deletePost: removePost,
+	copy: actOnCopy,
 	removeCard: async (event) => {
 		const id = String((await event.request.formData()).get('id') ?? '').trim()
 		if (!id) return fail(400, { error: 'id required' })

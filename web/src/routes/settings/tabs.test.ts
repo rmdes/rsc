@@ -18,7 +18,7 @@ const tabs = (who: object | null) => render(Layout, { props: { data: { me: who }
 test('a tab for each subject, the open one marked, with the number of responses that wait', () => {
 	at.page.url = new URL('http://x/settings/reading')
 	const html = tabs({ ...me, waitingResponses: 2 })
-	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/interactions', '/settings/api-keys'])
+	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/interactions', '/settings/networks', '/settings/api-keys'])
 	expect(html.match(/aria-current="page"/g)).toHaveLength(1)
 	expect(html).toMatch(/href="\/settings\/reading" aria-current="page"/)
 	expect(html).toContain('Interactions (2)')

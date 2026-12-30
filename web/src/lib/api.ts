@@ -3,6 +3,7 @@ import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnPro
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
+import type { Connections, LeftCopy, Network, OwnCopy } from './networks.ts'
 import type { PersonCard } from './person-card.ts'
 
 export async function errorMessage(res: Response, fallback: string): Promise<string> {
@@ -71,7 +72,9 @@ export async function removeFollow(f: typeof fetch, target: string): Promise<voi
 
 // Uploaded before (lib/server/pictures.ts). For an edit the whole new list; left out, no change.
 export interface PictureRef { id: string; alt: string }
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[] }): Promise<{ held: boolean; id: string | null }> {
+// Which networks get a copy. member: who opened the form; form: its id, one copy for each.
+export interface CopiesInput { to: string[]; form: string; member: string }
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -202,12 +205,13 @@ export interface PersonDetail {
 // removal-audit vocabulary as hide/restore (core/src/api/logical-routes/shared.ts
 // readRemovalBody) — and 400s "category invalid" without it. No idempotency
 // ledger here (unlike hide/restore's commandId): deletePost's only outcomes are
-// the 404/409 guards, nothing to replay against.
+// the 404/409 guards, nothing to replay against. Answers with the copies on other networks that
+// are or may be there still; an admin's delete cannot reach them.
 export async function deletePost(
 	f: typeof fetch,
 	id: string,
 	opts: { asAdmin: false } | { asAdmin: true; category: AuditCategory; note?: string }
-): Promise<void> {
+): Promise<LeftCopy[]> {
 	const path = opts.asAdmin ? `/admin/posts/${encodeURIComponent(id)}` : `/posts/${encodeURIComponent(id)}`
 	const init: RequestInit = opts.asAdmin
 		? {
@@ -218,6 +222,8 @@ export async function deletePost(
 		: { method: 'DELETE' }
 	const res = await f(`${base()}${path}`, init)
 	if (!res.ok) throw new Error(await errorMessage(res, 'deletePost failed'))
+	const { left } = ((await res.json().catch(() => null)) ?? {}) as { left?: LeftCopy[] }
+	return left ?? []
 }
 
 export interface DeviceSession {
@@ -557,3 +563,13 @@ export const getResponseSettings = (f: typeof fetch) => call<MemberResponseSetti
 export const getAdminResponseSettings = (f: typeof fetch) => call<AdminResponseSettings>(f, 'GET', '/admin/webmentions/settings')
 export const saveResponseSettings = (f: typeof fetch, b: ResponsesBase, body: { mode: string } | { on: boolean; defaultMode: string }) =>
 	call(f, 'PUT', `${b}/settings`, body)
+
+// --- copies on other networks ----------------------------------------------------------
+// Each needs what lib/server/unlock.ts adds, but for the first step of connecting.
+
+export const getConnections = (f: typeof fetch) => call<Connections>(f, 'GET', '/me/networks')
+export const startConnecting = (f: typeof fetch, network: Network, who: { server: string } | { handle: string }) => call<{ url: string; state: string }>(f, 'POST', `/me/networks/${network}/start`, who)
+export const finishConnecting = (f: typeof fetch, network: Network, body: Record<string, unknown>) => call(f, 'POST', `/me/networks/${network}/finish`, body)
+export const disconnectNetwork = (f: typeof fetch, network: Network) => call(f, 'DELETE', `/me/networks/${network}`)
+export const getOwnCopies = async (f: typeof fetch, postId: string) => (await call<{ copies: OwnCopy[] }>(f, 'GET', `/me/posts/${encodeURIComponent(postId)}/copies`)).copies
+export const doWithCopy = (f: typeof fetch, postId: string, network: Network, what: string) => call(f, 'POST', `/me/copies/${encodeURIComponent(postId)}/${network}`, { do: what })

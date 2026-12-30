@@ -1,5 +1,6 @@
 import type { Cookies, RequestEvent } from '@sveltejs/kit'
 import { CORE_API_URL } from '$app/env/private'
+import { UNLOCK } from './unlock.ts'
 
 export const base = () => CORE_API_URL
 
@@ -10,8 +11,9 @@ export function hasSession(cookies: Cookies): boolean {
 	return cookies.getAll().some((c) => c.name.includes('rsc.session_token'))
 }
 
+// All but the unlock cookie, which goes only where it is needed (unlock.ts).
 export function cookieHeader(cookies: Cookies): string | null {
-	const all = cookies.getAll()
+	const all = cookies.getAll().filter((c) => c.name !== UNLOCK)
 	if (all.length === 0) return null
 	return all.map((c) => `${c.name}=${c.value}`).join('; ')
 }

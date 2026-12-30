@@ -8,11 +8,15 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PictureFields from '#lib/PictureFields.svelte'
+	import CopyTicks from '#lib/CopyTicks.svelte'
 	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
+	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import RemovePost from '#lib/RemovePost.svelte'
+	import CopyTrouble from '#lib/CopyTrouble.svelte'
+	import LeftCopies from '#lib/LeftCopies.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { answeredPage, replyTarget } from '#lib/wedge.ts'
@@ -85,6 +89,11 @@
 	{#if data.webmentionEndpoint}<link rel="webmention" href={data.webmentionEndpoint} />{/if}
 </svelte:head>
 
+<!-- Only for its author: copies on other networks that did not go out. -->
+{#snippet own()}
+	{#each data.troubles ?? [] as copy (copy.network)}<CopyTrouble {copy} action="?/copy" />{/each}
+{/snippet}
+
 <div class="lens">
 	<h1>Conversation</h1>
 	{#if data.answering && isWeb(data.answering.page)}
@@ -100,6 +109,8 @@
 	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 	{#if form && 'cardRemoved' in form}<p class="notice confirm" role="status">Card removed.</p>{/if}
+	{#if form && 'copy' in form}<p class="notice confirm" role="status">{form.copy}</p>{/if}
+	{#if form && 'left' in form}<LeftCopies left={form.left} />{/if}
 
 	<ul class="timeline">
 		{#if root?.placeholder}
@@ -107,7 +118,7 @@
 			     neutral marker and its live replies. -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} />
+				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} {own} />
 			</li>
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
@@ -134,13 +145,15 @@
 				{#if page}<PageCard url={page} card={root.pageCard} mf={isRoot} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 				<PostBody post={root} mf={isRoot} />
 				<LinkCard post={root} removable={isRoot} />
+				<CopiesLine post={root} mf={isRoot} />
+				{#if isRoot}{@render own()}{/if}
 				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
 				{#if root.source === 'local' && data.me?.user.id === root.author.id}
 					<a class="edit" href="/post/{root.id}/edit">Edit</a>
 				{/if}
 				<RemovePost post={root} me={data.me} action="?/deletePost" />
 				<ResponseLines responses={data.responses} postId={root.id} />
-				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} />
+				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} />
 			</li>
 		{/if}
 	</ul>
@@ -161,6 +174,7 @@
 					{/if}
 					<MarkdownComposer placeholder="write a reply" bind:value={content} />
 					{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
+					<CopyTicks />
 					<button>Reply</button>
 				</form>
 			</details>
