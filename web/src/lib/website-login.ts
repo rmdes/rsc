@@ -14,7 +14,7 @@ export function websiteNote(code: string | null | undefined, site: string | null
 	const instead = adding ? '' : ' Or log in with your email.'
 	const texts: Record<string, string> = {
 		address: 'Enter the address of your website, for example ann.example. It must use https.',
-		'no-login': `RSC found no login on ${name} that it can use.${instead}`,
+		'no-login': `RSC found no login on ${name} that it can use.`,
 		unreachable: `RSC could not reach ${name}. Try again later.${instead}`,
 		refused: `RSC got no confirmation from ${name}. Nothing has changed.`,
 		nobody: `No account here uses ${name}. Log in with your email, then add it under Settings → Your website.`,

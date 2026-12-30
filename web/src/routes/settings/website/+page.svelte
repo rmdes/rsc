@@ -30,16 +30,18 @@
 				</form>
 			</li>
 		</ul>
-		<p class="field-hint">Your email and password keep working. Whoever controls this website can log in as you: remove it here before you give up the domain.</p>
+		<p class="field-hint apart">Your email and password keep working. Whoever controls this website can log in as you: remove it here before you give up the domain.</p>
 	{:else}
 		<p>Log in to RSC with your own website instead of a password.</p>
 		<WebsiteNote note={form?.note ?? data.note} />
 		{#if data.offer}
-			<form method="POST" action="?/add" class="auth-form offer">
-				<p>{data.offer} is verified on your profile.</p>
-				<input type="hidden" name="website" value={data.offer} />
-				<button>Use {data.offer} to log in</button>
-			</form>
+			<div>
+				<form method="POST" action="?/add" class="auth-form offer">
+					<p>{data.offer} is verified on your profile.</p>
+					<input type="hidden" name="website" value={data.offer} />
+					<button>Use {data.offer} to log in</button>
+				</form>
+			</div>
 		{/if}
 		<form method="POST" action="?/add" class="auth-form">
 			<div class="field">
@@ -52,7 +54,7 @@
 				<a href="https://indiekey.id/docs" rel="noopener">IndieKey</a> gives it one.
 			</p>
 		</form>
-		<p class="field-hint">Whoever controls this website can log in as you. Your email and password keep working.</p>
+		<p class="field-hint apart">Whoever controls this website can log in as you. Your email and password keep working.</p>
 	{/if}
 
 	<p class="field-hint"><a href="/settings">Back to Settings</a></p>
@@ -66,6 +68,9 @@
 	}
 	.offer p {
 		margin: 0;
+	}
+	.apart {
+		margin-block: var(--space-md);
 	}
 	.outline {
 		background: none;
