@@ -45,7 +45,7 @@ export const actions = {
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'reply failed'
 			// Hidden while it was being answered. The page reads the thread anew and has the ordinary form.
-			if (answers && message === 'unknown response') return fail(409, { error: 'That response is no longer shown. Send again to reply to the post.', content })
+			if (answers && message === 'unknown response') return fail(409, { error: 'That interaction is no longer shown. Send again to reply to the post.', content })
 			return fail(400, { error: message, content })
 		}
 		throw redirect(303, `/post/${event.params.id}${held ? '?held=1' : ''}`)

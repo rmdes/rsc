@@ -76,8 +76,8 @@
 				>for you{#if forYouNew}<span class="nav-count">{forYouNew}</span>{/if}</a>
 			<!-- Only while some wait: the account menu has it always. -->
 			{#if waiting}
-				<a href="/settings/responses" aria-current={page.url.pathname === '/settings/responses' ? 'page' : undefined} aria-label={`responses, ${waiting} waiting`}
-					>responses<span class="nav-count">{waiting}</span></a>
+				<a href="/settings/interactions" aria-current={page.url.pathname === '/settings/interactions' ? 'page' : undefined} aria-label={`interactions, ${waiting} waiting`}
+					>interactions<span class="nav-count">{waiting}</span></a>
 			{/if}
 		{/if}
 	</div>

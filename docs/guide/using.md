@@ -138,10 +138,10 @@ Everything is also a feed, for any feed reader:
 For scripts there are keys under **Settings > API keys**. See
 [API.md](../superpowers/documentation/API.md).
 
-## Responses from other websites
+## Interactions from other websites
 
 If you have a website that sends webmentions, you can answer posts from there. Answers to your
-own posts are under **Settings > Responses**; while one waits for you, *responses* is
+own posts are under **Settings > Interactions**; while one waits for you, *interactions* is
 also in the bar at the top. The first one from each sender waits until you
 approve it.
 

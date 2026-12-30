@@ -108,11 +108,11 @@ test('both blocks take a second step; every control says whom it concerns', asyn
 })
 
 test.each([
-	['accept', true, 'Approve shows a response and everything else from that sender, now and later. What is hidden stays hidden.', 'later'],
-	['hold', true, 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.', 'one'],
-	['off', true, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
-	['accept', false, 'Approve shows a response and what else waits from that sender. New ones are not taken while responses are off.', 'now'],
-	['hold', false, 'Approve shows only that response: you hold everything else. The sender is remembered as allowed.', 'one']
+	['accept', true, 'Approve shows an interaction and everything else from that sender, now and later. What is hidden stays hidden.', 'later'],
+	['hold', true, 'Approve shows only that interaction: you hold everything else. The sender is remembered as allowed.', 'one'],
+	['off', true, 'Approve shows an interaction and what else waits from that sender. New ones are not taken while interactions are off.', 'now'],
+	['accept', false, 'Approve shows an interaction and what else waits from that sender. New ones are not taken while interactions are off.', 'now'],
+	['hold', false, 'Approve shows only that interaction: you hold everything else. The sender is remembered as allowed.', 'one']
 ])('what Approve does with %s, site on %s, once above the list', async (mode, siteOn, words, reach) => {
 	const html = await show('', { items: [item, { ...item, id: 'w2' }], settings: { mode, siteOn } })
 	expect(html.split(words)).toHaveLength(2)
@@ -199,11 +199,11 @@ test('a form keeps the tab and the place, so that it works without JavaScript', 
 })
 
 test.each([
-	['approve', 'Shown. Later responses from Jane on jane.example appear directly.'],
-	['hide', 'Hidden: the response from Jane on jane.example.'],
-	['show', 'Shown: the response from Jane on jane.example.'],
-	['block-person', 'Blocked Jane. Their responses are hidden.'],
-	['block-site', 'Blocked jane.example. Responses from it are hidden.']
+	['approve', 'Shown. Later interactions from Jane on jane.example appear directly.'],
+	['hide', 'Hidden: the interaction from Jane on jane.example.'],
+	['show', 'Shown: the interaction from Jane on jane.example.'],
+	['block-person', 'Blocked Jane. Their interactions are hidden.'],
+	['block-site', 'Blocked jane.example. Interactions from it are hidden.']
 ])('%s is sent with the time that was seen, and answered with a line', async (verb, done) => {
 	const { event, sent } = post({ response: seen(), verb })
 	expect(await actions.act(event)).toEqual({ at: 'list', done })
@@ -212,12 +212,12 @@ test.each([
 
 test('approve while new ones are not taken', async () => {
 	expect(await actions.act(post({ response: seen({ reach: 'now' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown, with what else waited from Jane on jane.example.' })
-	expect(await actions.act(post({ response: seen({ reach: 'toString' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the response from Jane on jane.example.' })
+	expect(await actions.act(post({ response: seen({ reach: 'toString' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the interaction from Jane on jane.example.' })
 })
 
 test('approve says no more than is so: held members, pages without an author', async () => {
-	expect(await actions.act(post({ response: seen({ reach: 'one' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the response from Jane on jane.example.' })
-	expect(await actions.act(post({ response: seen({ named: false }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown. Later responses from pages without an author on jane.example appear directly.' })
+	expect(await actions.act(post({ response: seen({ reach: 'one' }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown: the interaction from Jane on jane.example.' })
+	expect(await actions.act(post({ response: seen({ named: false }), verb: 'approve' }).event)).toMatchObject({ done: 'Shown. Later interactions from pages without an author on jane.example appear directly.' })
 })
 
 test('nothing is sent without a button or without the time that was seen', async () => {
@@ -229,7 +229,7 @@ test('nothing is sent without a button or without the time that was seen', async
 })
 
 test.each([
-	['changed', 'This response changed. Look again.'],
+	['changed', 'This interaction changed. Look again.'],
 	['admin', 'Decided by an administrator.'],
 	['blocked-by-you', 'You block this sender. Lift the block first.'],
 	['blocked-by-admin', 'An administrator blocks this sender.'],
@@ -244,12 +244,12 @@ test.each([
 test('no answer from core, a response that is gone, a session that ended', async () => {
 	const act = (answer: () => Response) => actions.act(post({ response: seen(), verb: 'hide' }, answer).event)
 	expect(await act(() => { throw new TypeError('fetch failed') })).toMatchObject({ status: 500, data: { error: 'The server could not be reached. Try again in a moment.' } })
-	expect(await act(() => json({ error: 'unknown' }, 404))).toMatchObject({ status: 404, data: { error: 'This response is gone.' } })
+	expect(await act(() => json({ error: 'unknown' }, 404))).toMatchObject({ status: 404, data: { error: 'This interaction is gone.' } })
 	await expect(act(() => json({ error: 'unauthorized' }, 401))).rejects.toMatchObject({ status: 303, location: '/login' })
 })
 
 test('a typed site is allowed or blocked; Enter alone does neither, and a refusal keeps what was typed', async () => {
-	for (const [verb, done] of [['allow', 'Allowed z.example.'], ['block', 'Blocked z.example. Responses from it are hidden.']]) {
+	for (const [verb, done] of [['allow', 'Allowed z.example.'], ['block', 'Blocked z.example. Interactions from it are hidden.']]) {
 		const { event, sent } = post({ site: ' z.example ', verb })
 		expect(await actions.addRule(event)).toEqual({ at: 'rules', done })
 		expect(sent()).toEqual([['POST', '/me/webmentions/rules', { action: verb, site: 'z.example' }]])
@@ -308,9 +308,9 @@ test('the author\'s address is written out; only among the shown ones it is a li
 test('the questions before a block speak of responses, not of what feeds bring', async () => {
 	const questions = [...(await show()).matchAll(/class="consequence[^>]*>([^<]*(?:<!--.*?-->[^<]*)*)/g)].map((m) => m[1].replace(/<!--.*?-->/g, ''))
 	expect(questions).toEqual([
-		'Hide every response from Jane (https://jane.example/), on every site, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
-		'Hide every response from jane.example and every host under it, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
-		'Hide every response from this site, and drop what it sends later? What comes by feed stays.'
+		'Hide every interaction from Jane (https://jane.example/), on every site, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
+		'Hide every interaction from jane.example and every host under it, and drop what they send later? What comes by feed stays. Lifting the block does not bring anything back.',
+		'Hide every interaction from this site, and drop what it sends later? What comes by feed stays.'
 	])
 })
 

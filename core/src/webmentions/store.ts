@@ -476,7 +476,7 @@ export class WebmentionStore {
         this.raw.prepare(`UPDATE webmentions SET state = ?, decided_by_admin = ?, changed_at = ? WHERE id = ?`)
           .run(action === 'hide' ? 'hidden' : 'shown', owner === null ? 1 : 0, now, id)
       }
-      this.audit(owner, actorId, action, `Response from ${row.page}, on ${row.site}, by ${row.authorUrl || 'no author address'}`, now)
+      this.audit(owner, actorId, action, `Interaction from ${row.page}, on ${row.site}, by ${row.authorUrl || 'no author address'}`, now)
       return 'ok'
     }).immediate()
   }

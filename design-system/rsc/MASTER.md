@@ -336,14 +336,14 @@ alongside the same gap) — it is a denser, date-keyed record list rather than
 the ordinary reply river, and the `.post.stacked::before/::after` peeking card
 edges are deleted (they depended on rounded corners).
 
-**Responses** (`ResponseReply.svelte`, `ResponseLines.svelte`): what other sites sent by
+**Interactions** (`ResponseReply.svelte`, `ResponseLines.svelte`): what other sites sent by
 webmention, on the conversation page only. A reply is a remote row in the tree, after the
 members' replies: the letter tile (never the sender's picture), the name, `FROM HOST` in
 the label style, the date, then Reply and source in the action row. It is **not clamped**:
 it has no page here on which to read the rest. Members' answers to it hang under it. The
 other kinds are one 13px secondary line each under their post, in the order likes, reposts,
 bookmarks, mentions: "7 likes · Jane, Bob, Cy, Di, Ed and 2 more", five names at most. A name whose address is on
-another host than the response names the response's: "Jane (from shop.example)".
+another host than the interaction names the interaction's: "Jane (from shop.example)".
 Answering one names it above the composer, "Answering Jane (jane.example)", with a 44px
 Cancel. The host always stands beside the name, since anybody can claim a name.
 
@@ -524,7 +524,7 @@ new posts behind it (`.nav-count`) is the same square, `99+` from 100, and part 
 link's `aria-label`; without news there is none. Below 768px the rivers stand 12px
 apart, so that all five and `99+` stay on one line at 360px and up.
 
-While responses wait for the member, "responses" with the same square follows it, and goes
+While interactions wait for the member, "interactions" with the same square follows it, and goes
 when none wait. On a narrow screen it may take a second line; nothing scrolls out of sight.
 
 ### Edit history (`/post/[id]/history`)
@@ -560,19 +560,19 @@ and feeds are `.table`s.
 ### Settings (`/settings/*`)
 
 One tab for each subject, as a nav row over a 2px rule like Admin's: Profile, Account, Your website, Reading,
-Responses, API keys. A new setting goes under the tab of its subject, or gets one; nothing is stacked below
+Interactions, API keys. A new setting goes under the tab of its subject, or gets one; nothing is stacked below
 the profile. Guests have no tabs: they set only their name.
 
-### Responses (`/settings/responses`, `/admin/webmentions`)
+### Interactions (`/settings/interactions`, `/admin/webmentions`)
 
 One list for both (`ResponseList.svelte`): the tabs Waiting, Shown and Hidden as a nav row
-over a 2px rule, then one ruled row for each response: name in bold with its host beside it,
+over a 2px rule, then one ruled row for each interaction: name in bold with its host beside it,
 the kind, date and post in one hint line, the text, then as plain lists where the text links to
 and its pictures, the page's address, the author's, the buttons. Text and addresses are plain; only a shown
-response's page and author are links. Nothing is clamped: a long text ends after about 500 characters in
+interaction's page and author are links. Nothing is clamped: a long text ends after about 500 characters in
 "Show the whole text". What Approve does stands once, above the list. Approve is filled, Hide outlined in
 ink. Both blocks open a `confirm-gate` on a line of its own, with what will happen. Below, as
-rail sections: senders as a `.table`, the choice for new responses, and for admins the latest
+rail sections: senders as a `.table`, the choice for new interactions, and for admins the latest
 decisions and failures, closed. An answer stands in the section of the form it belongs to and
 takes the focus (`Said.svelte`).
 

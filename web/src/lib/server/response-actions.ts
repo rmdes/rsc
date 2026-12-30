@@ -53,13 +53,13 @@ export async function loadResponses(event: Event, base: ResponsesBase, at: Place
 }
 
 const REFUSED: Record<string, string> = {
-	changed: 'This response changed. Look again.',
+	changed: 'This interaction changed. Look again.',
 	admin: 'Decided by an administrator.',
 	'blocked-by-you': 'You block this sender. Lift the block first.',
 	'blocked-by-admin': 'An administrator blocks this sender.',
 	'blocked-by-member': 'This member blocks this sender.',
-	'no-author': 'This response names no author. Block the site instead.',
-	unknown: 'This response is gone.',
+	'no-author': 'This interaction names no author. Block the site instead.',
+	unknown: 'This interaction is gone.',
 	'unknown rule': 'That rule is already gone.'
 }
 const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
@@ -67,17 +67,17 @@ const NO_VERB = 'Nothing was done. Press one of the buttons to choose.'
 const DONE: Record<string, (r: SeenResponse) => string> = {
 	approve: (r) => {
 		const sender = `${r.named ? r.name : 'pages without an author'} on ${r.site}`
-		if (r.reach === 'later') return `Shown. Later responses from ${sender} appear directly.`
+		if (r.reach === 'later') return `Shown. Later interactions from ${sender} appear directly.`
 		if (r.reach === 'now') return `Shown, with what else waited from ${sender}.`
-		if (r.reach === 'members') return `Shown. Other responses from ${sender} appear directly for members who accept them.`
+		if (r.reach === 'members') return `Shown. Other interactions from ${sender} appear directly for members who accept them.`
 		return DONE.show(r)
 	},
-	hide: (r) => `Hidden: the response from ${r.name} on ${r.site}.`,
-	show: (r) => `Shown: the response from ${r.name} on ${r.site}.`,
-	'block-person': (r) => `Blocked ${r.name}. Their responses are hidden.`,
+	hide: (r) => `Hidden: the interaction from ${r.name} on ${r.site}.`,
+	show: (r) => `Shown: the interaction from ${r.name} on ${r.site}.`,
+	'block-person': (r) => `Blocked ${r.name}. Their interactions are hidden.`,
 	'block-site': (r) => blocked(r.site)
 }
-const blocked = (site: string) => `Blocked ${site}. Responses from it are hidden.`
+const blocked = (site: string) => `Blocked ${site}. Interactions from it are hidden.`
 
 // The host core takes from what was typed: "https://www.example.com/x" is about all of
 // example.com (siteOf in core/src/webmentions/rules.ts).

@@ -9,6 +9,7 @@ const { default: Reading } = await import('./reading/+page.svelte')
 const { default: Account } = await import('./account/+page.svelte')
 const reading = await import('./reading/+page.server.ts')
 const oldResponses = await import('../responses/+page.server.ts')
+const formerName = await import('./responses/+page.server.ts')
 const oldAccounts = await import('../accounts/+page.server.ts')
 
 const me = { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false }
@@ -17,16 +18,17 @@ const tabs = (who: object | null) => render(Layout, { props: { data: { me: who }
 test('a tab for each subject, the open one marked, with the number of responses that wait', () => {
 	at.page.url = new URL('http://x/settings/reading')
 	const html = tabs({ ...me, waitingResponses: 2 })
-	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/responses', '/settings/api-keys'])
+	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/interactions', '/settings/api-keys'])
 	expect(html.match(/aria-current="page"/g)).toHaveLength(1)
 	expect(html).toMatch(/href="\/settings\/reading" aria-current="page"/)
-	expect(html).toContain('Responses (2)')
+	expect(html).toContain('Interactions (2)')
 	expect(tabs({ ...me, isAnonymous: true })).not.toContain('<nav')
 })
 
 test('the addresses from before the tabs lead to them', () => {
 	const go = (page: { load: unknown }, url: string) => (page.load as (e: unknown) => unknown)({ url: new URL(url) })
-	expect(() => go(oldResponses, 'http://x/responses?state=hidden')).toThrow(expect.objectContaining({ status: 308, location: '/settings/responses?state=hidden' }))
+	expect(() => go(oldResponses, 'http://x/responses?state=hidden')).toThrow(expect.objectContaining({ status: 308, location: '/settings/interactions?state=hidden' }))
+	expect(() => go(formerName, 'http://x/settings/responses?state=hidden')).toThrow(expect.objectContaining({ status: 308, location: '/settings/interactions?state=hidden' }))
 	expect(() => go(oldAccounts, 'http://x/accounts')).toThrow(expect.objectContaining({ status: 308, location: '/settings/account' }))
 })
 
