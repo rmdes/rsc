@@ -120,13 +120,13 @@ async function startNetworks(publicUrl: string) {
   })
   return { mastodon, bluesky, worker }
 }
-// The routes get this and networkStore through createApp.
 const networks = config.publicUrl ? await startNetworks(config.publicUrl) : null
 const app = createApp({
   service,
   cards,
   profiles,
   webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
+  networks: { store: networkStore, on: networks && config.publicUrl ? { publicUrl: config.publicUrl, ...networks } : null },
   token: config.token,
   adminEmails: config.adminEmails,
   auth,

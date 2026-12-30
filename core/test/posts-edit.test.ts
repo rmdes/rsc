@@ -85,7 +85,7 @@ test('an author deletes their own post → 200', async () => {
   const pid = await createPost(app, cookie, 'gone soon')
   const res = await app.request(`/posts/${pid}`, { method: 'DELETE', headers: { cookie } })
   expect(res.status).toBe(200)
-  expect(await res.json()).toEqual({ ok: true })
+  expect(await res.json()).toEqual({ ok: true, left: [] })
 })
 
 test('a non-author cannot delete someone else post → 403', async () => {

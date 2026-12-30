@@ -35,6 +35,7 @@ test.each([['without', '', 404, 0], ['with', 'https://rsc.test', 400, 1]])('%s a
   expect(seen.sweep).toHaveBeenCalled()
   expect(seen.sweep.mock.calls[0][3]).toBeInstanceOf(WebmentionStore)
   expect(seen.started).toHaveBeenCalledTimes(workers)
+  expect((await seen.app!(new Request('http://core/bluesky-client.json')) as Response).status).toBe(url ? 200 : 404)
 })
 
 test('a queued webmention wakes the worker', async () => {

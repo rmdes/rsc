@@ -6,6 +6,7 @@ import type { UserDirectory } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
 import type { FeedContext } from '../../domain/feed.ts'
 import type { TimelineLens, ProjectionViewer, LogicalItemDto, LogicalThreadEnvelope } from '../../logical/types.ts'
+import type { NetworkStore } from '../../networks/store.ts'
 import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
 import { clampLimit, decodeBeforeCursor } from './shared.ts'
 
@@ -23,6 +24,7 @@ export interface LogicalReadDeps {
   service: Service
   feeds: FeedContext
   webmentions?: WebmentionRouteDeps
+  networks?: Pick<NetworkStore, 'of'>
 }
 
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
@@ -62,7 +64,7 @@ function parseLensSpec(c: Context): LensSpec | 'invalid' {
 }
 
 export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
-  const { store, auth, users, service, feeds, webmentions } = deps
+  const { store, auth, users, service, feeds, webmentions, networks } = deps
   const ANON: ProjectionViewer = { localAccountId: null }
   const NOT_FOUND = { error: 'not found' }
 
@@ -73,6 +75,13 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     if (!session) return null
     const u = await users.getUserByAuthUserId(session.user.id)
     return u ? u.id : null
+  }
+
+  // Where a local post is too, on other networks. Only here, for the pages: feeds, the firehose and
+  // the key-authed API take their items from the projector.
+  function withCopies(items: LogicalItemDto[]) {
+    const found = networks?.of(items.filter((i) => i.origin === 'local').map((i) => i.id))
+    return (item: LogicalItemDto) => (found?.has(item.id) ? { ...item, copies: found.get(item.id) } : item)
   }
 
   // --- GET /timeline (spec §3.5) ------------------------------------------
@@ -99,7 +108,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       return tx.projectTimeline({ lens, before, limit, viewer })
     })
     if (result === 'notfound') return c.json(NOT_FOUND, 404)
-    return c.json(result)
+    return c.json({ ...result, timeline: result.timeline.map(withCopies(result.timeline)) })
   })
 
   // --- GET /post/:id — deliberate v2-only single-item route (spec §3.4) ----
@@ -143,7 +152,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
     const env = store.snapshot((tx) => tx.projectThread(c.req.param('id') ?? '', viewer))
     if (!env) return c.json(NOT_FOUND, 404)
-    return c.json({ ...env, ...responsesTo(env) }, env.deleted ? 410 : 200)
+    const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
+    const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
+    return c.json({ ...env, nodes, ...responsesTo(env) }, env.deleted ? 410 : 200)
   })
 
   // --- GET /posts/:id/revisions — history (spec §4.5) ----------------------

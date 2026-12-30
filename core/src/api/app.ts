@@ -15,6 +15,7 @@ import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountLinkCardRoutes } from '../link-cards/routes.ts'
 import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
+import { createPostCopies, mountNetworkRoutes, type NetworkRouteDeps } from '../networks/routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
 import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
@@ -224,7 +225,7 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
   return { ok: pairs }
 }
 
-export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps }): Hono {
+export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -235,6 +236,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   const app = new Hono()
   const authed = sessionAuth(deps.auth, deps.users, adminEmails)
   const limits = createWriteLimits(service)
+  const copies = createPostCopies(deps.networks)
   const isTombstoned = (url: string): boolean => deps.logical.store.isTombstoned(url)
   const profileTools = deps.profiles ?? createProfileTools({ profiles: service.profiles, isTombstoned, publicUrl: feeds.publicUrl })
   // Their websites must link to the new address now.
@@ -295,7 +297,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.get('/instance/about', async (c) => c.json({ text: (await service.getSetting('about_page')) || null }))
 
   // --- ordinary read + feed surface ---
-  mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds, webmentions: deps.webmentions })
+  mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds, webmentions: deps.webmentions, networks: deps.networks?.store })
 
   // --- link preview cards (public) ---
   mountCardRoutes(app, {
@@ -373,6 +375,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
+    copies.published(c, result.post.id, body.copies)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: result.post }, 201)
   })
@@ -392,13 +395,21 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)
+    copies.edited(c, post.id)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: entry }, 200)
   })
 
   // Admins remove OTHERS' posts via DELETE /admin/posts/:id;
   // this route is only ever the author acting on their own post.
-  app.delete('/posts/:id', authed, deleteOwnPost(service))
+  // Its copies on other networks go first: this browser is the only one that can delete them.
+  const deleteOwn = deleteOwnPost(service)
+  app.delete('/posts/:id', authed, async (c) => {
+    const post = await service.getPost(c.req.param('id'))
+    const left = post?.source === 'local' && post.authorId === c.get('coreUser').id ? await copies.removed(c, post.id) : []
+    const res = await deleteOwn(c)
+    return res.ok ? c.json({ ok: true, left }) : res
+  })
 
   // A public lookup that still lets a waiting person find themselves.
   async function resolvePublicUser(c: Context, handleRaw: string): Promise<User | undefined> {
@@ -708,6 +719,8 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     mountWebmentionRoutes(app, deps.webmentions)
     mountModerationRoutes(app, deps.webmentions, authed, limits.responses) // after the /admin/* gate
   }
+
+  if (deps.networks) mountNetworkRoutes(app, { service, authed, limit: limits.responses, networks: deps.networks })
 
   mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
   mountForYouRoutes(app, { store: deps.logical.store, authed })
