@@ -118,7 +118,7 @@ a page of posts, and one more for what the reader has pressed. This amends the i
 moderation stays apart, only these numbers add them up.
 
 **Who may:** registered, approved members. A guest is led to register, a visitor to log in, and somebody who waits reads that this comes with the approval.
-Replying stays as it is. At most 60 presses in an hour, taking back included.
+Replying stays as it is. They are posts, so the limit for posts holds; they get none of their own.
 
 **A post that is only a like, repost or bookmark:** the bar, Reply too, acts on what it is about. With words of its own it is a post like any other.
 A post without an address of its own cannot be liked, reposted or bookmarked.
@@ -180,7 +180,7 @@ news of likes in For you.
 
 - Step 1: every page before and after, compared by computed style and by its microformats.
 - Step 3: two RSC sites with the same like by feed and by webmention, in either order, taken back, blocked and hidden.
-- A test for each rule in sections 1, 2, 4 and 5; both themes measured; Chrome with and without JavaScript, on a phone and a desktop.
+- A test for each rule in sections 1, 2, 4, 5 and 6; both themes measured; Chrome with and without JavaScript, on a phone and a desktop.
 - Before step 4 goes live: a like, repost and bookmark between the two RSC sites, and back again.
 - Before step 5 goes live, with a real Indiekit: each kind made, changed and deleted; the site's feed subscribed on the same RSC; one webmention only
   at the other end; the site down.
