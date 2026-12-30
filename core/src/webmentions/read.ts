@@ -34,18 +34,19 @@ const TOP = 0, IN_FEED = 1, DEEPER = 2 // where an element is: in no item, direc
 // Every element in document order; own: part of what the page's entry says itself. The entry
 // is the first h-entry at the top or directly in the h-feed. Every other one there is emptied
 // afterwards, so the parser cannot take a different one. A list of its own, not recursion.
-// Template content is not among the child nodes. alone: there is no other entry.
-export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void): { base: string | null; entry: boolean; alone: boolean } {
+// Template content is not among the child nodes. alone: there is no other entry. cardAddresses:
+// inside an h-card the old adr and geo stay, for takeOutPrivate to see.
+export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void, cardAddresses = false): { base: string | null; entry: boolean; alone: boolean } {
   let base: string | null = null
   let entry = false
   const others: Tree.Element[] = []
-  const queue: [Tree.ParentNode, number, boolean, boolean][] = [[doc, TOP, false, false]] // node, where, inside the entry, inside others' words
+  const queue: [Tree.ParentNode, number, boolean, boolean, boolean][] = [[doc, TOP, false, false, false]] // node, where, inside the entry, inside others' words, inside a card
   while (queue.length) {
-    let [node, where, inEntry, received] = queue.pop()!
+    let [node, where, inEntry, received, inCard] = queue.pop()!
     if (isElement(node as Tree.ChildNode)) {
       const e = node as Tree.Element
       e.attrs = e.attrs.filter((x) => !INCLUDES.has(x.name))
-      let classes = (attr(e, 'class') ?? '').split(/\s+/).filter((c) => c && (c.startsWith('h-') ? ROOT.test(c) : !HIDDEN.test(c)))
+      let classes = (attr(e, 'class') ?? '').split(/\s+/).filter((c) => c && (c.startsWith('h-') ? ROOT.test(c) : !HIDDEN.test(c) || (inCard && (c === 'adr' || c === 'geo'))))
       if (inEntry) received ||= classes.some((c) => RECEIVED.test(c))
       // Both a feed and an entry is a feed.
       if (isKind(classes, 'h-feed', 'hfeed')) classes = classes.filter((c) => c !== 'h-entry' && c !== 'hentry')
@@ -59,6 +60,7 @@ export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) 
       // Always written back: the parser splits classes on a single space only.
       for (const x of e.attrs) if (x.name === 'class') x.value = classes.join(' ')
       if (classes.some((c) => ROOT.test(c))) where = where === TOP && isKind(classes, 'h-feed', 'hfeed') ? IN_FEED : DEEPER
+      inCard ||= cardAddresses && classes.some((c) => c === 'h-card' || c === 'vcard')
       visit(e, inEntry && !received)
     }
     node.childNodes = node.childNodes.filter((c) => {
@@ -70,7 +72,7 @@ export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) 
     if (RAW.includes((node as Tree.Element).tagName)) node.childNodes = []
     for (let i = node.childNodes.length - 1; i >= 0; i--) {
       const child = node.childNodes[i]
-      if (isElement(child)) queue.push([child, where, inEntry, received])
+      if (isElement(child)) queue.push([child, where, inEntry, received, inCard])
     }
   }
   for (const e of others) { e.attrs = []; e.childNodes = [] }

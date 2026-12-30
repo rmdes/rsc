@@ -37,17 +37,19 @@ export const webAddress = (v: string | null): string | null => {
 }
 
 // Web addresses only, the first spelling of each page.
-export function distinct(addresses: (string | null)[]): string[] {
+function distinct(addresses: (string | null)[]): string[] {
   const found = new Map<string | null, string>()
   for (const u of addresses.map(webAddress)) if (u && !found.has(pageKey(u))) found.set(pageKey(u), u)
   return [...found.values()]
 }
 
-export function cardsIn(items: Item[]): Props[] {
+// skip: types of item to leave out, with all they hold.
+export function cardsIn(items: Item[], skip: string[] = []): Props[] {
   const found: Props[] = []
   const queue = [...items]
   for (let i = 0; i < queue.length; i++) {
     const { type, properties = {}, children = [] } = queue[i]
+    if (type?.some((t) => skip.includes(t))) continue
     if (type?.includes('h-card')) found.push(properties)
     queue.push(...Object.values(properties).flatMap((v) => (v ?? []).filter(isItem)), ...children)
   }
@@ -55,8 +57,7 @@ export function cardsIn(items: Item[]): Props[] {
 }
 
 // https://microformats.org/wiki/representative-h-card-parsing, then: the only card there is.
-// onlyByAddress: without that last resort, whose card may be a commenter's.
-export function ownersCard(cards: Props[], page: string, relMe: string[], onlyByAddress = false): Props | undefined {
+function ownersCard(cards: Props[], page: string, relMe: string[]): Props | undefined {
   const has = (p: Props, name: string, match: (v: string) => boolean): boolean => (p[name] ?? []).some((v) => { const t = text(v); return t !== null && match(t) })
   const pageIs = pageKey(page)
   const isPage = (v: string): boolean => pageKey(v) === pageIs
@@ -65,7 +66,7 @@ export function ownersCard(cards: Props[], page: string, relMe: string[], onlyBy
   return withPage.find((c) => has(c, 'uid', isPage))
     ?? cards.find((c) => has(c, 'url', (v) => mine.has(pageKey(v))))
     ?? (withPage.length === 1 ? withPage[0] : undefined)
-    ?? (!onlyByAddress && cards.length === 1 ? cards[0] : undefined)
+    ?? (cards.length === 1 ? cards[0] : undefined)
 }
 
 // An h-card may also carry a birthday, phone, email or street. They go before any text is

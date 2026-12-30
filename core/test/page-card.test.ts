@@ -62,7 +62,7 @@ test('pages as WordPress and others make them', () => {
   expect(readCard(entry('<h1>Shown title</h1><div class="e-content">Long text</div>', og), PAGE).title).toBe('OG title')
   expect(readCard(entry('<h1 class="p-name">X</h1><div class="e-content">Text</div><a href="/tag/x">x</a>'), PAGE).title).toBe('X')
   // og:title of a note is only its author; an author given on the feed
-  expect(readCard(entry(`${JANE}<p class="e-content">Hi</p>`, '<meta property="og:title" content="Jane Doe">'), PAGE)).toMatchObject({ title: null, summary: 'Hi' })
+  expect(readCard(entry(`${JANE}<a class="u-url" href="${PAGE}"></a><p class="e-content">Hi</p>`, '<meta property="og:title" content="Jane Doe">'), PAGE)).toMatchObject({ title: null, summary: 'Hi' })
   expect(readCard(`<div class="h-feed">${JANE}<article class="h-entry"><h1 class="p-name">X</h1></article></div>`, PAGE).author?.name).toBe('Jane Doe')
 })
 
@@ -83,4 +83,63 @@ test('hidden characters go, bad addresses go, and markup is only text', () => {
 test('the job runs in the page thread, and a hostile page is given up', async () => {
   expect((await readPageCard('<title>T</title>', PAGE)).title).toBe('T')
   await expect(readPageCard('<div>'.repeat(300_000), PAGE, { limitMs: 300 })).rejects.toThrow()
+})
+
+const BOB = '<span class="p-author h-card"><a class="u-url p-name" href="https://bob.example/">Bob Troll</a></span>'
+const bob = (url: string) => `<div class="h-card"><a class="u-url p-name" href="${url}">Bob Troll</a></div>`
+const comment = (n: number) => `<div class="h-entry">${BOB}<a class="u-url" href="${PAGE}#comment-${n}">#</a><div class="e-content">Buy pills</div></div>`
+const oldComment = (n: number) => `<div class="hentry"><span class="author vcard"><a class="url fn" href="https://bob.example/">Bob Troll</a></span><a href="${PAGE}#comment-${n}" rel="bookmark">#</a><div class="entry-content">Buy pills</div></div>`
+
+test.each([
+  ['comments addressed by fragment', comment(5) + comment(6)],
+  ['old comments with a bookmark by fragment', oldComment(5) + oldComment(6)],
+  ['a card at a fragment of the page', bob(`${PAGE}#comment-5`)],
+  ['a card with an empty address', bob('')],
+  ['a linked card with an empty address', '<a class="h-card" href="">Bob Troll</a>'],
+  ['a card in a cite', `<div class="h-cite">${bob(PAGE)}<p class="p-content">Buy pills</p></div>`],
+  ['a lone comment without address or title', `<div class="h-entry">${BOB}<p class="e-content">Buy pills</p></div>`],
+  ['a lone bare entry', '<div class="h-entry">Bob Troll: Buy pills</div>'],
+  ['a card with rel=me to its own site', '<a class="h-card" rel="me" href="https://bob.example/">Bob Troll</a>'],
+  ['a card with rel=me to a deeper path', '<a class="h-card" rel="me" href="https://jane.example/bob">Bob Troll</a>'],
+])('a commenter does not reach the card: %s', (_n, body) => {
+  const card = readCard(`<title>Mine</title>${body}`, PAGE)
+  expect(card.author).toBeNull()
+  expect(JSON.stringify(card)).not.toMatch(/Bob|pills/)
+})
+
+test('a card for the whole site, linked with rel=me to the front page, names the author', () => {
+  const html = `<title>T</title><article><h1>Post</h1></article><footer><a class="h-card" rel="me" href="https://jane.example/">Jane Doe</a></footer>`
+  expect(readCard(html, PAGE).author?.name).toBe('Jane Doe')
+})
+
+test.each([
+  ['old adr and geo', 'adr', 'geo'],
+  ['p-adr and p-geo', 'p-adr', 'p-geo'],
+])('where somebody lives is no part of their name: %s', (_n, adr, geo) => {
+  const inside = `Jane <span class="${adr}">12 Main Street</span> <span class="${geo}">51.5;4.4</span>`
+  const own = readCard(`<title>T</title><a class="h-card" href="${PAGE}">${inside}</a>`, PAGE)
+  const by = readCard(entry(`<h1 class="p-name">X</h1><a class="u-url" href="${PAGE}"></a><a class="p-author h-card" href="/">${inside}</a>`), PAGE)
+  expect([own.author?.name, by.author?.name]).toEqual(['Jane', 'Jane'])
+})
+
+test('a wrapper that is only styled as adr or geo keeps its entry', () => {
+  expect(readCard(`<div class="geo adr">${entry('<h1 class="p-name">Mine</h1>')}</div>`, PAGE).title).toBe('Mine')
+})
+
+test('a heading the text begins with is a title', () => {
+  const html = entry(`<a class="u-url" href="${PAGE}"></a><div class="e-content"><h1 class="p-name">Rust</h1> is a language</div>`)
+  expect(readCard(html, PAGE)).toMatchObject({ title: 'Rust', summary: null })
+})
+
+test.each([
+  ['a name cut with an ellipsis', '<p class="p-name">Hello there…</p>', ''],
+  ['a name cut with three dots', '<p class="p-name">Hello there...</p>', ''],
+  ['og:title that begins the text', '', '<meta property="og:title" content="Hello there…">'],
+])('a note: %s', (_n, name, head) => {
+  const html = entry(`<a class="u-url" href="${PAGE}"></a>${name}<div class="e-content">Hello there, everybody</div>`, head)
+  expect(readCard(html, PAGE)).toMatchObject({ title: null, summary: 'Hello there, everybody' })
+})
+
+test('the title of a drawing is not the page\'s', () => {
+  expect(readCard('<svg><title>Logo</title></svg><h1>x</h1>', PAGE).title).toBeNull()
 })
