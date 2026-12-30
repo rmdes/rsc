@@ -1,7 +1,7 @@
 # Copies on Mastodon and Bluesky, and the answers they get
 
 Status: design approved by the operator 2026-12-30 (screens: https://claude.ai/artifact/TJSv3JHBcw3uRffgymnRtE,
-private). This text: rev 2, after a review against the code and one for simplicity; not yet approved. Replaces
+private). This text: rev 2, approved 2026-12-30, after a review against the code and one for simplicity. Replaces
 piece 5, "Syndication links", of `2026-12-29-indieweb-overall-design.md`.
 
 ## Decisions (operator, 2026-12-30)

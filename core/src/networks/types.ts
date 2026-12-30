@@ -1,0 +1,29 @@
+// Copies of posts on Mastodon and Bluesky (docs/superpowers/specs/2026-12-30-other-networks-design.md).
+export type Network = 'mastodon' | 'bluesky'
+// One connection in one browser. `server`: origin of the Mastodon server, or of the Bluesky PDS.
+export interface Link { memberId: string; network: Network; browser: string; accountId: string; address: string; server: string; limit: number; ticked: boolean }
+// What is sealed. mastodon: { token, clientId, clientSecret }; bluesky: the package's session.
+export type Sealed = Record<string, unknown>
+// The connection while it is open: `save` seals again when the network gave new keys, `over` deletes the row.
+export interface Session { link: Link; keys: Sealed; save(keys: Sealed): void; over(): void }
+export interface CopyPicture { jpeg: Buffer; alt: string }
+export interface CopyCard { url: string; title: string; description: string; picture: Buffer | null }
+export interface Outgoing {
+  key: string            // the same for each attempt: the RSC post's id
+  createdAt: string      // of the RSC post
+  url: string            // of the RSC post
+  html: string           // rendered, safe
+  answers: string | null // address of the page it answers, put first when no real reply is possible
+  replyTo: string | null // address there of the post it is to be a real reply to
+  pictures: CopyPicture[] // at most 4
+  card: CopyCard | null  // only used by Bluesky
+}
+export interface Sent { remoteId: string; url: string } // remoteId: status id, or at:// address
+// refused: for good. later: surely not done, try again. unclear: it may have been done.
+export type Outcome<T> = { ok: T } | { refused: string } | { later: string } | { unclear: string }
+export interface NetworkClient {
+  send(s: Session, post: Outgoing): Promise<Outcome<Sent>>
+  edit(s: Session, sent: Sent, post: Outgoing): Promise<Outcome<Sent>>
+  remove(s: Session, sent: Sent): Promise<Outcome<null>> // already gone is ok
+  signOut(s: Session): Promise<void> // best effort, never throws
+}
