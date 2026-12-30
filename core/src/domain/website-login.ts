@@ -1,0 +1,131 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { fetchBounded, raceDeadline, readCappedBody } from '../logical/acquisition.ts'
+import { endpointFromLink } from '../webmentions/send.ts'
+import { FETCH_HEADERS } from './fetch-page.ts'
+import { checkFetchHop, type LookupFn } from './push-guard.ts'
+import type { readPageLogin as ReadPageLogin } from './read-page.ts'
+
+// The client side of IndieAuth (https://indieauth.spec.indieweb.org/): asks the login server
+// that a website names whether the person is the one of that website. Only https, and every
+// address is a stranger's: all requests go through the same guard as feeds and pages.
+
+export type WebsiteError = 'address' | 'unreachable' | 'no-login' | 'refused'
+export class WebsiteLoginError extends Error {
+  code: WebsiteError
+  constructor(code: WebsiteError) {
+    super(`website login: ${code}`)
+    this.code = code
+  }
+}
+
+export interface LoginServer { me: string; endpoint: string; issuer: string | null; sendsIssuer: boolean }
+
+// "Ann.example" is https://ann.example/. No port, user, dots in the path or address in numbers,
+// as the standard has it. Null: not usable.
+export function websiteAddress(typed: unknown): string | null {
+  const s = typeof typed === 'string' ? typed.trim() : ''
+  if (!s || s.length > 2048 || /\/\.{1,2}(\/|$)/.test(s)) return null
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s.replace(/^http:/i, 'https:') : `https://${s}`
+  if (!URL.canParse(full)) return null
+  const u = new URL(full)
+  u.hash = ''
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || !u.hostname.includes('.') || /^[\d.]+$|^\[/.test(u.hostname)) return null
+  return u.href
+}
+
+export const pkce = (): { verifier: string; challenge: string } => {
+  const verifier = randomBytes(48).toString('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
+
+const secure = (v: unknown): string | null => (typeof v === 'string' && v.length <= 2048 && URL.canParse(v) && new URL(v).protocol === 'https:' ? new URL(v).href : null)
+
+export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, deadlineMs = 10_000 }: {
+  fetchFn?: typeof fetch
+  lookupFn?: LookupFn
+  readPageLogin: typeof ReadPageLogin
+  deadlineMs?: number
+}) {
+  // Aborted on every way out, so an unread response does not keep its connection open. The race
+  // also covers a DNS lookup, which has no signal.
+  async function request<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const done = new AbortController()
+    try {
+      return await raceDeadline(work(done.signal), deadlineMs)
+    } catch (err) {
+      throw err instanceof WebsiteLoginError ? err : new WebsiteLoginError('unreachable')
+    } finally {
+      done.abort()
+    }
+  }
+  const get = (url: string, accept: string) => request(async (signal) => {
+    const got = await fetchBounded(url, {
+      fetchFn, lookupFn, signal, httpsOnly: true, headers: { ...FETCH_HEADERS, accept },
+      // Not a feed, as in fetch-page.ts.
+      isTombstoned: () => false, sourceId: 'website-login', ownedAliases: new Set(), validators: null, aliasOwner: () => null,
+    })
+    if (got.kind !== 'response' || !got.res.ok) throw new WebsiteLoginError('unreachable')
+    return { url: got.effectiveUrl, link: got.res.headers.get('link'), body: (await readCappedBody(got.res)).body ?? '' }
+  })
+
+  // The login server a website names, and the address of the website after its redirects.
+  async function discover(website: string): Promise<LoginServer> {
+    const page = await get(website, 'text/html, */*;q=0.5')
+    const me = websiteAddress(page.url)
+    if (me === null) throw new WebsiteLoginError('no-login')
+    const inHeader = endpointFromLink(page.link, page.url, 'indieauth-metadata')
+    // The head is at the start: a long page is cut, not refused.
+    const named = inHeader ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => null)
+    const metadataUrl = secure(inHeader ?? named?.metadata)
+    if (metadataUrl === null) {
+      const endpoint = secure(endpointFromLink(page.link, page.url, 'authorization_endpoint') ?? named?.endpoint)
+      if (endpoint === null) throw new WebsiteLoginError('no-login')
+      return { me, endpoint, issuer: null, sendsIssuer: false }
+    }
+    const answer = await get(metadataUrl, 'application/json')
+    let said: Record<string, unknown>
+    try {
+      said = Object(JSON.parse(answer.body))
+    } catch {
+      throw new WebsiteLoginError('no-login')
+    }
+    const endpoint = secure(said.authorization_endpoint)
+    // A server may name only itself. The standard asks for a prefix, but servers for many sites
+    // keep their description at the root, so the host is compared.
+    const issuer = secure(said.issuer) && new URL(said.issuer as string).origin === new URL(answer.url).origin ? (said.issuer as string) : null
+    if (endpoint === null || issuer === null) throw new WebsiteLoginError('no-login')
+    return { me, endpoint, issuer, sendsIssuer: said.authorization_response_iss_parameter_supported === true }
+  }
+
+  return {
+    discover,
+    // The website the server vouches for. `asked`: the address the person typed.
+    async redeem(a: { server: LoginServer; asked: string; code: string; verifier: string; clientId: string; redirectUri: string }): Promise<string> {
+      const said = await request(async (signal) => {
+        const guard = await checkFetchHop(a.server.endpoint, lookupFn)
+        if (!guard.ok) throw new WebsiteLoginError('unreachable')
+        signal.throwIfAborted() // the lookup may outlast the deadline
+        const res = await fetchFn(a.server.endpoint, {
+          method: 'POST', redirect: 'manual', signal,
+          headers: { ...FETCH_HEADERS, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'authorization_code', code: a.code, client_id: a.clientId, redirect_uri: a.redirectUri, code_verifier: a.verifier }).toString(),
+        })
+        if (res.status >= 500) throw new WebsiteLoginError('unreachable')
+        if (!res.ok) throw new WebsiteLoginError('refused')
+        try {
+          return websiteAddress(Object(JSON.parse((await readCappedBody(res)).body ?? '')).me)
+        } catch {
+          throw new WebsiteLoginError('refused')
+        }
+      })
+      if (said === null) throw new WebsiteLoginError('refused')
+      if (said === a.asked || said === a.server.me) return said
+      // Another address than the one RSC read: only if that page names the same server, or any
+      // server could speak for any website.
+      const other = await discover(said)
+      if (other.endpoint !== a.server.endpoint || other.issuer !== a.server.issuer) throw new WebsiteLoginError('refused')
+      return said
+    },
+  }
+}
+export type WebsiteClient = ReturnType<typeof createWebsiteClient>

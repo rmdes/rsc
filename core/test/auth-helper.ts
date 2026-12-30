@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import { createAuth } from '../src/auth.ts'
 import type { SqliteRepository } from '../src/storage/sqlite.ts'
 import type { Mailer } from '../src/mail.ts'
+import type { WebsiteClient } from '../src/domain/website-login.ts'
 
 export function fakeMailer() {
   const sent: Array<{ to: string; subject: string; text: string }> = []
@@ -13,8 +14,9 @@ export function makeAuth(
   mailer: Mailer | null = fakeMailer().mailer,
   authOpenApi = false,
   adminEmails: ReadonlySet<string> = new Set(),
+  website?: WebsiteClient,
 ) {
-  return createAuth({ sqlite: repo.raw, users: repo, secret: 'test-secret', webOrigin: 'http://web.test', anonTtlDays: 7, mailer, authOpenApi, adminEmails })
+  return createAuth({ sqlite: repo.raw, users: repo, secret: 'test-secret', webOrigin: 'http://web.test', anonTtlDays: 7, mailer, authOpenApi, adminEmails, website })
 }
 
 // better-auth's rate limiter keys on client IP + path; in tests there's no
