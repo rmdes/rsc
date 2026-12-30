@@ -126,7 +126,8 @@ Load-bearing invariants — don't break these without understanding why:
   from its site, as pictures in posts). It writes no journal entry, and nothing is read for what a
   visitor cannot see.
 - **A link keeps its #** in what people see and in our feeds; only comparisons leave it out
-  (`normalizePermalink`, `partOfPage`). scripting.com has one page a day and a # for each note.
+  (`normalizePermalink`). Where the guid itself has the #, as on scripting.com with one page a day and a #
+  for each note, it names the post (`partOfPage`).
 - **A website logs in to an account that added it, and never creates one**
   (`core/src/website-login-plugin.ts`; the protocol is in `domain/website-login.ts`). The address
   counts only if its own page names the server that vouched for it, and only the browser that

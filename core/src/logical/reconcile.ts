@@ -358,8 +358,10 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
         claimIdentity(tx, linkKind, permalinkKey, targetId, now)
         // Not for a later entry that only links there: it would take the address from its post.
         const isItsAddress = normalizePermalink(v.key) === permalinkKey || identityOwner(tx, linkKind, permalinkKey) === targetId
-        const part = partOfPage(material.link)
-        if (part) {
+        // A post that is a part of a page has that address as its guid; a # only in the link is
+        // for counting (#rss).
+        const part = partOfPage(v.key)
+        if (part && normalizePermalink(part) === permalinkKey) {
           claimIdentity(tx, linkKind, part, targetId, now)
           if (ofLinksSite) claimIdentity(tx, 'permalink', part, targetId, now)
         }

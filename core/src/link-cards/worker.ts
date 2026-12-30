@@ -19,7 +19,7 @@ const LATER_MS = 10 * 60_000
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 // The visitor's browser loads it from its own site, as the pictures inside posts; a page over
-// https loads no other. Never one of a private address: such a page is not read at all.
+// https loads no other.
 const secure = (address: string | null): string | null => address?.replace(/^http:/, 'https:') ?? null
 
 export function createLinkCardWorker({ store, publicUrl, itemOf, fetchPage, fetchJson, readCard, now = () => new Date() }: {

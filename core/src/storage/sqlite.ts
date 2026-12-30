@@ -1026,21 +1026,25 @@ export const MIGRATIONS: string[][] = [
     `INSERT INTO link_cards (logical_item_id, state, queued_at, due_at)
      SELECT li.id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        FROM logical_items_v2 li LEFT JOIN posts p ON p.id = li.id
+       LEFT JOIN deliveries_v2 d ON d.id = li.selected_delivery_id LEFT JOIN remote_sources_v2 s ON s.id = d.source_id
       WHERE li.structural_tombstone = 0 AND li.hidden_at IS NULL AND li.timeline_sort_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
-        AND (li.origin = 'remote' OR p.local_only = 0) AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'link_card_words')
+        AND (p.local_only = 0 OR (li.origin = 'remote' AND s.governance = 'allowed' AND s.id NOT IN (SELECT source_id FROM link_cards_off))) AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'link_card_words')
       ORDER BY li.timeline_sort_at DESC LIMIT 1000
      ON CONFLICT (logical_item_id) DO NOTHING`,
     `DROP TABLE IF EXISTS link_card_words`,
-    // Posts that are parts of a page (#…) can be found by their whole address.
+    // Posts that are parts of a page (#…) can be found by their whole address. As in version 32,
+    // what a feed last read from another site is not its own site's.
     `INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id)
-     SELECT DISTINCT link_key(s.canonical_url, s.id), part_of_page(json_extract(CAST(v.canonical_material AS TEXT), '$.link')), li.id
+     SELECT DISTINCT link_key(CASE WHEN EXISTS (SELECT 1 FROM redirect_observations_v2 r WHERE r.run_id = d.last_seen_run_id AND NOT same_host(s.canonical_url, r.to_evidence)) THEN '' ELSE s.canonical_url END, s.id), part_of_page(d.key), li.id
        FROM logical_items_v2 li JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
        JOIN observation_versions_v2 v ON v.delivery_id = d.id
-      WHERE li.origin = 'remote' AND li.structural_tombstone = 0 AND part_of_page(json_extract(CAST(v.canonical_material AS TEXT), '$.link')) IS NOT NULL`,
+      WHERE li.origin = 'remote' AND li.structural_tombstone = 0 AND part_of_page(d.key) IS NOT NULL
+        AND part_of_page(d.key) = part_of_page(json_extract(CAST(v.canonical_material AS TEXT), '$.link'))`,
     `INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id)
      SELECT 'permalink', k.key, k.logical_item_id FROM logical_identity_keys_v2 k
        JOIN logical_items_v2 li ON li.id = k.logical_item_id JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
-      WHERE k.kind LIKE 'permalink:%' AND instr(k.key, '#') > 0 AND same_host(s.canonical_url, k.key)`,
+      WHERE k.kind LIKE 'permalink:%' AND instr(k.key, '#') > 0 AND same_host(s.canonical_url, k.key)
+        AND NOT EXISTS (SELECT 1 FROM redirect_observations_v2 r WHERE r.run_id = d.last_seen_run_id AND NOT same_host(s.canonical_url, r.to_evidence))`,
   ],
 ]
 

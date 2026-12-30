@@ -92,7 +92,8 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       const reply = webUrl(post.replyAddress)?.href
       const links = content === null ? [] : linksIn(renderMarkdown(content)).filter((t) => webUrl(t)?.href !== reply)
       const targets: string[] = []
-      for (const t of [...(reply ? [reply] : []), ...links]) {
+      // With its #, exactly as the page of the post names it in u-in-reply-to.
+      for (const t of [...(reply ? [post.replyAddress!] : []), ...links]) {
         if (targets.length < MAX_TARGETS && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)) targets.push(t)
       }
       store.expand(job.postId, targets, at())

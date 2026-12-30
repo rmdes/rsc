@@ -240,3 +240,11 @@ test('the upgrade to version 37 finds the notes that are there by their whole ad
     expect(keys()).toEqual(before)
   }
 })
+
+test('a # that only counts readers names no part: a reply to a comment of the post finds the post', async () => {
+  const s = await setup(), POST = 'https://blog.example/p/1'
+  await s.read('https://blog.example/feed.xml', [{ guid: 'post-1', link: `${POST}#rss`, title: 'One', text: 'one', date: '2026-12-10T08:00:00Z' }])
+  const replies = [POST, `${POST}#rss`, `${POST}#comment-5`].map(answer)
+  await s.read('https://bob.example/feed.xml', replies)
+  expect(replies.map((r) => parentOf(s, r.answers!))).toEqual(['one', 'one', 'one'])
+})

@@ -139,6 +139,17 @@ test('the source is the post\'s address, the target what the page shows as repli
   expect(s.told()[0]).toBe(shown)
 })
 
+test('a reply to a post whose link has a # names it with the #, as its page does', async () => {
+  const s = await setup()
+  const parent = await remoteItem(s, 'https://blog.test/day')
+  s.raw.prepare(`UPDATE observation_versions_v2 SET canonical_material = CAST(json_set(CAST(canonical_material AS TEXT), '$.link', 'https://blog.test/day#a1') AS BLOB)`).run()
+  const reply = s.post('indeed, see https://blog.test/day#a1', parent)
+  s.clock.at += 30 * SEC
+  await s.drain()
+  expect(s.told()).toEqual(['https://blog.test/day#a1'])
+  expect(s.store.snapshot((tx) => tx.projectItem(reply, { localAccountId: null, activeSourceIds: [] }))!.replyAddress).toBe('https://blog.test/day#a1')
+})
+
 test('an answer tells the page of the response; a reply to a post here tells nobody', async () => {
   const s = await setup()
   const root = s.post('root')
