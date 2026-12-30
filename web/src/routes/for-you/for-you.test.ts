@@ -42,6 +42,20 @@ test('a mention in a post that answers a web page shows the card, unmarked', () 
 	expect(body).not.toContain('u-in-reply-to')
 })
 
+test('what another website sent: who, from where, to which post; only a reply can be answered', async () => {
+	const response = { id: 'w1', postId: 'p1', page: 'https://micro.test/greg/1', site: 'micro.test', authorName: 'Greg', authorUrl: 'https://micro.test/greg', content: '<p>maybe <b>later</b></p><script>x</script>', publishedAt: T(8), answers: [] }
+	const entry = (why: string, over = {}) => ({ why, arrivedAt: T(9), item: null, response: { ...response, ...over }, yours: { id: 'p1', text: 'How my post starts' } })
+	const show = async (e: unknown) => html(await loaded(answer({ entries: [e, reply] })))
+	const replied = await show(entry('reply'))
+	for (const words of ['Replied to you', 'Greg', 'from micro.test', '<p>maybe <b>later</b></p>', 'You wrote:', 'href="/post/p1?to=w1#reply"', 'href="https://micro.test/greg/1"']) expect(replied).toContain(words)
+	expect(replied).not.toContain('<script>x')
+	expect(marks(replied)).toBe(1)
+	const mentioned = await show(entry('mention', { content: '' }))
+	expect(mentioned).toContain('Mentioned your post')
+	expect(mentioned).not.toContain('?to=w1')
+	expect(await loaded(answer({ entries: [entry('reply', { site: 5 })] }))).toMatchObject({ coreDown: true })
+})
+
 describe('load', () => {
 	test('reads the page with the session, and never posts', async () => {
 		const fetch = core(answer())

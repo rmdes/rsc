@@ -1431,8 +1431,7 @@ just not free.
 
 **Status:** ✅ built 2026-12-29, with "For you" (spec
 `2026-12-29-mentions-design.md`), for people here and on sites connected both ways.
-Open: "For you" does not show webmention responses yet; it could show the shown replies and
-mentions, by the rules of `forThread` in `core/src/webmentions/store.ts`. What
+"For you" also shows replies and mentions sent by webmention (2026-12-30). What
 follows is the thinking from before. Listed on the maintainer's roadmap since the
 [[Follow the source]] entry ("proper follow/unfollow + @mentions") but never
 written up. **Zero mention code exists:** `grep -niE "mention"` over `core/src` +

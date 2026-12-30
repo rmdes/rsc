@@ -289,8 +289,11 @@ number of new ones.
   two connected sites to the first version with mentions: restart the app that was first to
   have it read the other one at once. After disconnecting and connecting a site again, old mentions from it can
   count as new once.
-- Replies from anywhere they show in a conversation appear under *for you*; mentions only from
+- Replies from anywhere they show in a conversation appear under *for you*; mentions of a person only from
   this site and from sites connected both ways.
+- Replies and mentions that other websites send by webmention appear there as soon as they are shown: at once, or
+  when the member approves them. Likes, reposts and bookmarks do not, nor what comes from the member's own
+  website.
 
 **When two entries are one post.** An RSC site publishes a post in two feeds: everybody's
 (`/users/rss.xml`) and the author's. rss.chat does the same. If you read both, you see the post

@@ -93,8 +93,8 @@ export type LogicalHistoryEntry = {
 export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: string; origin: 'local' | 'remote'; entries: LogicalHistoryEntry[]; currentSequence: number; journalCursor: string }
 
 // GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
-// answered, with the start of its text ('' when it has none).
-export type ForYouEntryDto = { why: 'reply' | 'mention'; arrivedAt: string; item: LogicalItemDto; yours: { id: string; text: string } | null }
+// answered, with the start of its text ('' when it has none). `response`: from another website.
+export type ForYouEntryDto = { why: 'reply' | 'mention'; arrivedAt: string; yours: { id: string; text: string } | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply })
 export type ForYouEnvelope = { entries: ForYouEntryDto[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
 export type ReplyCountOverlay = { rootLogicalItemId: string; rootConversationReplyCount: number }
@@ -192,10 +192,12 @@ export function asLogicalThread(x: unknown): LogicalThreadEnvelope {
 const strings = (x: unknown, ...keys: string[]): boolean => isObj(x) && keys.every((k) => typeof x[k] === 'string')
 const listOf = <T>(x: unknown, ok: (v: T) => boolean): T[] => (Array.isArray(x) ? x.filter(ok) : [])
 
+const isResponse = (r: unknown): boolean => strings(r, 'id', 'postId', 'page', 'site', 'authorName', 'content', 'publishedAt') && !Number.isNaN(Date.parse((r as ThreadReply).publishedAt)) && Array.isArray((r as ThreadReply).answers)
+
 export function threadResponses(x: unknown): ThreadResponses {
 	const { replies, lines } = isObj(x) ? x : {}
 	return {
-		replies: listOf<ThreadReply>(replies, (r) => strings(r, 'id', 'postId', 'page', 'site', 'authorName', 'content', 'publishedAt') && !Number.isNaN(Date.parse(r.publishedAt)) && Array.isArray(r.answers)),
+		replies: listOf<ThreadReply>(replies, isResponse),
 		lines: listOf<ResponseLine>(lines, (l) => strings(l, 'postId') && LINE_KINDS.includes(l.kind) && typeof l.count === 'number' && Array.isArray(l.senders) && l.senders.every((s) => strings(s, 'name', 'url')))
 	}
 }
@@ -212,7 +214,7 @@ export function asForYou(x: unknown): ForYouEnvelope {
 	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
 	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
 	for (const e of x.entries) {
-		if (!isObj(e) || (e.why !== 'reply' && e.why !== 'mention') || typeof e.arrivedAt !== 'string' || !isLogicalItem(e.item)) throw new LogicalContractError('for-you entry')
+		if (!isObj(e) || (e.why !== 'reply' && e.why !== 'mention') || typeof e.arrivedAt !== 'string' || !(e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
 		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
 	}
 	return x as unknown as ForYouEnvelope

@@ -14,6 +14,8 @@ import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
+import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
+import type { PublicResponse } from '../webmentions/store.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { cut } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
@@ -982,15 +984,22 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
 export interface ForYouEntry {
   why: 'reply' | 'mention'
   arrivedAt: string
-  item: LogicalItemDto
+  // One of the two: a post, or what another website sent by webmention.
+  item: LogicalItemDto | null
+  response: PublicResponse | null // `answers` stays empty
   yours: { id: string; text: string } | null // the post that was answered: how it starts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
+// The member's website: its front page carries the verified mark, as in ownSites (webmentions/store.ts).
+const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me AND l.verified_at IS NOT NULL
+  AND l.url IN ('https://' || w.site || '/', 'https://www.' || w.site || '/', 'http://' || w.site || '/', 'http://www.' || w.site || '/'))`
+
 // The one source of rows for the page and the number, so they cannot disagree. Local posts
 // are read from `posts`: a deleted one has left it, while its logical row stays and looks
 // visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
-// item that answers and mentions is a reply, with the reply's arrival.
+// item that answers and mentions is a reply, with the reply's arrival. Kinds 2 and 3 are
+// webmentions, by when they were last changed or approved: the only time that is stored.
 // CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
 const FOR_YOU_SQL = `
   SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
@@ -1009,6 +1018,11 @@ const FOR_YOU_SQL = `
     SELECT m.logical_item_id, 1, m.created_at, li.timeline_sort_at
       FROM mentions m JOIN logical_items_v2 li ON li.id = m.logical_item_id
       WHERE m.user_id = @me AND m.gone = 0 AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+    UNION ALL
+    SELECT w.id, CASE w.kind WHEN 'reply' THEN 2 ELSE 3 END, w.changed_at, w.published_at
+      FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id
+      WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
+        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${OWN_WEBSITE} AND NOT ${SEEN_BY_FEED}
   ) GROUP BY id`
 
 function forYouSeenAt(tx: ReadTx, userId: string): string | null {
@@ -1024,13 +1038,20 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   const rows = tx.prepare(
     `SELECT * FROM (${FOR_YOU_SQL}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
      ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
-  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1; arrived: string; sort_at: string }[]
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1 | 2 | 3; arrived: string; sort_at: string }[]
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
+    if (r.kind > 1) {
+      const response = tx.prepare(
+        `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt FROM webmentions WHERE id = ?`,
+      ).get(r.id) as Omit<PublicResponse, 'answers'>
+      entries.push({ why: r.kind === 2 ? 'reply' : 'mention', arrivedAt: r.arrived, item: null, response: { ...response, answers: [] }, yours: startOf(tx, response.postId) })
+      continue
+    }
     const item = projectItem(tx, r.id, { localAccountId: userId })
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
-    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
+    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }
   const last = page[page.length - 1]
   return {

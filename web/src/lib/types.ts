@@ -78,7 +78,7 @@ export interface ThreadReply {
 	content: string
 	contentHtml?: string
 	publishedAt: string
-	answers: string[] // ids of the members' posts that answer it
+	answers: string[] // ids of the members' posts that answer it; empty in For you
 }
 export const LINE_KINDS = ['like', 'repost', 'bookmark', 'mention'] as const
 export interface ResponseLine {
