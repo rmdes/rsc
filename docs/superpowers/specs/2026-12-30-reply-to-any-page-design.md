@@ -65,7 +65,8 @@ addresses, never HTML.
 **The page's entry** is found with the walk that reads webmentions (`webmentions/read.ts`),
 so comments and other posts on the page are not taken for it. An entry whose own `u-url` is
 another page is not this page's: a home page lists posts. It is then left out. So is one without
-an address when the page has several entries.
+an address, unless it is the only entry and has a title. An address with a fragment
+(`…/move#comment-5`) is a part of a page, never the page.
 What the page shows of others (`u-comment`, `u-like`, `u-repost`) is taken out before anything is read.
 
 | Part | First that has it |
@@ -76,13 +77,15 @@ What the page shows of others (`u-comment`, `u-like`, `u-repost`) is taken out b
 | Author | the entry's `p-author`, or that of the feed around it; the page's own h-card; oEmbed; `meta author` |
 | Site | the host that answered. Never a name the page gives |
 
-- **A note without a title.** The parser gives such an entry its whole text as a name. A name
-  that is the start of the content is no title: the card shows the summary alone.
+- **A note without a title.** Its name is its whole text, or the text's beginning with "…"; or it has no name and
+  `og:title` is the beginning of its text. That is no title: the card shows the summary alone. A heading
+  inside the content is a title.
 - **The author.** Name, address and photo, as far as given. If the name or the photo is
   missing and the author's address is on the same site, RSC reads that page too and takes its
   h-card. On another site it does not: anyone can name anyone as the author.
-- **The page's own h-card** is one whose address is the page or one of its `rel="me"` links. The
-  import's last resort, "the only card there is", is not used here: it could be a commenter's.
+- **The page's own h-card** stands outside every entry and `h-cite`, and its address is the page itself, or the
+  site's front page if the page links there with `rel="me"`. The import's last resort, "the only card
+  there is", and `rel="me"` links to other sites are not used here: they could be a commenter's.
 - **oEmbed** is asked only when the page has no entry and names no author. The address comes
   from the page's `application/json+oembed` link, never from a list of ours. Only
   `author_name`, `author_url`, `title` and `thumbnail_url` are read, the title only if there is
