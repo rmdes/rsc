@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads'
 import type { Discovered } from './discovery.ts'
 import type { PageProfile } from './hcard.ts'
+import type { PageRead } from './page-card.ts'
 import type { ReadResponse } from '../webmentions/store.ts'
 
 // The microformats parser works in one go, in time that grows with the square of the
@@ -13,12 +14,14 @@ let last: Promise<unknown> = Promise.resolve()
 
 export const readPage = (html: string, url: string, opts?: { limitMs?: number }): Promise<Discovered> => inLine('feed', html, url, opts)
 export const readPageProfile = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageProfile> => inLine('profile', html, url, opts)
-// ponytail: webmention pages share the one page queue with feed discovery and profile import;
-// at most four wait at a time, so a member waits 20 s at worst. A second queue if that is ever noticed.
+// ponytail: webmention pages and reply lookups share the one page queue with feed discovery and
+// profile import; up to four pages and three lookups wait at a time, so a member waits 35 s at
+// worst (a lookup gives up after 20). A second queue if that is ever noticed.
 export const readPageResponse = (html: string, url: string, post: string, opts?: { limitMs?: number }): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, post)
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
+export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
 
-type Job = 'feed' | 'profile' | 'response' | 'endpoint'
+type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card'
 
 // Whether it would end the same way again: too large, too slow, too deep or too much memory.
 export const unreadable = (err: unknown): boolean =>

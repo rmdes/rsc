@@ -20,10 +20,10 @@ const INCLUDES = new Set(['itemref', 'headers'])
 // Makes an item a property of the one around it (and in an old hfeed, so do the three names).
 const PROPERTY = /^(?:(?:p|u|e|dt)-.*|author|photo|url)$/
 // What a page shows of others: a link in there is not its author's.
-const RECEIVED = /^[up]-(?:comment|like|repost)$/
+export const RECEIVED = /^[up]-(?:comment|like|repost)$/
 const KINDS: [string, Kind][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
 
-const attr = (e: Tree.Element, name: string): string | undefined => e.attrs.find((a) => a.name === name)?.value
+export const attr = (e: Tree.Element, name: string): string | undefined => e.attrs.find((a) => a.name === name)?.value
 
 // Items of this kind, as the parser sees it: the old names count only without an h- class.
 const isKind = (classes: string[], name: string, old: string): boolean =>
@@ -34,8 +34,8 @@ const TOP = 0, IN_FEED = 1, DEEPER = 2 // where an element is: in no item, direc
 // Every element in document order; own: part of what the page's entry says itself. The entry
 // is the first h-entry at the top or directly in the h-feed. Every other one there is emptied
 // afterwards, so the parser cannot take a different one. A list of its own, not recursion.
-// Template content is not among the child nodes.
-function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void): { base: string | null; entry: boolean } {
+// Template content is not among the child nodes. alone: there is no other entry.
+export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void): { base: string | null; entry: boolean; alone: boolean } {
   let base: string | null = null
   let entry = false
   const others: Tree.Element[] = []
@@ -74,7 +74,7 @@ function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void
     }
   }
   for (const e of others) { e.attrs = []; e.childNodes = [] }
-  return { base, entry }
+  return { base, entry, alone: others.length === 0 }
 }
 
 const resolve = (href: string, base: string): URL | null => (URL.canParse(href, base) ? new URL(href, base) : null)
@@ -85,7 +85,7 @@ const plain = (u: URL): string => `${u.protocol}//${u.host}${u.pathname}`
 
 const props = (v: unknown): Item['properties'] => (typeof v === 'object' && v !== null ? (v as Item).properties : undefined)
 
-function authorOf(v: unknown): { name: string | null; url: string } {
+export function authorOf(v: unknown): { name: string | null; url: string } {
   const card = props(v)
   if (card) {
     return { name: text(card.name?.[0]), url: (card.url ?? []).map((u) => webAddress(text(u))).find(Boolean) ?? '' }
@@ -106,7 +106,7 @@ function contentOf(said: NonNullable<Item['properties']>): string {
 }
 
 // The entry the walk left, and the feed it is in.
-function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
+export function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
   const isEntry = (i: Item): boolean => i.type?.includes('h-entry') ?? false
   for (const item of items) {
     if (isEntry(item)) return { entry: item }

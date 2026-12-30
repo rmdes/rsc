@@ -26,7 +26,7 @@ export function text(v: unknown): string | null {
   const t = typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
   return t || null
 }
-const first = (p: Props, ...names: string[]): string | null => {
+export const first = (p: Props, ...names: string[]): string | null => {
   for (const n of names) for (const v of p[n] ?? []) { const t = text(v); if (t) return t }
   return null
 }
@@ -37,13 +37,13 @@ export const webAddress = (v: string | null): string | null => {
 }
 
 // Web addresses only, the first spelling of each page.
-function distinct(addresses: (string | null)[]): string[] {
+export function distinct(addresses: (string | null)[]): string[] {
   const found = new Map<string | null, string>()
   for (const u of addresses.map(webAddress)) if (u && !found.has(pageKey(u))) found.set(pageKey(u), u)
   return [...found.values()]
 }
 
-function cardsIn(items: Item[]): Props[] {
+export function cardsIn(items: Item[]): Props[] {
   const found: Props[] = []
   const queue = [...items]
   for (let i = 0; i < queue.length; i++) {
@@ -55,7 +55,8 @@ function cardsIn(items: Item[]): Props[] {
 }
 
 // https://microformats.org/wiki/representative-h-card-parsing, then: the only card there is.
-function ownersCard(cards: Props[], page: string, relMe: string[]): Props | undefined {
+// onlyByAddress: without that last resort, whose card may be a commenter's.
+export function ownersCard(cards: Props[], page: string, relMe: string[], onlyByAddress = false): Props | undefined {
   const has = (p: Props, name: string, match: (v: string) => boolean): boolean => (p[name] ?? []).some((v) => { const t = text(v); return t !== null && match(t) })
   const pageIs = pageKey(page)
   const isPage = (v: string): boolean => pageKey(v) === pageIs
@@ -64,7 +65,7 @@ function ownersCard(cards: Props[], page: string, relMe: string[]): Props | unde
   return withPage.find((c) => has(c, 'uid', isPage))
     ?? cards.find((c) => has(c, 'url', (v) => mine.has(pageKey(v))))
     ?? (withPage.length === 1 ? withPage[0] : undefined)
-    ?? (cards.length === 1 ? cards[0] : undefined)
+    ?? (!onlyByAddress && cards.length === 1 ? cards[0] : undefined)
 }
 
 // An h-card may also carry a birthday, phone, email or street. They go before any text is
@@ -77,7 +78,7 @@ const ADDRESS = /^(?:(?:p|u|dt|e|h)-)?adr$/
 export const RAW = ['noscript', 'iframe', 'noembed', 'noframes', 'xmp', 'textarea', 'title'] // their markup is one piece of text here
 const TOWN = /^(?:p-)?(?:locality|country-name)$/
 
-interface Found { base: string | null; relMe: string[]; cards: boolean }
+export interface Found { base: string | null; relMe: string[]; cards: boolean }
 // A name that is the email link too: <a class="p-name u-email" href="mailto:…">Jane Doe</a>.
 // Its text is the name, unless it looks like the address or a number.
 const isNameOnly = (e: Tree.Element): boolean =>
@@ -86,13 +87,15 @@ export const isElement = (n: Tree.ChildNode): n is Tree.Element => 'tagName' in 
 
 // Takes the private elements out, and from an address everything but town and country.
 // Notes the links and the base on the way: the parser reads rel by its exact spelling.
-function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inAddress = false): void {
+// drop: classes whose elements go too, with all they hold.
+export function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inAddress = false, drop?: RegExp): void {
   node.childNodes = node.childNodes.filter((child) => {
     if (!isElement(child)) return !inAddress
     if (RAW.includes(child.tagName)) return false
     const attr = (name: string): string => child.attrs.find((a) => a.name === name)?.value ?? ''
     const classes = attr('class').toLowerCase().split(/\s+/)
     const is = (kind: RegExp): boolean => classes.some((c) => kind.test(c))
+    if (drop && is(drop)) return false
     if (classes.includes('p-name') && classes.includes('u-email') && isNameOnly(child)) child.attrs = [{ name: 'class', value: 'p-name' }]
     else if (is(MARKED_PRIVATE) || (inCard && is(OLD_PRIVATE))) return false
     const href = attr('href').trim()
@@ -106,7 +109,7 @@ function takeOutPrivate(node: Tree.ParentNode, found: Found, inCard = false, inA
     const address = !card && is(ADDRESS)
     const hidden = address || (inAddress && !card && !is(TOWN))
     if (card) found.cards = true
-    takeOutPrivate(child, found, inCard || card, hidden)
+    takeOutPrivate(child, found, inCard || card, hidden, drop)
     return !hidden || child.childNodes.some(isElement)
   })
 }
