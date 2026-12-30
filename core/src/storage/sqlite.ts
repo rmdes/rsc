@@ -1025,6 +1025,42 @@ export const MIGRATIONS: string[][] = [
       WHERE state = 'shown' AND source_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM link_card_acts)
         AND (SELECT timeline_sort_at FROM logical_items_v2 WHERE id = logical_item_id) > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')`,
   ],
+  // Migration 41 (2026-12-30, spec other-networks): connections to Mastodon and Bluesky, one for
+  // each browser, and the copies of posts there. post_id has no foreign key: when the post goes,
+  // the row stays until the copy is gone too.
+  [
+    `CREATE TABLE IF NOT EXISTS network_links (
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky')),
+      browser TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      address TEXT NOT NULL,
+      server TEXT NOT NULL,
+      char_limit INTEGER NOT NULL,
+      ticked INTEGER NOT NULL DEFAULT 0,
+      sealed BLOB NOT NULL,
+      PRIMARY KEY (member_id, network, browser)
+    )`,
+    `CREATE TABLE IF NOT EXISTS post_copies (
+      post_id TEXT NOT NULL,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky')),
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      form TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      server TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'sent', 'refused', 'unclear')),
+      why TEXT,
+      remote_id TEXT,
+      url TEXT,
+      sent_at TEXT,
+      edited INTEGER NOT NULL DEFAULT 0,
+      reply_to TEXT,
+      answers TEXT,
+      PRIMARY KEY (post_id, network),
+      UNIQUE (form, network)
+    )`,
+    `CREATE INDEX IF NOT EXISTS post_copies_member_idx ON post_copies(member_id)`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
