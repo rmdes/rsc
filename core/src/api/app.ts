@@ -623,7 +623,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     const detail = await v2repo.getSourceDetail(c.req.param('id') ?? '')
     if (!detail) return c.json({ error: 'unknown source' }, 404)
     const linkCards = service.linkCards.ownSwitch(detail.source.id)
-    // Its own switch says on, and still no cards: the page has to say why.
+    // Only whether its instance is what switches it off; the site's own switch is not told here.
     const linkCardsOffBy = linkCards && !service.linkCards.feedOn(detail.source.id) ? 'instance' : null
     return c.json({ ...detail, linkCards, linkCardsOffBy })
   })

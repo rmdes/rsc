@@ -59,8 +59,11 @@ test('a queued webmention wakes the worker', async () => {
   }
 })
 
-test.each([['without', ''], ['with', 'https://93.184.216.34']])('%s a public URL the reader of link cards runs, and never asks this site', async (_n, url) => {
-  const ask = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<p>Hi</p>', { headers: { 'content-type': 'text/html' } }))
+const OWN = 'https://93.184.216.34/post/1', MOVED = 'https://93.184.216.35/moved'
+test.each([['without', ''], ['with', 'https://93.184.216.34']])('%s a public URL the reader of link cards runs, and no part of a card asks this site', async (_n, url) => {
+  const ask = vi.spyOn(globalThis, 'fetch').mockImplementation(async (address) => String(address) === MOVED
+    ? new Response(null, { status: 302, headers: { location: OWN } })
+    : new Response('<p>Hi</p>', { headers: { 'content-type': 'text/html' } }))
   try {
     await boot({ RSC_PUBLIC_URL: url })
     expect(seen.cardsStarted).toHaveBeenCalledTimes(1)
@@ -68,9 +71,12 @@ test.each([['without', ''], ['with', 'https://93.184.216.34']])('%s a public URL
     expect(deps.publicUrl).toBe(url || null)
     expect(deps.store.siteOn()).toBe(true)
     expect(deps.itemOf('nothing')).toBeUndefined()
-    ask.mockClear()
-    expect((await deps.fetchPage('https://93.184.216.34/post/1')).kind).toBe(url ? 'refused' : 'page')
-    expect(ask).toHaveBeenCalledTimes(url ? 0 : 1)
+    for (const get of ['fetchPage', 'fetchJson', 'fetchPicture'] as const) {
+      ask.mockClear()
+      await deps[get](OWN)
+      await deps[get](MOVED)
+      expect(ask.mock.calls.map(([address]) => address), get).toEqual(url ? [MOVED] : [OWN, MOVED, OWN])
+    }
   } finally {
     ask.mockRestore()
   }

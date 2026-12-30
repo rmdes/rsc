@@ -65,7 +65,12 @@ async function setup() {
   const count = (table: string) => raw.prepare(`SELECT count(*) FROM ${table}`).pluck().get()
   const remote = () => raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote'`).pluck().all() as string[]
   const project = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })) as LogicalItemDto | undefined
-  const card = (id: string) => project(id)?.linkCard
+  // The picture's address asks shownLinkCard: it must always say what the item says.
+  const card = (id: string) => {
+    const shown = project(id)?.linkCard
+    expect(t.store.snapshot((tx) => tx.shownLinkCard(id))).toEqual(shown ?? null)
+    return shown
+  }
   const site = (v: 'on' | 'off') => t.repo.setSetting('link_cards', v)
   const job = (id: string): CardJob => {
     raw.prepare(`UPDATE link_cards SET due_at = '2000' WHERE logical_item_id = ?`).run(id)
@@ -458,15 +463,21 @@ test('a structural tombstone has no row', async () => {
   expect(s.count('link_cards')).toBe(0)
 })
 
-test('a hidden post keeps its card for when it is back', async () => {
+test('a post that is hidden, or whose feed is blocked, keeps its card for when it is back', async () => {
   const s = await setup()
   await s.read(s.source(), rss(item()))
   const [id] = s.remote()
   s.show(id)
   s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ?`).run(clock())
   expect(s.project(id)).toBeUndefined()
+  expect(s.card(id)).toBeUndefined()
   s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = NULL`).run()
-  expect(s.card(id)).not.toBeNull()
+  expect(s.card(id)).toMatchObject({ url: PAGE })
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
+  expect(s.project(id)).toBeUndefined()
+  expect(s.card(id)).toBeUndefined()
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'allowed'`).run()
+  expect(s.card(id)).toMatchObject({ url: PAGE })
 })
 
 test('the hourly housekeeping takes pictures of more than 90 days, never the text', async () => {

@@ -91,8 +91,9 @@ const linkCardWorker = createLinkCardWorker({
   itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })),
   fetchPage: createPageFetcher(outside),
   fetchJson: createPageFetcher(outside, JSON_ANSWER),
-  // A place of its own, so that members at a form never wait for it, nor it for them.
-  fetchPicture: createPhotoFetcher(outside, { minBytes: 0, maxOpen: 1 }),
+  // Of its own, so that members at a form never find it busy, nor it them. The worker asks for one
+  // picture at a time; the second place is for when the one before still waits to be decoded.
+  fetchPicture: createPhotoFetcher(outside, { minBytes: 0, maxOpen: 2 }),
   readCard: readPageCard,
 })
 const app = createApp({
