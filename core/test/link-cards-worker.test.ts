@@ -1,20 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { PhotoAnswer } from '../src/cards/photo.ts'
 import type { PageAnswer } from '../src/domain/fetch-page.ts'
 import { readPageCard } from '../src/domain/read-page.ts'
+import type { CardJob, LinkCardStore, Result } from '../src/link-cards/store.ts'
 import { createLinkCardWorker } from '../src/link-cards/worker.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
-import { MIGRATIONS } from '../src/storage/sqlite.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
+import { dto } from './dto-helper.ts'
 
 // The parser belongs in the page thread: nothing here may load it.
 vi.mock('microformats-parser', () => { throw new Error('microformats-parser loaded in the main thread') })
 afterEach(() => { vi.restoreAllMocks() })
 
-const JPEG = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const NEWS = 'https://news.example/feed.xml', ICE = 'https://news.example/2026/12/ice'
 const FERNS = 'https://garden.example/ferns'
@@ -44,10 +42,9 @@ async function setup() {
     return typeof got === 'string' ? { kind: 'page', html: got, url } : got
   }
   const fetchPage = vi.fn(answer), fetchJson = vi.fn(answer)
-  const fetchPicture = vi.fn(async (_url: string): Promise<PhotoAnswer> => ({ ok: JPEG }))
   const itemOf = vi.fn((id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })))
   const readCard = vi.fn(readPageCard)
-  const make = () => createLinkCardWorker({ store: cards, publicUrl: PUB, itemOf, fetchPage, fetchJson, fetchPicture, readCard, now })
+  const make = () => createLinkCardWorker({ store: cards, publicUrl: PUB, itemOf, fetchPage, fetchJson, readCard, now })
   const w = make()
 
   const person = async (name: string) => {
@@ -82,7 +79,7 @@ async function setup() {
   const after = (ms: number) => { time.at += ms; return w.runDue() }
   const asked = () => fetchPage.mock.calls.splice(0).map(([url]) => url)
   const site = (v: 'on' | 'off') => t.repo.setSetting('link_cards', v)
-  return { ...t, raw, cards, time, web, fetchPage, fetchJson, fetchPicture, itemOf, readCard, make, w, person, ann, write, edit, source, settle, read, news, row, card, after, asked, site }
+  return { ...t, raw, cards, time, web, fetchPage, fetchJson, itemOf, readCard, make, w, person, ann, write, edit, source, settle, read, news, row, card, after, asked, site }
 }
 type S = Awaited<ReturnType<typeof setup>>
 
@@ -105,12 +102,8 @@ test('a news item gets the card of its own page, a note that of its link', async
   expect(await s.after(29_000)).toBe(0) // due after thirty seconds
   const [note] = await s.read('https://jane.example/feed.xml', { link: 'https://jane.example/1', text: `Reading <a href="${FERNS}">this</a>.` })
   expect(await s.after(MIN)).toBe(2)
-  const readAt = new Date(s.time.at).toISOString()
-  expect(s.card(item)).toEqual({ kind: 'own', url: ICE, site: 'news.example', title: null, summary: 'Skaters came early, and the city kept the locks shut until noon.', picture: readAt })
-  expect(s.fetchPicture.mock.calls).toEqual([['https://news.example/img/ice.jpg']])
-  expect(s.cards.picture(item)!.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]))
-  expect(s.cards.picture(item)!.equals(JPEG)).toBe(false) // drawn anew
-  expect(s.card(note)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'On ferns', summary: 'They grow in the shade.', picture: null })
+  expect(s.card(item)).toEqual({ kind: 'own', url: ICE, site: 'news.example', title: null, summary: 'Skaters came early, and the city kept the locks shut until noon.', picture: 'https://news.example/img/ice.jpg', whole: false })
+  expect(s.card(note)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'On ferns', summary: 'They grow in the shade.', picture: null, whole: false })
   expect(await s.after(DAY)).toBe(0)
 })
 
@@ -130,9 +123,7 @@ test('the same page for another post is not asked again within a day, for a post
   const second = s.write(`and here: ${ICE}#more`)
   await s.after(MIN)
   expect(s.asked()).toEqual([ICE])
-  expect(s.fetchPicture).toHaveBeenCalledTimes(1)
   expect(s.card(second)).toEqual(s.card(first))
-  expect(s.cards.picture(second)).toEqual(s.cards.picture(first))
   const own = await s.news()
   await s.after(MIN)
   expect(s.asked()).toEqual([ICE])
@@ -143,13 +134,40 @@ test('the same page for another post is not asked again within a day, for a post
   expect(s.asked()).toEqual([ICE])
 })
 
-test('a picture that cannot be had leaves the card without', async () => {
+const shared = (tags: string) => `<title>Ferns</title><meta property="og:image" content="http://img.example/fern.jpg?a=1&amp;b=2">${tags}`
+
+test.each([
+  ['a square picture', '<meta property="og:image:width" content="400"><meta property="og:image:height" content="400">', true],
+  ['a small card for twitter', '<meta name="twitter:card" content="summary">', true],
+  ['a wide picture', '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">', false],
+])('the card names the address of the picture, over https: %s', async (_n, tags, whole) => {
+  const s = await setup()
+  s.web[FERNS] = shared(tags)
+  const ids = [s.write(FERNS), s.write(`see ${FERNS}`)] // the second is a copy of the first
+  await s.after(MIN)
+  for (const id of ids) expect(s.card(id)).toEqual({ kind: 'link', url: FERNS, site: 'garden.example', title: 'Ferns', summary: null, picture: 'https://img.example/fern.jpg?a=1&b=2', whole })
+  expect(s.asked()).toContain(FERNS)
+})
+
+test('og:image goes before the picture of the entry on the page, which stands in without one', async () => {
+  const s = await setup()
+  const entry = `<article class="h-entry"><h1 class="p-name">Ferns</h1><img class="u-featured" src="/big.jpg"><div class="e-content">They like shade.</div></article>`
+  s.web[FERNS] = `<meta property="og:image" content="/og.jpg">${entry}`
+  s.web['https://garden.example/moss'] = entry
+  const ids = [s.write(FERNS), s.write('https://garden.example/moss')]
+  await s.after(MIN)
+  expect(ids.map((id) => s.card(id)?.picture)).toEqual(['https://garden.example/og.jpg', 'https://garden.example/big.jpg'])
+})
+
+test('a news item with a long text gets a card, one that shows a picture itself does not', async () => {
   const s = await setup()
   s.web[ICE] = article
-  s.fetchPicture.mockResolvedValueOnce({ why: 'too large' })
-  const id = await s.news()
+  s.web[`${ICE}2`] = article
+  const [long, pictured] = await s.read(NEWS, { link: ICE, title: 'Ice', text: `<p>${'The first skaters were out. '.repeat(200)}</p>` }, { link: `${ICE}2`, title: 'Ice', text: '<img src="https://news.example/a.jpg">' })
   await s.after(MIN)
-  expect(s.card(id)).toMatchObject({ summary: expect.stringContaining('Skaters'), picture: null })
+  expect(s.asked()).toEqual([ICE])
+  expect(s.card(long)).toMatchObject({ kind: 'own', picture: 'https://news.example/img/ice.jpg' })
+  expect(s.card(pictured)).toBeNull()
 })
 
 test('oEmbed is asked only when the page gives no title or no picture', async () => {
@@ -161,8 +179,7 @@ test('oEmbed is asked only when the page gives no title or no picture', async ()
   const one = s.write('https://video.example/1')
   await s.after(MIN)
   expect(s.fetchJson.mock.calls).toEqual([['https://video.example/oembed?u=1']])
-  expect(s.fetchPicture.mock.calls).toEqual([['https://video.example/t.jpg']])
-  expect(s.card(one)).toMatchObject({ title: 'Watch', picture: expect.any(String) })
+  expect(s.card(one)).toMatchObject({ title: 'Watch', picture: 'https://video.example/t.jpg' })
   s.write('https://video.example/2')
   await s.after(MIN)
   expect(s.fetchJson).toHaveBeenCalledTimes(1)
@@ -221,13 +238,12 @@ test('a page that does not answer is asked once more, after ten minutes', async 
 
 // ---- not visible -----------------------------------------------------------------
 
-test('while its feed waits for approval a post is put off without an attempt or a place in a limit; approved, it gets its card', async () => {
+test('while its feed waits for approval a post is put off without an attempt; approved, it gets its card', async () => {
   const s = await setup()
   s.web[ICE] = article
   s.source(NEWS, 'quarantined')
   const item = await s.news()
-  // Far more often than the feed's 50 a day.
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 5; i++) {
     expect(await s.after(10 * MIN)).toBe(1)
     expect(s.row(item)).toMatchObject({ state: 'waiting', attempts: 0, dueAt: new Date(s.time.at + 10 * MIN).toISOString() })
   }
@@ -310,68 +326,72 @@ test('while the site is off nothing is asked; on again, what waited is', async (
 
 // ---- limits -----------------------------------------------------------------------
 
-test('a feed\'s 51st page of a day is dropped, others go on, and what was dropped used up no site\'s hour', async () => {
-  const s = await setup()
-  const flood = 'https://flood.example/feed.xml'
-  const many = (n: number, host: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ link: `https://${host(i)}/${i}`, title: `T${i}` }))
-  // Fifty to sites of their own, then thirty that would fill the hour of one site.
-  await s.read(flood, ...many(50, (i) => `s${i}-x.example`), ...many(30, () => 'busy.example').map((e) => ({ ...e, link: `${e.link}?flood` })))
-  await s.read(NEWS, ...many(29, () => 'www.busy.example'))
-  s.write('https://sub.busy.example/ann')
-  await s.after(MIN)
-  const asked = s.asked()
-  expect(asked[0]).toBe('https://sub.busy.example/ann')
-  expect(asked.filter((u) => u.includes('-x.example'))).toHaveLength(50)
-  expect(asked.filter((u) => u.includes('busy.example'))).toHaveLength(30)
-  expect(asked.filter((u) => u.includes('flood'))).toEqual([])
-  expect(s.raw.prepare(`SELECT count(*) FROM link_cards`).pluck().get()).toBe(0)
-  // The next day it has its fifty again.
-  await s.after(DAY)
-  await s.read(flood, { link: 'https://again.example/1', title: 'Again' })
-  await s.after(MIN)
-  expect(s.asked()).toEqual(['https://again.example/1'])
+// The worker over a store in memory. A job's id is the address of its page.
+function counted() {
+  const time = { at: Date.parse('2026-12-30T10:00:00.000Z') }
+  const jobs: CardJob[] = [], asked: string[] = [], dropped: string[] = [], shown: string[] = []
+  const later: { itemId: string; until: string; attempt: boolean }[] = []
+  const known = new Map<string, Omit<Result, 'kind'>>()
+  let visible = true
+  const store = {
+    siteOn: () => true, feedOn: () => true, next: () => jobs.shift(), recent: (_kind: string, address: string) => known.get(address),
+    finish: (job: CardJob, r: Result | null) => (r ? shown : dropped).push(job.itemId) > 0,
+    putOff: (job: CardJob, until: string, attempt: boolean) => void later.push({ itemId: job.itemId, until, attempt }),
+  } as unknown as LinkCardStore
+  const w = createLinkCardWorker({
+    store, publicUrl: PUB, now: () => new Date(time.at), fetchJson: async () => ({ kind: 'gone' }), readCard: readPageCard,
+    itemOf: (id) => (visible ? dto({ origin: 'remote', title: 'T', permalink: id }) : undefined),
+    fetchPage: async (url) => { asked.push(url); return { kind: 'gone' } },
+  })
+  const run = async (from: string, urls: string[]) => {
+    const local = from.startsWith('@')
+    jobs.push(...urls.map((itemId) => ({ itemId, queuedAt: new Date(time.at).toISOString(), attempts: 0, local, sourceId: local ? null : from, authorId: local ? from : null })))
+    await w.runDue()
+    return asked.splice(0)
+  }
+  return { time, run, dropped, shown, later, known, show: (v: boolean) => { visible = v } }
+}
+const pages = (n: number, address: (i: number) => string) => Array.from({ length: n }, (_, i) => address(i))
+const apart = (n: number) => pages(n, (i) => `https://s${i}-x.example/`)
+
+test.each(['https://flood.example/feed.xml', '@ann'])('%s has 1000 pages a day; what is over is dropped and uses up no site\'s hour', async (from) => {
+  const c = counted()
+  expect(await c.run(from, apart(1000))).toHaveLength(1000)
+  c.dropped.length = 0
+  const busy = pages(60, (i) => `https://busy.example/${i}`)
+  expect(await c.run(from, busy)).toEqual([])
+  expect([c.dropped, c.later]).toEqual([busy, []])
+  for (const other of ['https://news.example/feed.xml', '@bob']) expect(await c.run(other, busy.slice(0, 30))).toHaveLength(30)
+  c.time.at += DAY
+  expect(await c.run(from, busy)).toHaveLength(60)
 })
 
-test('a copied card costs a place in the feed\'s day too: one page linked by every post is not stored without end', async () => {
-  const s = await setup()
-  const ids = await s.read(NEWS, ...Array.from({ length: 51 }, (_, i) => ({ link: `https://news.example/${i}`, text: `See <a href="https://other.example/">this</a>.` })))
-  s.web['https://other.example/'] = article
-  await s.after(MIN)
-  expect(s.asked()).toEqual(['https://other.example/'])
-  expect(ids.filter((id) => s.card(id))).toHaveLength(50)
+test('a copied card counts in the day too: one page linked by every post is not stored without end', async () => {
+  const c = counted()
+  c.known.set(FERNS, { asked: FERNS, url: FERNS, title: 'On ferns', summary: 'They grow in the shade.', picture: null, whole: false, readAt: 'x' })
+  expect(await c.run(NEWS, Array(1001).fill(FERNS))).toEqual([])
+  expect([c.shown.length, c.dropped.length]).toEqual([1000, 1])
 })
 
-test('all feeds together have 400 a day, members 50 each and 100 together, apart from the feeds', async () => {
-  const s = await setup()
-  for (let f = 0; f < 9; f++) await s.read(`https://feed${f}.example/feed.xml`, ...Array.from({ length: 50 }, (_, i) => ({ link: `https://f${f}-${i}.example/`, title: `T${i}` })))
-  await s.after(MIN)
-  expect(s.asked()).toHaveLength(400)
-  const [bob, cleo] = [await s.person('bob'), await s.person('cleo')]
-  const post = (n: number, author: typeof bob) => { for (let i = 0; i < n; i++) s.write(`https://${author.handle}${i}.example/`, author) }
-  post(60, s.ann)
-  await s.after(MIN)
-  expect(s.asked()).toHaveLength(50)
-  post(40, bob)
-  post(20, cleo)
-  await s.after(MIN)
-  expect(s.asked()).toHaveLength(50)
-  expect(s.raw.prepare(`SELECT count(*) FROM link_cards`).pluck().get()).toBe(0)
-}, 30_000)
+test('from the 61st page of one site in an hour on, posts wait for the next hour, without an attempt or a place in the day', async () => {
+  const c = counted()
+  const site = pages(65, (i) => `https://s${i}.news.example/`)
+  expect(await c.run(NEWS, site)).toEqual(site.slice(0, 60))
+  const until = new Date(c.time.at + HOUR).toISOString()
+  expect(c.later).toEqual(site.slice(60).map((itemId) => ({ itemId, until, attempt: false })))
+  expect(await c.run(NEWS, apart(940))).toHaveLength(940)
+  c.time.at += HOUR - 1
+  expect(await c.run('@ann', site.slice(60))).toEqual([])
+  c.time.at += 1
+  expect(await c.run('@ann', site.slice(60))).toHaveLength(5)
+})
 
-test('from the 31st page of one site in an hour on, posts wait for the next hour, without an attempt or a place in the feed\'s day', async () => {
-  const s = await setup()
-  const pages = (n: number, address: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ link: address(i), title: `T${i}` }))
-  await s.read(NEWS, ...pages(35, (i) => `https://s${i}.news.example/`))
-  await s.after(MIN)
-  const start = s.time.at
-  expect(s.asked()).toHaveLength(30)
-  const waiting = () => s.raw.prepare(`SELECT attempts, due_at AS dueAt FROM link_cards`).all()
-  expect(waiting()).toEqual(Array(5).fill({ attempts: 0, dueAt: new Date(start + HOUR).toISOString() }))
-  await s.read(NEWS, ...pages(15, (i) => `https://o${i}-x.example/`))
-  await s.after(58 * MIN)
-  expect(s.asked().filter((u) => !u.includes('-x.example'))).toEqual([])
-  await s.after(MIN)
-  expect(s.asked()).toEqual(pages(5, (i) => `https://s${30 + i}.news.example/`).map((e) => e.link))
+test('a post that nobody may see yet takes no place in the day', async () => {
+  const c = counted()
+  c.show(false)
+  expect(await c.run(NEWS, apart(1000))).toEqual([])
+  c.show(true)
+  expect(await c.run(NEWS, apart(1000))).toHaveLength(1000)
 })
 
 // ---- the loop ----------------------------------------------------------------------
@@ -469,8 +489,7 @@ test('a video is asked for where YouTube says what it is, not on its page', asyn
   s.web[ASK] = { kind: 'page', url: ASK, html: JSON.stringify({ title: 'Inside the works', author_name: '60 Minutes', thumbnail_url: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' }) }
   const id = s.write(`look: ${VIDEO}`)
   await s.after(MIN)
-  expect(s.card(id)).toMatchObject({ kind: 'link', url: VIDEO, title: 'Inside the works', summary: '60 Minutes', site: 'youtube.com' })
-  expect(s.fetchPicture.mock.calls).toEqual([['https://i.ytimg.com/vi/abc/mqdefault.jpg']])
+  expect(s.card(id)).toEqual({ kind: 'link', url: VIDEO, title: 'Inside the works', summary: '60 Minutes', site: 'youtube.com', picture: 'https://i.ytimg.com/vi/abc/hqdefault.jpg', whole: false })
   expect(s.asked()).toEqual([])
 })
 
@@ -482,69 +501,15 @@ test('a video that YouTube says nothing of falls back to its page', async () => 
   expect(s.card(id)?.title).toBe('On ferns')
 })
 
-const SLOGAN = 'All the news of the harbour, collected for you every day.'
-const framed = (title: string) => `<title>${title}</title><meta property="og:image" content="https://news.example/logo.jpg"><meta name="description" content="${SLOGAN}">`
-const linking = (n: string, to: string): Entry => ({ link: `https://jane.example/${n}`, text: `<a href="${to}">x</a>` })
-const JANE = 'https://jane.example/feed.xml'
-
-test('a slogan on a second page, a logo on a third: none of the cards keeps it, and it does not come back', async () => {
-  const s = await setup()
-  for (const p of ['a', 'b', 'c', 'd']) s.web[`https://news.example/${p}`] = framed(p.toUpperCase().repeat(3))
-  const [a] = await s.read(JANE, linking('1', 'https://news.example/a'))
-  await s.after(MIN)
-  expect(s.card(a)).toMatchObject({ title: 'AAA', summary: SLOGAN, picture: expect.any(String) })
-  const [b] = await s.read(JANE, linking('2', 'https://news.example/b'))
-  await s.after(MIN)
-  for (const id of [a, b]) expect(s.card(id)).toMatchObject({ summary: null, picture: expect.any(String) })
-  const [c] = await s.read(JANE, linking('3', 'https://news.example/c'))
-  await s.after(MIN)
-  for (const id of [a, b, c]) expect(s.card(id)).toMatchObject({ summary: null, picture: null })
-  expect(s.cards.picture(a)).toBeNull()
-  await s.after(2 * DAY)
-  const [again] = await s.read(JANE, linking('4', 'https://news.example/a'))
-  await s.after(MIN)
-  expect(s.card(again)).toMatchObject({ title: 'AAA', summary: null, picture: null })
-})
-
-test('one page under its usual addresses keeps its words', async () => {
-  const s = await setup()
-  const urls = ['a', 'a/', 'a/index.html', 'a/amp', 'a?utm_source=x'].map((p) => `https://news.example/${p}`)
-  for (const u of urls) s.web[u] = framed('AAA')
-  const ids = await s.read(JANE, ...urls.map((u, i) => linking(String(i), u)))
-  await s.after(MIN)
-  for (const id of ids) expect(s.card(id)).toMatchObject({ summary: SLOGAN, picture: expect.any(String) })
-})
-
-test('another feed cannot take the words off a card, nor can a member', async () => {
-  const s = await setup()
-  for (const p of ['vic', 'evil', 'evil2']) s.web[`https://multi.example/@${p}/1`] = framed(p)
-  const [vic] = await s.read(JANE, linking('1', 'https://multi.example/@vic/1'))
-  await s.after(MIN)
-  await s.read('https://evil.example/feed.xml', ...['evil', 'evil2'].map((p) => ({ link: `https://evil.example/${p}`, text: `<a href="https://multi.example/@${p}/1">x</a>` })))
-  s.write('https://multi.example/@evil/1')
-  await s.after(MIN)
-  expect(s.card(vic)).toMatchObject({ summary: SLOGAN, picture: expect.any(String) })
-})
-
 test('a post gets the whole card, whatever was left out for another post with the same link', async () => {
   const s = await setup()
-  s.web['https://news.example/a'] = framed('AAA')
-  const quoting = s.write(`${SLOGAN} https://news.example/a`)
+  s.web[FERNS] = plain
+  const quoting = s.write(`They grow in the shade. ${FERNS}`)
   await s.after(MIN)
   expect(s.card(quoting)?.summary).toBeNull()
-  const plainly = s.write('https://news.example/a')
+  const plainly = s.write(FERNS)
   await s.after(MIN)
-  expect(s.card(plainly)?.summary).toBe(SLOGAN)
-})
-
-test('two videos of one channel both name it', async () => {
-  const s = await setup()
-  const ids: string[] = []
-  const videos = ['https://youtu.be/a', 'https://youtu.be/b']
-  for (const u of videos) s.web[`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(u)}`] = { kind: 'page', url: u, html: JSON.stringify({ title: `Film ${u}`, author_name: '60 Minutes' }) }
-  ids.push(...await s.read(JANE, ...videos.map((u, i) => linking(String(i), u))))
-  await s.after(MIN)
-  expect(ids.map((id) => s.card(id)?.summary)).toEqual(['60 Minutes', '60 Minutes'])
+  expect(s.card(plainly)?.summary).toBe('They grow in the shade.')
 })
 
 test('what is hidden in a title twice escaped does not get into a card', async () => {
@@ -553,43 +518,4 @@ test('what is hidden in a title twice escaped does not get into a card', async (
   const id = s.write(FERNS)
   await s.after(MIN)
   expect(s.card(id)?.title).toBe('On & ferns')
-})
-
-test('a feed of links that nobody answers has its limit too', async () => {
-  const s = await setup()
-  const urls = Array.from({ length: 200 }, (_, i) => `https://s${i}.example/`)
-  for (const u of urls) s.web[u] = { kind: 'unreachable', why: 'x' }
-  await s.read(NEWS, ...urls.map((u, i) => ({ link: `https://news.example/${i}`, text: `<a href="${u}">x</a>` })))
-  await s.after(MIN)
-  expect(s.asked().length).toBe(100) // 50 that do not count, 50 that do
-})
-
-test('version 36 has the latest cards read once more, and only once', async () => {
-  const s = await setup()
-  s.time.at = Date.now()
-  s.web[FERNS] = plain
-  const id = s.write(FERNS)
-  await s.after(MIN)
-  s.asked()
-  for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
-  expect(s.row(id)?.state).toBe('waiting')
-  await s.after(2 * MIN)
-  expect([s.asked(), s.card(id)?.title]).toEqual([[FERNS], 'On ferns'])
-  s.raw.exec(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://f.example/', 'single_publisher', 'enabled', 'allowed', 'admin_federation', '2026-01-01')`)
-  s.cards.isOfSite('f', FERNS, 'words', new Date().toISOString())
-  for (const statement of MIGRATIONS[35]) s.raw.exec(statement)
-  expect(s.row(id)?.state).toBe('shown')
-})
-
-test('a site that refuses RSC does not use up the day twice', async () => {
-  const s = await setup()
-  const away: PageAnswer = { kind: 'unreachable', why: 'x' }
-  const urls = Array.from({ length: 50 }, (_, i) => `https://s${i}.example/`)
-  for (const u of urls) s.web[u] = away
-  s.web['https://good.example/'] = plain
-  await s.read(NEWS, ...urls.map((u, i) => ({ link: `https://news.example/${i}`, text: `<a href="${u}">x</a>` })))
-  await s.after(MIN)
-  const [late] = await s.read(NEWS, { link: 'https://news.example/late', text: '<a href="https://good.example/">x</a>' })
-  await s.after(MIN)
-  expect(s.card(late)?.title).toBe('On ferns')
 })

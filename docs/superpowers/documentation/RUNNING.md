@@ -585,8 +585,9 @@ database it cannot handle, with a clear error instead of silent 500s:
 
 From now on, schema upgrades apply automatically at startup.
 
-**Going back to the image before slogans and logos were left out of cards** (database version 35). Do
-the same as below, under webmentions, with `user_version = 35`. Nothing is lost.
+**Going back to an image before link cards showed the page's own picture** (database versions 36 and 35).
+Do the same as below, under webmentions, with `user_version = 35` for both. Nothing is lost, but the
+cards show broken pictures there.
 
 **Going back to the image before entries of one feed were told apart** (database version 34). Do the
 same as below, under webmentions, with `user_version = 34`. Posts stay as they are. Entries with one link that

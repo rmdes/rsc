@@ -64,6 +64,7 @@ export interface LinkCardInfo {
 	title: string | null
 	summary: string | null
 	picture: string | null
+	whole?: boolean // the picture is no wide one
 }
 
 // Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and

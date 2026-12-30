@@ -12,6 +12,7 @@ test('an entry with a title, its author, summary and picture', () => {
     <p class="p-summary">Ten years.</p><img class="u-featured" src="/pic.jpg"><div class="e-content">Long text</div>`, og)
   expect(readCard(html, PAGE)).toEqual({
     title: 'Why I moved', summary: 'Ten years.', picture: 'https://jane.example/pic.jpg', oembed: null,
+    shared: { image: 'https://jane.example/og.jpg', whole: false },
     author: { name: 'Jane Doe', url: 'https://jane.example/', photo: 'https://jane.example/me.jpg' }, owner: null,
   })
 })
@@ -28,7 +29,33 @@ test('tags stand in for what the entry does not say, and for a page without one'
   expect(readCard(`<head><title>Tab</title>${og}<meta name="author" content="Ann"></head><p>x`, PAGE))
     .toMatchObject({ title: 'OG title', author: { name: 'Ann', url: null, photo: null } })
   expect(readCard('<title> Only  this </title><meta name="description" content="About">', PAGE)).toMatchObject({ title: 'Only this', summary: 'About', author: null, picture: null })
-  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, author: null, owner: null, oembed: null })
+  expect(readCard('<p>nothing', PAGE)).toEqual({ title: null, summary: null, picture: null, shared: null, author: null, owner: null, oembed: null })
+})
+
+const meta = (tags: Record<string, string>) => Object.entries(tags).map(([name, content]) => `<meta property="${name}" content="${content}">`).join('')
+
+test('the shared picture: og:image, over https if the page has it so, else that of twitter', () => {
+  const image = (tags: Record<string, string>) => readCard(meta(tags), PAGE).shared?.image
+  const twitter = { 'twitter:image': '/t.jpg' }
+  expect(image({ ...twitter, 'og:image': '/a.jpg' })).toBe('https://jane.example/a.jpg')
+  expect(image({ ...twitter, 'og:image': 'http://jane.example/a.jpg', 'og:image:secure_url': '/s.jpg' })).toBe('https://jane.example/s.jpg')
+  expect(image({ ...twitter, 'og:image:url': '/u.jpg' })).toBe('https://jane.example/u.jpg')
+  expect(image(twitter)).toBe('https://jane.example/t.jpg')
+  expect(image({ 'og:image': 'javascript:alert(1)' })).toBeUndefined()
+})
+
+test.each([
+  ['1200 × 630', { 'og:image:width': '1200', 'og:image:height': '630', 'twitter:card': 'summary' }, false],
+  ['600 × 400', { 'og:image:width': '600', 'og:image:height': '400' }, false],
+  ['599 × 400', { 'og:image:width': '599', 'og:image:height': '400' }, true],
+  ['400 × 600', { 'og:image:width': '400', 'og:image:height': '600', 'twitter:card': 'summary_large_image' }, true],
+  ['no size', {}, false],
+  ['no size, a small card for twitter', { 'twitter:card': 'summary' }, true],
+  ['no size, a large card for twitter', { 'twitter:card': 'summary_large_image' }, false],
+  ['half a size, a small card for twitter', { 'og:image:width': '1200', 'twitter:card': 'summary' }, true],
+  ['sizes that are none, a small card for twitter', { 'og:image:width': 'wide', 'og:image:height': '0', 'twitter:card': 'summary' }, true],
+])('a shared picture with %s', (_n, tags, whole) => {
+  expect(readCard(meta({ 'og:image': '/a.jpg', ...tags }), PAGE).shared).toEqual({ image: 'https://jane.example/a.jpg', whole })
 })
 
 test('the entry of another page is not this one\'s, whatever the query says', () => {

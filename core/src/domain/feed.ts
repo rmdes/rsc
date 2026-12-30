@@ -343,7 +343,7 @@ export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto
           // unnormalized rejects a legal fragment-bearing permalink guid whose
           // <link> is identical. Normalize ONLY the comparison; the emitted VALUE
           // stays p.guid verbatim (never swapped to p.url or a normalized form).
-          guid: d.origin === 'local' ? localGuid(d) : { value: guid, ...((normalizePermalink(guid) ?? guid) === d.permalink ? {} : { isPermaLink: false }) },
+          guid: d.origin === 'local' ? localGuid(d) : { value: guid, ...((normalizePermalink(guid) ?? guid) === (normalizePermalink(d.permalink) ?? d.permalink) ? {} : { isPermaLink: false }) },
           ...(d.permalink !== null ? { link: d.permalink } : {}),
           pubDate: d.publishedAt,
           // RSS core <source>: the reply's author + their feed. Dave's fixed

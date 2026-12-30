@@ -14,13 +14,18 @@ test('a titled post points to its own page', () => {
 })
 
 test.each([
-  ['500 characters', { content: `<p>${'x'.repeat(500)}</p>` }],
   ['a picture', { content: '<img src="https://news.test/a.jpg">' }],
   ['a picture among its enclosures', { enclosures: [enclosure('https://news.test/a.jpg', 'image/jpeg')] }],
   ['a video among its enclosures', { enclosures: [enclosure('https://news.test/a.mp4', 'video/mp4')] }],
   ['no address', { permalink: null }],
   ['an address here', { permalink: 'https://www.rsc.test/post/1' }],
 ])('a titled post with %s gets none', (_n, over) => { expect(pickPage(news(over), US)).toBeNull() })
+
+test('a titled post with a long text points to its own page too', () => {
+  for (const over of [{ content: `<p>${'word '.repeat(2000)}</p>` }, { content: '', contentMarkdown: 'word '.repeat(2000) }]) {
+    expect(pickPage(news(over), US)).toEqual({ kind: 'own', asked: 'https://news.test/bridge' })
+  }
+})
 
 test.each([
   '<img src="/p" width="1" height="1">',
@@ -71,7 +76,7 @@ test('hnrss: the linked article, not the discussion', () => {
 test('a WordPress excerpt: a summary that goes on is kept, the excerpt again is not', () => {
   const item = news({ content: '<p>The crossing was closed since [&#8230;]</p>\n<p>The post <a href="https://news.test/bridge">Bridge reopens</a> appeared first on <a href="https://news.test">News</a>.</p>\n' })
   expect(pickPage(item, US)?.kind).toBe('own')
-  const page = { title: 'T', picture: false, site: 'news.test' }
+  const page = { title: 'T', picture: false }
   expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since a freighter struck it […]' })).toEqual({ title: null, summary: 'The crossing was closed since a freighter struck it […]' })
   expect(worthShowing('own', item, { ...page, summary: 'The crossing was closed since […]' })).toBeNull()
 })
@@ -101,7 +106,7 @@ test('a post of another RSC site: names are no links, the sender\'s own site nei
   expect(pickPage(note(content, { permalink: 'https://peer.test/post/9' }), US)).toEqual({ kind: 'link', asked: 'https://garden.test/ferns' })
 })
 
-const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, site: 'news.test', ...over })
+const page = (over = {}) => ({ title: 'T', summary: 'S', picture: true, ...over })
 
 test('own: a picture, or a summary that says more; never the title', () => {
   const item = news({ content: 'The crossing was closed since […]' })
@@ -115,9 +120,10 @@ test('own: a picture, or a summary that says more; never the title', () => {
   expect(worthShowing('own', blocks, page({ summary: 'Closed since May. Open again & busy.' }))).toEqual({ title: null, summary: null })
 })
 
-test('link: a title or a summary', () => {
+test('link: a title, a summary or a picture', () => {
   expect(worthShowing('link', note('x'), page({ title: 'On ferns', summary: 'They like shade.', picture: false }))).toEqual({ title: 'On ferns', summary: 'They like shade.' })
-  expect(worthShowing('link', note('x'), page({ title: null, summary: null }))).toBeNull()
+  expect(worthShowing('link', note('x'), page({ title: null, summary: null }))).toEqual({ title: null, summary: null })
+  expect(worthShowing('link', note('x'), page({ title: null, summary: null, picture: false }))).toBeNull()
 })
 
 // This runs in the main thread over whatever a feed says.
@@ -151,8 +157,6 @@ test('a link with nothing in it is not picked, a linked picture is', () => {
 })
 
 test.each([
-  ['500 characters of markdown', { content: '', contentMarkdown: 'x'.repeat(500) }],
-  ['a longer text in markdown than the excerpt', { content: 'x…', contentMarkdown: 'word '.repeat(120) }],
   ['a markdown picture', { content: '', contentMarkdown: 'Look ![a fern](https://news.test/a.jpg)' }],
   ['a markdown picture with brackets in its words', { content: '', contentMarkdown: 'Look ![a fern [1]](https://news.test/a.jpg)' }],
   ['an <img> in its markdown', { content: '', contentMarkdown: 'Look <img src="https://news.test/a.jpg">' }],
@@ -243,48 +247,14 @@ test.each([
   expect(performance.now() - t).toBeLessThan(500)
 })
 
-// ---- cards that said nothing, as the first real feeds gave them (2026-12-30) -----------
-
-test.each([
-  ['the site\'s name', 'Lemmy', 'submitted by ann to news 84 points | 17 comments'],
-  ['where it is', 'Neon Liberalism · Episode', 'They discuss the state of housing in America.'],
-  ['the post behind an address', '🔖 https://jane.test/u/jane - Used my own site to fill in my profile. Ask me if you want to test it.', 'Used my own site to fill in my profile. Ask me if you want to test it.'],
-  ['title and text in the site\'s frame', 'Listen to Bridge reopens on Le Podkatz. At 23, Marie falls in love with a man who is a father already. Overnight…', 'At 23, Marie falls in love with a man who is a father already. Overnight she has to learn it all.'],
-  ['only the title in the frame', 'Listen to Bridge reopens on Le Podkatz.', 'Hosted by Acast. See acast.com/privacy.'],
-])('own, the summary is only %s: not shown', (_n, summary, content) => {
-  expect(worthShowing('own', news({ content }), page({ summary }))).toEqual({ title: null, summary: null })
-  expect(worthShowing('own', news({ content }), page({ summary, picture: false }))).toBeNull()
-})
-
-test('own: a note whose title is the beginning of its text', () => {
-  const text = 'Used my own site to fill in my profile. If you want to test it, just ask me for an account.'
-  expect(worthShowing('own', news({ title: 'Used my own site to fill in my pro', content: text }), page({ summary: `🔖 https://jane.test/u/jane - ${text}`, picture: false }))).toBeNull()
-})
-
-test('own: what the page adds to the words of the post is shown', () => {
-  for (const [summary, content] of [
-    ['On the Déjà vu every time I open a social media feed', 'Comments'],
-    ['At 23, Marie falls in love with a father. It took her ten years to find a place.', 'At 23, Marie falls in love with a father.'],
-  ]) expect(worthShowing('own', news({ content }), page({ summary }))?.summary).toBe(summary)
-  const github = 'An experimental fully GPU-based C compiler. Contribute to kk/gpucc development by creating an account on GitHub.'
-  expect(worthShowing('own', news(), page({ summary: github }))?.summary).toBe('An experimental fully GPU-based C compiler.')
-  expect(worthShowing('own', news(), page({ summary: 'Attached: 1 image A new release for you all, with many fixes.' }))?.summary).toBe('A new release for you all, with many fixes.')
-})
-
-test('a Chinese or Japanese sentence says as much with fewer signs; a brand with a picture stays', () => {
-  const summary = '港の橋が二年ぶりに再び開通しました。'
-  expect(worthShowing('own', news(), page({ summary }))?.summary).toBe(summary)
-  expect(worthShowing('link', note('look'), page({ title: 'Obsidian', summary: null, site: 'obsidian.md' }))).toEqual({ title: 'Obsidian', summary: null })
-})
-
-test('link: a site\'s name alone is no title, and what the post says is not said again', () => {
-  for (const [title, site] of [['Facebook', 'facebook.com'], ['X', 'x.com'], ['- YouTube', 'youtube.com'], ['dave.podcatch.com', 'dave.podcatch.com']]) {
-    expect(worthShowing('link', note('look'), page({ title, summary: null, picture: false, site }))).toBeNull()
-    expect(worthShowing('link', note('look'), page({ title, summary: 'A good podcast listen, now.', site }))).toEqual({ title: null, summary: 'A good podcast listen, now.' })
-  }
-  expect(worthShowing('link', note('look'), page({ title: 'sqlite: the official mirror', summary: 'The official mirror' }))).toEqual({ title: 'sqlite: the official mirror', summary: null })
+test('link: what the post says is not said again, a title is', () => {
   const toot = note('Ferns uncurl at night. Pressure in the cells opens the leaf. <a href="https://g.test/f">g.test/f</a>')
-  const said = { title: 'Ferns uncurl at night', summary: 'Pressure in the cells opens the leaf.' }
-  expect(worthShowing('link', toot, page({ ...said, picture: false }))).toBeNull()
+  const said = { title: 'Ferns uncurl at night', summary: 'Pressure in the cells opens the leaf.', picture: false }
   expect(worthShowing('link', toot, page(said))).toEqual({ title: said.title, summary: null })
+})
+
+test('a summary counts as said when its first sixty characters are, spaces left out', () => {
+  const start = 'x'.repeat(60)
+  expect(worthShowing('own', news({ content: `${start} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBeNull()
+  expect(worthShowing('own', news({ content: `${start.slice(1)} and so on` }), page({ summary: `${start}, or not` }))?.summary).toBe(`${start}, or not`)
 })

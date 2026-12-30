@@ -231,7 +231,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose-v1 e
   "title": "t",
   "content": "REMOTEFRAG",
   "contentMarkdown": null,
-  "url": "https://origin.test/reply-a",
+  "url": "https://origin.test/reply-a#c1",
   "publishedAt": "2026-07-23T00:00:00.000Z",
   "author": {
    "displayName": "Feed",
@@ -319,7 +319,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > root comments
     <source:comments count="1" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
     <item>
       <title>t</title>
-      <link>https://origin.test/reply-a</link>
+      <link>https://origin.test/reply-a#c1</link>
       <description>REMOTEFRAG</description>
       <guid>https://origin.test/reply-a#c1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:00 GMT</pubDate>

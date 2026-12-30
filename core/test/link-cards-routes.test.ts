@@ -4,7 +4,6 @@ import { instancePrefix } from '../src/logical/membership.ts'
 import { firehoseEntry } from '../src/api/logical-routes.ts'
 import { makeTestApp, feedItem } from './approval-helper.ts'
 
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
 const FEED = 'https://news.example/feed.xml'
 const ARTICLE = 'https://news.example/2026/12/ice'
 const PAGE = 'https://jane.example/a'
@@ -27,7 +26,7 @@ async function setup() {
     raw.prepare(`UPDATE link_cards SET due_at = '2000' WHERE logical_item_id = ?`).run(id)
     const job = t.service.linkCards.next('2001')
     expect(job?.itemId).toBe(id)
-    expect(t.service.linkCards.finish(job!, { kind: 'link', asked: PAGE, url: PAGE, title, summary: 'A summary', picture: JPEG, readAt: new Date().toISOString() })).toBe(true)
+    expect(t.service.linkCards.finish(job!, { kind: 'link', asked: PAGE, url: PAGE, title, summary: 'A summary', picture: 'https://jane.example/a.jpg', whole: false, readAt: new Date().toISOString() })).toBe(true)
   }
   const card = async (content = `look ${PAGE}`) => {
     const id = await post(content)
@@ -40,7 +39,6 @@ async function setup() {
     show(id)
     return id
   }
-  const picture = (id: string) => t.app.request(`/link-cards/${id}/picture.jpg`)
   const itemCard = async (id: string, cookie = '') => {
     const res = await t.send('GET', `/post/${id}/thread`, cookie)
     const env = (await res.json()) as { nodes: { item?: { id: string; linkCard: unknown } }[] }
@@ -52,54 +50,21 @@ async function setup() {
   const feedSwitch = (id: string, body: unknown, cookie = boss) => t.send('PUT', `/admin/sources/${encodeURIComponent(id)}/link-cards`, cookie, body)
   const sourcePage = async (id: string) => (await (await t.send('GET', `/admin/sources/${encodeURIComponent(id)}`, boss)).json()) as { linkCards: boolean; linkCardsOffBy: 'instance' | null }
   const ownSwitch = async (id: string) => (await sourcePage(id)).linkCards
-  return { ...t, raw, boss, ann, annId, post, show, card, feedCard, picture, itemCard, state, settings, feedSwitch, ownSwitch, sourcePage }
+  return { ...t, raw, boss, ann, annId, post, show, card, feedCard, itemCard, state, settings, feedSwitch, ownSwitch, sourcePage }
 }
 
-// ---- the picture --------------------------------------------------------------
+// ---- shown ---------------------------------------------------------------------
 
-test('anyone gets the picture of a shown card; browsers keep it ten minutes', async () => {
-  const s = await setup()
-  for (const id of [await s.card(), await s.feedCard()]) {
-    const res = await s.picture(id)
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('image/jpeg')
-    expect(res.headers.get('cache-control')).toBe('public, max-age=600')
-    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
-    expect(Buffer.from(await res.arrayBuffer())).toEqual(JPEG)
-  }
-})
-
-test('no picture for an unknown post, a post without a card, one still waiting or one deleted', async () => {
-  const s = await setup()
-  const bare = await s.post('no link')
-  s.raw.prepare(`DELETE FROM link_cards WHERE logical_item_id = ?`).run(bare)
-  const gone = await s.card(`see ${PAGE}`)
-  const stillWaiting = await s.post(`again ${PAGE}`)
-  expect((await s.send('DELETE', `/posts/${gone}`, s.ann)).status).toBe(200)
-  for (const id of ['nope', bare, stillWaiting, gone]) {
-    const res = await s.picture(id)
-    expect(res.status).toBe(404)
-    expect(await res.json()).toEqual({ error: 'not found' })
-  }
-})
-
-test('the picture is gone as soon as the post is hidden, and back when it is restored', async () => {
+test('hidden, a post is gone with its card; restored, both are back', async () => {
   const s = await setup()
   const id = await s.feedCard()
   const moderate = (action: string) => s.send('POST', `/admin/items/${id}/${action}`, s.boss, { commandId: `${action}-1`, category: 'spam' })
   expect((await moderate('hide')).status).toBe(200)
-  const res = await s.picture(id)
+  const res = await s.send('GET', `/post/${id}/thread`)
   expect(res.status).toBe(404)
-  expect(await res.json()).toEqual(await (await s.picture('nope')).json())
+  expect(await res.text()).not.toContain('A title')
   expect((await moderate('restore')).status).toBe(200)
-  expect((await s.picture(id)).status).toBe(200)
-})
-
-test('no picture while the feed of the post is blocked', async () => {
-  const s = await setup()
-  const id = await s.feedCard()
-  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = ?`).run(FEED)
-  expect((await s.picture(id)).status).toBe(404)
+  expect(await s.itemCard(id)).toMatchObject({ title: 'A title', picture: 'https://jane.example/a.jpg', whole: false })
 })
 
 // ---- the author removes a card ------------------------------------------------
@@ -111,7 +76,6 @@ test('the author removes the card of their post: it is gone and an edit brings n
   const res = await s.send('DELETE', `/posts/${id}/link-card`, s.ann)
   expect(res.status).toBe(200)
   expect(await s.itemCard(id)).toBeNull()
-  expect((await s.picture(id)).status).toBe(404)
   expect((await s.send('DELETE', `/posts/${id}/link-card`, s.ann)).status).toBe(200) // may be repeated
   expect((await s.send('PATCH', `/posts/${id}`, s.ann, { content: 'now https://other.example/b' })).status).toBe(200)
   expect(s.state(id)).toBe('removed')
@@ -125,7 +89,7 @@ test('a card removed while its page is read is not written', async () => {
   const job = s.service.linkCards.next('2001')!
   expect(job.itemId).toBe(id)
   expect((await s.send('DELETE', `/posts/${id}/link-card`, s.ann)).status).toBe(200)
-  expect(s.service.linkCards.finish(job, { kind: 'link', asked: PAGE, url: PAGE, title: 'Late', summary: null, picture: JPEG, readAt: new Date().toISOString() })).toBe(false)
+  expect(s.service.linkCards.finish(job, { kind: 'link', asked: PAGE, url: PAGE, title: 'Late', summary: null, picture: null, whole: false, readAt: new Date().toISOString() })).toBe(false)
   expect(s.state(id)).toBe('removed')
 })
 
@@ -170,7 +134,6 @@ test('the admin removes the card of any post; nobody else by that route', async 
     expect((await s.send('DELETE', `/admin/items/${id}/link-card`, s.boss)).status).toBe(200)
     expect(s.state(id)).toBe('removed')
     expect(await s.itemCard(id)).toBeNull()
-    expect((await s.picture(id)).status).toBe(404)
   }
   expect((await s.send('DELETE', '/admin/items/nope/link-card', s.boss)).status).toBe(404)
 })
@@ -205,7 +168,7 @@ test('a guest sees cards and has no switch; a wrong body is refused', async () =
 
 // ---- a feed's switch ----------------------------------------------------------
 
-test('the admin switches a feed off and on: its cards and their pictures go and come back', async () => {
+test('the admin switches a feed off and on: its cards go and come back', async () => {
   const s = await setup()
   const id = await s.feedCard()
   const local = await s.card()
@@ -214,11 +177,9 @@ test('the admin switches a feed off and on: its cards and their pictures go and 
   expect((await s.feedSwitch(FEED, { on: false })).status).toBe(200)
   expect(await s.ownSwitch(FEED)).toBe(false)
   expect(await s.itemCard(id)).toBeNull()
-  expect((await s.picture(id)).status).toBe(404)
-  expect((await s.picture(local)).status).toBe(200)
+  expect(await s.itemCard(local)).not.toBeNull()
   expect((await s.feedSwitch(FEED, { on: true })).status).toBe(200)
   expect(await s.itemCard(id)).toMatchObject({ title: 'A title' })
-  expect((await s.picture(id)).status).toBe(200)
 })
 
 test('an instance that is off covers its member feed, whose own switch still says on', async () => {
@@ -233,7 +194,7 @@ test('an instance that is off covers its member feed, whose own switch still say
   expect(await s.ownSwitch(instance)).toBe(false)
   expect(await s.sourcePage(member)).toMatchObject({ linkCards: true, linkCardsOffBy: 'instance' })
   expect(await s.sourcePage(instance)).toMatchObject({ linkCards: false, linkCardsOffBy: null })
-  expect((await s.picture(id)).status).toBe(404)
+  expect(await s.itemCard(id)).toBeNull()
   // Off by its own switch as well: that one is what the page says.
   expect((await s.feedSwitch(member, { on: false })).status).toBe(200)
   expect(await s.sourcePage(member)).toMatchObject({ linkCards: false, linkCardsOffBy: null })
@@ -269,10 +230,7 @@ test('the site switch: off, no card is anywhere; on again, they are back', async
   expect(await given()).toBe(false)
   expect(await s.repo.getSetting('link_cards')).toBe('off')
   expect((await timeline()).map((i) => i.linkCard)).toEqual([null, null])
-  for (const id of [local, fromFeed]) {
-    expect(await s.itemCard(id)).toBeNull()
-    expect((await s.picture(id)).status).toBe(404)
-  }
+  for (const id of [local, fromFeed]) expect(await s.itemCard(id)).toBeNull()
   // Another setting saved without the field leaves it off.
   expect((await s.settings({})).status).toBe(200)
   expect(await given()).toBe(false)
@@ -280,8 +238,6 @@ test('the site switch: off, no card is anywhere; on again, they are back', async
   expect((await s.settings({ linkCards: true })).status).toBe(200)
   expect(await given()).toBe(true)
   expect((await timeline()).every((i) => i.linkCard)).toBe(true)
-  expect((await s.picture(local)).status).toBe(200)
-  expect((await s.picture(fromFeed)).status).toBe(200)
 })
 
 test('the site switch takes only a yes or no', async () => {

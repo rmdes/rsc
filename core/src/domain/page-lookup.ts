@@ -60,8 +60,7 @@ export async function askOembed(fetchJson: (url: string) => Promise<PageAnswer>,
   return {
     author: name ? { name, url: webUrl(said?.author_url)?.href ?? null } : null,
     title: text('title', 200),
-    // YouTube's hqdefault has black bars above and below, mqdefault has none.
-    picture: webUrl(said?.thumbnail_url)?.href.replace(/^(https:\/\/i\.ytimg\.com\/vi\/[^/]+\/)hqdefault\.jpg$/, '$1mqdefault.jpg') ?? null,
+    picture: webUrl(said?.thumbnail_url)?.href ?? null,
   }
 }
 
@@ -91,7 +90,9 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     const video = knownOembed(asked)
     const told = video && await step(() => askOembed(fetchJson, video))
     if (told && told.title) {
-      const got = told.picture ? await step(() => fetchPicture(told.picture!)) : null
+      // hqdefault has black bars, which the square would show.
+      const thumbnail = told.picture?.replace(/\/hqdefault\.jpg$/, '/mqdefault.jpg')
+      const got = thumbnail ? await step(() => fetchPicture(thumbnail)) : null
       const picture = got && 'ok' in got ? await step(() => squarePicture(got.ok)) : null
       return { kind: 'card', card: cards.add(userId, { asked, url: asked, title: told.title, summary: null, author: told.author, authorPhoto: null, picture }, new Date().toISOString()) }
     }

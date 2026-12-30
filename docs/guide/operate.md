@@ -135,24 +135,18 @@ RSC visits the pages that posts and feeds point to and shows a [card](using.md#l
 post. The authors of feeds decide which addresses that are. Pages on this site and private addresses
 are never read, nor pages for posts that visitors cannot see.
 
-| Limit | |
-|---|---|
-| Cards tried in a day, for posts from feeds | 50 for a feed, 400 for all feeds |
-| Cards tried in a day, for posts written here | 50 for a member, 100 for the site |
-| Pages read in an hour from one website | 30 |
-| At the same time | 1 |
+RSC reads the page once: its OpenGraph title, description and the address of its picture. For YouTube it
+asks YouTube's own preview service instead. It reads one page after the other, at most 60 in an hour from
+one website; the rest wait. A page that does not answer is tried once more after ten minutes. A feed or
+member with more than 1,000 cards in a day gets no more that day. Posts that a feed dates more than two
+days back get none.
 
-A page that does not answer is tried once more after ten minutes. For YouTube, RSC asks YouTube's own
-preview service instead of the page. A post over a daily limit gets no card, and neither does a post that its feed dates more than two days
-back. Eight very busy feeds can use up the 400 of all feeds, and then no other feed gets new cards that
-day. Switch cards off for such a feed.
+The picture is not stored: the visitor's browser loads it from its own site, like the pictures inside
+posts of feeds.
 
 **One-time links:** a visit can use up a link that works only once, for example to log in, confirm or
 unsubscribe. RSC cannot recognise them. Switch cards off for private feeds that contain such links.
 [How to switch cards off](admin.md#link-cards).
-
-Pictures are kept in the database for 90 days, as JPEGs of 256 × 256. Title and first words stay as long
-as the post.
 
 ## Problems
 

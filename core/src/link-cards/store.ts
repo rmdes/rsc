@@ -1,6 +1,5 @@
 // The cards of posts: what waits to be read, and what was read (spec 2026-12-30-link-cards
 // §2, §3). Nothing here writes a journal entry.
-import { createHash } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { ReadTx, WriteTx } from '../logical/database.ts'
 import { instancePrefix } from '../logical/membership.ts'
@@ -12,12 +11,11 @@ import type { LinkKind } from './pick.ts'
 // queuedAt is the claim: whatever queues the post again changes it, and then the result of
 // this job is not written.
 export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null; authorId: string | null }
-export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: Buffer | null; readAt: string }
+export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string }
 
 const DAY_MS = 86_400_000
 const DUE_AFTER_MS = 30_000
 const RECENT_MS = 2 * DAY_MS
-const KEEP_PICTURE_MS = 90 * DAY_MS
 const plus = (at: string, ms: number): string => new Date(Date.parse(at) + ms).toISOString()
 
 const siteOn = (tx: ReadTx): boolean => tx.prepare(`SELECT 1 FROM instance_settings WHERE key = 'link_cards' AND value = 'off'`).get() === undefined
@@ -80,15 +78,13 @@ export function dropCard(tx: WriteTx, itemId: string): void {
 // the copy it was made for.
 export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null): LinkCardDto | null {
   const r = tx.prepare(
-    `SELECT kind, url, title, summary, read_at AS readAt, has_picture AS picture FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
-  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; readAt: string; picture: number } | undefined
+    `SELECT kind, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
+  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
-  if (!r.summary && !r.picture && (r.kind === 'own' || !r.title)) return null // gone after 90 days, or the site's own
-  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture: r.picture ? r.readAt : null }
+  const picture = typeof r.picture === 'string' ? r.picture : null // until version 37 it was the picture itself
+  if (!r.title && !r.summary && !picture) return null
+  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2 }
 }
-
-// One page under its usual addresses: another query, a slash at the end, index.html, AMP.
-const pageOf = (url: string): string => new URL(url).pathname.replace(/\/index\.[a-z]+$/, '/').replace(/\/amp\/?$/, '/').replace(/\/$/, '')
 
 const STILL_WAITS = `logical_item_id = @itemId AND state = 'waiting' AND queued_at = @queuedAt`
 
@@ -117,41 +113,15 @@ export class LinkCardStore {
     return r && { ...r, local: r.local === 1 }
   }
 
-  // What was read of this address within a day, for whichever post. Only a whole card: from
-  // another it may be gone that its own post had said it, or that its feed had it often.
+  // What was read of this address within a day, for whichever post. Only with a summary: from
+  // another card it may be gone because its own post had said it.
   recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined {
-    return this.raw.prepare(
-      `SELECT asked, url, title, summary, picture, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL AND has_picture = 1 ORDER BY read_at DESC LIMIT 1`,
-    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind'> | undefined
-  }
-
-  // Whether these words, or this picture, are the site's and not the page's: another page of it,
-  // from the same feed, had them too (for a picture two others: news sites share photos). Then
-  // those pages' cards lose them as well. Per feed, or anyone could strip somebody else's card.
-  isOfSite(sourceId: string, url: string, what: string | Buffer, now: string): boolean {
-    const key = { sourceId, site: siteOf(url), said: createHash('sha256').update(what).digest('hex') }
-    const known = this.raw.prepare(`SELECT pages FROM link_card_words WHERE source_id = @sourceId AND site = @site AND said = @said`).pluck().get(key) as string | undefined
-    const save = (pages: string[]): void => void this.raw.prepare(
-      `INSERT INTO link_card_words (source_id, site, said, pages, seen_at) VALUES (@sourceId, @site, @said, @pages, @now) ON CONFLICT DO UPDATE SET pages = excluded.pages, seen_at = excluded.seen_at`,
-    ).run({ ...key, pages: pages.join('\n'), now })
-    if (known === '') { // found out before
-      save([])
-      return true
-    }
-    const pages = known?.split('\n') ?? []
-    if (!pages.some((page) => pageOf(page) === pageOf(url))) pages.push(url)
-    if (pages.length < (typeof what === 'string' ? 2 : 3)) {
-      save(pages)
-      return false
-    }
-    save([])
-    const rows = this.raw.prepare(`SELECT logical_item_id AS id, url FROM link_cards WHERE source_id = ? AND state = 'shown'`).all(sourceId) as { id: string; url: string }[]
-    const strip = this.raw.prepare(typeof what === 'string'
-      ? `UPDATE link_cards SET summary = NULL WHERE logical_item_id = ? AND summary = ?`
-      : `UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE logical_item_id = ? AND picture = ?`)
-    const theirs = new Set(pages.map(pageOf))
-    for (const row of rows) if (theirs.has(pageOf(row.url))) strip.run(row.id, what)
-    return true
+    const r = this.raw.prepare(
+      `SELECT asked, url, title, summary, picture, has_picture AS form, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? AND summary IS NOT NULL ORDER BY read_at DESC LIMIT 1`,
+    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number } | undefined
+    if (!r) return undefined
+    const { form, ...card } = r
+    return { ...card, whole: form === 2 }
   }
 
   // null: no card. False: the post was edited, removed or queued again meanwhile.
@@ -160,8 +130,8 @@ export class LinkCardStore {
     if (!result) return this.raw.prepare(`DELETE FROM link_cards WHERE ${STILL_WAITS}`).run(claim).changes > 0
     return this.raw.prepare(
       `UPDATE link_cards SET state = 'shown', source_id = @sourceId, kind = @kind, asked = @asked, url = @url, title = @title, summary = @summary,
-         read_at = @readAt, has_picture = @picture IS NOT NULL, picture = @picture WHERE ${STILL_WAITS}`,
-    ).run({ ...result, ...claim, sourceId: job.sourceId }).changes > 0
+         read_at = @readAt, has_picture = @form, picture = @picture WHERE ${STILL_WAITS}`,
+    ).run({ ...result, ...claim, whole: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
   }
 
   putOff(job: CardJob, until: string, attempt: boolean): void {
@@ -174,10 +144,6 @@ export class LinkCardStore {
     return this.raw.prepare(
       `UPDATE link_cards SET state = 'removed', title = NULL, summary = NULL, url = NULL, asked = NULL, read_at = NULL, has_picture = 0, picture = NULL WHERE logical_item_id = ?`,
     ).run(itemId).changes > 0
-  }
-
-  picture(itemId: string): Buffer | null {
-    return (this.raw.prepare(`SELECT picture FROM link_cards WHERE logical_item_id = ? AND state = 'shown'`).pluck().get(itemId) as Buffer | null | undefined) ?? null
   }
 
   // Whether posts of this feed get cards: its own switch, and that of its instance.
@@ -200,11 +166,5 @@ export class LinkCardStore {
 
   setShownTo(userId: string, on: boolean): void {
     this.raw.prepare(on ? `DELETE FROM link_cards_hidden WHERE user_id = ?` : `INSERT INTO link_cards_hidden (user_id) VALUES (?) ON CONFLICT DO NOTHING`).run(userId)
-  }
-
-  // The pictures only: title and summary stay with the post.
-  sweep(now: string): number {
-    this.raw.prepare(`DELETE FROM link_card_words WHERE seen_at < ?`).run(plus(now, -KEEP_PICTURE_MS))
-    return this.raw.prepare(`UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE has_picture = 1 AND read_at < ?`).run(plus(now, -KEEP_PICTURE_MS)).changes
   }
 }

@@ -3,6 +3,7 @@ import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
 import { isStructuralTombstone } from './projector.ts'
 import { linkKey } from '../domain/same-page.ts'
+import { partOfPage } from './roots.ts'
 import { dropCard } from '../link-cards/store.ts'
 import type {
   NormalizedReplyReference, ParentResolutionResult,
@@ -30,7 +31,15 @@ function lookupOwner(tx: WriteTx, kind: string, key: string): string | null {
 
 // By link: a post of the same feed or site as the reply first, then the post of the link's own.
 // A link blog's entry can answer the page it links to; it is not its own parent.
-function ownerByLink(tx: ReadTx, ref: { key: string; near: string }, replyId: string): string | null {
+// A link with a # means that part of a page, if posts here are its parts.
+function ownerByLink(tx: ReadTx, ref: { key: string; near: string; raw: string }, replyId: string): string | null {
+  const part = partOfPage(ref.raw)
+  if (part) {
+    const own = lookupOwner(tx, ref.near, part) ?? lookupOwner(tx, 'permalink', part)
+    if (own !== null && own !== replyId) return own
+    const hasParts = keptQuery(tx, `SELECT 1 FROM logical_identity_keys_v2 WHERE kind IN (?, 'permalink') AND key > ? AND key < ? LIMIT 1`).get(ref.near, `${ref.key}#`, `${ref.key}$`) !== undefined
+    if (hasParts) return null
+  }
   const near = lookupOwner(tx, ref.near, ref.key)
   return near !== null && near !== replyId ? near : lookupOwner(tx, 'permalink', ref.key)
 }

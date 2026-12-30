@@ -202,7 +202,7 @@ interface icon.
 ### Imagery
 
 Every content photograph goes through `.grayscale` (`filter: grayscale(1)
-contrast(1.08)`). Never tint or colourise. This matters for the roadmap's
+contrast(1.08)`), except the picture of a link card. Never tint or colourise. This matters for the roadmap's
 avatar-harvesting work — see **Avatar** below.
 
 ### Interaction states
@@ -597,12 +597,15 @@ The page's picture stands at the right, 112px square, 80px at 767 and below. Bot
 query included. The title's class is `.headline`, not `.title`: the lists style `.post .title` as
 the post's own title, at 30ch.
 
-Two more kinds stand **below** the text of a post (`LinkCard.svelte`), in the same block. They carry no
-microformats, and name the host but no author:
+### Link card (`LinkCard.svelte`)
 
-- `own`, the post's own page: host, then the summary in ink. No label and no title, since the post has
-  its title. The picture links to the page.
-- `link`, the first page a post links to: the label "Link", host, title, summary, picture.
+The page a post points to, below its text, as that page describes itself. One link around everything, a
+1px border, no fill, at most 68ch wide: the picture over the full width at 1.91:1 (the form sites draw it
+for), under it the host in secondary at 13px, the title in weight 800 at 17px, and at most three lines of
+summary at 14px. The post's own page gives no title, since the post has it. A square or upright picture
+stands at the left, 200px (128px on a phone), whole. Only a picture: no words, no padding. No label, no
+microformats. **In colour, not through `.grayscale`**: it is another site's picture, as those in the text of
+posts. If it does not load, the words stand alone.
 
 On the page of your own post, "Remove card" stands under it as a `.danger-link`.
 

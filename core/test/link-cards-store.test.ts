@@ -2,15 +2,13 @@ import { test, expect, vi, afterEach } from 'vitest'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createSqliteRepository } from '../src/storage/sqlite.ts'
+import { createSqliteRepository, MIGRATIONS } from '../src/storage/sqlite.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
 import { convertToStructuralTombstone } from '../src/logical/threading.ts'
 import { deleteSource } from '../src/logical/delete-source.ts'
 import { trimSourceToCap } from '../src/logical/tombstones.ts'
-import { sweepHousekeeping } from '../src/housekeeping.ts'
-import { loadConfig } from '../src/config.ts'
 import { linkCardOf, type CardJob, type Result } from '../src/link-cards/store.ts'
 import type { LogicalItemDto } from '../src/logical/types.ts'
 import { makeTestApp } from './approval-helper.ts'
@@ -25,7 +23,7 @@ const clock = () => new Date((last = Math.max(Date.now(), last + 1))).toISOStrin
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 const later = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString()
 const inAnHour = () => ago(-3_600_000)
-const JPEG = Buffer.from('jpeg')
+const PICTURE = 'https://jane.example/a.jpg'
 
 const NEWS = 'https://news.example/feed.xml'
 interface Entry { link?: string; title?: string; date?: string | null; text?: string; source?: string }
@@ -65,12 +63,7 @@ async function setup() {
   const count = (table: string) => raw.prepare(`SELECT count(*) FROM ${table}`).pluck().get()
   const remote = () => raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote'`).pluck().all() as string[]
   const project = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })) as LogicalItemDto | undefined
-  // The picture's address asks shownLinkCard: it must always say what the item says.
-  const card = (id: string) => {
-    const shown = project(id)?.linkCard
-    expect(t.store.snapshot((tx) => tx.shownLinkCard(id))).toEqual(shown ?? null)
-    return shown
-  }
+  const card = (id: string) => project(id)?.linkCard
   const site = (v: 'on' | 'off') => t.repo.setSetting('link_cards', v)
   const job = (id: string): CardJob => {
     raw.prepare(`UPDATE link_cards SET due_at = '2000' WHERE logical_item_id = ?`).run(id)
@@ -82,7 +75,7 @@ async function setup() {
   return { ...t, raw, cards, pages, ann, cookie, source, read, write, edit, row, waiting, count, remote, project, card, site, job, show }
 }
 const PAGE = 'https://jane.example/a'
-const result = (over: Partial<Result> = {}): Result => ({ kind: 'link', asked: PAGE, url: PAGE, title: 'A title', summary: 'A summary', picture: JPEG, readAt: ago(0), ...over })
+const result = (over: Partial<Result> = {}): Result => ({ kind: 'link', asked: PAGE, url: PAGE, title: 'A title', summary: 'A summary', picture: PICTURE, whole: false, readAt: ago(0), ...over })
 
 // ---- what waits ---------------------------------------------------------------
 
@@ -276,7 +269,7 @@ test('a removed card stays away: not after an edit, not after another copy, not 
   expect(s.card(id)).toBeNull()
   expect(s.waiting()).toEqual([])
   expect(s.row(id)).toMatchObject({ state: 'removed', title: null })
-  expect(s.cards.picture(id)).toBeNull()
+  expect(s.raw.prepare(`SELECT picture, has_picture, summary, url FROM link_cards WHERE logical_item_id = ?`).get(id)).toEqual({ picture: null, has_picture: 0, summary: null, url: null })
 
   await s.read(s.source('https://planet.example/feed.xml'), rss(item()))
   const [post] = s.remote()
@@ -372,13 +365,11 @@ test('the item carries its card; not while it waits, the site is off or the feed
   await s.read(url, rss(item()))
   const [id] = s.remote()
   expect(s.card(id)).toBeNull()
-  const readAt = ago(0)
-  s.show(id, { kind: 'own', url: 'https://www.news.example/ice', title: null, readAt })
-  const card = { kind: 'own', url: 'https://www.news.example/ice', site: 'news.example', title: null, summary: 'A summary', picture: readAt }
+  s.show(id, { kind: 'own', url: 'https://www.news.example/ice', title: null, whole: true })
+  const card = { kind: 'own', url: 'https://www.news.example/ice', site: 'news.example', title: null, summary: 'A summary', picture: PICTURE, whole: true }
   expect(s.card(id)).toEqual(card)
   const { timeline } = (await (await s.send('GET', '/timeline')).json()) as { timeline: LogicalItemDto[] }
   expect(timeline.map((i) => i.linkCard)).toEqual([card])
-  expect(s.cards.picture(id)).toEqual(JPEG)
   await s.site('off')
   expect(s.card(id)).toBeNull()
   await s.site('on')
@@ -386,6 +377,15 @@ test('the item carries its card; not while it waits, the site is off or the feed
   expect(s.card(id)).toBeNull()
   s.cards.setFeed(url, true)
   expect(s.card(id)).toEqual(card)
+})
+
+test('a card without a title, a summary and a picture is not shown; a picture is enough', async () => {
+  const s = await setup()
+  const [bare, pictured] = [s.write(PAGE), s.write(PAGE)]
+  s.show(bare, { title: null, summary: null, picture: null })
+  s.show(pictured, { title: null, summary: null })
+  expect(s.card(bare)).toBeNull()
+  expect(s.card(pictured)).toMatchObject({ title: null, summary: null, picture: PICTURE })
 })
 
 test('neither a waiting job nor a written card adds a journal entry', async () => {
@@ -405,13 +405,13 @@ test('recent: the newest whole card of the same kind and address within a day, a
   const [a, b] = [s.write(PAGE), s.write(PAGE)]
   s.show(a, { readAt: ago(DAY / 2), title: 'older' })
   const c = s.write(PAGE)
-  s.show(b, { readAt: ago(1000), title: 'newer' })
-  s.show(c, { readAt: ago(500), title: 'without a picture', picture: null })
+  s.show(b, { readAt: ago(1000), title: 'newer', whole: true })
+  s.show(c, { readAt: ago(500), title: 'without a summary', summary: null })
   const now = ago(0)
-  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: JPEG, readAt: expect.any(String) })
+  expect(s.cards.recent('link', PAGE, now)).toEqual({ asked: PAGE, url: PAGE, title: 'newer', summary: 'A summary', picture: PICTURE, whole: true, readAt: expect.any(String) })
   s.cards.remove(b)
   s.edit(a, 'see https://other.example/')
-  expect(s.cards.recent('link', PAGE, now)).toMatchObject({ title: 'older', picture: JPEG })
+  expect(s.cards.recent('link', PAGE, now)).toMatchObject({ title: 'older', picture: PICTURE, whole: false })
   expect(s.cards.recent('own', PAGE, now)).toBeUndefined()
   expect(s.cards.recent('link', PAGE, later(now, DAY))).toBeUndefined()
 })
@@ -482,21 +482,6 @@ test('a post that is hidden, or whose feed is blocked, keeps its card for when i
   expect(s.card(id)).toMatchObject({ url: PAGE })
 })
 
-test('the hourly housekeeping takes pictures of more than 90 days, never the text', async () => {
-  const s = await setup()
-  const [old, picture, young] = [s.write(PAGE), s.write(PAGE), s.write(PAGE)]
-  s.show(old, { readAt: ago(90 * DAY + 60_000) })
-  s.show(picture, { kind: 'own', title: null, summary: null, readAt: ago(91 * DAY) })
-  s.show(young, { readAt: ago(89 * DAY) })
-  expect(s.card(picture)).toMatchObject({ kind: 'own', summary: null })
-  await sweepHousekeeping(s.repo, loadConfig({ RSC_TOKEN: 't', RSC_AUTH_SECRET: 's'.repeat(32) }), s.store, undefined, undefined, s.repo.linkCards)
-  expect(s.card(old)).toMatchObject({ title: 'A title', summary: 'A summary', picture: null })
-  expect(s.cards.picture(old)).toBeNull()
-  expect(s.card(picture)).toBeNull() // it had nothing else
-  expect(s.card(young)!.picture).not.toBeNull()
-  expect(s.cards.sweep(ago(0))).toBe(0)
-})
-
 // ---- never at the cost of a post ------------------------------------------------
 
 test('when the card cannot be queued, the posts are there all the same', async () => {
@@ -518,7 +503,7 @@ test('when the card cannot be queued, the posts are there all the same', async (
 
 // ---- cost, going back ---------------------------------------------------------------
 
-test('a timeline of 50 posts reads no picture and finds each card by its key', async () => {
+test('a timeline of 50 posts finds each card by its key', async () => {
   const s = await setup()
   for (let i = 0; i < 50; i++) s.show(s.write(`${PAGE} ${i}`))
   const prepare = vi.spyOn(s.raw, 'prepare')
@@ -529,27 +514,24 @@ test('a timeline of 50 posts reads no picture and finds each card by its key', a
   expect(asked).toHaveLength(50)
   const [sql] = new Set(asked)
   expect(new Set(asked).size).toBe(1)
-  expect(sql).not.toMatch(/(?<!has_)picture(?! FROM)/)
   expect(s.raw.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('x', null).map((r) => (r as { detail: string }).detail)).toEqual([expect.stringMatching(/^SEARCH link_cards USING INDEX sqlite_autoindex_link_cards_1/)])
 })
 
 // RUNNING.md, "Going back".
-test('back to version 33 and forward again keeps the cards and the switches', async () => {
+test('back to version 33 and forward again: the cards are read again, the switches stay', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
   const first = await createSqliteRepository(file)
   const now = clock()
   first.raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(now)
-  first.raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES ('i', 'remote', ?, 'none', ?)`).run(now, now)
+  first.raw.prepare(`INSERT INTO logical_items_v2 (id, origin, timeline_sort_at, parent_state, created_at) VALUES ('i', 'remote', ?, 'none', ?)`).run(ago(8 * DAY), now)
   first.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at) VALUES ('i', 'waiting', ?, ?)`).run(now, now)
   first.linkCards.setShownTo('ann', false)
   expect(first.linkCards.finish(first.linkCards.next(now)!, result())).toBe(true)
-  first.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES ('f', 'https://f.test/', 'single_publisher', 'enabled', 'allowed', 'admin_federation', ?)`).run(now)
-  first.linkCards.isOfSite('f', 'https://news.test/a', 'words', now) // as the worker asks before it finishes
   first.raw.pragma('user_version = 33')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(36)
-  expect(again.linkCards.picture('i')).toEqual(JPEG)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(37)
+  expect(again.linkCards.next(later(clock(), DAY))?.itemId).toBe('i')
   expect(again.linkCards.shownTo('ann')).toBe(false)
   again.raw.close()
 })
@@ -617,7 +599,8 @@ test('an unrelated feed that is off changes nothing, and no card looks through t
 test('after a time back at version 33: no card of a post deleted or edited then; what was removed stays removed', async () => {
   const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
   const first = await createSqliteRepository(file)
-  const T = '2026-12-30T10:00:00.000Z', before = '2026-12-30T09:00:00.000Z', after = '2026-12-30T11:00:00.000Z'
+  // Older than the week whose posts version 37 queues.
+  const T = '2026-11-30T10:00:00.000Z', before = '2026-11-30T09:00:00.000Z', after = '2026-11-30T11:00:00.000Z'
   const { raw } = first
   raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(T)
   const add = (id: string, o: { origin?: string; post?: boolean; edited?: string | null; state?: string }) => {
@@ -638,4 +621,68 @@ test('after a time back at version 33: no card of a post deleted or edited then;
   const again = await createSqliteRepository(file)
   expect(again.raw.prepare(`SELECT logical_item_id FROM link_cards ORDER BY 1`).pluck().all()).toEqual(['edited-as-queued', 'edited-before', 'edited-removed', 'kept', 'remote'])
   again.raw.close()
+})
+
+// ---- version 37: the picture is an address -------------------------------------
+
+async function upgraded() {
+  const s = await setup()
+  for (const statement of MIGRATIONS[35]) s.raw.exec(statement) // its table is there only before the first run
+  const upgrade = () => { for (const statement of MIGRATIONS[36]) s.raw.exec(statement) }
+  // As version 36 stored a card: with the picture itself.
+  const stored = (id: string) => { s.show(id); s.raw.prepare(`UPDATE link_cards SET picture = ?, has_picture = 1 WHERE logical_item_id = ?`).run(Buffer.from('jpeg'), id) }
+  const without = (id: string) => { s.raw.prepare(`DELETE FROM link_cards WHERE logical_item_id = ?`).run(id); return id }
+  return { ...s, upgrade, stored, without }
+}
+
+test('version 37 deletes stored pictures and has their cards read again, with the posts of the last week', async () => {
+  const s = await upgraded()
+  const [shown, removed, bare] = [s.write(PAGE), s.write(PAGE), s.without(s.write(PAGE))]
+  s.stored(shown)
+  s.stored(removed)
+  s.cards.remove(removed)
+  const [week, old] = [s.without(s.write(PAGE, { now: ago(6.9 * DAY) })), s.without(s.write(PAGE, { now: ago(7.1 * DAY) }))]
+  await s.read(s.source(), rss(item({ link: 'https://news.example/1' }), item({ link: 'https://news.example/2' }), item({ link: 'https://news.example/3', date: ago(8 * DAY) })))
+  const at = (n: number) => s.remote().find((id) => s.project(id)?.permalink === `https://news.example/${n}`)!
+  const [fresh, hidden, past] = [s.without(at(1)), s.without(at(2)), at(3)]
+  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id = ?`).run(clock(), hidden)
+  const guest = (await s.repo.getUser((await s.me(await s.guest())).user.id))!
+  const byGuest = s.store.createLocalPost({ author: guest, content: PAGE, replyToId: null, now: clock(), publicUrl: 'https://rsc.test' }).id
+
+  s.upgrade()
+  expect(s.waiting().sort()).toEqual([shown, bare, week, fresh].sort())
+  expect(s.cards.next(inAnHour())).toMatchObject({ attempts: 0, local: true })
+  expect([old, hidden, past, byGuest].map(s.row)).toEqual(Array(4).fill(undefined))
+  expect(s.row(removed)!.state).toBe('removed')
+  expect(s.raw.prepare(`SELECT count(*) FROM link_cards WHERE typeof(picture) = 'blob' OR has_picture <> 0`).pluck().get()).toBe(0)
+  expect(s.raw.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'link_card_words'`).get()).toBeUndefined()
+})
+
+test('version 37 a second time: what was read since stays, and what was removed', async () => {
+  const s = await upgraded()
+  const [shown, removed] = [s.write(PAGE), s.write(PAGE)]
+  s.stored(shown)
+  s.upgrade()
+  s.show(shown)
+  s.cards.remove(removed)
+  const before = s.raw.prepare(`SELECT * FROM link_cards ORDER BY 1`).all()
+  s.upgrade()
+  expect(s.raw.prepare(`SELECT * FROM link_cards ORDER BY 1`).all()).toEqual(before)
+})
+
+test('version 37 a second time: a card read since that has no picture stays', async () => {
+  const s = await upgraded()
+  const id = s.write(PAGE)
+  s.upgrade()
+  s.show(id, { picture: null })
+  s.upgrade()
+  expect(s.row(id)!.state).toBe('shown')
+})
+
+test('version 37: a stored picture of an older post has its card read again too', async () => {
+  const s = await upgraded()
+  const id = s.write(PAGE, { now: ago(8 * DAY) })
+  s.stored(id)
+  s.upgrade()
+  expect(s.row(id)!.state).toBe('waiting')
 })

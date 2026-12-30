@@ -11,7 +11,6 @@ import { linksIn } from '../webmentions/send.ts'
 export type LinkKind = 'own' | 'link'
 export interface Pick { kind: LinkKind; asked: string }
 
-const SHORT = 500
 // ponytail: a link or picture past this much of a stranger's HTML is not seen.
 const ENOUGH = 50_000
 const FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|mp3|m4a|ogg|oga|opus|wav|flac|mp4|m4v|webm|mov|avi|mkv|pdf|epub|zip|gz|tgz|rar|7z|dmg|exe)$/i
@@ -85,7 +84,7 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
     const pictured = (raw.match(/<img\b[^<>]*>/gi) ?? []).some((img) => !isSmall(img))
       || MD_PICTURE.test(markdown)
       || item.enclosures.some((e) => ['image', 'video'].includes(kindOf(e.mimeType, e.url)))
-    return pictured || Math.max(plaintext(raw).length, words(markdown).length) >= SHORT ? null : { kind: 'own', asked: own }
+    return pictured ? null : { kind: 'own', asked: own }
   }
   const notOn = [us, local ? null : siteOrNull(item.permalink)]
   // A stranger's markdown is never rendered here: it can take a second.
@@ -100,52 +99,17 @@ const bare = (s: string): string => trimEnd(s.replace(/\s+/g, '').replace(/…/g
   .replace(/[“”]/g, '"').replace(/[–—]/g, '-').toLowerCase().replace(/\[\.\.\.\]$/, ''), '.,;:!?-')
 
 // What the page says of itself; `picture`: whether it has one.
-export interface Said { title: string | null; summary: string | null; picture: boolean; site: string }
+export interface Said { title: string | null; summary: string | null; picture: boolean }
 
-// GitHub ends every description with the one, Mastodon begins with the other.
-const withoutRoutine = (summary: string | null): string | null =>
-  summary?.replace(/(?:^|\s)Contribute to \S+ development by creating an account on GitHub\.$/, '').replace(/^Attached: \d+ [a-z]+\s*/, '').trim() || null
-
-const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-
-// The words of a post, as HTML and as markdown.
-const wordsOf = (item: LogicalItemDto): string[] => [
-  plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
-  words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
-].map(bare)
-
-// How much a text says: a Chinese or Japanese sign counts double.
-const size = (s: string): number => s.length + (s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0)
-
-// Whether a page's summary says something that its post does not. Sites put their own words
-// around the post's ("Listen to <title> on <site>. <text>"), or give their name alone.
-function saysMore(summary: string, item: LogicalItemDto): boolean {
-  const title = bare(item.title ?? '')
-  const all = bare(summary.replace(/https?:\/\/\S+/g, ''))
-  const texts = wordsOf(item)
-  // Also without the title; not only so, since the title may be the beginning of the text.
-  return [all, title ? all.replace(title, () => '') : all].every((found) => texts.every((text) => {
-    const at = text.length < 8 ? -1 : found.indexOf(text.slice(0, 20))
-    if (at < 0) return size(found) >= 25 && !text.includes(found)
-    let end = at
-    while (end < found.length && found[end] === text[end - at]) end++
-    return size(found.slice(0, at)) >= 25 || size(found.slice(end)) >= 15
-  }))
-}
-
-// Null: the card would say nothing new.
+// Null: nothing to show. The post says its title itself, and words it has are not said again.
 export function worthShowing(kind: LinkKind, item: LogicalItemDto, page: Said): { title: string | null; summary: string | null } | null {
-  let { title } = page, summary = withoutRoutine(page.summary)
-  if (kind === 'own') {
-    if (summary && !saysMore(summary, item)) summary = null
-    return summary || page.picture ? { title: null, summary } : null
-  }
-  const post = wordsOf(item)
-  if (summary && post.some((text) => text.includes(bare(summary!).slice(0, 60)))) summary = null
-  // "Facebook" is all that a page behind a login says of itself.
-  if (title && (summary || !page.picture) && [page.site, ...page.site.split('.')].some((name) => letters(name) === letters(title!))) title = null
-  if (title && summary && bare(title).includes(bare(summary))) summary = null
-  // The words of the link, or of the post around it, once more.
-  if (title && !summary && !page.picture && post.some((text) => text.includes(bare(title!)))) return null
-  return title || summary ? { title, summary } : null
+  const post = [
+    plaintext(sanitize((item.content ?? '').slice(0, ENOUGH))), // sanitize decodes every entity
+    words((item.contentMarkdown ?? '').slice(0, ENOUGH)),
+    item.title ?? '',
+  ].map(bare)
+  const said = page.summary && bare(page.summary).slice(0, 60)
+  const summary = said && !post.some((text) => text.includes(said)) ? page.summary : null
+  const title = kind === 'own' ? null : page.title
+  return title || summary || page.picture ? { title, summary } : null
 }

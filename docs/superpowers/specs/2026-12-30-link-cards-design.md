@@ -158,21 +158,20 @@ switch such a feed off.
 Cards for posts that are already there · large pictures · players in the timeline · sending cards to other
 sites · choosing which link · cards in feeds · names or photos of authors.
 
-## What the first real cards changed (2026-12-30, from about 420 of them)
+## Rev 3, 2026-12-30: what the page says of itself, and nothing more
 
-- **Said already.** A summary is left out if, without addresses and the post's title, it adds fewer than
-  about 25 letters to the post: sites frame their texts ("Listen to <title> on <site>. <text>"). The same
-  holds for pages a post links to. A title that is only the site's name is none.
-- **The site's own.** A summary that a second page of the same site has too is its slogan, a picture on a
-  third page its logo. It is left out from then on and taken off the cards before (`link_card_words`,
-  version 36). Counted for each feed by itself: otherwise a stranger could strip somebody else's card.
-  Two addresses of one page (`?utm=`, `/index.html`, `/amp`) are one page. Two languages of a page are not.
-- **Plain pictures** are left out: three quarters one colour means a logo on nothing, or a title drawn as
-  a picture, whose words our square cuts in half (GitHub). Some diagrams go with them; accepted.
-- **YouTube** gives servers a page without a word about the video. Its oEmbed address is asked instead,
-  also for replies.
-- **Encodings** other than UTF-8 are read as the page names them.
-- **A site that refuses RSC** counts once toward the day's limits, not twice, for at most 50
-  posts of a feed in a day.
-- A card with only a picture is small, without an empty box beside it.
-- The upgrade reads the newest cards of the last day once more: 30 of a feed, 100 in all.
+The operator saw the first version on a real timeline and rejected it: small grey pictures, cards on some
+posts only, limits nobody asked for. "We have OpenGraph on most sites, why are we not using it?" This
+replaces what stands above about pictures, limits and what is worth showing.
+
+- **A card is the page's OpenGraph**: picture, title, description, and the site. oEmbed where a page has
+  none, and first for YouTube, whose page tells a server nothing.
+- **The picture is not copied.** The browser loads it from its site, as it does with pictures in posts.
+  This removes the download, the drawing, the storage, its route and its 90 days.
+- **No filters.** Slogans, logos and drawn titles look right at full width. Only words that the post
+  has already are not said again.
+- **Every post that points to a page** gets one, long text or not, except a post that shows a picture
+  itself. The upgrade queues the posts of the last week.
+- **Limits** only against floods: 1,000 cards a day for one feed or member, 60 pages an hour for one site, the
+  rest waits.
+- Of 130 real posts 113 have a card, 102 with a picture. The rest refuse RSC or describe nothing.

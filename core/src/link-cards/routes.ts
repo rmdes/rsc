@@ -1,29 +1,18 @@
-// The pictures of link cards, and what switches cards off (spec 2026-12-30-link-cards §4, §5).
+// What switches link cards off (spec 2026-12-30-link-cards §4, §5).
 // The site's switch is part of /admin/settings.
 import type { Hono, MiddlewareHandler } from 'hono'
 import { jsonWrite } from '../api/app.ts'
 import { registeredOnly } from '../api/auth.ts'
 import type { SourceRepository } from '../domain/source-repository.ts'
 import type { Service } from '../domain/service.ts'
-import type { LogicalReader } from '../logical/store.ts'
 
 // The /admin/* routes here are gated only if this is mounted after the /admin/* gate.
-export function mountLinkCardRoutes(app: Hono, { store, service, sources, authed }: {
-  store: LogicalReader
+export function mountLinkCardRoutes(app: Hono, { service, sources, authed }: {
   service: Service
   sources: SourceRepository
   authed: MiddlewareHandler
 }): void {
   const cards = service.linkCards
-
-  // What an anonymous visitor is shown: a hidden post, a removed card and a switched-off feed answer
-  // like a post that never was.
-  app.get('/link-cards/:itemId/picture.jpg', (c) => {
-    const id = c.req.param('itemId')
-    const jpeg = store.snapshot((tx) => tx.shownLinkCard(id))?.picture ? cards.picture(id) : null
-    if (!jpeg) return c.json({ error: 'not found' }, 404)
-    return c.body(new Uint8Array(jpeg), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=600', 'x-content-type-options': 'nosniff' })
-  })
 
   app.delete('/posts/:id/link-card', authed, registeredOnly(), async (c) => {
     const post = await service.getPost(c.req.param('id') ?? '')

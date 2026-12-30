@@ -8,7 +8,8 @@ import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
 // owner: the page's own h-card, whoever wrote the entry on it.
-export interface PageRead { title: string | null; summary: string | null; picture: string | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
+// shared: the picture for link cards elsewhere (OpenGraph), and whether it is no wide one.
+export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
 
 // Whether an entry's own address is this page. A page is often opened with a query added
 // (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.
@@ -100,10 +101,15 @@ export function readCard(html: string, page: string): PageRead {
   const stem = title.replace(/(…|\.\.\.)$/, '')
   const note = said !== undefined && content !== '' && content.startsWith(stem) && (name === '' || stem !== title || name === content)
 
+  const image = address(tags.get('og:image:secure_url') ?? tags.get('og:image') ?? tags.get('og:image:url') ?? tags.get('twitter:image'))
+  const [width, height] = ['width', 'height'].map((side) => Number(tags.get(`og:image:${side}`)))
+  const whole = width > 0 && height > 0 ? width / height < 1.5 : tags.get('twitter:card') === 'summary'
+
   return {
     title: note ? null : short(title || tab, 200),
     summary: short((said && first(said, 'summary')) || (note ? content : null) || tags.get('og:description') || tags.get('description'), 300),
     picture: (said ? webAddress(first(said, 'featured')) ?? webAddress(first(said, 'photo')) : null) ?? address(tags.get('og:image')),
+    shared: image ? { image, whole } : null,
     author,
     owner,
     oembed: said || author ? null : address(oembed),

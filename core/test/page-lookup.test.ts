@@ -212,6 +212,14 @@ test('oEmbed fills in author, thumbnail and a missing title, as plain text; its 
   expect(t.fetchPage).toHaveBeenCalledTimes(2)
 })
 
+test('the thumbnail of YouTube is asked for in the size without black bars', async () => {
+  const t = await setup()
+  const video = 'https://www.youtube.com/watch?v=abc'
+  t.web[`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(video)}`] = JSON.stringify({ title: 'Ferns', thumbnail_url: 'https://i.ytimg.com/vi/abc/hqdefault.jpg' })
+  expect((await t.look(video)).card).toMatchObject({ title: 'Ferns', picture: true })
+  expect(t.fetchPicture.mock.calls).toEqual([['https://i.ytimg.com/vi/abc/mqdefault.jpg']])
+})
+
 test.each(['null', '[]', '"x"', '{', '{"author_name":5,"title":{},"thumbnail_url":"javascript:x","author_url":[]}', JSON.stringify({ thumbnail_url: `https://${'é'.repeat(40_000)}.test/`, author_url: `https://${'é'.repeat(40_000)}.test/` })])('oEmbed that says %.60s adds nothing', async (said) => {
   const t = await setup()
   t.web['https://video.example/oembed?u=1'] = said

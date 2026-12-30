@@ -7,6 +7,7 @@ import type {
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
+import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
@@ -341,14 +342,14 @@ export function safeReplyRef(raw: string | null | undefined): string | null {
   return raw
 }
 
-// http(s) only, no credentials, no fragment (spec §3.4 URL bounds). Web escapes.
+// http(s) only, no credentials (spec §3.4 URL bounds). Web escapes. The # stays: scripting.com
+// has one page a day, and each note is a # on it. Addresses are compared without it.
 function safeUrl(raw: string | null | undefined): string | null {
   if (!raw) return null
   try {
     const u = new URL(raw)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
     if (u.username || u.password) return null
-    u.hash = ''
     return u.toString()
   } catch { return null }
 }
@@ -658,9 +659,11 @@ function permalinkOf(tx: ReadTx, id: string): string | null {
   const cur = currentPresentation(tx, row)
   const mat = cur && materialOf(tx, cur.entry.observation_version_id)
   if (mat) return shownPermalink(mat)
-  return safeUrl(tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND logical_item_id = ? ORDER BY rowid LIMIT 1`).pluck().get(id) as string | undefined)
+  return safeUrl(tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND logical_item_id = ? ORDER BY instr(key, '#') = 0, rowid LIMIT 1`).pluck().get(id) as string | undefined)
 }
-const shownPermalink = (mat: NonNullable<ReturnType<typeof materialOf>>): string | null => safeUrl(mat.normalized.permalink ?? mat.material.link)
+// normalized.permalink has no #, the feed's own link has.
+const shownPermalink = ({ material: { link }, normalized: { permalink } }: NonNullable<ReturnType<typeof materialOf>>): string | null =>
+  safeUrl(permalink !== null && normalizePermalink(link) !== permalink ? permalink : link)
 
 // LogicalItemDto.replyAddress of a local post.
 function replyAddressOf(tx: ReadTx, post: PostRow): string | null {
@@ -838,16 +841,6 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
 export function isStructuralTombstone(tx: ReadTx, id: string): boolean {
   const r = keptQuery(tx, `SELECT structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { structural_tombstone: number } | undefined
   return r?.structural_tombstone === 1
-}
-
-// projectItem's linkCard and nothing else of it: a picture is asked for without the replies
-// below its post being counted.
-export function shownLinkCard(tx: ReadTx, id: string): LogicalItemDto['linkCard'] {
-  if (tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)) return linkCardOf(tx, id, null)
-  const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow | undefined
-  if (!li || li.origin !== 'remote' || !ordinaryItemVisible(li)) return null
-  const cur = currentPresentation(tx, li)
-  return cur && materialOf(tx, cur.entry.observation_version_id) ? linkCardOf(tx, id, cur.delivery.sourceId) : null
 }
 
 // Project one logical item to its ordinary DTO, or undefined when it is not

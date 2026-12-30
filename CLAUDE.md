@@ -121,9 +121,12 @@ Load-bearing invariants — don't break these without understanding why:
   is sent to: the receiver looks for exactly the one it was sent.
 - **A page card's words come only from what core read; the browser sends its id**
   (`core/src/domain/page-lookup.ts`). Its reader, `page-card.ts`, runs in the page thread.
-- **A link card writes no journal entry, and nothing is read for what a visitor cannot see**
-  (`core/src/link-cards/`). A feed's author chooses the address: every read stays within the limits in
-  `worker.ts`, and never asks this site.
+- **A link card is what the page says of itself (OpenGraph), nothing more**
+  (`core/src/link-cards/`): no filters for "bad" cards, no copy of the picture (the browser loads it
+  from its site, as pictures in posts). It writes no journal entry, and nothing is read for what a
+  visitor cannot see.
+- **A link keeps its #** in what people see and in our feeds; only comparisons leave it out
+  (`normalizePermalink`, `partOfPage`). scripting.com has one page a day and a # for each note.
 - **A website logs in to an account that added it, and never creates one**
   (`core/src/website-login-plugin.ts`; the protocol is in `domain/website-login.ts`). The address
   counts only if its own page names the server that vouched for it, and only the browser that

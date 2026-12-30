@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation, drainReconciliationAsync } from '../src/logical/reconcile.ts'
+import { adoptOrphans, claimOrphanWork } from '../src/logical/threading.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
 import { MIGRATIONS } from '../src/storage/sqlite.ts'
 import { makeTestApp } from './approval-helper.ts'
@@ -8,8 +9,8 @@ import { makeTestApp } from './approval-helper.ts'
 // The entries of one feed are posts of their own, whatever they link to. A podcast gives all
 // its episodes the page of the show; scripting.com gives its notes one page a day, with a # each.
 
-interface Entry { guid: string; link: string; title?: string; text: string; date?: string; by?: string }
-const xml = (entries: Entry[]) => `<rss version="2.0"><channel><title>T</title>${entries.map((e) => `<item>${e.title ? `<title>${e.title}</title>` : ''}<link>${e.link}</link><guid isPermaLink="false">${e.guid}</guid><description>${e.text}</description>${e.date ? `<pubDate>${new Date(e.date).toUTCString()}</pubDate>` : ''}${e.by ? `<source url="${e.by}">A</source>` : ''}</item>`).join('')}</channel></rss>`
+interface Entry { guid: string; link: string; title?: string; text: string; date?: string; by?: string; answers?: string }
+const xml = (entries: Entry[]) => `<rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>T</title>${entries.map((e) => `<item>${e.title ? `<title>${e.title}</title>` : ''}<link>${e.link}</link><guid isPermaLink="false">${e.guid}</guid><description>${e.text}</description>${e.date ? `<pubDate>${new Date(e.date).toUTCString()}</pubDate>` : ''}${e.by ? `<source url="${e.by}">A</source>` : ''}${e.answers ? `<source:inReplyTo>${e.answers}</source:inReplyTo>` : ''}</item>`).join('')}</channel></rss>`
 
 async function setup() {
   const t = await makeTestApp()
@@ -144,4 +145,98 @@ test('the upgrade: what two feeds of a site brought twice is there once, and not
   expect(new Set(s.river().map((i) => i.publishedAt.slice(0, 10)))).toEqual(new Set(['2026-12-20']))
   expect(s.river()).toHaveLength(3)
   expect(s.raw.prepare(`SELECT count(*) FROM link_cards`).pluck().get()).toBe(0)
+})
+
+// ---- parts of a page ---------------------------------------------------------------
+
+const DAY_PAGE = 'https://notes.example/07.html', NOTES = 'https://notes.example/rss.xml'
+const part = (h: string): Entry => ({ guid: `${DAY_PAGE}#${h}`, link: `${DAY_PAGE}#${h}`, text: h, date: '2026-12-07T10:00:00Z' })
+const answer = (to: string): Entry => ({ guid: `re ${to}`, link: `https://bob.example/${encodeURIComponent(to)}`, text: `re ${to}`, date: '2026-12-07T12:00:00Z', answers: to })
+type S = Awaited<ReturnType<typeof setup>>
+const parentOf = (s: S, to: string) => {
+  const see = (id: string) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!
+  const reply = see(s.raw.prepare(`SELECT k.logical_item_id FROM logical_identity_keys_v2 k JOIN deliveries_v2 d ON d.id = k.key WHERE k.kind = 'delivery' AND d.key = ?`).pluck().get(`re ${to}`) as string)
+  return reply.parentLogicalItemId ? see(reply.parentLogicalItemId).content : reply.parentResolutionState
+}
+const adopt = (s: S) => { for (let i = 0; i < 9; i++) s.db.write((tx) => { const claim = claimOrphanWork(tx); if (claim) adoptOrphans(tx, { claim, now: s.now(), limit: 50 }) }) }
+
+// The notes' own feed or another one of theirs, and the feed of somebody else.
+test.each([['their own feed', NOTES], ['another site', 'https://bob.example/feed.xml']])('replies from %s to notes of one page: each belongs to its note', async (_n, from) => {
+  const s = await setup()
+  await s.read(NOTES, [part('a')])
+  await s.read(NOTES, [part('b'), part('a')])
+  const replies = ['#a', '#b', '#c', ''].map((h) => answer(DAY_PAGE + h))
+  await s.read(from, from === NOTES ? [...replies, part('a'), part('b')] : replies)
+  expect(replies.map((r) => parentOf(s, r.answers!))).toEqual(['a', 'b', 'missing', 'a'])
+  adopt(s)
+  expect(parentOf(s, `${DAY_PAGE}#c`)).toBe('missing')
+})
+
+test.each([['their own feed', NOTES], ['another site', 'https://bob.example/feed.xml']])('a page with one note: from %s a reply without the # finds it, one with another # waits', async (_n, from) => {
+  const s = await setup()
+  await s.read(NOTES, [part('a')])
+  await s.read(from, [answer(DAY_PAGE), answer(`${DAY_PAGE}#z`), ...(from === NOTES ? [part('a')] : [])])
+  adopt(s)
+  expect([parentOf(s, DAY_PAGE), parentOf(s, `${DAY_PAGE}#z`)]).toEqual(['a', 'missing'])
+})
+
+test('a page that is one post: a reply to any part of it belongs to the post', async () => {
+  const s = await setup()
+  await s.read(NOTES, [{ ...part('a'), guid: DAY_PAGE, link: DAY_PAGE, text: 'the page' }])
+  await s.read('https://bob.example/feed.xml', [answer(DAY_PAGE), answer(`${DAY_PAGE}#z`)])
+  expect([parentOf(s, DAY_PAGE), parentOf(s, `${DAY_PAGE}#z`)]).toEqual(['the page', 'the page'])
+})
+
+test.each([['their own feed', NOTES], ['another site', 'https://bob.example/feed.xml']])('replies from %s that come before the notes: each goes to its note, not to the first', async (_n, from) => {
+  const s = await setup()
+  const replies = ['#b', '#c'].map((h) => answer(DAY_PAGE + h))
+  await s.read(from, replies)
+  await s.read(NOTES, [part('a')])
+  adopt(s)
+  expect(replies.map((r) => parentOf(s, r.answers!))).toEqual(['missing', 'missing'])
+  await s.read(NOTES, [part('b'), part('a')])
+  adopt(s)
+  expect(replies.map((r) => parentOf(s, r.answers!))).toEqual(['b', 'missing'])
+})
+
+// Two notes of one page, and a reply written here to each.
+async function answered() {
+  const s = await setup()
+  await s.read(NOTES, [part('a')])
+  await s.read(NOTES, [part('b'), part('a')])
+  const { user } = await s.me(await s.register('ann@x.test'))
+  s.repo.people.stampApproved(user.id, s.now())
+  const author = (await s.repo.getUser(user.id))!
+  const replies = ['a', 'b'].map((h) => s.store.createLocalPost({ author, content: 'Indeed', replyToId: s.river().find((i) => i.content === h)!.id, now: s.now(), publicUrl: 'https://rsc.test' }).id)
+  const addresses = () => replies.map((id) => s.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] }))!.replyAddress)
+  return { ...s, user, addresses }
+}
+const BOTH = [`${DAY_PAGE}#a`, `${DAY_PAGE}#b`]
+
+test('a note is shown and answered at its address with the #', async () => {
+  const s = await answered()
+  expect(s.river().map((i) => i.permalink).filter((p) => p?.startsWith(DAY_PAGE)).sort()).toEqual(BOTH)
+  expect(s.addresses()).toEqual(BOTH)
+  const feed = await (await s.app.request(`/users/${s.user.handle}/feed.xml`)).text()
+  for (const address of BOTH) expect(feed).toContain(`<source:inReplyTo>${address}</source:inReplyTo>`)
+})
+
+test('the address of a reply stays the same when the feed of the note is blocked', async () => {
+  const s = await answered()
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
+  expect(s.addresses()).toEqual(BOTH)
+})
+
+test('the upgrade to version 37 finds the notes that are there by their whole address', async () => {
+  const s = await setup()
+  await s.read(NOTES, [part('a'), part('b')])
+  await s.read('https://blog.example/feed.xml', [part('a')]) // somebody else's entry with that link
+  const keys = () => s.raw.prepare(`SELECT kind, key, logical_item_id FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND instr(key, '#') > 0 ORDER BY 1, 2, 3`).all()
+  const before = keys()
+  expect(before).toHaveLength(5)
+  s.raw.prepare(`DELETE FROM logical_identity_keys_v2 WHERE kind LIKE 'permalink%' AND instr(key, '#') > 0`).run()
+  for (let i = 0; i < 2; i++) {
+    for (const statement of MIGRATIONS[36]) s.raw.exec(statement)
+    expect(keys()).toEqual(before)
+  }
 })

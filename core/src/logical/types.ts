@@ -56,7 +56,7 @@ export type PageCardDto = { id: string; url: string; site: string; title: string
 
 // What RSC read of the page that a post points to. `own`: the post's own page; `link`: the first
 // link in it. picture: its version, null without one.
-export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null }
+export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null; whole: boolean }
 
 export type LogicalItemDto = {
   kind: 'logical_item'

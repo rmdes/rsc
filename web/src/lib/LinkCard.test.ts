@@ -19,8 +19,8 @@ const { default: ForYou } = await import('../routes/for-you/+page.svelte')
 const { default: Publisher } = await import('../routes/p/[publisherId]/+page.svelte')
 const { default: Thread } = await import('../routes/post/[id]/+page.svelte')
 
-const own: LinkCardInfo = { kind: 'own', url: 'https://port.example/bridge?a=1&b=2', site: 'port.example', title: 'Bridge open', summary: 'Trams run again from Monday.', picture: '2026-12-30T10:00:00.000Z' }
-const link: LinkCardInfo = { kind: 'link', url: 'https://fern.example/uncurl', site: 'fern.example', title: 'How ferns uncurl', summary: 'Pressure opens the leaf.', picture: '2026-12-30T10:00:00.000Z' }
+const own: LinkCardInfo = { kind: 'own', url: 'https://port.example/bridge?a=1&b=2', site: 'port.example', title: null, summary: 'Trams run again from Monday.', picture: 'https://cdn.port.example/og.jpg?w=1200&h=630', whole: false }
+const link: LinkCardInfo = { kind: 'link', url: 'https://fern.example/uncurl', site: 'fern.example', title: 'How ferns uncurl', summary: 'Pressure opens the leaf.', picture: 'https://fern.example/og.jpg', whole: false }
 const ann = { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' as const }
 const post = (over: Partial<TimelineEntry> = {}): TimelineEntry => ({
 	id: 'p1', title: null, content: 'my text', contentHtml: '<p>my text</p>', url: null, publishedAt: '2026-12-30T00:00:00.000Z', source: 'local', author: ann, linkCard: link, ...over
@@ -30,48 +30,49 @@ const words = (html: string) => html.replace(/<!--.*?-->/gs, '').replace(/<[^>]+
 
 beforeEach(() => { at.page.data = { me: null } })
 
-test('the post\'s own page: host, summary and a picture that leads there; no title, no label', () => {
-	const html = card({ title: 'Bridge open', linkCard: own })
-	expect(words(html)).toBe('port.example Trams run again from Monday.')
-	const a = html.match(/<a [^>]*>/g)!
-	expect(a).toHaveLength(1)
-	for (const part of ['href="https://port.example/bridge?a=1&amp;b=2"', 'rel="nofollow noopener"', 'aria-label="Open the page at port.example"']) expect(a[0]).toContain(part)
-	expect(html).toMatch(/<a [^>]*>\s*<img [^>]*src="\/link-card\/p1\/picture\.jpg\?v=2026-12-30T10%3A00%3A00\.000Z"/)
-	expect(card({ linkCard: { ...own, summary: null } })).toContain('<img')
-	expect(card({ linkCard: { ...own, picture: null } })).not.toMatch(/<img|<a /)
-})
-
-test('a page a post links to: label, host, title as the only link, summary, picture', () => {
+test('one link around the picture and the words of the page, wherever it stands', () => {
 	const html = card()
-	expect(words(html)).toBe('Link fern.example How ferns uncurl Pressure opens the leaf.')
+	expect(words(html)).toBe('fern.example How ferns uncurl Pressure opens the leaf.')
 	const a = html.match(/<a [^>]*>/g)!
 	expect(a).toHaveLength(1)
 	for (const part of ['href="https://fern.example/uncurl"', 'rel="nofollow noopener"']) expect(a[0]).toContain(part)
-	expect(html).toContain('/link-card/p1/picture.jpg?v=')
-	expect(words(card({ linkCard: { ...link, title: null } }))).toBe('Link fern.example Pressure opens the leaf.')
+	const img = html.match(/<img [^>]*>/)![0]
+	for (const part of ['src="https://fern.example/og.jpg"', 'alt=""', 'loading="lazy"', 'referrerpolicy="no-referrer"']) expect(img).toContain(part)
+	expect(words(card({ linkCard: own }))).toBe('port.example Trams run again from Monday.')
+	expect(card({ linkCard: own })).toContain('src="https://cdn.port.example/og.jpg?w=1200&amp;h=630"')
+	expect(card()).not.toMatch(/class="[^"]*whole/)
+	expect(card({ linkCard: { ...link, whole: true } })).toMatch(/class="[^"]*whole/)
+})
+
+test('only a picture: the link says where it leads; without one, nothing is left', () => {
+	const bare = { ...own, summary: null }
+	expect(card({ linkCard: bare })).toMatch(/<a [^>]*aria-label="Open the page at port\.example"[^>]*>\s*(?:<!--.*?-->)*<img/)
+	expect(card({ linkCard: { ...bare, picture: null } })).not.toContain('<a')
+	expect(card({ linkCard: { ...own, picture: null } })).not.toContain('<img')
+	for (const picture of ['http://port.example/a.jpg', 'javascript:alert(1)', 'data:image/svg+xml,x']) expect(card({ linkCard: { ...link, picture } })).not.toContain('<img')
 })
 
 test('what a stranger\'s page says stays text, and leads only to the web', () => {
 	const evil = '"><img src=x onerror=alert(1)>{@html}**b**'
 	for (const kind of ['own', 'link'] as const) {
-		const html = card({ linkCard: { kind, url: 'https://e.example/"><script>', site: evil, title: evil, summary: evil, picture: '"><script>' } })
+		const html = card({ linkCard: { kind, url: 'https://e.example/"><script>', site: evil, title: evil, summary: evil, picture: 'https://e.example/"><script>' } })
 		expect(html).toContain('&lt;img src=x onerror=alert(1)>')
 		expect(html.match(/<img/g)).toHaveLength(1)
 		expect(html).not.toContain('<script')
-		expect(card({ linkCard: { ...own, kind, url: 'javascript:alert(1)' } })).not.toContain('page-card')
+		expect(card({ linkCard: { ...own, kind, url: 'javascript:alert(1)' } })).not.toContain('<a')
 	}
 })
 
 test('nothing without a card, nor below the card of the page a post answers', () => {
-	expect(card({ linkCard: null })).not.toContain('<div')
-	expect(card({ linkCard: undefined })).not.toContain('<div')
-	expect(card({ replyAddress: 'https://jane.example/1' })).not.toContain('<div')
+	expect(card({ linkCard: null })).not.toContain('<a')
+	expect(card({ linkCard: undefined })).not.toContain('<a')
+	expect(card({ replyAddress: 'https://jane.example/1' })).not.toContain('<a')
 	expect(card({ replyAddress: 'https://rsc.test/post/a', inReplyToPostId: 'a' })).toContain('How ferns uncurl')
 })
 
 test('a member who switched them off sees none; visitors and guests do', () => {
 	at.page.data = { me: { user: ann, isAnonymous: false, linkCards: false } }
-	expect(card()).not.toContain('<div')
+	expect(card()).not.toContain('<a')
 	for (const me of [null, { user: ann, isAnonymous: true, linkCards: true }, { user: ann, isAnonymous: false }]) {
 		at.page.data = { me }
 		expect(card()).toContain('How ferns uncurl')
@@ -130,14 +131,14 @@ describe.each(surfaces)('%s', (_name, show) => {
 			const { body } = show(p)
 			expect(body.split(says)).toHaveLength(2)
 			const between = body.slice(body.indexOf('my text'), body.indexOf(says))
-			expect(between).toContain('page-card')
+			expect(between).toContain('link-card')
 			expect(between).not.toMatch(/class="(source|edit|actions)|>Reply</)
 		}
 	})
 
 	test('a member who switched them off sees none', () => {
 		at.page.data = { me: { user: ann, isAnonymous: false, linkCards: false } }
-		expect(show(post()).body).not.toContain('page-card')
+		expect(show(post()).body).not.toContain('link-card')
 	})
 
 	test('other sites read the same post with it as without', () => {

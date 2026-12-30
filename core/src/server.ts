@@ -91,9 +91,6 @@ const linkCardWorker = createLinkCardWorker({
   itemOf: (id) => logicalStore.snapshot((tx) => tx.projectItem(id, { localAccountId: null, activeSourceIds: [] })),
   fetchPage: createPageFetcher(outside),
   fetchJson: createPageFetcher(outside, JSON_ANSWER),
-  // Of its own, so that members at a form never find it busy, nor it them. The worker asks for one
-  // picture at a time; the second place is for when the one before still waits to be decoded.
-  fetchPicture: createPhotoFetcher(outside, { minBytes: 0, maxOpen: 2 }),
   readCard: readPageCard,
 })
 const app = createApp({
@@ -155,7 +152,7 @@ bus.onNewPost((e) => { void push.onLocalPost(e) })
 let sweepTimer: NodeJS.Timeout
 async function sweepLoop() {
   try {
-    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore, webmentions, repo.pageCards, repo.linkCards)
+    const { anonSwept, unverifiedSwept, deadSourcesSwept } = await sweepHousekeeping(repo, config, logicalStore, webmentions, repo.pageCards)
     if (anonSwept > 0) console.log(`swept ${anonSwept} abandoned anonymous account(s)`)
     if (unverifiedSwept > 0) console.log(`swept ${unverifiedSwept} never-verified account(s)`)
     // This one DELETES source rows and their evidence, so it is never silent.

@@ -71,7 +71,7 @@ test.each([['without', ''], ['with', 'https://93.184.216.34']])('%s a public URL
     expect(deps.publicUrl).toBe(url || null)
     expect(deps.store.siteOn()).toBe(true)
     expect(deps.itemOf('nothing')).toBeUndefined()
-    for (const get of ['fetchPage', 'fetchJson', 'fetchPicture'] as const) {
+    for (const get of ['fetchPage', 'fetchJson'] as const) {
       ask.mockClear()
       await deps[get](OWN)
       await deps[get](MOVED)

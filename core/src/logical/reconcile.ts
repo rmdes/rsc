@@ -11,7 +11,7 @@ import { guidKey, linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { queueFeedCard } from '../link-cards/store.ts'
-import { normalizePermalink } from './roots.ts'
+import { normalizePermalink, partOfPage } from './roots.ts'
 import {
   compareFirstArrival, selectDisplayDelivery, selectAuthor,
   normalizePublisherName, presentationFingerprint, nextPresentationEntry, normalizeUtc,
@@ -358,6 +358,11 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
         claimIdentity(tx, linkKind, permalinkKey, targetId, now)
         // Not for a later entry that only links there: it would take the address from its post.
         const isItsAddress = normalizePermalink(v.key) === permalinkKey || identityOwner(tx, linkKind, permalinkKey) === targetId
+        const part = partOfPage(material.link)
+        if (part) {
+          claimIdentity(tx, linkKind, part, targetId, now)
+          if (ofLinksSite) claimIdentity(tx, 'permalink', part, targetId, now)
+        }
         if (ofLinksSite && isItsAddress) claimAddress(tx, permalinkKey, targetId, site !== null)
       }
       if (opaqueGuid) {

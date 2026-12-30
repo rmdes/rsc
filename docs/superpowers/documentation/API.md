@@ -249,17 +249,16 @@ Every item in a timeline, a thread and `/post/:id` has `linkCard`:
 | `url` | the address that answered, after redirects |
 | `site` | its host |
 | `title` | the page's title or `null`; always `null` for `own`, since the post has it |
-| `summary` | the page's first words, or `null` |
-| `picture` | the version of the picture, or `null` |
+| `summary` | the page's description, or `null`; also `null` if the post has the same words |
+| `picture` | the `https` address of the page's picture on its own site, or `null` |
+| `whole` | `true` if the picture is square or upright, so that a wide frame would cut it |
 
-The picture is a 256 × 256 JPEG at `/link-card/<post id>/picture.jpg?v=<picture>` on the site, outside
-`/api/v1`. It answers `404` when the post or its card is not shown. Title and summary are a stranger's words,
-as plain text: escape them.
+These are the page's OpenGraph tags, or what stands in for them. Title and summary are a stranger's words,
+as plain text: escape them. RSC does not check that the picture still loads.
 
-`linkCard` is `null` until the page has been read, and stays so if the page adds nothing to the post,
-cannot be read or is over a limit; for posts by guests and replies to a web page; once the card was
-removed; and while cards are off for the site, the feed or its instance. A picture goes after 90 days, and
-an `own` card without a summary goes with it. A card that arrives sends no event on any stream, and the firehose and
+`linkCard` is `null` until the page has been read, and stays so if the page says nothing of itself
+or cannot be read; for posts by guests and replies to a web page; once the card was
+removed; and while cards are off for the site, the feed or its instance. A card that arrives sends no event on any stream, and the firehose and
 the feeds carry none. The key's owner may have cards off for themselves: the API still gives them.
 
 The web app switches cards with these routes in core. They need a signed-in session, not a key: a

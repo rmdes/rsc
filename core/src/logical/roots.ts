@@ -31,6 +31,13 @@ export function deriveRoot(tx: ReadTx, id: string): string {
 // Formerly two hand-duplicated copies (acquisition.ts, reconcile.ts) —
 // reconcile's accepted `string | null`; acquisition's callers already guard
 // on truthiness, so the wider signature is adopted as the one shared copy.
+// The address with its #, for a post that is a part of a page; null without one.
+export function partOfPage(raw: string | null): string | null {
+  if (!normalizePermalink(raw)) return null
+  const u = new URL(raw!)
+  return u.hash.length > 1 ? u.toString() : null
+}
+
 export function normalizePermalink(raw: string | null): string | null {
   if (!raw) return null
   try {

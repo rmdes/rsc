@@ -483,7 +483,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // below, so `/admin/sources/:id/refresh` matches the refresh route, not the
   // transition matrix.
   mountLogicalRoutes(app, deps.logical)
-  mountLinkCardRoutes(app, { store: deps.logical.store, service, sources: sources.repo, authed }) // after the /admin/* gate
+  mountLinkCardRoutes(app, { service, sources: sources.repo, authed }) // after the /admin/* gate
 
   // --- source-control plane routes ---
   // Registered after the /admin/* gate, so the admin routes inherit it.

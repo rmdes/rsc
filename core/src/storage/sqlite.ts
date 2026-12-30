@@ -19,6 +19,7 @@ import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
 import { sortAt } from '../logical/reconcile.ts'
+import { partOfPage } from '../logical/roots.ts'
 
 interface UsersTable { id: string; kind: 'local' | 'remote'; handle: string; display_name: string; feed_url: string | null; created_at: string; auth_user_id: string | null; feed_type: FeedType | null }
 interface PostsTable { id: string; author_id: string; source: 'local' | 'remote'; guid: string; title: string | null; content: string; url: string | null; published_at: string; created_at: string; in_reply_to: string | null; in_reply_to_post_id: string | null; thread_root_id: string | null; source_name: string | null; source_feed_url: string | null; content_markdown: string | null; edited_at: string | null; reply_context_author: string | null; reply_context_snippet: string | null; local_only: number }
@@ -1015,12 +1016,39 @@ export const MIGRATIONS: string[][] = [
           WHERE state = 'shown' AND read_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')
         ) WHERE nth <= 30 ORDER BY read_at DESC LIMIT 100)`,
   ],
+  // Migration 37 (2026-12-30): link_cards.picture is the address of the page's picture, no
+  // longer a copy (the column stays a BLOB; has_picture 1: wide, 2: any other form). Every card
+  // is read again, and the posts of the last week get theirs. Copies are deleted.
+  [
+    `UPDATE link_cards SET state = 'waiting', attempts = 0, asked = NULL, queued_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), due_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE state = 'shown' AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'link_card_words')`, // not on a second run
+    `UPDATE link_cards SET picture = NULL, has_picture = 0 WHERE typeof(picture) = 'blob'`,
+    `INSERT INTO link_cards (logical_item_id, state, queued_at, due_at)
+     SELECT li.id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       FROM logical_items_v2 li LEFT JOIN posts p ON p.id = li.id
+      WHERE li.structural_tombstone = 0 AND li.hidden_at IS NULL AND li.timeline_sort_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days')
+        AND (li.origin = 'remote' OR p.local_only = 0) AND EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'link_card_words')
+      ORDER BY li.timeline_sort_at DESC LIMIT 1000
+     ON CONFLICT (logical_item_id) DO NOTHING`,
+    `DROP TABLE IF EXISTS link_card_words`,
+    // Posts that are parts of a page (#…) can be found by their whole address.
+    `INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id)
+     SELECT DISTINCT link_key(s.canonical_url, s.id), part_of_page(json_extract(CAST(v.canonical_material AS TEXT), '$.link')), li.id
+       FROM logical_items_v2 li JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
+       JOIN observation_versions_v2 v ON v.delivery_id = d.id
+      WHERE li.origin = 'remote' AND li.structural_tombstone = 0 AND part_of_page(json_extract(CAST(v.canonical_material AS TEXT), '$.link')) IS NOT NULL`,
+    `INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id)
+     SELECT 'permalink', k.key, k.logical_item_id FROM logical_identity_keys_v2 k
+       JOIN logical_items_v2 li ON li.id = k.logical_item_id JOIN deliveries_v2 d ON d.id = li.selected_delivery_id JOIN remote_sources_v2 s ON s.id = d.source_id
+      WHERE k.kind LIKE 'permalink:%' AND instr(k.key, '#') > 0 AND same_host(s.canonical_url, k.key)`,
+  ],
 ]
 
 function migrate(sqlite: InstanceType<typeof Database>): void {
   // for migration 32
   sqlite.function('link_key', { deterministic: true }, (url, id) => linkKey(String(url), String(id)))
   sqlite.function('sort_at', { deterministic: true }, (raw, arrival) => sortAt(String(raw), String(arrival))) // for migration 35
+  sqlite.function('part_of_page', { deterministic: true }, (link) => partOfPage(typeof link === 'string' ? link : null)) // for migration 37
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {

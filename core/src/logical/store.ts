@@ -18,7 +18,7 @@ import { claimReconciliation, reconcileClaim, recordReconciliationFailure, defer
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
-import { projectItem, projectTimeline, projectHistory, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible, shownLinkCard } from './projector.ts'
+import { projectItem, projectTimeline, projectHistory, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
 import type { EvidenceLevel, ForYou } from './projector.ts'
 import type { ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
@@ -52,7 +52,6 @@ import { editableText, findPeople, type NamedPerson } from './mentions.ts'
 // broaden this further.
 type ReadSeam = Pick<LogicalReadTx, 'getActivation' | 'getJournalMetadata'> & {
   projectItem(id: string, viewer: ProjectionViewer): LogicalItemDto | undefined
-  shownLinkCard(id: string): LogicalItemDto['linkCard']
   projectTimeline(query: TimelineQuery): LogicalTimelineEnvelope
   projectThread(id: string, viewer: ProjectionViewer): LogicalThreadEnvelope | undefined
   projectHistory(id: string, viewer: ProjectionViewer): LogicalHistoryEnvelope | undefined
@@ -84,7 +83,6 @@ function makeReadTx(tx: ReadTx): ReadSeam {
     },
     getJournalMetadata: () => getJournalMetadata(tx),
     projectItem: (id, viewer) => projectItem(tx, id, viewer),
-    shownLinkCard: (id) => shownLinkCard(tx, id),
     projectTimeline: (query) => projectTimeline(tx, query),
     // projectThread takes projectItem as an INJECTED dependency (Task 7's clean
     // structure-vs-policy seam); bind it to the real projector here.
