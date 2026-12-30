@@ -1,9 +1,15 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
 import { base, cookieHeader, relaySetCookies } from '#lib/server/session.ts'
+import { startWebsiteLogin } from '#lib/server/website-login.ts'
+import { websiteNote } from '#lib/website-login.ts'
 
 export const load: PageServerLoad = async ({ url }) => {
-	return { resetDone: url.searchParams.get('reset') === '1' }
+	return {
+		resetDone: url.searchParams.get('reset') === '1',
+		// back from the member's own site, without a yes
+		websiteNote: websiteNote(url.searchParams.get('website'), url.searchParams.get('site'), false)
+	}
 }
 
 export const actions = {
@@ -41,6 +47,12 @@ export const actions = {
 		}
 		relaySetCookies(cookies, res)
 		return { magicSent: true }
+	},
+	website: async (event) => {
+		const website = String((await event.request.formData()).get('website') ?? '').trim()
+		const started = await startWebsiteLogin(event, website, false)
+		if ('code' in started) return fail(started.code === 'too-many' ? 429 : 400, { website, websiteNote: websiteNote(started.code, `https://${website.replace(/^https?:\/\//i, '')}`, false) })
+		throw redirect(303, started.url, { external: true }) // the member's own site; core allows only https
 	},
 	logout: async ({ fetch, cookies, url }) => {
 		const cookie = cookieHeader(cookies)
