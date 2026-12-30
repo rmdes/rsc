@@ -1,9 +1,12 @@
 // Sends, changes and deletes the copies of posts on other networks, in the background (spec
 // 2026-12-30-other-networks §3 to §5). The opened connections live only here and only as long
-// as an attempt is on its way or waits: nothing else may hold them.
+// as an attempt is on its way or waits: nothing else may hold them. Also reads, without any
+// connection, what comes back to the copies (§6).
+import { setImmediate as breathe } from 'node:timers/promises'
 import { raceDeadline } from '../logical/acquisition.ts'
+import type { AnswerReader, NetworkAnswer } from './answers.ts'
 import type { Out, Version } from './out.ts'
-import type { Copy, NetworkStore } from './store.ts'
+import type { Copy, Found, NetworkStore, ReadJob } from './store.ts'
 import type { Network, NetworkClient, Outcome, Sent, Session } from './types.ts'
 
 const MINUTE_MS = 60_000
@@ -12,6 +15,7 @@ const REMEMBERED_MS = 60 * MINUTE_MS // how long Mastodon knows the key of a pos
 const BLUESKY_EDIT_MS = 5 * MINUTE_MS
 const REMOVE_MS = 10_000
 const AT_ONCE = 4
+const READ_EVERY_MS = MINUTE_MS
 
 const DISCONNECTED = 'disconnected' // as in store.ts
 const OURS = 'Something went wrong on this site.'
@@ -39,10 +43,11 @@ interface Run {
   editClaimed: boolean
 }
 
-export function createNetworkWorker({ store, out, clients, now = Date.now }: {
+export function createNetworkWorker({ store, out, clients, answers, now = Date.now }: {
   store: NetworkStore
   out: Out
   clients: Partial<Record<Network, Client>>
+  answers: Record<Network, AnswerReader>
   now?: () => number
 }) {
   const runs = new Map<string, Run>()
@@ -213,7 +218,68 @@ export function createNetworkWorker({ store, out, clients, now = Date.now }: {
     runs.delete(keyOf(run.postId, run.session.link.network))
   }
 
+  // ---- what comes back ----
+
+  let reading: Promise<void> | null = null
+  let readTimer: NodeJS.Timeout | undefined
+
+  // False: the network did not answer, or asks to wait. What was read until then counts.
+  async function read(job: ReadJob): Promise<boolean> {
+    const from = answers[job.network]
+    const thread = await from.thread(job)
+    if (!thread) return false
+    const found: Found = { answers: [...thread.answers], gone: [...thread.notTaken] }
+    const there = new Set([...thread.answers.map((a) => a.id), ...thread.notTaken])
+    let answered = true
+    // Missing is not gone: a server does not show everything it has.
+    for (const id of stopped ? [] : store.answerIds(job)) {
+      if (there.has(id)) continue
+      const one: NetworkAnswer | string | null = await from.one(job, id)
+      if (stopped) break
+      if (one === null) {
+        answered = false
+        break
+      }
+      if (typeof one === 'string') found.gone.push(id)
+      else found.answers.push(one)
+    }
+    for (const [kind, number] of [['like', 'likes'], ['share', 'shares']] as const) {
+      const count = thread[number]
+      if (stopped || !answered || count === job[number]) continue
+      const people = count ? await from.people(job, kind) : []
+      if (people) found[number] = { count, people }
+      else answered = false // the number stays as it was, so the names are asked for again
+    }
+    if (!stopped) store.saveRead(job, found, new Date(now()).toISOString())
+    return answered
+  }
+
+  // Every copy that is due, one after the other. Never rejects.
+  async function readAll(): Promise<void> {
+    const silent = new Set<string>() // servers that are left alone until the next turn of their copies
+    try {
+      for (let job; !stopped && (job = store.takeDue(new Date(now())));) {
+        const host = job.network === 'bluesky' ? 'bluesky' : job.server // one public address for all of Bluesky
+        try {
+          if (!silent.has(host) && !(await read(job))) silent.add(host)
+        } catch {
+          if (!stopped) console.error(`reading what came back from ${job.network} failed`)
+        }
+        await breathe()
+      }
+    } catch {
+      if (!stopped) console.error('reading what came back failed')
+    }
+  }
+  // A second call waits for the first.
+  const readAnswers = (): Promise<void> => (reading ??= readAll().finally(() => { reading = null }))
+
   return {
+    readAnswers,
+    start(): void {
+      readTimer = setInterval(() => void readAnswers(), READ_EVERY_MS)
+    },
+
     // Right after publishing. Never throws. form: the id of the form that was sent.
     sendCopies(postId: string, form: string, sessions: Session[]): void {
       for (const session of sessions) {
@@ -290,10 +356,11 @@ export function createNetworkWorker({ store, out, clients, now = Date.now }: {
     // What waits is given up at the next start (NetworkStore.restart).
     async stop(): Promise<void> {
       stopped = true
+      clearInterval(readTimer)
       const all = [...runs.values()]
       for (const run of all) clearTimeout(run.timer)
       runs.clear()
-      await Promise.all(all.map((run) => run.working))
+      await Promise.all([...all.map((run) => run.working), reading])
     },
   }
 }

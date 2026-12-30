@@ -51,7 +51,9 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     const item = itemOf(postId)
     const answers = item?.replyAddress ?? null
     const parent = item?.parentLogicalItemId
-    return { answers, replyTo: parent ? copiesOf([parent]).get(parent)?.find((c) => c.network === network)?.url ?? null : answers }
+    if (!parent) return { answers, replyTo: answers }
+    const cameBack = raw.prepare(`SELECT a.url FROM network_replies r JOIN network_answers a ON a.id = r.answer WHERE r.post_id = ? AND a.network = ?`).pluck().get(postId, network) as string | undefined
+    return { answers, replyTo: cameBack ?? copiesOf([parent]).get(parent)?.find((c) => c.network === network)?.url ?? null }
   }
 
   async function pictures(postId: string, network: Network): Promise<CopyPicture[]> {

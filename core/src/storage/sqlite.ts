@@ -1061,6 +1061,60 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS post_copies_member_idx ON post_copies(member_id)`,
   ],
+  // Migration 42 (2026-12-30, spec other-networks §6 and §7): likes, shares and answers of the copies.
+  // Apart from the webmention tables on purpose. network_reads is a table of its own, not columns of
+  // post_copies: a column cannot be added a second time after going back.
+  [
+    `CREATE TABLE IF NOT EXISTS network_answers (
+      id TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky')),
+      kind TEXT NOT NULL CHECK (kind IN ('answer', 'like', 'share')),
+      remote_id TEXT NOT NULL,
+      parent_id TEXT,
+      person TEXT NOT NULL,
+      name TEXT NOT NULL,
+      handle TEXT NOT NULL,
+      profile TEXT NOT NULL,
+      text TEXT,
+      url TEXT,
+      published_at TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('shown', 'waiting', 'removed')),
+      changed_at TEXT NOT NULL,
+      UNIQUE (post_id, network, kind, remote_id)
+    )`,
+    // member_id NULL: an admin's block, for all members. It names no admin, so it outlives the account.
+    `CREATE TABLE IF NOT EXISTS network_blocks (
+      id INTEGER PRIMARY KEY,
+      member_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky')),
+      person TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    // NULLs are distinct in a UNIQUE constraint.
+    `CREATE UNIQUE INDEX IF NOT EXISTS network_blocks_idx ON network_blocks(ifnull(member_id, ''), network, person)`,
+    `CREATE TABLE IF NOT EXISTS network_modes (
+      member_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      mode TEXT NOT NULL CHECK (mode IN ('show', 'hold', 'off'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS network_replies (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+      answer TEXT NOT NULL REFERENCES network_answers(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS network_replies_answer_idx ON network_replies(answer)`,
+    `CREATE TABLE IF NOT EXISTS network_reads (
+      post_id TEXT NOT NULL,
+      network TEXT NOT NULL,
+      likes INTEGER NOT NULL DEFAULT 0,
+      shares INTEGER NOT NULL DEFAULT 0,
+      asked_at TEXT NOT NULL,
+      due_at TEXT NOT NULL,
+      PRIMARY KEY (post_id, network),
+      FOREIGN KEY (post_id, network) REFERENCES post_copies(post_id, network) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS post_copies_sent_idx ON post_copies(sent_at)`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

@@ -39,10 +39,10 @@ const NO_ANSWER = 'The Mastodon server did not answer.'
 const OVER = 'The connection to Mastodon is over. Connect again.'
 const GONE = 'The copy is no longer on Mastodon.'
 
-const fields = (v: unknown): Record<string, unknown> => Object(v)
+export const fields = (v: unknown): Record<string, unknown> => Object(v)
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' && v.length <= 4096 ? v : null)
 // Ids go into addresses: no dots or slashes.
-const idOf = (v: unknown): string | null => (typeof v === 'string' && /^[\w-]{1,100}$/.test(v) ? v : null)
+export const idOf = (v: unknown): string | null => (typeof v === 'string' && /^[\w-]{1,100}$/.test(v) ? v : null)
 const urlOf = (v: unknown): string | null => { const u = webUrl(v); return u?.protocol === 'https:' ? u.href : null }
 const good = (a: Answer) => a.status >= 200 && a.status < 300
 

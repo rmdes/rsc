@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { AnswerReader, NetworkAnswer, Person, Thread } from '../src/networks/answers.ts'
 import { createOut } from '../src/networks/out.ts'
 import { NetworkStore } from '../src/networks/store.ts'
 import type { Network, NetworkClient, Outcome, Outgoing, Sent, Session } from '../src/networks/types.ts'
@@ -35,6 +36,15 @@ function fakeClient() {
   } satisfies NetworkClient
 }
 
+const nothing: Thread = { likes: 0, shares: 0, answers: [], notTaken: [] }
+function fakeReader() {
+  return {
+    thread: vi.fn(async (): Promise<Thread | null> => nothing),
+    one: vi.fn(async (_copy: unknown, _id: string): Promise<NetworkAnswer | 'gone' | 'not taken' | null> => null),
+    people: vi.fn(async (_copy: unknown, _kind: string): Promise<Person[] | null> => []),
+  } satisfies AnswerReader
+}
+
 async function setup() {
   const t = await makeTestApp()
   const raw = t.repo.raw
@@ -50,7 +60,8 @@ async function setup() {
   })
   const out = { ...real, build: vi.fn(real.build) }
   const mastodon = { ...fakeClient(), mayRepeat: vi.fn(() => true) }, bluesky = fakeClient()
-  const w = createNetworkWorker({ store: net, out, clients: { mastodon, bluesky }, now: () => time.at })
+  const answers = { mastodon: fakeReader(), bluesky: fakeReader() }
+  const w = createNetworkWorker({ store: net, out, clients: { mastodon, bluesky }, answers, now: () => time.at })
 
   const unlock = randomBytes(32).toString('base64url')
   const connect = (network: Network, key = unlock, over = {}) =>
@@ -68,7 +79,7 @@ async function setup() {
   const state = (postId: string) => Object.fromEntries(net.copiesOf(postId).map((c) => [c.network, c.state]))
   const row = (postId: string) => net.copiesOf(postId)[0]
   const texts = (f: { mock: { calls: unknown[][] } }, at = 1) => f.mock.calls.map((c) => (c[at] as Outgoing).html.replace(/<[^>]*>|\s/g, ''))
-  return { ...t, raw, net, time, iso, ann, out, mastodon, bluesky, w, unlock, connect, session, both, publish, edit, remove, after, settled, send, state, row, texts }
+  return { ...t, raw, net, time, iso, ann, out, mastodon, bluesky, answers, w, unlock, connect, session, both, publish, edit, remove, after, settled, send, state, row, texts }
 }
 
 // ---- sending -------------------------------------------------------------------
@@ -528,4 +539,108 @@ test('stopped with the database closed under it: no noise', async () => {
   call.release(OK)
   await end
   expect(log).not.toHaveBeenCalled()
+})
+
+// ---- what comes back -----------------------------------------------------------
+
+const mia: Person = { person: 'mia@fern.example', name: 'Mia', handle: 'mia@fern.example', profile: 'https://fern.example/@mia' }
+const answer = (id: string, text = id): NetworkAnswer => ({ id, parentId: '7', ...mia, text, url: `https://fern.example/@mia/${id}`, publishedAt: '2026-12-30T10:00:00.000Z' })
+
+async function withCopy() {
+  const s = await setup()
+  const id = s.publish()
+  await s.send(id)
+  s.time.at += 5 * MIN
+  const texts = () => s.net.cameBack(id).items.map((a) => a.text ?? a.kind)
+  const again = async () => { s.time.at += HOUR; await s.w.readAnswers() }
+  return { ...s, id, stored: texts, again, reader: s.answers.mastodon }
+}
+
+test('due copies are read one after the other', async () => {
+  const s = await withCopy()
+  await s.send(s.publish(), s.both())
+  s.time.at += 5 * MIN
+  const first = held<Thread>()
+  s.reader.thread.mockImplementationOnce(first.answer)
+  const done = Promise.all([s.w.readAnswers(), s.w.readAnswers()])
+  await s.settled()
+  expect([s.reader.thread.mock.calls.length, s.answers.bluesky.thread.mock.calls.length]).toEqual([1, 0])
+  first.release({ ...nothing, answers: [answer('1')] })
+  await done
+  expect([s.reader.thread.mock.calls.length, s.answers.bluesky.thread.mock.calls.length]).toEqual([2, 1])
+  expect(s.stored()).toEqual(['1'])
+})
+
+test('a missing answer is asked for by itself, and goes only if the network says it is gone', async () => {
+  const s = await withCopy()
+  s.reader.thread.mockResolvedValueOnce({ ...nothing, answers: ['1', '2', '3', '4', '5'].map((id) => answer(id)) })
+  await s.w.readAnswers()
+  s.reader.thread.mockResolvedValueOnce({ ...nothing, answers: [answer('1', 'new')], notTaken: ['2'] })
+  s.reader.one.mockResolvedValueOnce('gone').mockResolvedValueOnce(answer('4', 'changed')).mockResolvedValueOnce('not taken')
+  await s.again()
+  expect(s.reader.one.mock.calls.map((c) => c[1])).toEqual(['3', '4', '5'])
+  expect(s.stored()).toEqual(['new', 'changed'])
+  await s.again() // no answer for the first one: nothing goes, and the rest of the turn is left out
+  expect(s.reader.one).toHaveBeenCalledTimes(4)
+  expect(s.stored()).toEqual(['new', 'changed'])
+})
+
+test('names are asked for only when a number changed, and again if they did not come', async () => {
+  const s = await withCopy()
+  const says = (likes: number, shares: number) => s.reader.thread.mockResolvedValueOnce({ ...nothing, likes, shares })
+  const asked = () => s.reader.people.mock.calls.splice(0).map((c) => c[1])
+  says(2, 1)
+  s.reader.people.mockResolvedValueOnce([mia]).mockResolvedValueOnce(null)
+  await s.w.readAnswers()
+  expect([asked(), s.stored(), s.net.cameBack(s.id).counts]).toEqual([['like', 'share'], ['like'], [{ network: 'mastodon', likes: 2, shares: 0 }]])
+  says(2, 1)
+  s.reader.people.mockResolvedValueOnce([mia])
+  await s.again()
+  expect([asked(), s.stored()]).toEqual([['share'], ['like', 'share']])
+  says(2, 1)
+  await s.again()
+  says(0, 1) // none left: no need to ask who
+  await s.again()
+  expect([asked(), s.stored()]).toEqual([[], ['share']])
+})
+
+test('without an answer the turn is left out, also for the other copies at that server', async () => {
+  const s = await withCopy()
+  await s.send(s.publish(), s.both())
+  s.time.at += 5 * MIN
+  s.reader.thread.mockResolvedValueOnce(null)
+  await s.w.readAnswers()
+  expect([s.reader.thread.mock.calls.length, s.answers.bluesky.thread.mock.calls.length]).toEqual([1, 1])
+  await s.w.readAnswers()
+  expect(s.reader.thread).toHaveBeenCalledTimes(1)
+  await s.again()
+  expect(s.reader.thread).toHaveBeenCalledTimes(3)
+})
+
+test('a failure in one copy does not hold up the others, and says nothing of it but where', async () => {
+  const s = await withCopy()
+  await s.send(s.publish(), s.both())
+  s.time.at += 5 * MIN
+  s.reader.thread.mockRejectedValueOnce(new Error('SECRET'))
+  await s.w.readAnswers()
+  expect(s.answers.bluesky.thread).toHaveBeenCalledTimes(1)
+  expect(log.mock.calls).toEqual([['reading what came back from mastodon failed']])
+})
+
+test('it begins with start and ends with stop, which waits for the request on its way and stores nothing after it', async () => {
+  const s = await withCopy()
+  await s.after(HOUR)
+  expect(s.reader.thread).not.toHaveBeenCalled()
+  const call = held<Thread>()
+  s.reader.thread.mockImplementationOnce(call.answer)
+  vi.useRealTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+  s.w.start()
+  await s.after(MIN)
+  expect(s.reader.thread).toHaveBeenCalledTimes(1)
+  const end = s.w.stop()
+  s.repo.close()
+  call.release({ ...nothing, likes: 3, answers: [answer('1')] })
+  await end
+  expect([vi.getTimerCount(), log.mock.calls, s.reader.people.mock.calls]).toEqual([0, [], []])
 })

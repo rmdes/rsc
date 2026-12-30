@@ -30,6 +30,7 @@ import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-
 import { createCards } from './cards/cards.ts'
 import { createPhotoLoader } from './cards/photo.ts'
 import { createLinkCardWorker, createLinkReader } from './link-cards/worker.ts'
+import { createAnswers } from './networks/answers.ts'
 import { blueskyClientKey, createBluesky } from './networks/bluesky.ts'
 import { createMastodon } from './networks/mastodon.ts'
 import { createOut } from './networks/out.ts'
@@ -113,6 +114,7 @@ async function startNetworks(publicUrl: string) {
   const worker = createNetworkWorker({
     store: networkStore,
     clients: { mastodon, bluesky },
+    answers: createAnswers(),
     out: createOut({
       raw: repo.raw, publicUrl, itemOf, copiesOf: (ids) => networkStore.of(ids), readLink: createLinkReader(linkPages), loadPhoto: createPhotoLoader(outside),
       cards, siteName: async () => (await repo.getSetting('site_name')) || DEFAULT_SITE_NAME,
@@ -204,6 +206,7 @@ const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep
 
 webmentionWorker?.start()
 linkCardWorker.start()
+networks?.worker.start()
 
 const server = serve({ fetch: app.fetch, port: config.port })
 console.log(`rsc core listening on :${config.port}`)

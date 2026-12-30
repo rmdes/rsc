@@ -7,6 +7,7 @@ import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { NetworkStore } from '../src/networks/store.ts'
 import { browserOf } from '../src/networks/keys.ts'
 import type { Network } from '../src/networks/types.ts'
+import type { NetworkAnswer } from '../src/networks/answers.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
 
 const T = '2026-12-30T00:00:00.000Z'
@@ -321,17 +322,206 @@ test('a version-40 database gets the tables; going back to it and forward again 
   const tables = (raw: Awaited<ReturnType<typeof createSqliteRepository>>['raw']) => raw.prepare(`SELECT name FROM sqlite_master WHERE name IN ('network_links', 'post_copies') ORDER BY 1`).pluck().all()
   const first = await createSqliteRepository(file)
   first.raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(T)
-  first.raw.exec(`DROP TABLE network_links; DROP TABLE post_copies`)
+  first.raw.exec(`DROP TABLE network_reads; DROP TABLE network_links; DROP TABLE post_copies`)
   first.raw.pragma('user_version = 40')
   first.raw.close()
   const second = await createSqliteRepository(file)
-  expect(second.raw.pragma('user_version', { simple: true })).toBe(41)
+  expect(second.raw.pragma('user_version', { simple: true })).toBe(42)
   expect(tables(second.raw)).toEqual(['network_links', 'post_copies'])
   expect(second.raw.prepare(`SELECT id FROM users`).pluck().all()).toEqual(['ann'])
   second.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state) VALUES ('p', 'mastodon', 'ann', 'f', 'a', 's', 'sent')`).run()
   second.raw.pragma('user_version = 40')
   second.raw.close()
   const third = await createSqliteRepository(file)
+  expect(new NetworkStore(third.raw).copiesOf('p')).toHaveLength(1)
+  third.raw.close()
+})
+
+// ---- what comes back ----------------------------------------------------------
+
+const MIN = 60_000, DAY = 24 * 60 * MIN
+const later = (ms: number) => new Date(Date.parse(T) + ms)
+const mia = { person: 'mia@fern.example', name: 'Mia', handle: 'Mia@fern.example', profile: 'https://fern.example/@Mia' }
+const tom = { person: 'tom@m.example', name: 'Tom', handle: 'tom@m.example', profile: 'https://m.example/@tom' }
+const answer = (id: string, over: Partial<NetworkAnswer> = {}): NetworkAnswer =>
+  ({ id, parentId: '7', ...mia, text: `text ${id}`, url: `https://fern.example/@Mia/${id}`, publishedAt: T, ...over })
+
+async function withCopy() {
+  const s = await setup()
+  s.connect()
+  const post = s.ended(SENT)
+  const job = s.net.takeDue(later(5 * MIN))!
+  const save = (found: Partial<Parameters<NetworkStore['saveRead']>[1]>, at = T) => s.net.saveRead(job, { answers: [], gone: [], ...found }, at)
+  const stored = () => s.net.cameBack(post).items.map((a) => [a.kind, a.id, a.state])
+  const mode = (m: string) => s.raw.prepare(`INSERT INTO network_modes (member_id, mode) VALUES (?, ?) ON CONFLICT DO UPDATE SET mode = excluded.mode`).run(s.ann.id, m)
+  const block = (person: string, member: string | null = s.ann.id) => s.raw.prepare(`INSERT INTO network_blocks (member_id, network, person, name, created_at) VALUES (?, 'mastodon', ?, 'x', ?)`).run(member, person, T)
+  const remove = (id: string) => s.raw.prepare(`UPDATE network_answers SET state = 'removed' WHERE remote_id = ?`).run(id)
+  return { ...s, post, job, save, stored, mode, block, removeAnswer: remove }
+}
+
+test('a copy is asked after a tenth of its age, at least 5 minutes and at most a day, until day 30', async () => {
+  const s = await setup()
+  s.connect()
+  const post = s.ended(SENT)
+  s.begin(s.publish())
+  expect(s.net.takeDue(later(5 * MIN - 1))).toBeUndefined()
+  expect(s.net.takeDue(later(5 * MIN))).toEqual({ postId: post, network: 'mastodon', accountId: 'acc-1', server: 'https://m.example', remoteId: '7', likes: 0, shares: 0 })
+  const next = (at: number, wait: number) => {
+    expect(s.net.takeDue(later(at + wait - 1))).toBeUndefined()
+    expect(s.net.takeDue(later(at + wait))?.postId).toBe(post)
+    return at + wait
+  }
+  expect(next(next(5 * MIN, 5 * MIN), 5 * MIN)).toBe(15 * MIN)
+  s.net.takeDue(later(100 * MIN))
+  next(100 * MIN, 10 * MIN)
+  s.net.takeDue(later(20 * DAY))
+  next(20 * DAY, DAY)
+  expect(s.net.takeDue(later(30 * DAY))).toBeUndefined()
+  expect(s.raw.prepare(`SELECT asked_at FROM network_reads`).pluck().all()).toEqual([later(21 * DAY).toISOString()])
+})
+
+test('not asked: a deleted post, a member nobody sees, a member who turned it off; the longest waiting is first', async () => {
+  const s = await withCopy()
+  const [second, gone] = [s.ended(SENT), s.ended(SENT)]
+  s.remove(gone)
+  s.mode('off')
+  expect(s.net.takeDue(later(DAY))).toBeUndefined()
+  expect(s.save({ answers: [answer('1')] })).toBe(false)
+  s.mode('hold')
+  s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = ?`).run(s.ann.id)
+  expect(s.net.takeDue(later(DAY))).toBeUndefined()
+  s.repo.people.stampApproved(s.ann.id, T)
+  expect([1, 2, 3].map(() => s.net.takeDue(later(DAY))?.postId)).toEqual([second, s.post, undefined])
+})
+
+test('answers, likes and shares are stored with their numbers, and shown at once', async () => {
+  const s = await withCopy()
+  expect(s.save({ answers: [answer('1'), answer('2', { parentId: '1', ...tom })], likes: { count: 9, people: [mia, tom] }, shares: { count: 1, people: [tom] } })).toBe(true)
+  const { items, counts } = s.net.cameBack(s.post)
+  expect(counts).toEqual([{ network: 'mastodon', likes: 9, shares: 1 }])
+  expect(items.map(({ key: _, ...a }) => a)).toEqual([
+    { network: 'mastodon', kind: 'answer', ...answer('1'), state: 'shown', changedAt: T }, { network: 'mastodon', kind: 'answer', ...answer('2', { parentId: '1', ...tom }), state: 'shown', changedAt: T },
+    { network: 'mastodon', kind: 'like', id: mia.person, parentId: null, ...mia, text: null, url: null, publishedAt: T, state: 'shown', changedAt: T },
+    { network: 'mastodon', kind: 'like', id: tom.person, parentId: null, ...tom, text: null, url: null, publishedAt: T, state: 'shown', changedAt: T },
+    { network: 'mastodon', kind: 'share', id: tom.person, parentId: null, ...tom, text: null, url: null, publishedAt: T, state: 'shown', changedAt: T },
+  ])
+  expect(s.net.takeDue(later(DAY))).toMatchObject({ likes: 9, shares: 1 })
+})
+
+test('the text follows; an answer goes only when it is said to be gone; a like that is taken back goes', async () => {
+  const s = await withCopy()
+  s.save({ answers: [answer('1'), answer('2')], likes: { count: 2, people: [mia, tom] } })
+  const [{ key }] = s.net.cameBack(s.post).items
+  s.save({ answers: [answer('1', { text: 'new' })] }, later(DAY).toISOString())
+  expect(s.net.cameBack(s.post).items[0]).toMatchObject({ key, text: 'new', changedAt: T })
+  expect(s.net.answerIds(s.job)).toEqual(['1', '2'])
+  s.save({ gone: ['2'], likes: { count: 1, people: [tom] } })
+  expect(s.stored()).toEqual([['answer', '1', 'shown'], ['like', tom.person, 'shown']])
+})
+
+test('what the member removed stays removed when it is read again', async () => {
+  const s = await withCopy()
+  const found = { answers: [answer('1')], likes: { count: 1, people: [mia] } }
+  s.save(found)
+  s.removeAnswer('1'); s.removeAnswer(mia.person)
+  s.save(found)
+  const removed = [['answer', '1', 'removed'], ['like', mia.person, 'removed']]
+  expect(s.stored()).toEqual(removed)
+  s.save({ likes: { count: 0, people: [] } }) // taken back, and perhaps given again
+  expect(s.stored()).toEqual(removed)
+  // An account on Bluesky can be switched off and on again. Its words go, the decision stays.
+  s.save({ gone: ['1'] })
+  expect([s.stored(), s.net.cameBack(s.post).items[0].text, s.net.answerIds(s.job)]).toEqual([removed, null, []])
+  s.save(found)
+  expect([s.stored(), s.net.cameBack(s.post).items[0].text]).toEqual([removed, 'text 1'])
+})
+
+test('hold keeps what is new waiting, and leaves what is shown', async () => {
+  const s = await withCopy()
+  s.save({ answers: [answer('1')] })
+  s.mode('hold')
+  s.save({ answers: [answer('1'), answer('2')], likes: { count: 1, people: [mia] } })
+  expect(s.stored()).toEqual([['answer', '1', 'shown'], ['answer', '2', 'waiting'], ['like', mia.person, 'waiting']])
+})
+
+test('nothing from a blocked person is shown: blocked by the member or by an admin, for this network', async () => {
+  const s = await withCopy()
+  const bob = (await s.person('bob')).id
+  s.block(mia.person)
+  s.block(tom.person, bob) // somebody else's block
+  const found = { answers: [answer('1'), answer('2', tom)], likes: { count: 2, people: [mia, tom] } }
+  s.save(found)
+  expect(s.stored()).toEqual([['answer', '1', 'removed'], ['answer', '2', 'shown'], ['like', mia.person, 'removed'], ['like', tom.person, 'shown']])
+  s.block(tom.person, null)
+  s.save(found)
+  expect(new Set(s.stored().map((a) => a[2]))).toEqual(new Set(['removed']))
+  s.raw.prepare(`DELETE FROM network_blocks`).run()
+  s.save(found) // lifting a block shows nothing by itself
+  expect(new Set(s.stored().map((a) => a[2]))).toEqual(new Set(['removed']))
+})
+
+test('copies of posts here are left out, also of deleted ones, and also when they were stored before', async () => {
+  const s = await withCopy()
+  const [url, other] = ['https://m.example/@bob/8', 'https://m.example/@bob/9']
+  const [kept, deleted] = [url, other].map((u) => s.ended({ ok: { remoteId: u.slice(-1), url: u } }))
+  s.save({ answers: [answer('8', { url: `${url}0` })] })
+  s.raw.prepare(`UPDATE network_answers SET url = ?`).run(url)
+  s.remove(deleted)
+  s.save({ answers: [answer('8', { url }), answer('9', { url: other }), answer('10')] })
+  expect([s.stored(), s.state(kept)]).toEqual([[['answer', '10', 'shown']], [['mastodon', 'sent']]])
+})
+
+test('at most 200 answers for a copy, however often it is read', async () => {
+  const s = await withCopy()
+  const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => answer(`${from + i}`))
+  s.save({ answers: many(0, 150) })
+  s.save({ answers: [...many(1000, 100), answer('0', { text: 'new' })] })
+  expect(s.stored()).toHaveLength(200)
+  expect(s.net.cameBack(s.post).items.find((a) => a.id === '0')?.text).toBe('new')
+})
+
+test('nothing is stored for a post that was deleted, or a copy that was forgotten, while it was read', async () => {
+  const s = await withCopy()
+  s.net.forget(s.post, 'mastodon', s.ann.id)
+  expect(s.save({ answers: [answer('1')] })).toBe(false)
+  const t = await withCopy()
+  t.remove(t.post)
+  expect(t.save({ answers: [answer('1')] })).toBe(false)
+  expect([s, t].map((x) => x.raw.prepare(`SELECT count(*) FROM network_answers`).pluck().get())).toEqual([0, 0])
+})
+
+test('answers go with the post, the member\'s rows with the member, and an admin\'s block stays', async () => {
+  const s = await withCopy()
+  const rows = () => ['network_answers', 'network_replies', 'network_reads', 'network_modes', 'network_blocks'].map((t) => s.raw.prepare(`SELECT count(*) FROM ${t}`).pluck().get())
+  s.save({ answers: [answer('1')], likes: { count: 1, people: [mia] } })
+  s.mode('hold'); s.block(mia.person); s.block(mia.person, null)
+  expect(() => s.block(mia.person, null)).toThrow(/UNIQUE/)
+  const reply = s.publish()
+  s.raw.prepare(`INSERT INTO network_replies (post_id, answer) SELECT ?, id FROM network_answers WHERE kind = 'answer'`).run(reply)
+  expect(rows()).toEqual([2, 1, 1, 1, 2])
+  s.remove(s.post)
+  expect(rows()).toEqual([0, 0, 1, 1, 2])
+  s.store.deleteLocalAccount({ accountId: s.ann.id, actorId: s.ann.id, now: T })
+  expect(rows()).toEqual([0, 0, 0, 0, 1])
+})
+
+test('a version-41 database gets the tables for answers; going back to it and forward again keeps them', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
+  const names = ['network_answers', 'network_blocks', 'network_modes', 'network_reads', 'network_replies']
+  const first = await createSqliteRepository(file)
+  first.raw.prepare(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('ann', 'local', 'ann', 'ann', ?)`).run(T)
+  first.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state) VALUES ('p', 'mastodon', 'ann', 'f', 'a', 's', 'sent')`).run()
+  first.raw.exec([...names].reverse().map((t) => `DROP TABLE ${t}`).join(';'))
+  first.raw.pragma('user_version = 41')
+  first.raw.close()
+  const second = await createSqliteRepository(file)
+  expect(second.raw.pragma('user_version', { simple: true })).toBe(42)
+  expect(second.raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck().all(JSON.stringify(names))).toEqual(names)
+  second.raw.exec(`INSERT INTO network_modes VALUES ('ann', 'hold'); INSERT INTO network_reads VALUES ('p', 'mastodon', 3, 1, '${T}', '${T}')`)
+  second.raw.pragma('user_version = 41')
+  second.raw.close()
+  const third = await createSqliteRepository(file)
+  expect(third.raw.prepare(`SELECT mode, likes FROM network_modes, network_reads`).all()).toEqual([{ mode: 'hold', likes: 3 }])
   expect(new NetworkStore(third.raw).copiesOf('p')).toHaveLength(1)
   third.raw.close()
 })

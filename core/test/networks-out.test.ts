@@ -166,6 +166,17 @@ test('a reply to a post here answers its copy on the same network, and has a car
   expect((await s.build(s.publish(`See ${FERNS}`, { replyToId: parent })))!.card).toMatchObject({ url: FERNS })
 })
 
+test('a reply to an answer that came back is a real reply to it there, and only there', async () => {
+  const s = await setup()
+  const parent = s.publish('The first'), reply = s.publish('The second', { replyToId: parent })
+  const theirs = 'https://bsky.app/profile/did:plc:mia/post/3abc'
+  s.raw.prepare(`INSERT INTO network_answers (id, post_id, network, kind, remote_id, person, name, handle, profile, text, url, published_at, state, changed_at)
+    VALUES ('a', ?, 'bluesky', 'answer', 'at://x', 'did:plc:mia', 'Mia', 'mia.example', 'https://bsky.app/profile/did:plc:mia', 'Hi', ?, ?, 'shown', ?)`).run(parent, theirs, T, T)
+  s.raw.prepare(`INSERT INTO network_replies (post_id, answer) VALUES (?, 'a')`).run(reply)
+  expect(s.out.answered(reply, 'bluesky')).toEqual({ replyTo: theirs, answers: `${PUB}/post/${parent}` })
+  expect(s.out.answered(reply, 'mastodon')).toEqual({ replyTo: null, answers: `${PUB}/post/${parent}` })
+})
+
 test('what was noted at the start is used, whatever a copy says now', async () => {
   const s = await setup()
   const made = await s.out.build(s.publish(), 'mastodon', { replyTo: 'https://m.example/@mia/1', answers: FERNS }, false)

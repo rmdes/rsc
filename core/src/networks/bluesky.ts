@@ -20,8 +20,8 @@ export class BlueskyLoginError extends Error {
 export type BlueskyAccount = Pick<Link, 'accountId' | 'address' | 'server' | 'limit'>
 
 const SCOPE = 'atproto repo:app.bsky.feed.post blob:image/*'
-const POSTS = 'app.bsky.feed.post'
-const PUBLIC = 'https://public.api.bsky.app'
+export const POSTS = 'app.bsky.feed.post'
+export const PUBLIC = 'https://public.api.bsky.app'
 const GRAPHEMES = 300
 const THUMB_BYTES = 1_000_000
 const EDIT_MS = 5 * 60_000

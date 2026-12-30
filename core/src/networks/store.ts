@@ -1,8 +1,10 @@
 // Connections to other networks, and the copies of posts there (spec 2026-12-30-other-networks
-// §2, §4, §5). A connection's keys enter and leave this file open, and the database sealed.
+// §2, §4, §5), and what comes back to them (§6). A connection's keys enter and leave this file open, and the database sealed.
+import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { webUrl } from '../webmentions/rules.ts'
+import { MAX_ANSWERS, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
 import type { Link, Network, Outcome, Sealed, Sent, Session } from './types.ts'
 
@@ -16,6 +18,21 @@ export interface Copy {
   replyTo: string | null; answers: string | null // as in Outgoing
 }
 export interface NewCopies { postId: string; memberId: string; browser: string; form: string; networks: Network[]; replyTo: string | null; answers: string | null }
+
+// A copy to ask about now. likes and shares: the numbers as the network told them last.
+export interface ReadJob extends CopyThere { postId: string; likes: number; shares: number }
+export interface Counted { count: number; people: Person[] }
+// likes, shares: only if they were read. gone: ids of answers that are to go.
+export interface Found { answers: NetworkAnswer[]; gone: string[]; likes?: Counted; shares?: Counted }
+// key: ours; id and parentId: the network's. A like or share has no text, url or parent, and its id is the person.
+// An answer without text was removed here and is gone there.
+export interface CameBack extends Person {
+  key: string; network: Network; kind: 'answer' | 'like' | 'share'; id: string; parentId: string | null
+  text: string | null; url: string | null; publishedAt: string
+  state: 'shown' | 'waiting' | 'removed'; changedAt: string // changedAt: of the state
+}
+
+const FIRST_READ_MS = 5 * 60_000, DAY_MS = 86_400_000
 
 const LINK = `member_id AS memberId, network, browser, account_id AS accountId, address, server, char_limit AS "limit", ticked`
 const COPY = `post_id AS postId, network, member_id AS memberId, account_id AS accountId, server, state, why, remote_id AS remoteId, url, sent_at AS sentAt, edited, reply_to AS replyTo, answers`
@@ -211,5 +228,98 @@ export class NetworkStore {
     this.raw.prepare(
       `UPDATE post_copies SET state = CASE state WHEN 'sending' THEN 'unclear' ELSE 'refused' END, why = 'this site was restarted' WHERE state IN ('sending', 'waiting')`,
     ).run()
+  }
+
+  // --- what comes back ---
+
+  // The copy that has waited longest to be asked about. Its next turn is written now, so that
+  // whatever happens on the way, it is not asked again at once.
+  takeDue(now: Date): ReadJob | undefined {
+    const at = now.toISOString()
+    const row = this.raw.prepare(
+      `SELECT c.post_id AS postId, c.network, c.account_id AS accountId, c.server, c.remote_id AS remoteId, c.sent_at AS sentAt, ifnull(r.likes, 0) AS likes, ifnull(r.shares, 0) AS shares
+       FROM post_copies c JOIN posts p ON p.id = c.post_id
+         LEFT JOIN network_reads r ON r.post_id = c.post_id AND r.network = c.network LEFT JOIN network_modes m ON m.member_id = c.member_id
+       WHERE c.state = 'sent' AND c.sent_at > @oldest AND c.sent_at <= @first AND ifnull(r.due_at, c.sent_at) <= @at AND ifnull(m.mode, 'show') <> 'off' AND ${member('c.member_id')}
+       ORDER BY ifnull(r.due_at, c.sent_at), c.rowid LIMIT 1`,
+    ).get({ at, oldest: new Date(now.getTime() - 30 * DAY_MS).toISOString(), first: new Date(now.getTime() - FIRST_READ_MS).toISOString() }) as (ReadJob & { sentAt: string }) | undefined
+    if (!row) return undefined
+    const { sentAt, ...job } = row
+    const wait = Math.min(Math.max((now.getTime() - Date.parse(sentAt)) / 10, FIRST_READ_MS), DAY_MS)
+    this.raw.prepare(
+      `INSERT INTO network_reads (post_id, network, asked_at, due_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET asked_at = excluded.asked_at, due_at = excluded.due_at`,
+    ).run(job.postId, job.network, at, new Date(now.getTime() + wait).toISOString())
+    return job
+  }
+
+  // The answers stored for a copy that may still be there: the ids there.
+  answerIds({ postId, network }: ReadJob): string[] {
+    return this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer' AND text IS NOT NULL ORDER BY rowid`).pluck().all(postId, network) as string[]
+  }
+
+  // False: the copy or its post is gone meanwhile, or the member has turned this off.
+  saveRead(job: ReadJob, found: Found, now: string): boolean {
+    const { postId, network } = job
+    return this.raw.transaction(() => {
+      const owner = this.raw.prepare(
+        `SELECT c.member_id AS id, ifnull(m.mode, 'show') AS mode FROM post_copies c JOIN posts p ON p.id = c.post_id LEFT JOIN network_modes m ON m.member_id = c.member_id
+         WHERE c.post_id = ? AND c.network = ? AND c.state = 'sent' AND c.remote_id = ?`,
+      ).get(postId, network, job.remoteId) as { id: string; mode: string } | undefined
+      if (!owner || owner.mode === 'off') return false
+
+      // By address: the server the answers are read from has numbers of its own for them.
+      const copies = new Set(this.raw.prepare(`SELECT url FROM post_copies WHERE network = ? AND url IN (SELECT value FROM json_each(?))`)
+        .pluck().all(network, JSON.stringify(found.answers.map((a) => a.url))))
+      const answers = found.answers.filter((a) => !copies.has(a.url))
+      const gone = [...found.gone, ...found.answers.filter((a) => copies.has(a.url)).map((a) => a.id)]
+      // What was removed keeps its row, without the words: a person can switch their account off
+      // and on again, and it must not come back as shown.
+      const theirs = `post_id = ? AND network = ? AND kind = 'answer' AND remote_id IN (SELECT value FROM json_each(?))`
+      this.raw.prepare(`DELETE FROM network_answers WHERE state <> 'removed' AND ${theirs}`).run(postId, network, JSON.stringify(gone))
+      this.raw.prepare(`UPDATE network_answers SET text = NULL WHERE ${theirs}`).run(postId, network, JSON.stringify(gone))
+
+      const blocked = new Set(this.raw.prepare(`SELECT person FROM network_blocks WHERE network = ? AND (member_id IS NULL OR member_id = ?)`).pluck().all(network, owner.id))
+      // What is there keeps its state, so what was removed stays removed. A blocked person's
+      // things are kept as removed: lifting the block shows nothing by itself.
+      const put = this.raw.prepare(
+        `INSERT INTO network_answers (id, post_id, network, kind, remote_id, parent_id, person, name, handle, profile, text, url, published_at, state, changed_at)
+         VALUES (@key, @postId, @network, @kind, @id, @parentId, @person, @name, @handle, @profile, @text, @url, @publishedAt, @state, @now)
+         ON CONFLICT (post_id, network, kind, remote_id) DO UPDATE SET parent_id = excluded.parent_id, person = excluded.person, name = excluded.name, handle = excluded.handle,
+           profile = excluded.profile, text = excluded.text, url = excluded.url, state = CASE excluded.state WHEN 'removed' THEN 'removed' ELSE state END`,
+      )
+      const store = (kind: CameBack['kind'], a: Omit<CameBack, 'key' | 'network' | 'kind' | 'state' | 'changedAt'>): void => {
+        put.run({ ...a, key: randomUUID(), postId, network, kind, now, state: blocked.has(a.person) ? 'removed' : owner.mode === 'hold' ? 'waiting' : 'shown' })
+      }
+
+      const had = new Set(this.raw.prepare(`SELECT remote_id FROM network_answers WHERE post_id = ? AND network = ? AND kind = 'answer'`).pluck().all(postId, network))
+      for (const a of answers) {
+        if (!had.has(a.id) && had.size >= MAX_ANSWERS) continue
+        had.add(a.id)
+        store('answer', a)
+      }
+      const drop = this.raw.prepare(
+        `DELETE FROM network_answers WHERE post_id = ? AND network = ? AND kind = ? AND state <> 'removed' AND remote_id NOT IN (SELECT value FROM json_each(?))`,
+      )
+      for (const [kind, of] of [['like', found.likes], ['share', found.shares]] as const) {
+        if (!of) continue
+        drop.run(postId, network, kind, JSON.stringify(of.people.map((p) => p.person)))
+        // The networks do not say when.
+        for (const p of of.people) store(kind, { ...p, id: p.person, parentId: null, text: null, url: null, publishedAt: now })
+      }
+      this.raw.prepare(`UPDATE network_reads SET likes = ifnull(?, likes), shares = ifnull(?, shares) WHERE post_id = ? AND network = ?`)
+        .run(found.likes?.count ?? null, found.shares?.count ?? null, postId, network)
+      return true
+    }).immediate()
+  }
+
+  // Everything stored for a post, in every state.
+  cameBack(postId: string): { items: CameBack[]; counts: { network: Network; likes: number; shares: number }[] } {
+    return {
+      items: this.raw.prepare(
+        `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, text, url, published_at AS publishedAt, state, changed_at AS changedAt
+         FROM network_answers WHERE post_id = ? ORDER BY kind, published_at, rowid`,
+      ).all(postId) as CameBack[],
+      counts: this.raw.prepare(`SELECT network, likes, shares FROM network_reads WHERE post_id = ? ORDER BY network DESC`).all(postId) as { network: Network; likes: number; shares: number }[],
+    }
   }
 }

@@ -9,6 +9,7 @@ import { MastodonLoginError, type MastodonPending } from '../src/networks/mastod
 import { createOut } from '../src/networks/out.ts'
 import { NetworkStore } from '../src/networks/store.ts'
 import type { Network, Outcome, Outgoing, Sealed, Sent, Session } from '../src/networks/types.ts'
+import { createAnswers } from '../src/networks/answers.ts'
 import { createNetworkWorker } from '../src/networks/worker.ts'
 import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
 import { uniqueIp } from './auth-helper.ts'
@@ -63,7 +64,7 @@ async function setup({ on = true } = {}) {
     raw: t.repo.raw, publicUrl: PUB, itemOf: (id) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null })), copiesOf: (ids) => net.of(ids),
     readLink: async () => null, loadPhoto: async () => null, cards: { get: async () => 'busy' }, siteName: async () => 'RSC',
   })
-  const worker = createNetworkWorker({ store: net, out, clients: { mastodon, bluesky } })
+  const worker = createNetworkWorker({ store: net, out, clients: { mastodon, bluesky }, answers: createAnswers() })
   const app = createApp({
     service: t.service, token: 'secret', auth: t.auth, users: t.repo, adminEmails: new Set(['boss@x.test']),
     feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
