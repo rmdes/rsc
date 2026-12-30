@@ -38,7 +38,7 @@ The rule runs over the post as a visitor sees it (`projectItem`), when its turn 
 - **No card:** a reply to a web page (it has one), a guest's post.
 
 A card must add something. `own` needs a picture, or a summary that says more than the
-post: compared without "…" and "[…]", neither is the beginning of the other. `link` needs a title or a
+post: it is dropped if the post's text begins with it, compared without "…" and "[…]". `link` needs a title or a
 summary. Otherwise there is none.
 
 ## 2. Reading
@@ -53,7 +53,8 @@ summary. Otherwise there is none.
   moment elsewhere never costs a picture and members at a form never wait for it. The page, one
   picture, and oEmbed only if the page has no title or no picture. The author's page is not read:
   link cards name the site, not a person.
-- **Once per page:** what was read for the same address within a day is copied.
+- **Once per page:** the card of another post of the same kind, read for the same address within a day, is copied.
+  A page that gave no card is read again; the limits bound that.
 - **Not visible yet** (its feed or its author waits for approval, or it is hidden): put off, without
   using an attempt or a place in a limit, until its day is over.
 - An answer that will not change (gone, no HTML, too large, a private address) ends it. Anything
@@ -61,23 +62,24 @@ summary. Otherwise there is none.
   post is left without.
 - **Limits:** a day, 50 pages for one feed, 400 for all feeds, and apart from those 50 for one member and 100 for all
   posts written here; what does not fit is dropped. An hour, 30 from one site (its last two labels, as for
-  webmentions); what does not fit is put off to the next hour. Counted in memory, like the others.
+  webmentions); what does not fit is put off to the next hour. What is dropped uses up nobody else's share. Counted in memory, like the others.
 - **The result is written** only if the row still waits for the address that was read. So an
   edit, "Remove card" or a deletion in the meantime wins.
 - **Editing** a post here: if the rule now names another page, the old card goes at once and the
   post is queued again, unless its card was removed. An edited feed post keeps its card.
 - **Nothing changes under a reader.** No journal entry is written, so feeds, the firehose and other sites
   hear nothing. When a live update replaces a post on the page for another reason, a card that
-  the page did not show is left out until the next load.
+  the page did not show is left out until the next load; one that is gone goes.
 
 ## 3. Storing
 
 The next free migration (34 if nothing else comes first), with `IF NOT EXISTS`:
 
-- **`link_cards`**: `logical_item_id` (primary key, CASCADE), `kind`, `state` (`waiting`, `shown`, `removed`), `asked`,
-  `queued_at`, `due_at`, `attempts`, `url` (the address that answered, through `webUrl`), `title`, `summary`, `read_at`,
+- **`link_cards`**: `logical_item_id` (primary key, CASCADE), `kind`, `state` (`waiting`, `shown`, `removed`), `source_id`
+  (the feed whose copy it was made for; shown only with that copy), `asked`, `queued_at`, `due_at`, `attempts`, `url` (the address that answered, through `webUrl`), `title`, `summary`, `read_at`,
   `has_picture`, `picture` (JPEG 256×256, last column). Queue and result in one row. No card: the row is deleted.
-- **`link_cards_off`**: `source_id` (primary key, CASCADE): feeds without cards.
+- **`link_cards_off`**: `source_id` (primary key, CASCADE): feeds without cards. An instance's switch covers its
+  members' own feeds too.
 - **`link_cards_hidden`**: `user_id` (primary key, CASCADE): members who do not want them.
 - The site switch is `instance_settings` key `link_cards`, `off` or absent.
 
