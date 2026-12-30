@@ -28,8 +28,13 @@ People whose site has no login are pointed to IndieKey. IndieLogin can be added 
    `<head>`, and otherwise for the older `authorization_endpoint`. Only https.
 2. It stores what it needs for ten minutes under a random `state`, ties that to the browser with a
    signed cookie, and answers with the address to go to. No `scope`: RSC gets the address and no token.
-3. `GET /api/auth/website/callback`: cookie and `state` match, used once; `iss` is the server's own;
-   the code is exchanged at the authorization endpoint with the PKCE verifier.
+3. `GET /api/auth/website/callback/<server>`: cookie and `state` match, used once; the address is the
+   one of this login server; `iss`, if sent, is the server's own; the code is exchanged at the
+   authorization endpoint with the PKCE verifier.
+
+   `<server>` is a hash of the endpoint. Without it, somebody could have a member start with their
+   site, pass them on to the member's real login server, and use the code in a login of their own.
+   `iss` is meant against that, but older servers do not send it, and its name can be claimed.
 4. The answer `me` is the website. If it is not the address RSC read, that page must name the same
    login server. Otherwise any server could claim any site.
 5. Adding: the same member must still be logged in. Logging in: better-auth opens a session for the
@@ -49,4 +54,9 @@ so that nobody can ask RSC which websites have an account.
 
 ## Limits
 
-20 starts an hour for one address, 120 for the site: each fetches a page a stranger chose.
+20 starts an hour for one address and 120 for the site, because each fetches a page a stranger
+chose. Adding has 10 an hour per member of its own, so strangers cannot use it up.
+
+## Accepted
+
+A password reset leaves the website in place, as it does API keys: the email about it is the warning.

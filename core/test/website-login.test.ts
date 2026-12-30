@@ -11,7 +11,7 @@ const ANN = 'https://ann.example/'
 // An internet with login servers. `says`: the address a server vouches for.
 function internet() {
   const pages: Record<string, { html?: string; link?: string; to?: string; json?: unknown; status?: number }> = {}
-  const servers: Record<string, { says: unknown; codes: Map<string, string>; status?: number }> = {}
+  const servers: Record<string, { says: unknown; codes: Map<string, { challenge: string; to: string }>; status?: number }> = {}
   const asked: { url: string; method: string; body: string }[] = []
   const site = (host: string, says: unknown = `https://${host}/`, over: Record<string, unknown> = {}) => {
     pages[`https://${host}/`] = { link: '</meta>; rel="indieauth-metadata"' } // in the header: no page thread, so quick
@@ -26,9 +26,9 @@ function internet() {
       if (!server) return new Response('', { status: 404 })
       if (server.status) return new Response('', { status: server.status })
       const form = new URLSearchParams(String(init.body))
-      const challenge = server.codes.get(form.get('code')!)
+      const issued = server.codes.get(form.get('code')!)
       server.codes.delete(form.get('code')!)
-      if (createHash('sha256').update(form.get('code_verifier')!).digest('base64url') !== challenge) return Response.json({ error: 'invalid_grant' }, { status: 400 })
+      if (createHash('sha256').update(form.get('code_verifier')!).digest('base64url') !== issued?.challenge || form.get('redirect_uri') !== issued.to) return Response.json({ error: 'invalid_grant' }, { status: 400 })
       return Response.json({ me: server.says })
     }
     const p = pages[url]
@@ -42,7 +42,7 @@ function internet() {
   const approve = (to: string, over: Record<string, string | null> = {}) => {
     const u = new URL(to)
     const code = `code-${Math.random()}`
-    servers[`${u.origin}${u.pathname}`]!.codes.set(code, u.searchParams.get('code_challenge')!)
+    servers[`${u.origin}${u.pathname}`]!.codes.set(code, { challenge: u.searchParams.get('code_challenge')!, to: u.searchParams.get('redirect_uri')! })
     const back = new URL(u.searchParams.get('redirect_uri')!)
     for (const [k, v] of Object.entries({ code, state: u.searchParams.get('state'), iss: u.origin, ...over })) if (v !== null) back.searchParams.set(k, v)
     return back.pathname + back.search
@@ -169,6 +169,56 @@ test('a server cannot speak for a website that does not name it', async () => {
   expect(await s.browser().go('evil.example')).toBe('no-login')
 })
 
+// Mallory has the victim start with Mallory's site, passes them on to their own login server with
+// the challenge of a login Mallory started, and gets the code when RSC redeems it with Mallory.
+test.each([
+  ['a server without a description', { link: '<https://mallory.example/auth>; rel="authorization_endpoint"' }, 'https://ann.example'],
+  ['the name of the honest server', { link: '<https://ann.example/mallory>; rel="indieauth-metadata"' }, 'https://ann.example'],
+  ['servers that never send iss', { link: '<https://mallory.example/meta>; rel="indieauth-metadata"' }, null],
+])('a code cannot be carried from one login server to another: %s', async (_name, page, iss) => {
+  for (const forwarded of ['the way back of the victim', 'the way back of Mallory']) {
+    const s = await setup()
+    await (await s.member('ann@x.test')).go('ann.example', true)
+    s.net.site('mallory.example')
+    s.net.pages['https://mallory.example/'] = page
+    s.net.pages['https://ann.example/mallory'] = { json: { issuer: 'https://ann.example', authorization_endpoint: 'https://mallory.example/auth' } }
+    const [mallory, ann] = [s.browser(), s.browser()]
+    const hers = new URL(((await (await mallory.start('ann.example')).json()) as { url: string }).url)
+    const theirs = new URL(((await (await ann.start('mallory.example')).json()) as { url: string }).url)
+    expect(theirs.origin).toBe('https://mallory.example')
+    const passedOn = new URL(hers)
+    passedOn.searchParams.set('state', theirs.searchParams.get('state')!)
+    if (forwarded === 'the way back of the victim') passedOn.searchParams.set('redirect_uri', theirs.searchParams.get('redirect_uri')!)
+    const back = s.net.approve(passedOn.href, { iss })
+    await ann.call('GET', back)
+    expect(await ann.who()).toBeNull()
+    // Mallory has the code, sent by RSC or not, and brings it to the login Mallory started.
+    const code = new URL(back, WEB).searchParams.get('code')!
+    const mine = new URL(hers.searchParams.get('redirect_uri')!)
+    for (const [k, v] of Object.entries({ code, state: hers.searchParams.get('state')!, ...(iss ? { iss } : {}) })) mine.searchParams.set(k, v)
+    if (forwarded === 'the way back of Mallory') expect(s.net.asked.filter((a) => a.method === 'POST' && a.url.includes('mallory'))).toEqual([])
+    else {
+      await mallory.call('GET', mine.pathname + mine.search)
+      expect(await mallory.who()).toBeNull()
+    }
+  }
+})
+
+test('two members who come back at once with one website: one gets it', async () => {
+  const s = await setup()
+  const both = [await s.member('ann@x.test'), await s.member('bob@x.test')]
+  const backs: string[] = []
+  for (const b of both) backs.push(s.net.approve(((await (await b.start('ann.example', true)).json()) as { url: string }).url))
+  const ends = await Promise.all(both.map((b, i) => b.call('GET', backs[i]!)))
+  expect(ends.map((r) => new URL(r.headers.get('location')!).searchParams.get('website')).sort()).toEqual(['added', 'taken'])
+  // and one member with two websites
+  s.net.site('b1.example'); s.net.site('b2.example')
+  const cy = await s.member('cy@x.test')
+  const urls = [((await (await cy.start('b1.example', true)).json()) as { url: string }).url]
+  await cy.call('GET', s.net.approve(urls[0]!))
+  expect(s.repo.raw.prepare(`SELECT count(*) FROM account WHERE providerId = 'website'`).pluck().get()).toBe(2)
+})
+
 test('a server for several sites may answer with another one that names it too', async () => {
   const s = await setup()
   s.net.site('host.example', 'https://ann.host.example/')
@@ -197,7 +247,7 @@ test('RSC asks for the address only, with PKCE, and says who it is', async () =>
   const s = await setup()
   const { url } = (await (await s.browser().start('ann.example')).json()) as { url: string }
   const q = Object.fromEntries(new URL(url).searchParams)
-  expect(q).toMatchObject({ response_type: 'code', client_id: `${WEB}/client-metadata.json`, redirect_uri: `${WEB}/api/auth/website/callback`, code_challenge_method: 'S256', me: ANN })
+  expect(q).toMatchObject({ response_type: 'code', client_id: `${WEB}/client-metadata.json`, redirect_uri: expect.stringMatching(/^http:\/\/web\.test\/api\/auth\/website\/callback\/[0-9a-f]{32}$/), code_challenge_method: 'S256', me: ANN })
   expect(q).not.toHaveProperty('scope')
 })
 
@@ -229,7 +279,7 @@ test('where the login server is named', async () => {
 })
 
 test('addresses as people type them', () => {
-  for (const [typed, url] of [['ann.example', ANN], [' HTTP://ANN.example ', ANN], ['https://ann.example/~ann#x', 'https://ann.example/~ann'], ['bücher.example', 'https://xn--bcher-kva.example/'],
+  for (const [typed, url] of [['ann.example', ANN], [' HTTP://ANN.example ', ANN], ['https://ann.example/~ann#x', 'https://ann.example/~ann'], ['ann.example.', ANN], ['bücher.example', 'https://xn--bcher-kva.example/'],
     ['', null], [null, null], ['ann', null], ['localhost', null], ['ann@x.test', null], ['https://u:p@ann.example/', null], ['ann.example:8443', null], ['127.0.0.1', null], ['http://2130706433/', null], ['[::1]', null], ['ftp://ann.example', null], ['ann.example/a/../b', null]] as const) {
     expect([typed, websiteAddress(typed)]).toEqual([typed, url])
   }
@@ -258,6 +308,9 @@ test('starts are limited, for one address and for the site', async () => {
   expect(answers.at(-1)).toBe(429)
   for (let i = 0; i < 100; i++) await s.browser().start('ann.example')
   expect((await s.browser().start('ann.example')).status).toBe(429)
+  // Strangers cannot use up what members have for adding.
+  const ann = await s.member('ann@x.test')
+  expect((await ann.start('ann.example', true)).status).toBe(200)
 })
 
 test('an account that is deleted takes its website along', async () => {

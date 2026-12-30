@@ -29,6 +29,7 @@ export function websiteAddress(typed: unknown): string | null {
   if (!URL.canParse(full)) return null
   const u = new URL(full)
   u.hash = ''
+  u.hostname = u.hostname.replace(/\.$/, '') // the same host
   if (u.protocol !== 'https:' || u.username || u.password || u.port || !u.hostname.includes('.') || /^[\d.]+$|^\[/.test(u.hostname)) return null
   return u.href
 }
@@ -75,7 +76,7 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
     if (me === null) throw new WebsiteLoginError('no-login')
     const inHeader = endpointFromLink(page.link, page.url, 'indieauth-metadata')
     // The head is at the start: a long page is cut, not refused.
-    const named = inHeader ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => null)
+    const named = inHeader ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => { throw new WebsiteLoginError('unreachable') })
     const metadataUrl = secure(inHeader ?? named?.metadata)
     if (metadataUrl === null) {
       const endpoint = secure(endpointFromLink(page.link, page.url, 'authorization_endpoint') ?? named?.endpoint)

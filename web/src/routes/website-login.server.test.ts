@@ -63,5 +63,5 @@ test('every reason has a sentence; nothing from the address bar but a plain addr
 
 test('RSC describes itself to login servers under the address it uses as its name', async () => {
 	const res = await metadata(event({ url: 'https://rsc.test/client-metadata.json', answer: Response.json({ site: { name: 'River' } }) }) as never)
-	expect(await res.json()).toMatchObject({ client_id: 'https://rsc.test/client-metadata.json', client_name: 'River', client_uri: 'https://rsc.test/', redirect_uris: ['https://rsc.test/api/auth/website/callback'] })
+	expect(await res.json()).toMatchObject({ client_id: 'https://rsc.test/client-metadata.json', client_name: 'River', client_uri: 'https://rsc.test/' })
 })

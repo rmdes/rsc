@@ -2,7 +2,7 @@ import type { BetterAuthPlugin } from 'better-auth'
 import { APIError, createAuthEndpoint, getSessionFromCtx, isAPIError } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import type Database from 'better-sqlite3'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { pkce, websiteAddress, WebsiteLoginError, type LoginServer, type WebsiteClient } from './domain/website-login.ts'
 import { fixedWindow } from './fixed-window.ts'
 import type { Mailer } from './mail.ts'
@@ -13,13 +13,20 @@ const PROVIDER = 'website'
 const WAIT_MS = 10 * 60_000
 const HOUR_S = 3600
 const STARTS_PER_HOUR = 120
+const ADDS_PER_HOUR = 10 // for one member, apart from the limit above, which strangers can use up
 
 interface Pending { server: LoginServer; asked: string; verifier: string; addTo: string | null }
 
 export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Database.Database; webOrigin: string; client: WebsiteClient; mailer: Mailer | null }) {
   const clientId = `${webOrigin}/client-metadata.json`
-  const redirectUri = `${webOrigin}/api/auth/website/callback`
+  // Every login server has a way back of its own. A server ties its code to that address, so a
+  // code given for one login cannot be used in a login with another server: somebody else's
+  // server could pass a member on to their real one and collect the code (RFC 9700, 4.4). Told
+  // by the address the code is redeemed at; a name (`iss`) can be missing or claimed.
+  const serverId = (server: LoginServer) => createHash('sha256').update(server.endpoint).digest('hex').slice(0, 32)
+  const wayBack = (server: LoginServer) => `${webOrigin}/api/auth/website/callback/${serverId(server)}`
   const starts = fixedWindow(HOUR_S * 1000, STARTS_PER_HOUR)
+  const adds = fixedWindow(HOUR_S * 1000, ADDS_PER_HOUR)
   const ownerOf = (website: string) => sqlite.prepare(`SELECT userId FROM account WHERE providerId = ? AND accountId = ?`).pluck().get(PROVIDER, website) as string | undefined
   const websiteOf = (userId: string) => sqlite.prepare(`SELECT accountId FROM account WHERE providerId = ? AND userId = ?`).pluck().get(PROVIDER, userId) as string | undefined
   const refuse = (status: 'BAD_REQUEST' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'TOO_MANY_REQUESTS', code: string) => new APIError(status, { code, message: code })
@@ -56,7 +63,7 @@ export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Da
         }
         const asked = websiteAddress(typed)
         if (asked === null) throw refuse('BAD_REQUEST', 'address')
-        if (!starts.take()) throw refuse('TOO_MANY_REQUESTS', 'too-many')
+        if (!(addTo ? adds.take(addTo) : starts.take())) throw refuse('TOO_MANY_REQUESTS', 'too-many')
         let server: LoginServer
         try {
           server = await client.discover(asked)
@@ -73,10 +80,10 @@ export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Da
         const cookie = ctx.context.createAuthCookie('website_state', { maxAge: WAIT_MS / 1000 })
         await ctx.setSignedCookie(cookie.name, state, ctx.context.secret, cookie.attributes)
         const url = new URL(server.endpoint)
-        for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256', me: asked })) url.searchParams.set(k, v)
+        for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: wayBack(server), state, code_challenge: challenge, code_challenge_method: 'S256', me: asked })) url.searchParams.set(k, v)
         return ctx.json({ url: url.href })
       }),
-      websiteCallback: createAuthEndpoint('/website/callback', { method: 'GET', requireHeaders: true }, async (ctx) => {
+      websiteCallback: createAuthEndpoint('/website/callback/:server', { method: 'GET', requireHeaders: true }, async (ctx) => {
         const cookie = ctx.context.createAuthCookie('website_state')
         const mine = await ctx.getSignedCookie(cookie.name, ctx.context.secret)
         ctx.setCookie(cookie.name, '', { ...cookie.attributes, maxAge: 0 })
@@ -92,22 +99,27 @@ export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Da
         }
         if (!pending) throw back('expired')
         const { server } = pending
+        if (ctx.params.server !== serverId(server)) throw back('refused')
         if (error || !code) throw back('refused')
         if (iss === undefined ? server.sendsIssuer : server.issuer !== null && iss !== server.issuer) throw back('refused')
         try {
-          const website = await client.redeem({ server, asked: pending.asked, code, verifier: pending.verifier, clientId, redirectUri })
-          const owner = ownerOf(website)
+          const website = await client.redeem({ server, asked: pending.asked, code, verifier: pending.verifier, clientId, redirectUri: wayBack(server) })
           if (pending.addTo) {
             const user = await member(ctx)
             if (user?.id !== pending.addTo) throw back('expired')
-            if (owner && owner !== user.id) throw back('taken')
-            if (websiteOf(user.id)) throw back(owner ? 'added' : 'has-one')
-            await ctx.context.internalAdapter.createAccount({ userId: user.id, providerId: PROVIDER, accountId: website })
+            // No await between looking and writing: two may come back at once.
+            const taken = ownerOf(website)
+            if (taken && taken !== user.id) throw back('taken')
+            if (websiteOf(user.id)) throw back(taken ? 'added' : 'has-one')
+            const now = new Date().toISOString()
+            sqlite.prepare(`INSERT INTO account (id, accountId, providerId, userId, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`).run(randomUUID(), website, PROVIDER, user.id, now, now)
             await mailer?.send(user.email, 'A website was added to your RSC account',
               `${website} can now log in to your account on ${new URL(webOrigin).host}.\n\nIf this was not you, remove it and change your password: ${webOrigin}/settings/website`)
               .catch((err) => console.error('website mail failed:', err instanceof Error ? err.message : err))
             throw back('added')
           }
+          // A guest who logs in this way leaves the guest behind; the sweep takes it.
+          const owner = ownerOf(website)
           const user = owner ? await ctx.context.internalAdapter.findUserById(owner) : null
           if (!user?.emailVerified) throw back('nobody')
           const session = await ctx.context.internalAdapter.createSession(user.id)
@@ -127,6 +139,7 @@ export function websiteLogin({ sqlite, webOrigin, client, mailer }: { sqlite: Da
         return ctx.json({ ok: true })
       }),
     },
-    rateLimit: [{ pathMatcher: (path) => path === '/website/start' || path === '/website/callback', window: HOUR_S, max: 20 }],
+    // Not the way back: without a login of one's own it does nothing, and its answer is a page.
+    rateLimit: [{ pathMatcher: (path) => path === '/website/start', window: HOUR_S, max: 20 }],
   } satisfies BetterAuthPlugin
 }
