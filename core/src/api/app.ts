@@ -9,6 +9,7 @@ import { mountLogicalRoutes, mountLogicalReadRoutes, mountPersonalApiRoutes, mou
 import type { LogicalRouteDeps } from './logical-routes.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
+import { mountLinkCardRoutes } from '../link-cards/routes.ts'
 import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
 import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
@@ -209,12 +210,13 @@ export async function readTabOverrides(getSetting: (k: string) => Promise<string
 }
 
 // The admin's emergency stops. Unset means open. Enforced in post-limit.ts
-// (guest_posting) and auth.ts (registration).
+// (guest_posting), auth.ts (registration) and link-cards/store.ts (link_cards).
 export async function readSwitches(getSetting: (k: string) => Promise<string | undefined>) {
   return {
     guestPosting: (await getSetting('guest_posting')) !== 'off',
     approvalRequired: (await getSetting('approval')) !== 'off',
     registrationOpen: (await getSetting('registration')) !== 'closed',
+    linkCards: (await getSetting('link_cards')) !== 'off',
   }
 }
 
@@ -438,6 +440,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/me', authed, (c) => c.json({
     user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
+    linkCards: c.get('sessionIsAnonymous') || service.linkCards.shownTo(c.get('coreUser').id),
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
   }))
@@ -480,6 +483,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   // below, so `/admin/sources/:id/refresh` matches the refresh route, not the
   // transition matrix.
   mountLogicalRoutes(app, deps.logical)
+  mountLinkCardRoutes(app, { store: deps.logical.store, service, sources: sources.repo, authed }) // after the /admin/* gate
 
   // --- source-control plane routes ---
   // Registered after the /admin/* gate, so the admin routes inherit it.
@@ -618,7 +622,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.get('/admin/sources/:id', async (c) => {
     const detail = await v2repo.getSourceDetail(c.req.param('id') ?? '')
     if (!detail) return c.json({ error: 'unknown source' }, 404)
-    return c.json(detail)
+    return c.json({ ...detail, linkCards: service.linkCards.ownSwitch(detail.source.id) })
   })
 
   app.get('/admin/sources/:id/subscriptions', async (c) => {
@@ -761,7 +765,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, fetchHistoryDays: historyDays, guestPosting, registrationOpen, approvalRequired } = body
+    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, fetchHistoryDays: historyDays, guestPosting, registrationOpen, approvalRequired, linkCards } = body
     // maxSubsPerUser: 0 disables subscribing entirely (existing convention).
     if (!(typeof maxSubsPerUser === 'number' && Number.isInteger(maxSubsPerUser) && maxSubsPerUser >= 0)) {
       return c.json({ error: 'maxSubsPerUser invalid' }, 400)
@@ -785,6 +789,7 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (guestPosting !== undefined && typeof guestPosting !== 'boolean') return c.json({ error: 'guestPosting invalid' }, 400)
     if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
     if (approvalRequired !== undefined && typeof approvalRequired !== 'boolean') return c.json({ error: 'approvalRequired invalid' }, 400)
+    if (linkCards !== undefined && typeof linkCards !== 'boolean') return c.json({ error: 'linkCards invalid' }, 400)
     const labelResult = validateTabCopy(body.tabLabels, 'tab_label_', 24)
     if ('error' in labelResult) return c.json({ error: labelResult.error }, 400)
     const subtitleResult = validateTabCopy(body.tabSubtitles, 'tab_subtitle_', 120)
@@ -799,8 +804,9 @@ export function createApp(deps: { service: Service; bus: EventBus; token: string
     if (guestPosting !== undefined) await service.setSetting('guest_posting', guestPosting ? 'on' : 'off')
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')
+    if (linkCards !== undefined) await service.setSetting('link_cards', linkCards ? 'on' : 'off')
     for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok, ...siteResult.ok]) await service.setSetting(k, v)
-    return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit }, 200)
+    return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, linkCards }, 200)
   })
 
   app.delete('/admin/users/:handle', async (c) => {
