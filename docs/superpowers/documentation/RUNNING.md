@@ -529,10 +529,19 @@ Notes:
 
 ### Feed discovery
 
-Subscribe to the address of a feed. A web page works only if it has `h-entry` microformats: its
-entries are read from the page itself, again on each poll. A `<link rel="alternate">` on the page is
-not followed, so any other page fails with "Unrecognized feed format" in the feed's run history.
-Private addresses are refused, directly or by redirect.
+Before a member subscribes, core reads the address (`core/src/domain/check-feed.ts`). A feed is saved
+at once. For a page it lists the feeds the page names, or tries `/feed/`, `/feed.xml`, `/rss.xml`,
+`/atom.xml` and `/index.xml`, and adds the page itself if it has `h-entry` posts. Nothing is saved
+until the member ticks one. *Add instance* makes the same check, but only refuses.
+
+A check reads at most 9 addresses, 3 at a time, in 20 seconds. Limits: 30 checks an hour for each
+member, 200 for the site, one at a time for each member. An OPML import and the routes for scripts
+(`/ops/sources/federation`, `/admin-api/sources`) are not checked.
+
+Private, blocked, deleted and unknown addresses all get one answer, without a request. Why a poll
+failed is stored as a code in `acquisition_runs_v2.failure_category`
+(`core/src/domain/fetch-reason.ts`); the sentences are in `web/src/lib/feed-reasons.ts`. A followed
+feed shows as not working after 3 failures in a row, or after the first if it was never read.
 
 ### Receiving push (push-in)
 

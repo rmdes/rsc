@@ -541,7 +541,8 @@ marked by a **2px accent** top rule (was 2px ink). "← back to the post" is an
 Three forms (subscribe, follow, import OPML) become labelled rail sections
 stacked under 2px rules rather than three boxed `<details>`. The subscriptions
 list becomes a `.table` — label, kind, state, action — which handles the
-`awaiting review` state far better than a badge on a rounded row. The timeline
+`awaiting review` state far better than a badge on a rounded row. `not working` is a plain
+`<details>` in that cell with the reason; the answer to *Find the feed again* takes a full row below. The timeline
 below it uses the standard ruled river.
 
 ### Admin (`/admin/*`)
@@ -569,6 +570,14 @@ ink. Both blocks open a `confirm-gate` on a line of its own, with what will happ
 rail sections: senders as a `.table`, the choice for new responses, and for admins the latest
 decisions and failures, closed. An answer stands in the section of the form it belongs to and
 takes the focus (`Said.svelte`).
+
+### Feed choices (`FeedChoices.svelte`)
+
+What RSC found at an address, above the timeline or under a followed feed: one ruled row for each feed
+with a checkbox, title in bold, format, count and date in one hint line, notes in ink, the address
+as text. The whole row is the label. A feed that cannot be read keeps its row, with the reason and a
+disabled box. Without feeds: the reason as an `.error`, and an outlined **Subscribe anyway** only
+where waiting may help.
 
 ### Page card (`PageCard.svelte`)
 

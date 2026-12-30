@@ -149,9 +149,11 @@ change: `make prod-up` or `cloudron restart --app rsc.example.com`.
 **People receive no mail.** On Docker, mail stays in Mailpit until you set `RSC_SMTP_URL`. If you
 did, look for errors in the log of core.
 
-**A feed brings no posts.** Open it under **Admin > Feeds**, then *Technical details* and
-*Run history*. "Unrecognized feed format" means that the address is a normal web page: subscribe
-to the address of the feed itself.
+**A feed brings no posts.** Open it under **Admin > Feeds**: the reason stands under its address, and
+each attempt is listed under *Technical details*, *Run history*. Some sites, and services such as
+Cloudflare that stand in front of them, refuse automated readers. Only the owner of the site can
+change that. RSC says who it is with every request: `Mozilla/5.0 (compatible; RSC/0.1;
++https://github.com/rmdes/rsc)`.
 
 **Another RSC site is missing from the *federated* tab.** Add it under
 [**Admin > Instances**](admin.md#connect-other-rsc-sites).

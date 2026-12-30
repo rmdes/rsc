@@ -56,8 +56,8 @@ The code of Tasks 1 and 2 was run as a prototype on 2026-12-30: its tests pass, 
 **Files:** `core/src/logical/acquisition.ts` (`aliasOwner`), `core/src/domain/same-page.ts` (`usersSite`), `core/test/feed-forwards.test.ts`, `core/test/takeover.test.ts`.
 
 - [x] **Step 1:** `aliasOwner` takes an alias only within its site, like `sourceAt`. Test: a stranger's address forwards to `news.test/feed.xml` and is read first; `news.test/feed`, which forwards there too, is read all the same.
-- [ ] **Step 2:** `usersSite` also takes `/u/<handle>/feed.xml`, which RSC serves with the same content as `/users/<handle>/feed.xml`. Test in `takeover.test.ts`: `/u/ann/feed.xml` and the feed of everybody give one post. `/u/ann/other` does not count. No live site has such a feed yet, so no migration.
-- [ ] **Step 3:** commit, together with Task 1, and deploy before this plan is pushed: Step 1 is a gap on the live sites.
+- [x] **Step 2:** `usersSite` also takes `/u/<handle>/feed.xml`, which RSC serves with the same content as `/users/<handle>/feed.xml`. Test in `takeover.test.ts`: `/u/ann/feed.xml` and the feed of everybody give one post. `/u/ann/other` does not count. No live site has such a feed yet, so no migration.
+- [x] **Step 3:** commit, together with Task 1, and deploy before this plan is pushed: Step 1 is a gap on the live sites.
 
 ---
 
@@ -67,7 +67,7 @@ The code of Tasks 1 and 2 was run as a prototype on 2026-12-30: its tests pass, 
 
 **Produces:** `FetchReason`, `isFetchReason(v)`, `MAY_PASS`, `reasonFor(res, body)`, `reasonForFailure(diagnostic)`; `USER_AGENT`; from `acquisition.ts` the exports `FEED_FETCH_HEADERS` and `readBody(res): Promise<{ body: string | null; cut: boolean }>`. A failed run has `failure_category` = the code, and `diagnostic` = `HTTP <status>` when the status explains it.
 
-- [ ] **Step 1: failing tests.** `core/test/fetch-reason.test.ts`:
+- [x] **Step 1: failing tests.** `core/test/fetch-reason.test.ts`:
 
 ```ts
 import { test, expect } from 'vitest'
@@ -105,9 +105,9 @@ test('a refused poll records why, and an error page is not read for posts', asyn
 })
 ```
 
-- [ ] **Step 2:** `npm test -w core -- test/fetch-reason.test.ts test/logical-acquisition.test.ts` → fails: module missing; category `feed_parse`.
+- [x] **Step 2:** `npm test -w core -- test/fetch-reason.test.ts test/logical-acquisition.test.ts` → fails: module missing; category `feed_parse`.
 
-- [ ] **Step 3: code.** `core/src/domain/user-agent.ts`:
+- [x] **Step 3: code.** `core/src/domain/user-agent.ts`:
 
 ```ts
 // Shaped as simple filters expect, and still says who asks.
@@ -181,7 +181,7 @@ const message = ok ? (err instanceof Error ? err.message : 'unparseable body') :
 
 Change the pinned expectations that this renames: `logical-acquisition.test.ts:364` `feed_parse` → `not_a_feed`; `logical-bounds.test.ts:127` `network` → `no_answer`; `:210` and `:223` `body_limit` → `too_large`. Change no other expectation: any other failure is a finding.
 
-- [ ] **Step 4:** the whole core suite and typecheck pass: `npm test -w core && npm run typecheck -w core && npm run check -w web`.
+- [x] **Step 4:** the whole core suite and typecheck pass: `npm test -w core && npm run typecheck -w core && npm run check -w web`.
 - [x] **Step 5:** commit `feat(core): record why a feed could not be read`.
 
 ---
@@ -192,7 +192,7 @@ Change the pinned expectations that this renames: `logical-acquisition.test.ts:3
 
 **Consumes:** Task 1. **Produces:** `createFeedChecker({ fetchFn?, lookupFn?, isRefused, deadlineMs?, pageMs? }): FeedChecker`, `FeedCheck`, `FeedChoice`, `createCheckGate(clock?): CheckGate`, `isCommentFeed`.
 
-- [ ] **Step 1: failing tests.** `core/test/check-feed.test.ts`:
+- [x] **Step 1: failing tests.** `core/test/check-feed.test.ts`:
 
 ```ts
 import { test, expect, vi } from 'vitest'
@@ -336,8 +336,8 @@ test('one check at a time, 30 an hour, and a failed one counts', async () => {
 })
 ```
 
-- [ ] **Step 2:** `npm test -w core -- test/check-feed.test.ts` → fails: module missing.
-- [ ] **Step 3: code.** Changes to the two parsers:
+- [x] **Step 2:** `npm test -w core -- test/check-feed.test.ts` → fails: module missing.
+- [x] **Step 3: code.** Changes to the two parsers:
 
 ```diff
 diff --git a/core/src/domain/discovery.ts b/core/src/domain/discovery.ts
@@ -617,7 +617,7 @@ export function createCheckGate(clock?: () => number): CheckGate {
 }
 ```
 
-- [ ] **Step 4:** `npm test -w core -- test/check-feed.test.ts test/discovery.test.ts test/ingest.test.ts test/threading.test.ts test/read-page.test.ts` and typecheck pass.
+- [x] **Step 4:** `npm test -w core -- test/check-feed.test.ts test/discovery.test.ts test/ingest.test.ts test/threading.test.ts test/read-page.test.ts` and typecheck pass.
 - [x] **Step 5:** commit `feat(core): find the feeds behind an address`.
 
 ---
@@ -628,7 +628,7 @@ export function createCheckGate(clock?: () => number): CheckGate {
 
 **Consumes:** Task 2. **Produces:** `subscribeByUrl(owner, url, commandId, opts?: { check?: boolean })`; new `SubscribeResult` kinds `{ kind: 'checked'; check: Exclude<FeedCheck, { kind: 'feed' }> }` and `{ kind: 'limited'; error: string }`; `checkInstance(userId, url)`; HTTP `422 { error, reason, status, canForce, choices, more }`, where `reason` is null when `choices` is not empty.
 
-- [ ] **Step 1: failing tests.** `core/test/subscribe-check.test.ts`. Build the app as `subscriptions-api.test.ts` does, with `createSourcePlane(repo, null, store, undefined, { check, gate: createCheckGate() })`, `check = createFeedChecker({ fetchFn, lookupFn, isRefused })`, and a `fetchFn` over a `Record<string, () => Response>` like the one in `check-feed.test.ts`. Cover, each as its own test:
+- [x] **Step 1: failing tests.** `core/test/subscribe-check.test.ts`. Build the app as `subscriptions-api.test.ts` does, with `createSourcePlane(repo, null, store, undefined, { check, gate: createCheckGate() })`, `check = createFeedChecker({ fetchFn, lookupFn, isRefused })`, and a `fetchFn` over a `Record<string, () => Response>` like the one in `check-feed.test.ts`. Cover, each as its own test:
 
 ```ts
 // helper used by all: POST /me/subscriptions with { url, commandId, check? }
@@ -655,8 +655,8 @@ test('the ops route and /admin-api/sources make no request')
 
 Write each body in full, in the style of `subscriptions-api.test.ts`; assert on the database, not only on the status.
 
-- [ ] **Step 2:** run it → fails.
-- [ ] **Step 3: code.** `source-repository.ts`, in `SourceRepository`:
+- [x] **Step 2:** run it → fails.
+- [x] **Step 3: code.** `source-repository.ts`, in `SourceRepository`:
 
 ```ts
   // The source that owns an address, by its own or by one it moved to within its site.
@@ -771,8 +771,8 @@ const checker = createFeedChecker({ isRefused: (url) => logicalStore.isTombstone
 const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeers, { check: checker, gate: createCheckGate() })
 ```
 
-- [ ] **Step 4:** whole core suite and typecheck pass.
-- [ ] **Step 5:** commit `feat(core): check an address before subscribing to it`.
+- [x] **Step 4:** whole core suite and typecheck pass.
+- [x] **Step 5:** commit `feat(core): check an address before subscribing to it`.
 
 ---
 
@@ -782,7 +782,7 @@ const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeer
 
 **Produces:** `SourceProblem = { reason: FetchReason | 'forwards' | null; status: number | null; lastReadAt: string | null }` (`reason: null`: failed before reasons were recorded); optional `problem` on `OwnerSourceFollow` and on `SourceSummary`; `POST /me/subscriptions/:sourceId/find` → `200 { works: true }`, the 422 and 429 of Task 3, 403 while waiting for approval, or 404. One find can take two checks: up to 40 seconds and 18 addresses on one of the 30 slots.
 
-- [ ] **Step 1: failing tests.** `core/test/feed-problem.test.ts`, seeding `acquisition_runs_v2` and `source_health_v2` directly as `logical-scheduler.test.ts:462` does. Each its own test, written in full:
+- [x] **Step 1: failing tests.** `core/test/feed-problem.test.ts`, seeding `acquisition_runs_v2` and `source_health_v2` directly as `logical-scheduler.test.ts:462` does. Each its own test, written in full:
 
 ```ts
 test('no problem after 1 or 2 failures of a feed that was read before; one after 3')
@@ -805,8 +805,8 @@ test('find: somebody waiting for approval → 403 without a request')
 test('find: a feed I do not follow → 404 without a request')
 ```
 
-- [ ] **Step 2:** run → fails.
-- [ ] **Step 3: code.** `source-sqlite.ts`:
+- [x] **Step 2:** run → fails.
+- [x] **Step 3: code.** `source-sqlite.ts`:
 
 ```ts
   // What a member is told about a feed that brings nothing. Health decides whether; the newest
@@ -873,8 +873,8 @@ In `ownerFollowing`, for active subscriptions only, and in `summaryOf`: `...(pro
 
 Route in `app.ts`, beside the DELETE: `app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), …)`; `waiting` → 403 `NOT_YET`, `unknown` → 404 `{ error: 'unknown subscription' }`, `works` → `{ works: true }`, else `checkedAnswer`.
 
-- [ ] **Step 4:** whole core suite and typecheck pass. Tests that compare a whole summary may only change where a seeded source really failed.
-- [ ] **Step 5:** commit `feat(core): say what is wrong with a feed, and find it again`.
+- [x] **Step 4:** whole core suite and typecheck pass. Tests that compare a whole summary may only change where a seeded source really failed.
+- [x] **Step 5:** commit `feat(core): say what is wrong with a feed, and find it again`.
 
 ---
 
@@ -884,7 +884,7 @@ Route in `app.ts`, beside the DELETE: `app.post('/me/subscriptions/:sourceId/fin
 
 **Produces:** `reasonText(reason, status)`; types `FeedChoice`, `FeedAnswer = { reason: string | null; status: number | null; canForce: boolean; choices: FeedChoice[]; more: boolean }`; `subscribeToSource(f, { url, commandId, check? })` with the new outcome `{ kind: 'answer'; answer: FeedAnswer }`; `subscribePicked(f, urls, commandId)` in `web/src/lib/server/subscribe-picked.ts` → `{ url: string; error: string | null; pending: boolean }[]`; `<FeedChoices answer url commandId action sourceId? />`.
 
-- [ ] **Step 1: sentences, test first.** The test asserts every code of the spec's table in section 2 word for word, `forwards`, `null` and an unknown code. Code:
+- [x] **Step 1: sentences, test first.** The test asserts every code of the spec's table in section 2 word for word, `forwards`, `null` and an unknown code. Code:
 
 ```ts
 // Core sends a code; these are the words. One list for subscribing, the following page and Admin.
@@ -906,7 +906,7 @@ export const reasonText = (reason: string | null, status: number | null): string
 	(reason && Object.hasOwn(TEXT, reason) ? TEXT[reason] : () => 'RSC could not read this feed.')(status ? ` (error ${status})` : '')
 ```
 
-- [ ] **Step 2: api and actions, tests first** (`page.actions.test.ts`): a 422 with choices makes `subscribe` return `fail(422, { answer, url })`; `subscribePicked` posts each ticked address with `check: false`; the same form gives the same command ids whatever else is ticked; one success redirects to `/?tab=personal&sub=added`; a mix returns the outcome of each; a 422 for a ticked address counts as failed, with its sentence; nothing ticked returns "Tick at least one feed.".
+- [x] **Step 2: api and actions, tests first** (`page.actions.test.ts`): a 422 with choices makes `subscribe` return `fail(422, { answer, url })`; `subscribePicked` posts each ticked address with `check: false`; the same form gives the same command ids whatever else is ticked; one success redirects to `/?tab=personal&sub=added`; a mix returns the outcome of each; a 422 for a ticked address counts as failed, with its sentence; nothing ticked returns "Tick at least one feed.".
 
 `api.ts`: in `subscribeToSource`, before the generic error: `if (res.status === 422) { const { error: _, ...answer } = await res.json(); return { kind: 'answer', answer } }`.
 
@@ -939,9 +939,9 @@ export async function subscribePicked(f: typeof fetch, urls: string[], commandId
 
 `+page.server.ts` action `subscribePicked`: read `url` with `getAll`, mint a command id if missing, answer as the tests say. "Subscribe anyway" is the same action with one hidden `url`.
 
-- [ ] **Step 3: component, render test first.** `FeedChoices.svelte` is one `<form method="POST">` with a `<fieldset>`: legend "`<host>` has N feeds" ("has a feed" for one); per choice a label with checkbox `name="url"`, title (h-feed: "Posts on the page"), format (RSS, Atom, JSON, h-feed), "25 posts", "newest" with `RelativeTime`; the notes "Same posts as a feed above. Ticking both shows each post twice." and "Comments, not posts."; an unreadable one has `disabled` and its `reasonText`; `more` adds "This page names more feeds. RSC read the first 8.". Without choices it shows `reasonText`, and with `canForce` a form with the button **Subscribe anyway**. Titles are strangers' text: `{title}`, never `{@html}`; addresses are shown as text. Minimum 44 px targets, labels tied to boxes, `role="alert"` on a reason and `role="status"` on the list.
-- [ ] **Step 4:** show it on the home page above the timeline when `form?.answer`, with the address put back into the subscribe fields, which become `type="text" inputmode="url" autocapitalize="none" spellcheck="false"` (a browser refuses `ma.tt` in a `type="url"` field) with the placeholder `their-site.com`: `form?.url` on the page, `page.form?.url` in the layout, which gets no `form` prop; per-address outcomes as the `bulk-outcomes` list Admin uses.
-- [ ] **Step 5:** `npm test -w web && npm run check -w web`, commit `feat(web): choose a feed, or read why not`.
+- [x] **Step 3: component, render test first.** `FeedChoices.svelte` is one `<form method="POST">` with a `<fieldset>`: legend "`<host>` has N feeds" ("has a feed" for one); per choice a label with checkbox `name="url"`, title (h-feed: "Posts on the page"), format (RSS, Atom, JSON, h-feed), "25 posts", "newest" with `RelativeTime`; the notes "Same posts as a feed above. Ticking both shows each post twice." and "Comments, not posts."; an unreadable one has `disabled` and its `reasonText`; `more` adds "This page names more feeds. RSC read the first 8.". Without choices it shows `reasonText`, and with `canForce` a form with the button **Subscribe anyway**. Titles are strangers' text: `{title}`, never `{@html}`; addresses are shown as text. Minimum 44 px targets, labels tied to boxes, `role="alert"` on a reason and `role="status"` on the list.
+- [x] **Step 4:** show it on the home page above the timeline when `form?.answer`, with the address put back into the subscribe fields, which become `type="text" inputmode="url" autocapitalize="none" spellcheck="false"` (a browser refuses `ma.tt` in a `type="url"` field) with the placeholder `their-site.com`: `form?.url` on the page, `page.form?.url` in the layout, which gets no `form` prop; per-address outcomes as the `bulk-outcomes` list Admin uses.
+- [x] **Step 5:** `npm test -w web && npm run check -w web`, commit `feat(web): choose a feed, or read why not`.
 
 ---
 
@@ -951,17 +951,17 @@ export async function subscribePicked(f: typeof fetch, urls: string[], commandId
 
 **Consumes:** Tasks 4 and 5. **Produces:** `findFeedAgain(f, sourceId)` → `{ works: true } | { answer: FeedAnswer }`; actions `find` and `replace`.
 
-- [ ] **Step 1: failing tests.** Render: the owner's row with a problem says "not working" and has a `<details>` "Details" with the sentence, "Last read on 12 December 2026" or "Never read", **Find the feed again** and **Unsubscribe**; a row without one is unchanged; a visitor's page has none of it even if a problem were in the data. Actions: `find` returns `{ sourceId, works }` or `fail(422, { sourceId, answer })`; `replace` subscribes to the ticked ones first, and unsubscribes the old one only if at least one worked and its own address is not ticked; if all fail the old one stays.
-- [ ] **Step 2:** `ownerRows` carries `problem`; `publicRows` does not. The `FollowRow` source variant gains `problem?: SourceProblem`. The state cell reads "not working" and holds the details; `form.sourceId === row.sourceId` puts the answer under its row, as `<FeedChoices … action="?/replace" sourceId>` with the sentence "Old posts may go. The new feed brings those it still has." If it works again: "This feed works again. New posts arrive with the next round."
-- [ ] **Step 3:** the import message ends with "Feeds that cannot be read show here after their first round."
-- [ ] **Step 4: Admin.** `SourceAdmin.svelte`: under the facts, `{#if d.problem}<p class="notice">{reasonText(d.problem.reason, d.problem.status)}</p>{/if}`. In `admin-sources.ts`, `post()` turns a 422 into a sentence: `reasonText(...)`, or for choices "This is a web page. Its feeds: <addresses, comma separated>".
-- [ ] **Step 5:** web suite and check pass, commit `feat(web): say why a feed stopped, and find it again`.
+- [x] **Step 1: failing tests.** Render: the owner's row with a problem says "not working" and has a `<details>` "Details" with the sentence, "Last read on 12 December 2026" or "Never read", **Find the feed again** and **Unsubscribe**; a row without one is unchanged; a visitor's page has none of it even if a problem were in the data. Actions: `find` returns `{ sourceId, works }` or `fail(422, { sourceId, answer })`; `replace` subscribes to the ticked ones first, and unsubscribes the old one only if at least one worked and its own address is not ticked; if all fail the old one stays.
+- [x] **Step 2:** `ownerRows` carries `problem`; `publicRows` does not. The `FollowRow` source variant gains `problem?: SourceProblem`. The state cell reads "not working" and holds the details; `form.sourceId === row.sourceId` puts the answer under its row, as `<FeedChoices … action="?/replace" sourceId>` with the sentence "Old posts may go. The new feed brings those it still has." If it works again: "This feed works again. New posts arrive with the next round."
+- [x] **Step 3:** the import message ends with "Feeds that cannot be read show here after their first round."
+- [x] **Step 4: Admin.** `SourceAdmin.svelte`: under the facts, `{#if d.problem}<p class="notice">{reasonText(d.problem.reason, d.problem.status)}</p>{/if}`. In `admin-sources.ts`, `post()` turns a 422 into a sentence: `reasonText(...)`, or for choices "This is a web page. Its feeds: <addresses, comma separated>".
+- [x] **Step 5:** web suite and check pass, commit `feat(web): say why a feed stopped, and find it again`.
 
 ---
 
 ### Task 7: Documentation and the whole journey
 
-- [ ] **Step 1:** `docs/guide/using.md` (a website's address works; the list; "not working" and Details), `docs/guide/operate.md` ("A feed brings no posts": the reasons), `docs/guide/admin.md` (Add instance checks the address), `API.md` (422, 429, `check`), `RUNNING.md` ("Feed discovery" as built, limits), `docs/superpowers/ideas.md` (mark both entries done), the spec's status line (built).
-- [ ] **Step 2:** build the production stack in a copy, as in `docs/guide/install-docker.md`, on its own port. In a browser as a new, approved member: `https://ma.tt/` (feed ticked, comments labelled), `https://www.404media.co/` (posts arrive), `https://www.udemy.com/` (Cloudflare), `https://example.com/` (no feed), `http://localhost/` and an unknown name (same sentence), an OPML file with one dead feed, *Find the feed again*, *Unsubscribe*; Add instance with a page. Again with JavaScript off. At 400 px and 1200 px, light and dark. `/healthz` stays under a second during a check.
-- [ ] **Step 3:** both suites, both type checks, `ponytail-review` on the diff, a whole-branch review, `graphify update .`.
-- [ ] **Step 4:** commit `docs: subscribing explained`.
+- [x] **Step 1:** `docs/guide/using.md` (a website's address works; the list; "not working" and Details), `docs/guide/operate.md` ("A feed brings no posts": the reasons), `docs/guide/admin.md` (Add instance checks the address), `API.md` (422, 429, `check`), `RUNNING.md` ("Feed discovery" as built, limits), `docs/superpowers/ideas.md` (mark both entries done), the spec's status line (built).
+- [x] **Step 2:** build the production stack in a copy, as in `docs/guide/install-docker.md`, on its own port. In a browser as a new, approved member: `https://ma.tt/` (feed ticked, comments labelled), `https://www.404media.co/` (posts arrive), `https://www.udemy.com/` (Cloudflare), `https://example.com/` (no feed), `http://localhost/` and an unknown name (same sentence), an OPML file with one dead feed, *Find the feed again*, *Unsubscribe*; Add instance with a page. Again with JavaScript off. At 400 px and 1200 px, light and dark. `/healthz` stays under a second during a check.
+- [x] **Step 3:** both suites, both type checks, `ponytail-review` on the diff, a whole-branch review, `graphify update .`.
+- [x] **Step 4:** commit `docs: subscribing explained`.
