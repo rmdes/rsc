@@ -2,7 +2,7 @@
 	import type { TimelineEntry } from './types'
 	import { enhance } from '$app/forms'
 	import { page } from '$app/state'
-	import { confirmSubmit } from './confirm'
+	import { confirmSubmit, reloadAfter } from './confirm'
 	import { isWeb } from './link'
 	import { answeredPage } from './wedge'
 	import PageCard from './PageCard.svelte'
@@ -24,7 +24,7 @@
 		pictureSrc={card.picture && `/link-card/${encodeURIComponent(post.id)}/picture.jpg?v=${encodeURIComponent(card.picture)}`}
 	/>
 	{#if removable && post.source === 'local' && me?.user.id === post.author.id}
-		<form method="POST" action="?/removeCard" use:enhance={confirmSubmit('Remove the card from this post? It stays away, also after an edit.')}>
+		<form method="POST" action="?/removeCard" use:enhance={confirmSubmit('Remove the card from this post? It stays away, also after an edit.', reloadAfter)}>
 			<input type="hidden" name="id" value={post.id} />
 			<button class="danger-link" type="submit">Remove card</button>
 		</form>

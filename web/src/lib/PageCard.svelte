@@ -16,7 +16,7 @@
 	const address = $derived(linkText(url) + (URL.parse(url)?.search ?? ''))
 </script>
 
-<div class={['page-card', mf && 'u-in-reply-to h-cite']}>
+<div class={['page-card', kind === 'link' && 'whole', mf && 'u-in-reply-to h-cite']}>
 	<div class="said">
 		{#if kind !== 'own'}<span class="label">{kind === 'link' ? 'Link' : 'In reply to'}</span>{/if}
 		{#if card}
@@ -57,6 +57,9 @@
 	.headline, .summary { max-width: 68ch; }
 	.headline { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
 	.headline.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
+	/* One link for the whole card, above the picture, whose filter would lift it over the link. */
+	.whole { position: relative; }
+	.whole .headline::after { content: ''; position: absolute; inset: 0; z-index: 1; }
 	.headline:hover { color: var(--color-accent-text); }
 	.summary { margin: 0; color: var(--color-secondary); font-size: 0.875rem; line-height: 1.5; }
 	/* Nothing stands above it that it could be secondary to. */

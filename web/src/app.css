@@ -38,7 +38,7 @@
 	--color-border: light-dark(rgba(32, 30, 29, 0.22), rgba(248, 244, 244, 0.22));
 	--color-divider: light-dark(rgba(32, 30, 29, 0.4), rgba(248, 244, 244, 0.38));
 
-	--color-destructive: light-dark(#dc2626, #ef4444);
+	--color-destructive: light-dark(#b91c1c, #ef4444);
 	--color-ring: var(--color-accent);
 	--color-code-string: light-dark(#15803d, #4ade80);
 	--color-code-value: light-dark(#1d4ed8, #93c5fd);
@@ -1854,9 +1854,12 @@ img.avatar {
 }
 
 /* Destructive text affordance, matching .edit/.source's weight — not a filled
-   or outlined button (that's the admin users list, which has more room). */
-
+   or outlined button (that's the admin users list, which has more room).
+   44px to hit; in a row of labels the extra height stands over the space around it. */
 .danger-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
 	background: none;
 	border: 0;
 	padding: 0;
@@ -1867,6 +1870,10 @@ img.avatar {
 	text-transform: uppercase;
 	color: var(--color-destructive);
 	cursor: pointer;
+}
+
+.post .actions .danger-link {
+	margin-block: -14px;
 }
 
 .danger-link:hover {

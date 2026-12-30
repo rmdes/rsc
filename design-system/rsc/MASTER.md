@@ -53,7 +53,7 @@ outside this table.
 | Muted (code, tint fills) | `#EAE7E7` | `#444141` | `--color-muted` |
 | Border (1px row rules) | ink @ 22% | ink @ 22% | `--color-border` |
 | Divider (2px section rules) | ink @ 40% | ink @ 38% | `--color-divider` |
-| Destructive | `#DC2626` | `#EF4444` | `--color-destructive` |
+| Destructive | `#B91C1C` | `#EF4444` | `--color-destructive` |
 | Ring (focus) | = accent | = accent | `--color-ring` |
 | Code string/regexp | `#15803D` | `#4ADE80` | `--color-code-string` |
 | Code number/title/attr | `#1D4ED8` | `#93C5FD` | `--color-code-value` |

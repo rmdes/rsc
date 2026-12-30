@@ -78,7 +78,8 @@ export const actions = {
 		try {
 			await removeLinkCard(authedFetch(event.fetch, event.url.origin, cookieHeader(event.cookies)), id)
 		} catch (err) {
-			return fail((err as { status?: number }).status ?? 502, { error: err instanceof Error ? err.message : 'remove failed' })
+			const { status, message } = err as Error & { status?: number }
+			return fail(status ?? 502, { error: status === 404 ? 'This post has no card.' : message })
 		}
 		return { cardRemoved: true }
 	}

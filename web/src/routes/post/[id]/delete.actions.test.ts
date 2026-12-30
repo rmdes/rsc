@@ -64,3 +64,8 @@ test('actions.removeCard: the author\'s own route, and core\'s reason when it re
 	expect(await actions.removeCard(sessionedEvent({}, fetch) as never)).toMatchObject({ status: 400 })
 	expect(fetch).toHaveBeenCalledTimes(1)
 })
+
+test('actions.removeCard: a card that is gone already is said in words, with the status that reloads the page', async () => {
+	const gone = vi.fn(async () => new Response('{"error":"no card"}', { status: 404 }))
+	expect(await actions.removeCard(sessionedEvent({ id: 'p1' }, gone) as never)).toMatchObject({ status: 404, data: { error: 'This post has no card.' } })
+})

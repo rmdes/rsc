@@ -2,10 +2,10 @@ import type { SubmitFunction } from '$app/forms'
 import { invalidateAll } from '$app/navigation'
 
 /** use:enhance guard — confirm() before submit, then apply the result. No-JS falls through to a plain POST. */
-export function confirmSubmit(message: string): SubmitFunction {
-	return ({ cancel }) => {
-		if (typeof confirm === 'function' && !confirm(message)) cancel()
-		return async ({ update }) => update()
+export function confirmSubmit(message: string, after: SubmitFunction = () => async ({ update }) => update()): SubmitFunction {
+	return (input) => {
+		if (typeof confirm === 'function' && !confirm(message)) input.cancel()
+		return after(input)
 	}
 }
 
