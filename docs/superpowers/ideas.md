@@ -2462,21 +2462,11 @@ already written and tested.
 
 ---
 
-## About sidebar section
+## About sidebar section, and the about page — ✅ built 2026-12-30
 
-**Status:** candidate, not started (verified 2026-07-30 — this entry's own
-2026-07-27 commit only logged the idea, touched no code).
-
-Allow the admin to replace the text in the sidebar about section with its own text and links, format markdown accepted
-
-## About page
-
-**Status:** candidate, not started (verified 2026-07-30 — `grep -rn
-"rmdes.be\|rsc-site" web/src` is empty; the about page still lives in this
-repo and the footer still links to it, not to a landing page).
-
-Move the about page to the rsc-site repository, replace the about footer link with a link to landing page of RSC : https://rmdes.be
----
+The sidebar block is gone. `/about` is the admin's own Markdown (Admin → About page), with a short generic text
+until there is one (`web/src/lib/about.ts`). Later (operator): the room in the sidebar is for things a member or
+admin wants to keep at hand.
 
 ## Deletion propagation — DONE. Residue below.
 

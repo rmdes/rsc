@@ -122,6 +122,12 @@ can also block a site for everyone or turn responses off.
 This is separate from feeds. Blocking a feed does not block responses from that site, or the
 reverse.
 
+## The about page
+
+**Admin > About page** holds the text of `/about`: what your site is about, who it is for, its rules. It is
+all yours, in Markdown. Until you write one, RSC shows a short text that starts with the site description
+from **Admin > Settings**. *Go back to RSC's text* deletes yours.
+
 ## Site settings
 
 Under **Admin > Settings** you also set the site's name, description and preview image, the names

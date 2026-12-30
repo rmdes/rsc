@@ -479,6 +479,9 @@ async function call<T>(f: typeof fetch, method: string, path: string, body?: unk
 	return (await res.json()) as T
 }
 
+// Null: the admin has written none (lib/about.ts).
+export const getAbout = async (f: typeof fetch) => (await call<{ text: string | null }>(f, 'GET', '/instance/about')).text
+export const saveAbout = (f: typeof fetch, text: string) => call(f, 'PUT', '/admin/about', { text })
 export const getHeldPosts = async (f: typeof fetch) => (await call<{ posts: HeldPost[] }>(f, 'GET', '/me/held-posts')).posts
 export const deleteHeldPost = (f: typeof fetch, id: string) => call(f, 'DELETE', `/me/held-posts/${encodeURIComponent(id)}`)
 export const getReview = (f: typeof fetch, o: { cursor?: string; who?: string; count?: boolean } = {}) => {

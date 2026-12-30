@@ -290,6 +290,10 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ mailEnabled, ...(await readSwitches((k) => service.getSetting(k))), ...(await readSite((k) => service.getSetting(k))), tabs: { labels, subtitles } })
   })
 
+  // The admin's own about page, in Markdown. Null: web shows RSC's text. Not part of the config,
+  // which every page loads.
+  app.get('/instance/about', async (c) => c.json({ text: (await service.getSetting('about_page')) || null }))
+
   // --- ordinary read + feed surface ---
   mountLogicalReadRoutes(app, { store: deps.logical.store, auth: deps.auth, users: deps.users, service, feeds, webmentions: deps.webmentions })
 
@@ -594,6 +598,13 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.get('/admin/overview', overview(adminDeps))
 
   app.get('/admin/settings', settings(service))
+
+  app.put('/admin/about', jsonWrite, async (c) => {
+    const text = (await readJsonBody(c))?.text
+    if (!isString(text, 0, 20_000)) return c.json({ error: 'the text can have at most 20,000 characters' }, 400)
+    await service.setSetting('about_page', text.trim())
+    return c.json({ ok: true })
+  })
 
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)

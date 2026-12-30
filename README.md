@@ -7,8 +7,7 @@ threading, and federation all work over open feeds instead of a proprietary
 API.
 
 Inspired by Dave Winer's [Textcasting](https://textcasting.org) and [rss.chat](https://github.com/scripting/rss.chat).
-It uses RSS, OPML, JSON Feed, WebSub, rssCloud and Webmention today, and aims to add
-more IndieWeb interop (IndieAuth, Micropub) next — see the roadmap.
+It uses RSS, OPML, JSON Feed, WebSub, rssCloud, Webmention and IndieAuth. Micropub is on the roadmap.
 
 > **Status: pre-release, but deep.** Not everything below is polished and no
 > release is cut yet — but the timeline, posting and editing, threading, feeds
@@ -93,13 +92,17 @@ a new sender once; after that the replies stand in the conversation and can be a
 can overrule members, block a site, or switch it off. Registered members can answer any web page
 by its address, and readers see what is answered in a card above the reply.
 
+**Pictures.** A post can have up to four pictures, chosen, pasted or dropped, each with a description.
+They travel in the feeds. RSC stores a fresh copy without the hidden data of the file.
+
 **Link cards.** Below a post that points to a web page stand that page's picture and first words.
 Members can turn them off for themselves, admins for the site or a feed.
 
 **Accounts.** Browse and post as an anonymous guest first (you get a
 `@guest-xxxxx` handle on first write); upgrade to a permanent email + password
 account with hard email verification; or sign in passwordlessly with a
-magic link. Posts from a new guest or account are visible only to their author
+magic link, or with your own website ([IndieAuth](https://indieauth.spec.indieweb.org/)) once you have
+added it to your account. Posts from a new guest or account are visible only to their author
 until an admin approves the person, once. Password reset included. Sessions and identity are handled by
 [better-auth](https://www.better-auth.com/).
 
@@ -108,9 +111,8 @@ any VPS owner can run behind Caddy with automatic HTTPS (below).
 
 ## Roadmap
 
-Not built yet, in rough order: IndieAuth sign-in and Micropub posting-in;
-OPML-category filtering of sources; media/enclosures and avatar
-harvesting from source feeds. Trackable in [`docs/superpowers/specs/`](docs/superpowers/specs/).
+Not built yet, in rough order: "also posted on" links; reading and posting from other apps (Microsub and
+Micropub); OPML-category filtering of sources. Trackable in [`docs/superpowers/specs/`](docs/superpowers/specs/).
 
 ## Develop
 

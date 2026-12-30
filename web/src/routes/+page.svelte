@@ -255,22 +255,6 @@
 
 	<aside class="meta">
 		<details class="panel" open>
-			<summary>About</summary>
-			<p>
-				RSC — Really Simple Conversations — is a feeds-native social timeline: people who post here
-				and people who post on their own site are equal citizens. Everything travels as RSS — posts,
-				replies, whole conversations — so following, threading, and federation work with nothing but
-				open feeds.
-			</p>
-			<p>
-				Inspired by Dave Winer's
-				<a href="https://textcasting.org" rel="noreferrer">Textcasting</a> and
-				<a href="https://github.com/scripting/rss.chat" rel="noreferrer">rss.chat</a>.
-			</p>
-			<p><a href="https://github.com/rmdes/rsc" rel="noreferrer">Source &amp; docs</a></p>
-		</details>
-
-		<details class="panel" open>
 			<summary>Feed</summary>
 			<p class="feed-widget">
 				<a class="feed-badge" href="/users/rss.xml" target="_blank" rel="noreferrer" aria-label="All posts — RSS feed">

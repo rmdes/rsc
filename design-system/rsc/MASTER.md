@@ -638,8 +638,8 @@ centred.
 Three breakpoints, and the rule at each is *what drops*, not *what shrinks*.
 
 **1024 and below — the meta rail drops.** It becomes a two-cell ruled band below
-the river (About | Connected instances), divided by a 1px rule. The tools rail
-stays: subscribing and the source list are actions, About and the peer list are
+the river (Feed | Connected instances), divided by a 1px rule. The tools rail
+stays: subscribing and the source list are actions, the feed and the peer list are
 reference, and actions keep their place longer.
 
 **767 and below — one column, and the nav collapses into a menu.** The header
