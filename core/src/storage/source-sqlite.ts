@@ -8,6 +8,7 @@ import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceClassifier, sourceGroup } from '../logical/membership.ts'
 import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
+import { sameHost } from '../domain/same-page.ts'
 import { personVisibleSql } from './person-visible.ts'
 
 // The SourceRepository half of the SQLite persistence layer: remote sources,
@@ -163,6 +164,16 @@ export function insertAudit(tx: Db, a: {
 function activatePendingSubscriptions(tx: Db, source: RemoteSourceV2Row): void {
   if (source.governance !== 'allowed' || source.attribution_mode !== 'single_publisher') return
   tx.prepare(`UPDATE source_subscriptions_v2 SET state = 'active' WHERE source_id = ? AND state = 'pending'`).run(source.id)
+}
+
+// The feed at an address: one feed is read once here, for everybody who follows it. Also found
+// by the address it permanently forwards to, but only within its site: a stranger's address can
+// forward to a feed, and must not get that feed's followers.
+function sourceAt(raw: Database.Database, url: string): RemoteSourceV2Row | undefined {
+  const direct = raw.prepare(`SELECT * FROM remote_sources_v2 WHERE canonical_url = ?`).get(url) as RemoteSourceV2Row | undefined
+  if (direct) return direct
+  const forwards = raw.prepare(`SELECT s.* FROM source_aliases_v2 a JOIN remote_sources_v2 s ON s.id = a.source_id WHERE a.url = ?`).get(url) as RemoteSourceV2Row | undefined
+  return forwards && sameHost(forwards.canonical_url, url) ? forwards : undefined
 }
 
 export class SqliteSourceRepository implements SourceRepository {
@@ -479,7 +490,7 @@ export class SqliteSourceRepository implements SourceRepository {
       if (check.kind === 'replay') return check.result
       if (check.kind === 'conflict') return { kind: 'conflict' } as SubscribeResult
 
-      let source = raw.prepare(`SELECT * FROM remote_sources_v2 WHERE canonical_url = ?`).get(input.canonicalUrl) as RemoteSourceV2Row | undefined
+      let source = sourceAt(raw, input.canonicalUrl)
 
       // Blocked (and, once tombstones land, tombstoned) sources return the
       // same generic result as a URL that never existed — design §4.
@@ -596,7 +607,7 @@ export class SqliteSourceRepository implements SourceRepository {
       let subCount = (raw.prepare(`SELECT COUNT(*) AS n FROM source_subscriptions_v2 WHERE owner_id = ?`).get(input.ownerId) as { n: number }).n
 
       for (const canonicalUrl of input.canonicalUrls) {
-        let source = raw.prepare(`SELECT * FROM remote_sources_v2 WHERE canonical_url = ?`).get(canonicalUrl) as RemoteSourceV2Row | undefined
+        let source = sourceAt(raw, canonicalUrl)
 
         // Blocked reveals nothing beyond generic unavailable (design §4) —
         // same bucket the pre-write SSRF/invalid-URL rejects landed in.

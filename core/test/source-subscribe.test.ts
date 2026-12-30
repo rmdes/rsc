@@ -293,3 +293,34 @@ test('local-account feed URLs bypass the SSRF guard entirely', async () => {
 
   repo.close()
 })
+
+// --- one feed, one source: whoever follows it, by whichever address of it ---
+
+test('the address a feed permanently forwards to leads to that feed, within its site only: by hand and by OPML', async () => {
+  const repo = await createSqliteRepository(':memory:')
+  const raw = repo.raw
+  const [ann, bob] = [await repo.createLocalUser({ handle: 'ann', displayName: 'Ann' }), await repo.createLocalUser({ handle: 'bob', displayName: 'Bob' })]
+  const lookup: LookupFn = async () => [{ address: '93.184.216.34' }]
+  const service = createSourceService(repo, PUBLIC_URL, lookup)
+  const alias = (sourceUrl: string, url: string) => raw.prepare(`INSERT INTO source_aliases_v2 (url, source_id, created_at) SELECT ?, id, '2026' FROM remote_sources_v2 WHERE canonical_url = ?`).run(url, sourceUrl)
+  const followers = (url: string) => raw.prepare(`SELECT count(*) FROM source_subscriptions_v2 x JOIN remote_sources_v2 s ON s.id = x.source_id WHERE s.canonical_url = ?`).pluck().get(url)
+
+  await service.subscribeByUrl(ann, 'https://blog.test/feed', 'a1')
+  alias('https://blog.test/feed', 'https://www.blog.test/feed.xml')
+  expect(await service.subscribeByUrl(bob, 'https://www.blog.test/feed.xml', 'b1')).toMatchObject({ kind: 'source', subscription: { url: 'https://blog.test/feed' } })
+  expect(await service.subscribeByUrl(ann, 'https://www.blog.test/feed.xml', 'a2')).toMatchObject({ kind: 'source', created: false })
+  expect(followers('https://blog.test/feed')).toBe(2)
+  expect(countRows(raw, 'remote_sources_v2')).toBe(1)
+
+  // A stranger's address that forwards to a feed does not get that feed's followers.
+  await service.subscribeByUrl(ann, 'https://evil.test/feed', 'a3')
+  alias('https://evil.test/feed', 'https://news.test/feed.xml')
+  await service.subscribeByUrl(bob, 'https://news.test/feed.xml', 'b2')
+  expect(followers('https://news.test/feed.xml')).toBe(1)
+  expect(followers('https://evil.test/feed')).toBe(1)
+
+  await service.subscribeByUrl(ann, 'https://pod.test/a', 'a4')
+  alias('https://pod.test/a', 'https://pod.test/b')
+  await repo.sources.importSourceSubscriptions({ command: { actorScope: 'owner', actorId: bob.id, commandId: 'i1', requestFingerprint: 'x' }, ownerId: bob.id, localTargetIds: [], canonicalUrls: ['https://pod.test/b'], unavailableCount: 0, cap: 100, now: '2026-01-01T00:00:00.000Z' })
+  expect(followers('https://pod.test/a')).toBe(2)
+})
