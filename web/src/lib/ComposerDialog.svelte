@@ -6,6 +6,7 @@
 	import PictureFields from './PictureFields.svelte'
 	import CopyTicks from './CopyTicks.svelte'
 	import ReplyToPage from './ReplyToPage.svelte'
+	import SubscribeForm from './SubscribeForm.svelte'
 	import type { PictureLimits } from './types'
 	import { restoredText, saveDraft } from './draft'
 
@@ -17,8 +18,8 @@
 	}: {
 		action: string
 		pictures?: PictureLimits | null // null: no pictures, as for guests
-		member?: boolean // registered: may also reply to a web page
-		link?: string | null // a link opens it, not a button; where it leads without JavaScript
+		member?: boolean // registered: may also reply to a web page, and subscribe
+		link?: string | null // the + of the phone opens it, not a button; where it leads without JavaScript
 	} = $props()
 
 	// Two of these stand on the page (desktop rail, phone header); each needs
@@ -33,8 +34,8 @@
 	// at 0px — a dead, unclickable editor until the first keystroke. So the
 	// composer only mounts while the dialog is open.
 	let isOpen = $state(false)
-	let tab = $state<'post' | 'page'>('post')
-	const TABS = { post: 'New post', page: 'Reply to a web page' }
+	const TABS = { post: 'Post', page: 'Reply', feed: 'Subscribe' }
+	let tab = $state<keyof typeof TABS>('post')
 
 	// Post-mount flag (H4 rule): SSR and first client render both show the
 	// plain <details> form — the no-JS baseline — then this flips and the
@@ -79,7 +80,10 @@
 {#snippet label()}New post{#if hasDraft}<span class="draft-badge">draft</span>{/if}{/snippet}
 
 {#if link}
-	<a class="spacer btn new-post-mobile" href={link} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}>{@render label()}</a>
+	<a class="spacer btn plus" href={link} aria-label={hasDraft ? 'New, with a draft' : 'New'} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}>
+		<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M10 2v16M2 10h16" stroke="currentColor" stroke-width="3" /></svg>
+		{#if hasDraft}<span class="plus-draft"></span>{/if}
+	</a>
 {:else if enhanced}
 	<button type="button" class="composer-open" onclick={open}>{@render label()}</button>
 {/if}
@@ -99,7 +103,7 @@
 			<header>
 				{#if member}
 					<div class="tabs" role="tablist" aria-label="What to write">
-						{#each ['post', 'page'] as const as t (t)}
+						{#each Object.keys(TABS) as (keyof typeof TABS)[] as t (t)}
 							<button type="button" role="tab" id={`${uid}-${t}`} aria-selected={tab === t} aria-controls={`${uid}-${t}-panel`} onclick={() => (tab = t)}>{TABS[t]}</button>
 						{/each}
 					</div>
@@ -123,6 +127,10 @@
 			{#if member}
 				<div class="tab-panel" id={`${uid}-page-panel`} role="tabpanel" aria-labelledby={`${uid}-page`} hidden={tab !== 'page'}>
 					<ReplyToPage {pictures} shown={isOpen && tab === 'page'} done={() => dialog?.close()} />
+				</div>
+				<div class="tab-panel" id={`${uid}-feed-panel`} role="tabpanel" aria-labelledby={`${uid}-feed`} hidden={tab !== 'feed'}>
+					<!-- A plain form: the front page shows what RSC found, or the list of feeds to choose from. -->
+					<SubscribeForm id={`${uid}-feed-url`} action="/?/subscribe" labelled />
 				</div>
 			{/if}
 		</div>

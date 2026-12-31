@@ -3,7 +3,6 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutData } from './$types';
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
-	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
 	import MetaTags from '#lib/MetaTags.svelte'
@@ -18,18 +17,6 @@
 	const forYouNew = $derived(upTo99(data.me?.forYouNew));
 	const waiting = $derived(upTo99(data.me?.waitingResponses));
 
-	// This layout persists across SvelteKit's client-side navigation, so a
-	// native <details>'s open/closed state otherwise survives a route change —
-	// close it whenever the actual page changes (a river link was clicked).
-	// Keyed on pathname+search, not the full href: a #hash on the SAME page must
-	// not close this.
-	let menuOpen = $state(false);
-	const routeKey = $derived(page.url.pathname + page.url.search);
-	$effect(() => {
-		routeKey;
-		menuOpen = false;
-	});
-
 	// A reply to a web page was published (reply/+page.server.ts). Anybody can write a link with
 	// the mark, so only a draft that was sent goes.
 	afterNavigate(({ to }) => {
@@ -38,13 +25,6 @@
 		const url = new URL(to.url);
 		url.searchParams.delete('replied');
 		goto(url, { shallow: true, replace: true });
-	});
-
-	// Without JavaScript "New post" leads to the plain form in the menu (#compose). With it, the
-	// link opens the window itself, and the menu does not repeat the form.
-	let js = $state(false);
-	$effect(() => {
-		js = true;
 	});
 </script>
 
@@ -76,42 +56,12 @@
 			{/if}
 		{/if}
 	</div>
-	{#if page.url.pathname === '/'}
-		<!-- Mobile-only: below 768px the rail with the composer is not shown. Hidden by CSS at
-		     768px+, see .nav .new-post-mobile in app.css. -->
-		{#if data.mustLogInToPost}
-			<a class="spacer btn new-post-mobile" href="/login">New post</a>
-		{:else}
-			<ComposerDialog link="#compose" action="?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
-		{/if}
+	<!-- Phones only, on every page: write, reply to a web page, subscribe. Without JavaScript it
+	     leads to the front page's rail, which shows itself when addressed (.tools:target, app.css). -->
+	{#if !data.mustLogInToPost}
+		<ComposerDialog link="/#compose" action="/?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
-
-	{#if page.url.pathname === '/'}
-		<details class="nav-menu" bind:open={menuOpen}>
-			<summary class="nav-menu-toggle">Menu</summary>
-
-			<div class="nav-menu-panel">
-				{#if !js && !data.mustLogInToPost}
-					<div class="nav-menu-group" id="compose">
-						<h6>New post</h6>
-						<ComposerDialog action="?tab={data.tab}&/compose" pictures={data.me?.pictures} />
-						{#if data.me && !data.me.isAnonymous}
-							<div class="nav-menu-list"><a href="/reply">Reply to a web page</a></div>
-						{/if}
-					</div>
-				{/if}
-				<div class="nav-menu-group">
-					<h6>Subscribe to a feed</h6>
-					{#if data.me && !data.me.isAnonymous}
-						<SubscribeForm id="menu-sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={page.form?.url} />
-					{:else}
-						<p class="auth-note">Register to add feeds.</p>
-					{/if}
-				</div>
-			</div>
-		</details>
-	{/if}
 </nav>
 
 <!-- A page left open keeps the version it was loaded with. SvelteKit looks for a newer one on every

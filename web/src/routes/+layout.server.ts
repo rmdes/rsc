@@ -16,9 +16,6 @@ async function otherAccounts(f: typeof fetch, cookies: Cookies) {
 	return all.filter((a) => !a.active).map(({ id, handle, displayName, avatar }) => ({ id, handle, displayName, avatar }))
 }
 
-// The pages with an editor for a new post or a reply.
-const WRITING = /^\/(reply|post\/[^/]+)?$/
-
 export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
 	const cfg = await getInstanceConfig(fetch)
@@ -34,7 +31,7 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) =
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const f = fetcher({ fetch, url, cookies })
-		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), WRITING.test(url.pathname) ? copyChoice({ fetch, url, cookies }) : undefined])
+		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), copyChoice({ fetch, url, cookies })])
 		const copies = choice && me && !me.isAnonymous && !me.isWaiting ? { ...choice, member: me.user.id } : undefined
 		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {

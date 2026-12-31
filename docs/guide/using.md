@@ -51,7 +51,7 @@ From then on they stand in that menu: one click switches, and you stay on the pa
 
 ## Post
 
-Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
+Press **New post**, or the **+** at the top on a phone. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
 to mention someone. An unfinished post stays in your browser as a
 draft.
 
@@ -112,7 +112,7 @@ come from websites.
 
 - **A person here:** open the menu under your name, then *Profile* and *Following & followers*.
   Enter their name under *Follow someone*.
-- **A website or a feed:** open *Subscribe to a feed* next to the timeline and enter an address, such
+- **A website or a feed:** press **New post**, or **+** on a phone, choose the tab **Subscribe** and enter an address, such
   as `example.com` or `https://example.com/feed.xml`. If it is a feed, you are subscribed at once.
   If it is a website, RSC lists its feeds: tick the ones you want. If RSC cannot read the address,
   it says why. First posts arrive within a few minutes.
@@ -136,7 +136,7 @@ mention 10 people.
 
 You can also answer a page that is not on RSC, such as a blog post. You need a registered account.
 
-1. Press **New post** and choose the tab **Reply to a web page**.
+1. Press **New post**, or **+** on a phone, and choose the tab **Reply**.
 2. Enter the address of the page and press **Read the page**.
 3. RSC shows a card: the title or first words of the page, its author and a picture, as far as the
    page gives them. Write your reply and press **Publish reply**.

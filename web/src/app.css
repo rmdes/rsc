@@ -119,7 +119,6 @@ h4 { font-size: 1.25rem; }
    status, the reply count, the conversation wedge, admin stat captions. If you
    are reaching for a rounded chip, you want this. */
 .label,
-.nav-menu-toggle,
 .site-footer,
 .page-head .kicker,
 .here,
@@ -233,11 +232,9 @@ a {
 	margin-left: auto;
 }
 
-/* "New post" is a mobile-only shortcut: mobile has no persistently-visible
-   composer, unlike desktop, where the .tools sidebar has one. It opens the
-   window itself (ComposerDialog.svelte, `link`). `.nav` prefix needed to outrank .btn's own display (same
-   specificity, declared later in this file). */
-.nav .new-post-mobile {
+/* The + of the phone: wider screens have the .tools rail. `.nav` prefix needed to outrank .btn's own
+   display (same specificity, declared later in this file). */
+.nav .plus {
 	display: none;
 }
 
@@ -300,7 +297,7 @@ a {
 	}
 }
 
-/* Below 768 the whole grid is one column and the nav collapses into .nav-menu
+/* Below 768 the whole grid is one column and the rail gives way to the +
    (see below). Rail rules turn horizontal; the 2px kind rule on a row does NOT
    get quieter — it is the local/remote signal. */
 @media (max-width: 767px) {
@@ -308,8 +305,11 @@ a {
 		grid-template-columns: minmax(0, 1fr);
 	}
 	.tools {
-		/* the tools rail's content lives in the menu panel at this width */
+		/* the + in the header does the same */
 		display: none;
+	}
+	.tools:target {
+		display: flex; /* where the + leads without JavaScript */
 	}
 	.meta {
 		flex-direction: column;
@@ -345,17 +345,23 @@ a {
 		flex-shrink: 0;
 		padding: var(--space-xs) 0;
 	}
-	.nav .new-post-mobile {
+	.nav .plus {
+		position: relative;
 		display: inline-flex;
-		text-decoration: none;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		padding: 0;
 	}
-	/* .nav-menu sits in the flex row (its summary is the Menu toggle, staying
-	   inline with brand/New post while closed) but its panel must stay
-	   full-bleed and in-flow, not a floating dropdown: once open, force it
-	   onto its own 100%-width line so it spans edge to edge and pushes the
-	   page down, same as before the toggle moved into .nav. */
-	.nav-menu[open] {
-		flex: 1 0 100%;
+	/* A draft waits. */
+	.plus-draft {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: currentColor;
 	}
 	.nav-brand {
 		font-size: 1.25rem;
@@ -443,41 +449,7 @@ a {
 	}
 }
 
-/* Mobile menu — a full-bleed ruled panel, not a dropdown: nothing floats in
-   this system. Native <details>, so it opens with JavaScript off. */
-
-.nav-menu {
-	border-bottom: 2px solid var(--color-divider);
-}
-
-.nav-menu-toggle {
-	display: none;
-	align-items: center;
-	min-height: 44px;
-	padding-left: var(--space-xs);
-	color: var(--color-foreground);
-	text-decoration: none;
-	background: none;
-	border: 0;
-	cursor: pointer;
-}
-
-.nav-menu[open] .nav-menu-toggle {
-	color: var(--color-accent);
-}
-
-@media (max-width: 767px) {
-	.nav-menu-toggle {
-		display: inline-flex;
-		margin-left: 0;
-	}
-}
-
-@media (min-width: 768px) {
-	.nav-menu-panel {
-		display: none; /* rivers and the tools rail are visible again */
-	}
-}
+/* Groups and rows of the account menu. */
 
 .nav-menu-group {
 	border-top: 2px solid var(--color-divider);
@@ -1887,8 +1859,7 @@ img.avatar {
 	width: 100%;
 }
 
-.composer-open .draft-badge,
-.new-post-mobile .draft-badge {
+.composer-open .draft-badge {
 	margin-left: auto;
 	padding: 0;
 	color: inherit;

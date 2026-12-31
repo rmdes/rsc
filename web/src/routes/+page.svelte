@@ -119,7 +119,7 @@
 <svelte:head><title>{data.site.name}</title></svelte:head>
 
 <div class="shell">
-	<aside class="tools" id="compose-desktop">
+	<aside class="tools" id="compose">
 		{#if data.mustLogInToPost}
 			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
 		{:else}

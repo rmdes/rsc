@@ -420,10 +420,10 @@ affirmative `.confirm`) and flush-left text at 12px padding-left. Square.
 ```
 
 No blur — Modernist doesn't blur. The dialog header sits above a 2px rule and
-carries a kicker (`LOCAL · @handle`) over the title. For members the "New post" window has two
+carries a kicker (`LOCAL · @handle`) over the title. For members the window has three
 tabs in place of the title, 1rem in the heading face, the open one accent with a 2px line on the header's
-rule: "New post" and "Reply to a web page", which has the steps of `/reply` in the window. Changing tabs
-keeps what was written. On a phone the window is 88% of the height. The draft badge loses its
+rule: "Post", "Reply" (the steps of `/reply`, in the window) and "Subscribe". Changing tabs keeps what was
+written. On a phone the window is 88% of the height. The draft badge loses its
 tinted pill and becomes a trailing muted label, which suits the flush-left
 button.
 
@@ -484,12 +484,12 @@ and the primary action one horizontal line. Delete the `.tabs` block in
 `+page.svelte`'s `<style>`.
 
 **Duplication rule:** a control appears once. "New post" lives in the `.tools`
-rail's composer at 768px and up, and in the nav only below 768px — never both
-at once. On a phone one tap on it opens the window; only without JavaScript does it lead to a plain form in
-the menu. The rivers live in the nav, not also as a rail list — the rail
+rail's composer at 768px and up. Below 768px the header has the + (`.plus`) instead, on every page: a 44px
+accent square with a plus and, while a draft waits, a dot. One tap opens the window; without JavaScript it
+leads to the front page's rail, which then shows itself (`.tools:target`). The rivers live in the nav, not also as a rail list — the rail
 lists *sources* instead (with OPML import/export), which is the thing that was
-missing. Account/identity content lives in the `AccountMenu` disclosure, not
-also in the mobile menu panel.
+missing. Account/identity content lives in the `AccountMenu` disclosure, the only
+menu at every width.
 
 River order is unchanged: newest first, root-only, "Older posts" at the foot.
 
@@ -666,7 +666,7 @@ a filled "Publish reply". A page that could not be read has the reason as a `.no
 address. Signed out, guest and no answer from the server are each one sentence and one button. If
 there is no form to put a refused reply back into, its text stands in a read-only field.
 
-The way in is the second tab of the "New post" window. The page itself serves the bookmark and
+The way in is the tab "Reply" of the "New post" window. The page itself serves the bookmark and
 browsers without JavaScript: a plain 14px link "Reply to a web page" below the composer leads there.
 
 ### Auth pages (`login` / `register` / `forgot` / `reset`)
@@ -684,24 +684,12 @@ the river (Feed | Connected instances), divided by a 1px rule. The tools rail
 stays: subscribing and the source list are actions, the feed and the peer list are
 reference, and actions keep their place longer.
 
-**767 and below — one column, and the nav collapses into a menu.** The header
-holds four things: brand, New post, `AccountMenu`, `MENU`. The `AccountMenu`
-does not move into the panel — it stays visible in the header at every width,
-since it is the same control on mobile as on desktop. The `MENU` panel's scope
-narrows to what has no other on-page equivalent at this width: subscribing to a feed, and
-without JavaScript the composer. The whole tools rail folds in here too;
-the river then has to name itself on the page, which it should have been
-doing anyway.
+**767 and below — one column.** The header holds three things: brand, the + and `AccountMenu`, with the
+rivers on a line of their own below. There is no menu besides the `AccountMenu`: the + is for doing, the name
+is for oneself. The tools rail is not shown; what it does is in the window of the +.
 
-**The menu is a full-bleed ruled panel, not a dropdown** — nothing floats in this
-system, so a floating sheet would be the wrong object. It is a poster page: groups
-divided by 2px rules, entries flush left in Archivo 800 at 22px on 56px rows,
-ordinary rows at 44px. The current river is a solid accent cell (the
-segmented-control treatment) and says `here` in words as well, so it is never
-colour alone. Built as a native `<details>` with the toggle as its `<summary>`, so
-it opens with JavaScript off and needs no `aria-expanded` management. The
-`AccountMenu` is a second, independent `<details>` for the same reason — its own
-JS-off-safe disclosure, not gated by the `MENU` toggle.
+The `AccountMenu` is a native `<details>` with the toggle as its `<summary>`, so it opens with JavaScript off
+and needs no `aria-expanded` management.
 
 Within a row at this width: the gap goes 24 → 12px, titles 27 → 22px, the byline
 wraps, and every item in the action row takes the 44px floor. **The 2px kind rule
@@ -715,7 +703,7 @@ as an 11px uppercase label line, the first cell as the record's title. It stays 
 real table in the markup, so wide screens and screen readers are unaffected.
 
 **768 to 1023 is the two-rail layout:** rivers back in the nav, tools rail back at
-15rem, meta as the band below. So the menu is a 767-and-below concern only.
+15rem, meta as the band below. So the + is a 767-and-below concern only.
 
 ---
 
@@ -786,9 +774,7 @@ real table in the markup, so wide screens and screen readers are unaffected.
 - [ ] Pictures without filters, each with its description as `alt`
 - [ ] Icons from Lucide (RSS mark excepted)
 - [ ] Responsive: 375px, 768px, 1024px, 1440px
-- [ ] At 767 and below: rivers and tools rail live in the menu panel; the
-      `AccountMenu` stays in the header at every width, nowhere twice
-- [ ] The menu panel is a ruled full-bleed page, opens with JS off, rows ≥ 44px
+- [ ] At 767 and below: brand, + and `AccountMenu` on one line, the rivers below; no other menu
 - [ ] Multi-column tables carry `data-label` and collapse to records below 700px
 - [ ] The 2px kind rule is the same weight at every width
 - [ ] No content hidden behind the nav; no horizontal scroll on mobile

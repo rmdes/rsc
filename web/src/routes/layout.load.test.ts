@@ -118,7 +118,7 @@ test('the other accounts are asked for only when the browser holds more than one
 	expect((await at(['rsc.session_token', 'rsc.session_token_multi-1', 'rsc.session_token_multi-2'])).accounts).toEqual([{ id: 'u2', handle: 'b', displayName: 'B', avatar: null }])
 })
 
-test('the connections of this browser: asked for only with the unlock cookie, a session, and where one can write', async () => {
+test('the connections of this browser: asked for only with the unlock cookie, and a session, on every page', async () => {
 	const here = (mastodon: object | null, bluesky: object | null) => ({ available: true, open: [], networks: [{ network: 'mastodon', here: mastodon, elsewhere: null }, { network: 'bluesky', here: bluesky, elsewhere: null }] })
 	const at = async (path: string, o: { names?: string[]; me?: object; networks?: () => Response } = {}) => {
 		const fetch = vi.fn(async (u: unknown, _init?: RequestInit) => {
@@ -131,14 +131,13 @@ test('the connections of this browser: asked for only with the unlock cookie, a 
 		const out = (await load({ depends, fetch, cookies, url: new URL(`http://x${path}`) } as never)) as { copies?: { form: string; member: string; networks: unknown[] } }
 		return { copies: out.copies, asked: fetch.mock.calls.find(([u]) => String(u).endsWith('/me/networks')), me: (out as { me?: unknown }).me }
 	}
-	for (const path of ['/', '/?tab=local', '/reply?to=x', '/post/p1']) {
+	for (const path of ['/', '/?tab=local', '/reply?to=x', '/post/p1', '/settings', '/u/ann']) {
 		const { copies, asked } = await at(path)
 		expect(copies, path).toEqual({ form: expect.stringMatching(/^[0-9a-f-]{36}$/), member: 'u1', networks: [{ network: 'mastodon', ticked: true }, { network: 'bluesky', ticked: false }] })
 		expect(new Headers(asked![1]!.headers).get('x-rsc-unlock')).toBe('k'.repeat(43))
 	}
 	// a new id each time: the page asks again after a form went out
 	expect((await at('/')).copies!.form).not.toBe((await at('/')).copies!.form)
-	for (const path of ['/settings', '/post/p1/edit', '/u/ann']) expect((await at(path)).asked, path).toBeUndefined()
 	expect((await at('/', { names: ['rsc.session_token'] })).asked).toBeUndefined()
 	expect((await at('/', { names: ['rsc.unlock'] })).asked).toBeUndefined()
 	expect((await at('/', { networks: () => Response.json(here(null, null)) })).copies).toBeUndefined()
