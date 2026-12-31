@@ -608,7 +608,7 @@ async function appCall<T>(f: typeof fetch, path: string, body: unknown): Promise
 	return (await res.json()) as T | { error: string; back?: string }
 }
 export const askForApp = (f: typeof fetch, asked: Record<string, string>) => appCall<Exclude<AppAsks, { error: string }>>(f, 'ask', asked)
-export const allowApp = (f: typeof fetch, body: { asked: Record<string, string>; rights: string[]; networks: boolean }) => appCall<{ url: string }>(f, 'allow', body)
+export const allowApp = (f: typeof fetch, body: { asked: Record<string, string>; rights: string[]; networks: boolean; login?: true }) => appCall<{ url: string }>(f, 'allow', body)
 
 // --- copies on other networks ----------------------------------------------------------
 // Each needs what lib/server/unlock.ts adds, but for the first step of connecting.

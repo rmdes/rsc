@@ -607,7 +607,8 @@ key to copy. These addresses are not under `/api/v1`, and an API key does not wo
 
 - `client_id` is an `https` page of the app. RSC reads its name from there (JSON metadata, `h-app`, or the page's title).
 - A `redirect_uri` on another host than that page must be named there, as `<link rel="redirect_uri">` in its `<head>` or in the JSON.
-- PKCE with `S256` is needed. Scopes: `create` (also `post`), `update`, `delete`, `media`. The answer carries `iss`.
+- **To log somebody in on your own site,** ask for `scope=profile`, or none. The code then gives `{me, profile: {name, url}}` at the authorization or the token address, without a key.
+- PKCE with `S256` is needed. Scopes for posting: `create` (also `post`), `update`, `delete`, `media`. The answer carries `iss`.
 - The code works once, for ten minutes. `POST /indieauth/token` answers with the key, `scope` (what was ticked) and `me`, which is always `/u/<name>`.
 - The key does not run out. The member removes it under Settings → Apps; the app gives it back with `POST /indieauth/revoke`.
 

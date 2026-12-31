@@ -72,7 +72,7 @@ async function setup() {
 test('there and back: what the app is told, and whose account it is', async () => {
   const s = await setup()
   const meta = await (await s.app.request('/.well-known/oauth-authorization-server')).json() as any
-  expect(meta).toMatchObject({ issuer: `${PUB}/`, authorization_endpoint: `${PUB}/apps/allow`, token_endpoint: `${PUB}/indieauth/token`, code_challenge_methods_supported: ['S256'] })
+  expect(meta).toMatchObject({ issuer: `${PUB}/`, authorization_endpoint: `${PUB}/indieauth/auth`, token_endpoint: `${PUB}/indieauth/token`, code_challenge_methods_supported: ['S256'] })
   expect((await s.web('POST', '/me/apps/ask', s.ask())).body).toEqual({ name: 'Plume <b>', place: 'plume.example/app', rights: ['create', 'update', 'delete', 'media'], no: `${BACK}?error=access_denied&state=st&iss=${encodeURIComponent(`${PUB}/`)}` })
   const { url } = (await s.allow({ rights: ['create', 'media', 'other'] })).body, back = new URL(url)
   expect([back.origin, back.searchParams.get('state'), back.searchParams.get('iss')]).toEqual([new URL(BACK).origin, 'st', `${PUB}/`])
@@ -113,7 +113,7 @@ test('an address nobody vouched for gets nothing, not even an error', async () =
   expect((await no({ client_id: 'https://gone.example/', redirect_uri: 'https://gone.example/back' })).url).toContain('code=')
   expect(await no({ client_id: 'https://inside.example/', redirect_uri: 'https://other.example/' })).toEqual({ error: 'back' })
   // From here on the app is told.
-  for (const [over, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'], [{ scope: 'read' }, 'invalid_scope'], [{ scope: '' }, 'invalid_scope']] as const) {
+  for (const [over, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'], [{ scope: 'read' }, 'invalid_scope'], [{ scope: 'profile read' }, 'invalid_scope']] as const) {
     const { error: kind, back } = await no(over)
     expect([kind, new URL(back).searchParams.get('error'), new URL(back).searchParams.get('state')], JSON.stringify(over)).toEqual(['request', error, 'st'])
   }
@@ -131,6 +131,26 @@ test('an app that says who it is in JSON; a page that leads to another site says
   s.pages['https://json.example/moved'] = () => new Response(null, { status: 302, headers: { location: PLUME } })
   expect((await s.web('POST', '/me/apps/ask', s.ask({ client_id: 'https://json.example/moved' }))).body).toEqual({ error: 'back' })
   expect(mayGoBack(appAddress(PLUME)!, { name: null, redirects: ['myapp://back'] }, 'myapp://back')).toBe(true)
+})
+
+test('a site that only asks who somebody is: told that, and nothing to post with', async () => {
+  const s = await setup(), who = { me: `${PUB}/u/${s.ann.handle}`, profile: { name: s.ann.displayName, url: `${PUB}/u/${s.ann.handle}` } }
+  // As IndieLogin does it (events.indieweb.org): scope=profile, and the code at the token address.
+  const login = async (scope: string | undefined, body: object = { rights: [], login: true }) => s.codeOf((await s.allow(body, undefined, s.ask({ scope, redirect_uri: 'https://plume.example/redirect/indieauth' }))).body.url)
+  const at = (path: string, code: string, over = {}) => s.token({ grant_type: 'authorization_code', code, client_id: PLUME, redirect_uri: 'https://plume.example/redirect/indieauth', code_verifier: VERIFIER, ...over }, path)
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ scope: 'profile' }))).body).toMatchObject({ rights: [], place: 'plume.example/app' })
+  expect(await at('/indieauth/token', await login('profile'))).toMatchObject({ status: 200, body: who })
+  // Others ask for nothing, and take it where they asked.
+  for (const scope of ['', undefined, 'profile email']) expect((await at('/indieauth/auth', await login(scope))).body).toEqual(who)
+  expect((await s.web('GET', '/me/apps')).body.apps).toEqual([])
+  const once = await login('profile')
+  expect((await at('/indieauth/auth', once, { code_verifier: 'wrong' })).status).toBe(400)
+  expect((await at('/indieauth/auth', once)).status).toBe(400)
+  // Not without a yes, and a code for posting gives no name there.
+  expect(await login('profile', { rights: ['create'] })).toBeNull()
+  expect((await s.token({ grant_type: 'authorization_code', code: s.codeOf((await s.allow()).body.url), client_id: PLUME, redirect_uri: BACK, code_verifier: VERIFIER }, '/indieauth/auth')).status).toBe(400)
+  const go = await s.app.request('/indieauth/auth?scope=profile&state=a%26b')
+  expect([go.status, go.headers.get('location')]).toEqual([302, `${PUB}/apps/allow?scope=profile&state=a%26b`])
 })
 
 test('without an h-app the name is the page\'s title, up to its dash', async () => {

@@ -120,7 +120,7 @@ test('marked up only where asked; a note without a title shows its text once', (
 
 test('the type is picked first: links, and each type has its own fields', () => {
 	const html = page({ type: 'note', me: { ...MEMBER, pictures: { perPost: 4, maxMb: 10 } } })
-	expect([...html.matchAll(/<a href="\/new\?type=(\w+)"/g)].map((m) => m[1])).toEqual(['note', 'article', 'photo', 'reply', 'quote', 'repost', 'like', 'bookmark'])
+	expect([...html.matchAll(/<a href="\/new\?type=(\w+)"/g)].map((m) => m[1])).toEqual(['note', 'article', 'photo', 'reply', 'quote', 'rsvp', 'repost', 'like', 'bookmark'])
 	expect(html).toMatch(/<a href="\/new\?type=note" aria-current="true"/)
 	expect(fields(page({ type: 'article' }))).toEqual(['type', 'title', 'content'])
 	expect(page({ type: 'like' })).toContain('Address of the page')
@@ -142,4 +142,15 @@ test('a reply to an event offers the four answers, which belong to its form; oth
 	expect(html).not.toMatch(/<textarea[^>]* required/)
 	expect(page({ to: card.url, looked, type: 'like' })).not.toContain('name="answer"')
 	expect(page({ to: card.url, looked: { ...looked, card: { ...looked.card, event: { start: '2020-01-23', end: null, place: null } } } })).not.toMatch(/name="(?:answer|event)"/)
+})
+
+test('RSVP is a type of its own: the four answers whatever RSC sees at the address', () => {
+	const at = (looked: object) => page({ type: 'rsvp', to: card.url, looked })
+	const answers = (html: string) => [...html.matchAll(/type="radio" name="answer" value="(\w+)"/g)].length
+	const event = (start: string) => ({ ...read, card: { ...card, event: { start, end: null, place: 'Quay' } } })
+	for (const looked of [event('2099-01-23'), event('2020-01-23'), read, { kind: 'bare', url: card.url, why: 'No.' }, { kind: 'post', id: 'p1' }]) expect(answers(at(looked)), JSON.stringify(looked)).toBe(4)
+	expect(at(read)).toContain('Send answer')
+	expect(at({ kind: 'post', id: 'p1' })).toMatch(/<input[^>]*name="post" value="p1"/)
+	expect(page({ type: 'rsvp' })).toContain('Address of the event')
+	expect(page({ type: 'note' })).toContain('>RSVP<')
 })

@@ -5,13 +5,15 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
 	const may = $derived((right: string) => data.asks?.rights.includes(right as never) ?? false)
+	// It asks only who somebody is, to log them in there.
+	const login = $derived(data.asks?.rights.length === 0)
 	const networks = $derived(
 		new Intl.ListFormat('en').format((data.copies?.networks ?? []).map((n) => (n.network === 'site' ? accountName(n.address, n.network) : NETWORK_NAMES[n.network])))
 	)
 </script>
 
 <svelte:head>
-	<title>Allow an app — RSC</title>
+	<title>{data.asks && !data.asks.rights.length ? 'Log in to another site' : 'Allow an app'} — RSC</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
@@ -24,7 +26,7 @@
 
 <div class="lens">
 	{#if data.asks && data.me}
-		<h1>Allow {data.asks.name} to post as @{data.me.user.handle}?</h1>
+		<h1>{#if login}Log in to {data.asks.name} as @{data.me.user.handle}?{:else}Allow {data.asks.name} to post as @{data.me.user.handle}?{/if}</h1>
 		<!-- An app can call itself anything. Its address it cannot choose. -->
 		<p class="place">{data.asks.place}</p>
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
@@ -32,25 +34,28 @@
 		<!-- No JavaScript in between: the answer leads to another site. -->
 		<form method="POST" action="?{data.query}" data-sveltekit-reload>
 			<input type="hidden" name="member" value={data.me.user.id} />
-			<fieldset>
+			{#if login}
+				<input type="hidden" name="login" value="1" />
+				<p>It learns your name and the address of your profile here. It cannot post, and RSC gives it no key.</p>
+			{:else}<fieldset>
 				<legend class="visually-hidden">What the app may do</legend>
 				{#if may('create')}{@render tick('post', 'Post', 'Notes, articles, photos, replies, likes and more')}{/if}
 				{#if may('update') || may('delete')}{@render tick('change', may('update') ? (may('delete') ? 'Change and delete posts' : 'Change posts') : 'Delete posts', 'Also those you wrote here')}{/if}
 				{#if may('media')}{@render tick('pictures', 'Add pictures')}{/if}
 				{#if may('create') && networks}{@render tick('networks', 'Also post to your networks', `${networks}, where you tick them in the app`)}{/if}
-			</fieldset>
+			</fieldset>{/if}
 			<p>
 				You are logged in as <strong>{data.me.user.displayName}</strong> @{data.me.user.handle}.
 				<a href="?{data.query}&other" data-sveltekit-preload-data="off">Use another account</a>
 			</p>
 			<div class="answer">
-				<button>Allow</button>
+				<button>{login ? 'Log in' : 'Allow'}</button>
 				<a class="btn outline" href={data.asks.no} rel="external">Cancel</a>
 			</div>
 		</form>
-		<p class="field-hint">You then go back to {data.asks.name}. You can remove the app at any time under Settings, Apps.</p>
+		<p class="field-hint">You then go back to {data.asks.name}.{#if !login}{' '}You can remove the app at any time under Settings, Apps.{/if}</p>
 	{:else}
-		<h1>This app cannot be allowed</h1>
+		<h1>That did not work</h1>
 		<p>{data.why}</p>
 		{#if data.back}<p><a href={data.back} rel="external">Back to the app</a></p>{/if}
 	{/if}

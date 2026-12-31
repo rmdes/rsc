@@ -179,7 +179,7 @@
 				{#if error}<p id="{uid}-why" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href="/post/{encodeURIComponent(had)}" onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}
 				{#if t.about && !found}
 					<form method="POST" action="/new?/look" class="ask" use:enhance={look}>
-						<label for="{uid}-to">Address of the page</label>
+						<label for="{uid}-to">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
 						<div class="row">
 							<input id="{uid}-to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" bind:value={to} required aria-invalid={error ? 'true' : undefined} aria-describedby="{error ? `${uid}-why ` : ''}{uid}-hint" />
 							<button disabled={busy}>{busy ? 'Reading…' : 'Next'}</button>
@@ -188,8 +188,10 @@
 					</form>
 				{:else if t.about && found}
 					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
-						{#if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
-						{:else if event && found.kind === 'card'}<EventChoice card={found.card} form="{uid}-form" bind:goes />
+						{#if type === 'rsvp' || event}
+							{#if found.kind === 'post'}<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>{/if}
+							<EventChoice {found} {url} form="{uid}-form" always={type === 'rsvp'} bind:goes />
+						{:else if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
 						{:else}<PageCard {url} answers={type === 'reply'} card={found.kind === 'card' ? found.card : null} authorSrc={found.kind === 'card' ? found.authorPhoto : null} pictureSrc={found.kind === 'card' ? found.picture : null} />{/if}
 						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>{/if}
 						<button type="button" class="other" onclick={() => { found = null; error = '' }}>Use another address</button>

@@ -75,11 +75,22 @@ test('nothing is allowed for another account than the one shown, or without a ti
 test('a wrong question leads nowhere by itself; people who wait are told so', async () => {
 	const data = await go(event({ answer: { error: 'request', back: 'https://back.example/?error=invalid_scope' } }))
 	const html = render(Page, { props: { data: { ...data, me: ME }, form: null } } as never).body
-	expect(html).toContain('cannot be allowed')
+	expect(html).toContain('That did not work')
 	expect(html).toContain('href="https://back.example/?error=invalid_scope"')
 	expect(html).not.toContain('<form')
 	expect(await go(event({ answer: { error: 'back' } }))).toMatchObject({ asks: null, back: null, why: expect.stringContaining('does not name') })
 	const waiting = event({ me: { ...ME, isWaiting: true } })
 	expect((await go(waiting)).why).toContain('approved')
 	expect(waiting.sent).toEqual([])
+})
+
+test('a site that only asks who I am: no ticks, and Log in says yes to that', async () => {
+	const e = event({ answer: { ...ASKS, name: 'sso.example', rights: [] } }), data = await go(e)
+	const html = render(Page, { props: { data: { ...data, me: ME }, form: null } } as never).body
+	expect(html).toContain('Log in to sso.example as @ann?')
+	expect(html).not.toContain('type="checkbox"')
+	expect(html).toMatch(/<button[^>]*>Log in<\/button>/)
+	const { e: sent, done } = allow({ member: 'u1', login: '1' }, { answer: { url: 'https://sso.example/?code=1' } })
+	await expect(done).rejects.toMatchObject({ location: 'https://sso.example/?code=1' })
+	expect(sent.sent[0].body).toMatchObject({ rights: [], login: true })
 })

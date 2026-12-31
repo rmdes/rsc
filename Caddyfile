@@ -31,7 +31,7 @@
 		path /webmention
 		# Apps that post for a member (core/src/apps): they send a key, never a cookie.
 		path /.well-known/oauth-authorization-server
-		path /indieauth/token /indieauth/revoke
+		path /indieauth/auth /indieauth/token /indieauth/revoke
 		path /micropub /micropub/media
 	}
 	handle @core {
