@@ -154,3 +154,35 @@ test('"Show all" is a link to the post, only under a long one, only in the short
 		expect(html({ post: local, view }), view).not.toContain('Show all')
 	}
 })
+
+const event = { start: '2099-01-23T10:00+01:00', end: null, place: 'Old steps' }
+const numbers = { reposts: 0, likes: 0, mine: null }
+
+test('an event is one card, whose name is the post\'s, with the four answers while it is not over', () => {
+	const post = { ...remote, postKind: 'event', title: 'Low tide', event, numbers }
+	const out = html({ post, mf: 'entry' })
+	expect(out).toContain('posted an event')
+	expect(out.match(/Low tide/g)).toHaveLength(1)
+	expect(out).toMatch(/<strong class="p-name[^"]*">Low tide/)
+	expect(out).toContain('Old steps · far.example')
+	expect([...out.matchAll(/aria-label="(Going|Interested|Maybe|Can’t go): log in first"/g)]).toHaveLength(4)
+	const over = html({ post: { ...post, event: { ...event, start: '2020-01-23T10:00+01:00' } } })
+	expect(over).toContain('Low tide')
+	expect(over).not.toContain('Can’t go')
+	expect(html({ post: { ...post, numbers: null } })).not.toContain('Can’t go') // nobody can answer it
+	for (const view of VIEWS) expect(html({ post, view }), view).toContain('Low tide')
+})
+
+test('an answer says who goes where, and other sites can read it', () => {
+	const act = { does: 'rsvp', answer: 'maybe', url: 'https://tide.example/1', words: false, gone: false, item: { id: 'e1', author: 'Tide', person: false, title: 'Low tide', text: '', picture: null, event } }
+	const post = { ...local, title: null, content: '', contentHtml: '', postKind: 'rsvp', act }
+	const out = html({ post, mf: 'entry' })
+	expect(out).toContain('might go')
+	expect(out).toMatch(/href="\/post\/e1"/)
+	expect(out).not.toContain('Can’t go')
+	const item = mf2(`<ul>${out}</ul>`, { baseUrl: 'https://rsc.test/' }).items.find((i) => i.type?.includes('h-entry'))!
+	expect(item.properties.rsvp).toEqual(['maybe'])
+	expect(JSON.stringify(item.properties['in-reply-to'])).toContain('https://tide.example/1')
+	expect(html({ post, view: 'list' })).toContain('might go to “Low tide”')
+	expect(html({ post: { ...post, act: { ...act, url: null, gone: true, item: null } } })).toContain('no longer here')
+})

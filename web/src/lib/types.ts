@@ -1,3 +1,4 @@
+import type { EventInfo, Rsvp } from './events'
 import type { EnclosureDto } from './logical-types.ts'
 import type { Numbers } from './acts.ts'
 import type { AnsweredThere, Network } from './networks.ts'
@@ -24,6 +25,7 @@ export interface TimelineEntry {
 	pageCard?: PageCardInfo | null
 	// What RSC read on the page it points to.
 	linkCard?: LinkCardInfo | null
+	event?: EventInfo | null // the post is an event
 	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
 	copies?: { network: Network; url: string }[]
 	answersThere?: AnsweredThere | null
@@ -53,14 +55,15 @@ export interface TimelineEntry {
 // Somebody of another site (core's person-of.ts). picture: an https address.
 export interface Person { name: string; handle: string | null; site: string; picture: string | null; profile: string | null }
 
-export type PostKind = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'video' | 'recording' | 'photo' | 'article' | 'note'
+export type PostKind = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'rsvp' | 'event' | 'video' | 'recording' | 'photo' | 'article' | 'note'
 // What a post does with another post or page. item: that post, if RSC has it and shows it; gone: it may not be shown.
 export interface Act {
-	does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
+	does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'rsvp'
+	answer?: Rsvp | null // only of an rsvp
 	url: string | null // null when gone: an address can hold the words of a title
 	words: boolean // has words of its own
 	gone: boolean
-	item: { id: string; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
+	item: { id: string; author: string; person: boolean; title: string | null; text: string; picture: string | null; event?: EventInfo | null } | null
 }
 
 // The page a post answers, as RSC read it (core's PageCardDto). Every word is a stranger's.
@@ -73,6 +76,7 @@ export interface PageCardInfo {
 	author: { name: string | null; url: string | null } | null
 	authorPhoto: boolean
 	picture: boolean
+	event?: EventInfo | null
 }
 
 // The page a post points to (core's LinkCardDto). own: the post's own page; link: the first
@@ -85,6 +89,7 @@ export interface LinkCardInfo {
 	summary: string | null
 	picture: string | null
 	whole?: boolean // the picture is no wide one
+	event?: EventInfo | null
 }
 
 // Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and

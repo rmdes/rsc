@@ -5,6 +5,7 @@
 	import { linkCard } from './excerpt'
 	import { isWeb, linkText } from './link'
 	import { ACT_CLASS } from './kinds'
+	import EventCard from './EventCard.svelte'
 	import LinkCard from './LinkCard.svelte'
 
 	// What a like, repost, bookmark, quote or reply is about: a post that RSC has, always as it is now, or a page
@@ -18,15 +19,19 @@
 	let failed = $state<string | null>(null)
 	const picture = $derived(named !== failed ? named : null)
 	const card = $derived(linkCard(post, page.data?.me)) // null also for a reader who wants none
+	const event = $derived(item ? item.event : card?.event)
 	const title = $derived(item ? item.title ?? item.text : card?.title)
 </script>
 
 {#if act?.gone}
 	<p class="gone">a post that is no longer here</p>
 {:else if act && isWeb(act.url)}
+	{#if mf && act.answer}<data class="p-rsvp" value={act.answer} hidden></data>{/if}
 	<div class={['about', mf && `${ACT_CLASS[act.does]} h-cite`]}>
 		{#if mf}<a class="u-url p-name" href={act.url} hidden>{title || linkText(act.url)}</a>{/if}
-		{#if item}
+		{#if event}
+			<EventCard {event} title={title || linkText(act.url)} href={item ? `/post/${encodeURIComponent(item.id)}` : act.url} site={new URL(act.url).hostname.replace(/^www\./, '')} />
+		{:else if item}
 			<a class={['card', small && 'small']} href="/post/{encodeURIComponent(item.id)}">
 				{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = picture))} />{/if}
 				<span class="said">

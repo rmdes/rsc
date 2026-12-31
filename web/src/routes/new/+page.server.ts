@@ -70,8 +70,8 @@ export const actions = {
 	publish: async (event) => {
 		const { request, url } = event
 		const form = await request.formData()
-		const { type, title, content, missing } = readNew(form)
-		const kept = { type, title, content, again: false }
+		const { type, title, content, answer, missing } = readNew(form)
+		const kept = { type, title, content, answer, again: false }
 		if (missing) return fail(400, { error: missing, ...kept })
 		let done: Awaited<ReturnType<typeof publishNew>>
 		try {

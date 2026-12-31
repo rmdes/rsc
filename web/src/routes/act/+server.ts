@@ -2,16 +2,17 @@ import type { RequestHandler } from './$types'
 import { error, json, redirect } from '@sveltejs/kit'
 import { act, chooseActs, deletePost } from '#lib/api.ts'
 import { ACTS, refusal } from '#lib/acts.ts'
+import { isRsvp } from '#lib/events.ts'
 import { backTo } from '#lib/server/back.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { withUnlock } from '#lib/server/unlock.ts'
 
-// Like, repost and bookmark, and taking them back. A plain form, answered with the page it stands on; with
+// Like, repost, bookmark and whether one goes to an event, and taking them back. A plain form, answered with the page it stands on; with
 // JavaScript the button asks for JSON (lib/ActionBar.svelte). Never signs anybody in as a guest.
 export const POST: RequestHandler = async ({ request, url, cookies, fetch }) => {
 	const form = await request.formData()
 	const script = request.headers.get('accept')?.includes('application/json')
-	const does = form.get('does'), undo = form.get('undo'), post = String(form.get('post') ?? '')
+	const does = form.get('does'), undo = form.get('undo'), answer = form.get('answer'), post = String(form.get('post') ?? '')
 	// The key of the device: these go to the member's own website too, if they said so.
 	const f = withUnlock({ cookies, request }, fetcher({ fetch, url, cookies }))
 	// The answer to "Also on ann.example?", for the post that was asked about.
@@ -22,6 +23,7 @@ export const POST: RequestHandler = async ({ request, url, cookies, fetch }) => 
 		if (site === 'yes' || site === 'no') await chooseActs(f, site === 'yes', String(form.get('about') ?? ''))
 		else if (typeof undo === 'string' && undo) await deletePost(f, undo)
 		else if (post && ACTS.includes(does as never)) ({ id, ask } = await act(f, does as (typeof ACTS)[number], { post }))
+		else if (post && does === 'rsvp' && isRsvp(answer)) ({ id, ask } = await act(f, does, { post }, undefined, answer))
 		else throw Object.assign(new Error('body invalid'), { status: 400 })
 	} catch (err) {
 		const { status = 503, code } = err as { status?: number; code?: string }

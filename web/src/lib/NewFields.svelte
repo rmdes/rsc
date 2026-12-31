@@ -8,25 +8,30 @@
 
 	// The fields of one type, for a form that posts to /new?/publish: the "New" window and the page /new. What was
 	// written stays when the type changes. target: what it is about; only core knows its address, if it could read it.
-	let { type, target = null, pictures = null, shown = true, busy = false, describedby, title = $bindable(''), content = $bindable('') }: {
+	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, title = $bindable(''), content = $bindable('') }: {
 		type: TypeName
 		target?: { post: string } | { card: string } | { url: string } | null
 		pictures?: PictureLimits | null
 		shown?: boolean // the editor measures itself, so it is made only while it can be seen
 		busy?: boolean
+		event?: boolean // the page it answers is an event (EventChoice.svelte)
+		goes?: string // and what was chosen there
 		describedby?: string
 		title?: string
 		content?: string
 	} = $props()
 	const uid = $props.id()
 	const t = $derived(POST_TYPES[type])
-	// Mastodon and Bluesky get no likes, reposts and bookmarks.
-	const copied = $derived(!t.about || type === 'reply' || type === 'quote')
+	// Mastodon and Bluesky get no likes, reposts, bookmarks and RSVPs.
+	const rsvp = $derived(type === 'reply' && event && goes !== '')
+	const copied = $derived(!t.about || (type === 'reply' && !rsvp) || type === 'quote')
+	const takes = $derived(t.pictures && !rsvp)
 	const limits = $derived(pictures ?? page.data?.me?.pictures ?? null)
 </script>
 
 <input type="hidden" name="type" value={type} />
 {#each Object.entries(target ?? {}) as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
+{#if type === 'reply' && event}<input type="hidden" name="event" value="1" />{/if}
 {#if type === 'article'}
 	<div class="title">
 		<label for="{uid}-title">Title</label>
@@ -36,12 +41,12 @@
 <!-- One block for all types. What a type does not take stays there, out of sight and not sent: chosen pictures and
      ticks are the same as before when the type changes back. -->
 <div class="fields" class:first={type === 'photo'}>
-	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={t.placeholder} required={t.words} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
-	{#if limits}<fieldset disabled={!t.pictures} hidden={!t.pictures}><PictureFields {limits} /></fieldset>{/if}
+	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={rsvp ? 'say something with it, if you like' : t.placeholder} required={t.words && !(type === 'reply' && event)} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
+	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} /></fieldset>{/if}
 </div>
 <fieldset disabled={!copied} hidden={!copied}><CopyTicks /></fieldset>
 <fieldset disabled={copied} hidden={copied}><CopyTicks acts /></fieldset>
-<button disabled={busy}>{busy ? 'One moment…' : t.send}</button>
+<button disabled={busy}>{busy ? 'One moment…' : rsvp ? 'Send answer' : t.send}</button>
 
 <style>
 	.title { display: grid; gap: 6px; }

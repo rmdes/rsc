@@ -77,6 +77,8 @@ The footer has the site's own feed and the connected sites.
   "new recording" (`lib/kinds.ts`). Never the mark alone, except in a list, where the words follow. A note has none, an article has its headline.
 - What it is about: a small card; large for a repost (`AboutCard.svelte`). A photo or video stands above its words. Below a like, bookmark or repost
   without words the row acts on what it is about.
+- An event (`EventCard.svelte`): the day as a small tile at the left, then its name, weekday and time, the reader's own time if that differs, place and site. Its four answers are one row in the card, the chosen one filled and with a ✓. An answer to it says "is going",
+  "is interested", "might go" or "is not going", above the same card without the buttons.
 - Below stands the same row everywhere (`ActionBar.svelte`): Reply, Repost, Quote, Like, Bookmark, and "…" at the right. Marks without words, each with a name for
   screen readers and on pointing; numbers at Reply, Repost and Like. What the reader has pressed is filled, in the accent. A press shows at once and goes back with a sentence if it was refused.
 - Reply and Quote open the editor right below the post, Reply together with the replies there are. In cards they lead to a page.

@@ -1,13 +1,11 @@
 <script lang="ts">
 	import Icon from './Icon.svelte'
-	import { SAID } from './kinds'
-	import type { PostKind } from './types'
+	import type { Said } from './kinds'
 
-	let { kind }: { kind: PostKind } = $props()
-	const said = $derived(SAID[kind])
+	let { said }: { said: Said } = $props()
 </script>
 
-{#if said}<span class="did"><Icon name={said.icon} />{said.words}</span>{/if}
+<span class="did"><Icon name={said.icon} />{said.words}</span>
 
 <style>
 	.did { display: inline-flex; align-items: center; gap: 5px; color: var(--color-secondary); font-size: var(--text-sm); }

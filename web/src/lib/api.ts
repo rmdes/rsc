@@ -1,4 +1,5 @@
 import { base } from '#lib/server/session.ts'
+import type { Rsvp } from './events.ts'
 import type { AllowedApp, AppAsks } from './apps.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { ActName, Numbers } from './acts.ts'
@@ -80,7 +81,7 @@ export interface CopiesInput { to: string[]; form: string; member: string }
 // What an act is about: a post here, the card core made of a page, or the address of one it could not read.
 export type Target = { post: string } | { card: string } | { url: string }
 export interface CreatedPost { held: boolean; id: string | null; missed: Network[] }
-export async function createPost(f: typeof fetch, input: { content: string; title?: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
+export async function createPost(f: typeof fetch, input: { content: string; title?: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' | 'rsvp'; answer?: Rsvp } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -102,8 +103,9 @@ const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'conte
 
 // Likes, reposts or bookmarks something. id: the member's own post that does. ask: their website, if they have not said yet
 // whether it goes there too.
-export async function act(f: typeof fetch, does: ActName, target: Target, copies?: CopiesInput): Promise<{ id: string; ask: string | null }> {
-	const res = await f(`${base()}/acts`, post({ does, ...target, copies }))
+// answer: whether one goes, only with 'rsvp'.
+export async function act(f: typeof fetch, does: ActName | 'rsvp', target: Target, copies?: CopiesInput, answer?: Rsvp): Promise<{ id: string; ask: string | null }> {
+	const res = await f(`${base()}/acts`, post({ does, ...target, copies, answer }))
 	if (!res.ok) throw await refused(res, 'act')
 	const { id, ask } = (await res.json()) as { id: string; ask?: string | null }
 	return { id, ask: ask ?? null }

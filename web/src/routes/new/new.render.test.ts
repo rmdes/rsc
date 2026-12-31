@@ -132,3 +132,14 @@ test('the type is picked first: links, and each type has its own fields', () => 
 	expect(page({ type: 'note', me: null, mustLogInToPost: true })).not.toContain('<form')
 	expect(page({ type: 'bookmark' }, { error: 'You have a bookmark of that already.', title: '', content: 'x', again: false, had: 'a/b' })).toContain('href="/post/a%2Fb"')
 })
+
+test('a reply to an event offers the four answers, which belong to its form; other types do not', () => {
+	const looked = { ...read, card: { ...card, event: { start: '2099-01-23T10:00', end: null, place: 'Quay' } } }
+	const html = page({ to: card.url, looked })
+	expect([...html.matchAll(/<input[^>]*type="radio" name="answer" value="(\w+)" form="new-form"/g)].map((m) => m[1])).toEqual(['yes', 'interested', 'maybe', 'no'])
+	expect(html).toContain('<form id="new-form"')
+	expect(html).toContain('Moving')
+	expect(html).not.toMatch(/<textarea[^>]* required/)
+	expect(page({ to: card.url, looked, type: 'like' })).not.toContain('name="answer"')
+	expect(page({ to: card.url, looked: { ...looked, card: { ...looked.card, event: { start: '2020-01-23', end: null, place: null } } } })).not.toContain('name="answer"')
+})

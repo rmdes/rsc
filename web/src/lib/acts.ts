@@ -1,9 +1,11 @@
+import type { Rsvp } from './events'
+
 export const ACTS = ['repost', 'like', 'bookmark'] as const
 export type ActName = (typeof ACTS)[number]
 
 // How often a post was reposted and liked, and the reader's own posts that do so. written: those with
-// words, which one press must not delete.
-export interface Numbers { reposts: number; likes: number; mine: Record<ActName, string | null> | null; written?: ActName[] }
+// words, which one press must not delete. answer: whether they go, if it is an event.
+export interface Numbers { reposts: number; likes: number; mine: Record<ActName, string | null> | null; written?: ActName[]; answer?: { id: string; is: Rsvp; words: boolean } }
 
 // Core's own words are for programs.
 export function refusal(status: number | undefined, code?: string): string {

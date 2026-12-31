@@ -55,3 +55,8 @@ test('the first press may be asked about, and the answer goes to core with that 
 	expect((await press({ site: 'yes', about: 'l1' }, { fetch: core(200, { ok: true }), json: true })).calls).toEqual([['PUT', '/me/networks/acts', { on: true, post: 'l1' }]])
 	expect((await press({ site: 'no', about: 'l1' }, { fetch: core(200, { ok: true }), json: true })).calls).toEqual([['PUT', '/me/networks/acts', { on: false, post: 'l1' }]])
 })
+
+test('whether one goes: with one of the four answers only', async () => {
+	expect((await press({ does: 'rsvp', answer: 'interested', post: 'p1' })).calls).toEqual([['POST', '/acts', { does: 'rsvp', answer: 'interested', post: 'p1' }]])
+	for (const answer of ['perhaps', '']) expect((await press({ does: 'rsvp', answer, post: 'p1' })).calls).toEqual([])
+})

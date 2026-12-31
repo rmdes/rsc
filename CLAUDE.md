@@ -143,6 +143,8 @@ Load-bearing invariants — don't break these without understanding why:
 - **A like, repost, bookmark or quote is a post** (`item_acts` says what it does and with which address), never a tick. Its
   address is found by core from the id of the post; the browser sends the id of the post or of the card core made of a page, and an address only where the page could not be read. Without words it stands only in Following, on its
   author's page and in their feed (a repost everywhere).
+- **An event's time is kept as it was written** (`core/src/domain/event.ts`): the clock at the place, with its zone only if one was given; never turned into UTC. It is known from a followed list of `h-event`s or from the post's own page. An RSVP is an act
+  (`item_acts` with `item_answers`): one for each member and event, public like a like.
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
   own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
 - **Webmention moderation is separate from feed governance and from bans**

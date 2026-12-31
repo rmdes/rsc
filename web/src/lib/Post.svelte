@@ -9,12 +9,15 @@
 	import { cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
-	import { SAID, isWordless } from './kinds'
+	import { isWordless, saidOf } from './kinds'
+	import { isOver } from './events'
 	import AboutCard from './AboutCard.svelte'
 	import Byline from './Byline.svelte'
 	import ActionBar from './ActionBar.svelte'
 	import CopiesLine from './CopiesLine.svelte'
 	import EditedMarker from './EditedMarker.svelte'
+	import EventAnswers from './EventAnswers.svelte'
+	import EventCard from './EventCard.svelte'
 	import Icon from './Icon.svelte'
 	import InlineEditor from './InlineEditor.svelte'
 	import KindLine from './KindLine.svelte'
@@ -80,6 +83,7 @@
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
+	const said = $derived(saidOf(kind, post.act))
 	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || linkCard(post, page.data?.me)?.title || linkText(post.act.url ?? '') : null)
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 
@@ -141,20 +145,19 @@
 		<div class="byline">
 			<!-- The page names the author once, above; readers want it on every post. -->
 			{#if mf}<a class="p-author h-card" href="/u/{post.author.handle}" hidden>{post.author.displayName}</a>{/if}
-			{#if SAID[kind]}<KindLine {kind} />{/if}
+			{#if said}<KindLine {said} />{/if}
 			<span class="when">{@render when()}</span>
 		</div>
 	{:else}
-		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id} did={SAID[kind] ? did : undefined}>{@render when()}</Byline>
+		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id} did={said ? did : undefined}>{@render when()}</Byline>
 	{/if}
 {/snippet}
-{#snippet did()}<KindLine {kind} />{/snippet}
+{#snippet did()}{#if said}<KindLine {said} />{/if}{/snippet}
 {#snippet line()}
-	{@const said = SAID[kind]}
 	{@const bare = !post.title && post.act && !post.act.words}
 	{#if said}<span class="mark"><Icon name={said.icon} />{#if !bare}<span class="visually-hidden">{said.words}: </span>{/if}</span>{/if}
 	{#if post.title}<span class={['headline', mf === 'entry' && 'p-name']}>{post.title}</span>
-	{:else if said && bare}{said.words} {about ? `“${about}”` : 'a post that is no longer here'}
+	{:else if said && bare}{said.of ?? said.words} {about ? `“${about}”` : 'a post that is no longer here'}
 	{:else}{excerpt(post) || said?.words || why?.text}{/if}
 {/snippet}
 {#snippet title()}
@@ -168,6 +171,10 @@
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
+	{:else if post.event}
+		<EventCard event={post.event} title={post.title ?? post.linkCard?.title ?? 'Event'} href={original ?? href} site={original ? new URL(original).hostname.replace(/^www\./, '') : page.data?.site?.name ?? ''} name={mf === 'entry'}>
+			{#if !isOver(post.event)}<EventAnswers {post} />{/if}
+		</EventCard>
 	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
 	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
 	{@render notes?.()}
@@ -216,7 +223,7 @@
 	gone={(src) => broken.push(src)}
 	{line}
 	{byline}
-	title={post.title ? title : undefined}
+	title={post.title && !post.event ? title : undefined}
 	{body}
 	{actions}
 	class={[mf === 'entry' && 'h-entry', mf === 'cite' && 'u-comment h-cite', here && 'highlight', cls]}

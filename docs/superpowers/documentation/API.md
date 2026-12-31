@@ -249,27 +249,31 @@ Every item in a timeline, a thread and `/post/:id` has:
 
 | Field | |
 |---|---|
-| `postKind` | the first that fits: `reply`, `repost`, `like`, `bookmark`, `quote`, `video`, `recording`, `photo` (no headline), `article` (a headline), `note` |
+| `postKind` | the first that fits: `reply`, `repost`, `like`, `bookmark`, `quote`, `rsvp`, `event`, `video`, `recording`, `photo` (no headline), `article` (a headline), `note` |
 | `titleIsText` | `true` if the title only repeats the text or how it starts: show one of them |
 | `act` | what the post does with another page, or `null`. Always `null` for a post with a parent here or with `inReplyToRef` |
+
+`event` is `{start, end, place}` if the post is an event, else `null`; the same field is in `act.item`, `linkCard` and `pageCard`. `start` and `end` are as the organiser wrote them, by the clock at the place:
+`2027-01-23` or `2027-01-23T10:00`, with `+01:00` or `Z` behind the time if a zone was given. `end` and `place` can be `null`.
 
 `act` holds:
 
 | Field | |
 |---|---|
-| `does` | `reply`, `repost`, `like`, `bookmark` or `quote` |
+| `does` | `reply`, `repost`, `like`, `bookmark`, `quote` or `rsvp` (whether the author goes to an event) |
+| `answer` | for `rsvp`: `yes`, `no`, `maybe` or `interested`; else `null` |
 | `url` | the address of the other page, `http` or `https`; `null` if `gone`, since it can hold the words of a title |
 | `words` | `true` if the post has something of its own: words, or an attached picture, sound or video |
 | `item` | the other page, if it is a post here that a visitor may see, as it is now: `id`, `author`, `person` (`false`: a feed), `title` (or `null`), `text` (at most 300 characters) and `picture` (an `https` address, a path on this site, or `null`). Else `null` |
 | `gone` | `true` if the other page is a post here that may not be shown, or an address of this site that shows nothing |
 
 The words are a stranger's, as plain text: escape them. A block of the text that says only what `act` says
-("Liked Coast paths") is left out of `content`; `contentMarkdown` is then `null`. Likes and bookmarks without words
+("Liked Coast paths") is left out of `content`; `contentMarkdown` is then `null`. Likes, bookmarks and RSVPs without words
 are in the timelines of those who follow and on the page of the feed or member, not in the public timelines, and they and
 reposts without words take no reply. In a post written here `content` is only the words: `""` for a like, repost or
 bookmark. What RSC learns from a post's own page comes later and sends no event on any stream.
 
-### Likes, reposts, bookmarks and quotes
+### Likes, reposts, bookmarks, quotes and RSVPs
 
 Each is a post of the member's own. The web app makes them with these routes in core. They need a signed-in
 session, not a key, of a registered member an admin has approved:
@@ -277,6 +281,7 @@ session, not a key, of a registered member an admin has approved:
 ```
 POST   /acts          # {does: "like"|"repost"|"bookmark", post: ID | card: ID | url: URL}, without words
 POST   /posts         # {content, act: {does: …|"quote", post: ID | card: ID | url: URL}}, with words; {content, quote: ID} is a quote of a post
+                      # {does: "rsvp", answer: "yes"|"no"|"maybe"|"interested", …}: the same two; another answer changes the one there is
 DELETE /posts/:id     # takes it back
 ```
 
@@ -613,12 +618,13 @@ key to copy. These addresses are not under `/api/v1`, and an API key does not wo
 | `content` | Markdown. `{"html": …}` becomes text with its links |
 | `name` | The title of an article |
 | `photo` | An address, or `{"value", "alt"}`. RSC keeps its own copy. In a form also as a file, with the key in the header |
+| `rsvp` | `yes`, `no`, `maybe` or `interested`, with the event as `in-reply-to`. Sent again, it changes the answer |
 | `in-reply-to`, `like-of`, `repost-of`, `bookmark-of`, `quotation-of` | A page anywhere, or a post here. One of them for each post; a quote needs `content` |
 | `mp-syndicate-to` | From `q=syndicate-to`, if the member allowed it |
 | `audio`, `video` | Added to the text as links |
 
 `201` with the address in `Location`; `200` for a like, repost or bookmark that was there already. `action` can be `update` (`replace`, `add`, `delete` of `content`, `name`,
-`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `published` in the future, a `visibility` other than `public`, events and RSVPs are refused: RSC would show them to everybody.
+`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `published` in the future, a `visibility` other than `public` and events are refused: RSC would show them to everybody.
 Errors have `error` and `error_description`. The [limits for posts](#posts) hold.
 
 **Questions:** `GET /micropub?q=` `config`, `source` (own posts; with `url` one of them), `syndicate-to`, `post-types`, `category`.

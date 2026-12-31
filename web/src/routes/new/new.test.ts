@@ -196,3 +196,15 @@ describe('the other types', () => {
 		expect(await at('')).toEqual([303, '/new?type=reply'])
 	})
 })
+
+test('a reply to an event with an answer is an RSVP, with words or without; without either nothing is sent', async () => {
+	const sent: unknown[] = []
+	const fetch = vi.fn(async (u: unknown, init?: RequestInit) => { sent.push([new URL(String(u)).pathname, JSON.parse(String(init?.body))]); return Response.json({ id: 'r1', post: { id: 'r1' } }, { status: 201 }) })
+	const publish = (fields: Record<string, string>) =>
+		Promise.resolve(actions.publish({ fetch, cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }, url: new URL('http://web.test/new?/publish'), getClientAddress: () => '203.0.113.1', request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ type: 'reply', card: 'c1', event: '1', ...fields }) }) } as never)).catch((e: unknown) => e)
+	expect(await publish({ answer: 'yes' })).toMatchObject({ status: 303, location: '/post/r1?replied=1' })
+	await publish({ answer: 'no', content: 'Next time' })
+	expect(await publish({})).toMatchObject({ status: 400, data: { error: 'Choose an answer or write something.' } })
+	await publish({ content: 'Only words' })
+	expect(sent).toMatchObject([['/acts', { does: 'rsvp', answer: 'yes', card: 'c1' }], ['/posts', { content: 'Next time', act: { does: 'rsvp', answer: 'no', card: 'c1' } }], ['/posts', { content: 'Only words', replyPage: { card: 'c1' } }]])
+})

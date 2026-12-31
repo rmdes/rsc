@@ -4,11 +4,13 @@
 	import { goto } from '$app/navigation'
 	import { tick, untrack } from 'svelte'
 	import Icon from './Icon.svelte'
+	import EventChoice from './EventChoice.svelte'
 	import NewFields from './NewFields.svelte'
 	import PageCard from './PageCard.svelte'
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
+	import type { Rsvp } from './events'
 	import { loadDraft, restoredText, saveDraft } from './draft'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
@@ -31,6 +33,8 @@
 	let to = $state('')
 	type Found = Exclude<LookedUp, { kind: 'refused' }>
 	let found = $state<Found | null>(null)
+	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
+	let goes = $state<Rsvp | ''>('')
 	const url = $derived(found?.kind === 'card' ? found.card.url : found?.kind === 'bare' ? found.url : '')
 	const target = $derived(!found || !t.about ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
 
@@ -112,7 +116,10 @@
 				dialog?.close()
 				await goto(`/post/${encodeURIComponent(looked.id)}#reply`)
 			} else if (looked?.kind === 'refused') error = looked.why
-			else if (looked) found = looked
+			else if (looked) {
+				found = looked
+				goes = ''
+			}
 			else error = failed(result.type === 'failure' ? result.data : undefined)
 			if (error || found) attend(error ? 'why' : 'found')
 		}
@@ -181,14 +188,15 @@
 				{:else if t.about && found}
 					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
 						{#if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
+						{:else if event && found.kind === 'card'}<EventChoice card={found.card} form="{uid}-form" bind:goes />
 						{:else}<PageCard {url} answers={type === 'reply'} card={found.kind === 'card' ? found.card : null} authorSrc={found.kind === 'card' ? found.authorPhoto : null} pictureSrc={found.kind === 'card' ? found.picture : null} />{/if}
 						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>{/if}
 						<button type="button" class="other" onclick={() => { found = null; error = '' }}>Use another address</button>
 					</div>
 				{/if}
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
-				<form method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
-					<NewFields {type} {target} {busy} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
+				<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
+					<NewFields {type} {target} {busy} {event} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
 				</form>
 			</div>
 			{#if me && !me.isAnonymous}

@@ -194,6 +194,19 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
   **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
 - The numbers count members here, other websites, connected sites, and what came back from Mastodon and Bluesky. One like counts once.
 
+## Events
+
+A post that is an event has a card with its date, time and place. If the event is in another time zone, your own time stands below. Say whether you go: **Going**, **Interested**, **Maybe** or **Can't go**.
+
+- Your answer is a post of your own, as a like is: it stands on your page and in **Following**. The website of the event is told, also when you change or take back your answer. Press the same answer again to take it back. For one that you
+  made with words, the button leads to it instead.
+- **To add a few words,** or to answer an event that is not on RSC, press **New**, then **Reply**, and enter the address of the event. Choose an answer; the words are optional.
+- When an event is over the buttons go. What was answered stays.
+
+RSC knows an event by the marks in its page ([h-event](https://microformats.org/wiki/h-event)), as [events.indieweb.org](https://events.indieweb.org/) has them. You can follow such a list of events like a feed: enter its address under **Add a feed**.
+
+You cannot make events in RSC yet.
+
 ## Follow
 
 - **A person here:** open the menu under your picture, then *Profile* and *Following & followers*.
@@ -268,7 +281,7 @@ Apps that post by [Micropub](https://indieweb.org/Micropub/Clients), such as the
    Use only apps you know: one that may post can post anything as you.
 
 A post from an app is a post like any other, with the same types: note, article, photo, reply, quote, repost, like, bookmark.
-RSC takes no drafts, events or private posts from an app and says so, because it would show them to everybody or could not show them.
+RSC takes answers to events (RSVPs) too. It takes no drafts, events or private posts from an app and says so, because it would show them to everybody or could not show them.
 
 With **Also post to your networks**, the app can send your posts on to your website, Mastodon and Bluesky, where you tick them in the app. That
 is offered on a device where they are connected.

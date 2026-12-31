@@ -4,6 +4,7 @@
 // stream event carries `model: 'logical-v2'`; Web VALIDATES each one here and
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
+import type { EventInfo } from './events'
 import { isNetwork, type FromThere, type ThereAnswer, type ThereLine } from './networks.ts'
 import { LINE_KINDS, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
@@ -42,6 +43,7 @@ export type LogicalItemDto = {
 	replyAddress?: string | null
 	pageCard?: PageCardInfo | null
 	linkCard?: LinkCardInfo | null
+	event?: EventInfo | null
 	postKind?: PostKind
 	titleIsText?: boolean
 	act?: Act | null
@@ -280,6 +282,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		replyAddress: dto.replyAddress ?? null,
 		pageCard: dto.pageCard ?? null,
 		linkCard: dto.linkCard ?? null,
+		event: dto.event ?? null,
 		copies: dto.copies,
 		answersThere: dto.answersThere,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
