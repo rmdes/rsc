@@ -38,7 +38,7 @@
 	)
 </script>
 
-<header class={['page-head', displayName && 'p-author h-card']}>
+<header class={['page-head', displayName && 'h-card']}>
 	<div class="who">
 		{#if src}
 			<img class="picture u-photo" {src} alt="" width="152" height="152" />

@@ -116,3 +116,11 @@ test('a post that says a thing more than once: the first counts', () => {
   expect(read('<div class="e-content"><p>one</p></div><div class="e-content"><p>two</p></div>').content).toBe('one')
   expect(read('<time class="dt-published" datetime="2026-01-02T00:00:00Z"></time><time class="dt-published" datetime="2026-01-03T00:00:00Z"></time><div class="e-content">one</div>').publishedAt).toBe('2026-01-02T00:00:00.000Z')
 })
+
+test('a feed with somebody\'s card beside it is read as the feed; two feeds are nobody\'s', () => {
+  const entry = (n: number) => `<article class="h-entry"><a class="u-url" href="/${n}">x</a><p class="e-content">Post ${n}</p></article>`
+  const page = (inner: string) => discoverFeed(`<html><body><header class="h-card"><a class="u-url p-name" href="/">Ann</a></header>${inner}</body></html>`, 'https://ann.example/').hentries.map((e) => e.url)
+  expect(page(`<div class="h-feed">${entry(1)}${entry(2)}</div>`)).toEqual(['https://ann.example/1', 'https://ann.example/2'])
+  expect(page(`<div class="h-feed">${entry(1)}</div><div class="h-feed">${entry(2)}</div>`)).toEqual([])
+  expect(page(entry(3) + `<div class="h-feed">${entry(1)}</div>`)).toEqual(['https://ann.example/3'])
+})
