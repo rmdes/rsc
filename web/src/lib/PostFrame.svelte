@@ -50,7 +50,8 @@
 {#snippet reason()}
 	{#if why}<p class="why">{#if why.isNew}<span class="new-mark">new</span>{/if}{why.text}</p>{/if}
 {/snippet}
-{#snippet image(src: string)}<img class="picture" {src} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => gone?.(src))} />{/snippet}
+<!-- A new element for each address, or what the last one reports late is taken for this one's. -->
+{#snippet image(src: string)}{#key src}<img class="picture" {src} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => gone?.(src))} />{/key}{/snippet}
 
 <li class={['post', feed ? 'feed' : 'person', cls]}>
 	{#if view === 'list'}

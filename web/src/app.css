@@ -1194,6 +1194,20 @@ img.avatar.square {
 	padding: var(--space-sm) 0 var(--space-lg) 46px;
 }
 
+/* The row above says who; these are the links to them and to the conversation. */
+.post > details > .open > .byline {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.post > details > .open > .byline .avatar {
+	display: none;
+}
+
+.post > details > .open > .byline strong {
+	font-weight: 400;
+}
+
 @media (max-width: 767px) {
 	.post .row {
 		grid-template-columns: 28px minmax(0, 1fr) auto;
