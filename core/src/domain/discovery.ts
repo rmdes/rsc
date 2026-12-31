@@ -81,7 +81,9 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
   // A typed single entry is always itself, even when it carries children from nested
   // microformats (e.g. h-card). Everything else takes children.
   const jf2 = mf2tojf2(parsed)
-  const entries: Jf2[] = jf2.type === 'entry' ? [jf2] : (jf2.children ?? [])
+  // Beside a feed there is often somebody's card, or a breadcrumb: then its posts are the feed's.
+  const top: Jf2[] = jf2.type === 'entry' ? [jf2] : (jf2.children ?? []), lists = top.filter((e) => e.type === 'feed')
+  const entries = top.some((e) => e.type === 'entry' || e.type === 'event') || lists.length !== 1 ? top : [lists[0].children ?? []].flat().filter((e): e is Jf2 => typeof e === 'object' && e !== null)
   const now = new Date().toISOString()
   const hentries = entries
     .flatMap((e) => {

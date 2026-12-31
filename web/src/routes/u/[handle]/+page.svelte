@@ -47,9 +47,9 @@
 </svelte:head>
 {#if data.stats?.kind === 'local'}<AppLinks />{/if}
 
-<!-- One h-feed whose author is the header's h-card: feed readers, core's discoverFeed
-     among them, look for posts in the page's only top-level item. -->
-<div class="lens h-feed">
+<!-- The person, whose page this is, and beside them the feed of their posts. A site that logs somebody in with this
+     address, or shows who answered, looks for a person here, not for a list that holds one. -->
+<div class="lens">
 	<ProfileHeader
 		handle={data.handle}
 		displayName={data.displayName}
@@ -59,6 +59,8 @@
 		error={form?.error}
 		hasFeeds={!(data.isOwner && data.me?.isWaiting)}
 	/>
+	<div class="h-feed">
+	{#if data.displayName}<a class="p-author h-card" href="/u/{data.handle}" hidden>{data.displayName}</a>{/if}
 
 	{#if data.stats && data.stats.kind === 'local'}
 		<!-- Remote/aggregate authors are gated out entirely, not just the posts
@@ -124,4 +126,5 @@
 	{#if data.nextCursor}
 		<a class="older" href="/u/{data.handle}?before={encodeURIComponent(data.nextCursor)}">Older posts</a>
 	{/if}
+	</div>
 </div>

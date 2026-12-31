@@ -187,3 +187,10 @@ test('an answer says who goes where, and other sites can read it', () => {
 	expect(html({ post, view: 'list' })).toContain('might go to “Low tide”')
 	expect(html({ post: { ...post, act: { ...act, url: null, gone: true, item: null } } })).toContain('no longer here')
 })
+
+test('the author of a post has their picture, where there is one', () => {
+	const author = (over: object) => (mf2(`<ul>${html({ post: { ...local, author: { ...ann, ...over } }, mf: 'entry' })}</ul>`, { baseUrl: 'https://rsc.test/' }).items[0].properties.author as { properties: object }[])[0].properties
+	expect(author({ avatar: 'v1' })).toMatchObject({ name: ['Ann'], url: ['https://rsc.test/u/ann'], photo: ['https://rsc.test/u/ann/avatar.jpg?v=v1'] })
+	expect(author({ avatar: null })).not.toHaveProperty('photo')
+	expect(html({ post: { ...local, author: { ...ann, avatar: 'v1' } } })).not.toContain('u-photo')
+})

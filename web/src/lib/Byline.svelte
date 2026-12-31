@@ -15,7 +15,7 @@
 
 <div class="byline">
 	<span class={['who', mf && 'p-author h-card']}>
-		<Avatar {author} />
+		<Avatar {author} {mf} />
 		<span class="names">
 			{#if page}
 				<a class={mf ? 'p-name u-url' : undefined} {id} href={page} rel={publisherId ? undefined : 'nofollow noopener'}><strong>{author.displayName}</strong></a>

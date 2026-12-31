@@ -124,7 +124,7 @@ Load-bearing invariants — don't break these without understanding why:
   strangers choose the address.
 - **A post page has one main `h-entry`: the post that was asked for.** Posts and responses
   below it are its `u-comment h-cite`; what stands above or beside it carries no
-  microformats, or another site would read the wrong post. The home page is one `h-feed`.
+  microformats, or another site would read the wrong post. The home page is one `h-feed`. A member's page is an `h-card` with their `h-feed` beside it, not around it: a site that logs somebody in looks for a person there.
   `replyAddress` (core) is the only source of `u-in-reply-to` and of the address a webmention
   is sent to: the receiver looks for exactly the one it was sent.
 - **A page card's words come only from what core read; the browser sends its id**

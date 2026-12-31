@@ -112,8 +112,18 @@ test('a post that answers a web page shows its card, which is its only in-reply-
 	const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
 	for (const pageCard of [card, null]) {
 		const found = html(full, { timeline: [post({ content: 'I agree', replyAddress: address, pageCard })] })
-		const entry = mf2(found, { baseUrl: ADDRESS }).items[0].children![0]
+		const entry = mf2(found, { baseUrl: ADDRESS }).items.find((i) => i.type?.includes('h-feed'))!.children![0]
 		expect(entry.properties['in-reply-to']).toMatchObject([{ type: ['h-cite'], properties: { url: [address], ...(pageCard && { name: ['Moving day'], author: [{ properties: { name: ['Jane Doe'] } }] }) } }])
 		expect(discoverFeed(found, ADDRESS).hentries).toMatchObject([{ content: 'I agree', inReplyTo: address }])
 	}
+})
+
+test('another site finds a person at this address, with name and picture, and beside them the feed', () => {
+	const { items } = mf2(html(full), { baseUrl: ADDRESS })
+	expect(items.map((i) => i.type)).toEqual([['h-card'], ['h-feed']])
+	// What XRay asks (events.indieweb.org, indieweb.org): more than one item, and a card whose first address is this page.
+	expect(items[0].properties).toMatchObject({ name: ['Ann Example'], photo: [`${ADDRESS}/avatar.jpg?v=v1`] })
+	expect(items[0].properties.url![0]).toBe(ADDRESS)
+	expect(items[1].properties.author).toMatchObject([{ type: ['h-card'], properties: { name: ['Ann Example'], url: [ADDRESS] } }])
+	expect(items[1].children).toHaveLength(1)
 })
