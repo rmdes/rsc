@@ -131,6 +131,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
         if (kind) return { kind }
         const made = logical.createAct({ author, act: does, content, pictures, now })
         if (!made) return { kind: 'unknown' }
+        repo.people.stampApproved(author.id, now)
         return made.isNew ? { kind: 'published', post: await published(author, made.id, !content && does.does !== 'repost') } : { kind: 'had', id: made.id }
       }
       const { post: replyTo, answers, answerThere, page: replyPage } = (inReplyTo ?? {}) as Partial<Extract<Entry['inReplyTo'], { post: Post }> & { page: ReplyPage }>

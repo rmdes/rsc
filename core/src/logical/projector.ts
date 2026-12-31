@@ -1070,7 +1070,8 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
      ORDER BY m.deleted_at DESC, m.logical_item_id DESC LIMIT ?`,
   ).all(since, authorId, authorId, cap) as { id: string; permalink: string; deleted_at: string; notice: string; timeline_sort_at: string; author_id: string; handle: string | null; display_name: string | null }[]
   const rows = newest(`NOT ${bareLike('m.logical_item_id')}`, REMOVAL_CAP)
-  if (authorId) rows.push(...newest(bareLike('m.logical_item_id'), LIKE_REMOVAL_CAP))
+  // Those of an account that is gone are in the site's feed: its own answers no more.
+  rows.push(...newest(`${bareLike('m.logical_item_id')} AND ${authorId ? '1' : 'u.id IS NULL'}`, LIKE_REMOVAL_CAP))
   return rows.map((r) => ({
     kind: 'logical_item', id: r.id, origin: 'local',
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,

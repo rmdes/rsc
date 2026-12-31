@@ -28,12 +28,13 @@
 	// The post that Reply and Quote are about: none for a page elsewhere.
 	const target = $derived(bare ? (post.act?.item?.id ?? null) : post.id)
 	const href = $derived(`/post/${encodeURIComponent(target ?? '')}`)
-	const can = $derived(post.numbers !== null && !post.act?.gone)
+	let left = $state(false) // the like that this card is was taken back
+	const can = $derived(post.numbers !== null && !post.act?.gone && !left)
 
 	let pressed = $state.raw<{ of: Numbers | null | undefined; now: Numbers }>()
 	// What the page brings later is newer. Raw: a copy would never be the same numbers.
 	const now = $derived<Numbers>(pressed && pressed.of === post.numbers ? pressed.now : (post.numbers ?? { reposts: 0, likes: 0, mine: null }))
-	let busy = $state(false)
+	let under = $state<ActName[]>([]) // on their way
 	let said = $state('')
 
 	const NAMES: Record<ActName, string> = { repost: 'Repost', like: 'Like', bookmark: 'Bookmark (public)' }
@@ -41,7 +42,7 @@
 	const label = (a: ActName) => `${NAMES[a]}${count(a) ? `, ${count(a)}` : ''}`
 
 	function changed(from: Numbers, a: ActName, id: string | null): Numbers {
-		const by = id ? 1 : -1
+		const by = Number(!!id) - Number(!!from.mine?.[a])
 		return {
 			reposts: Math.max(0, from.reposts + (a === 'repost' ? by : 0)),
 			likes: Math.max(0, from.likes + (a === 'like' ? by : 0)),
@@ -50,26 +51,27 @@
 	}
 	async function press(e: SubmitEvent) {
 		e.preventDefault()
-		if (busy) return
 		const button = e.submitter as HTMLButtonElement
 		const a = button.dataset.act as ActName
-		const had = now, of = post.numbers, mine = had.mine?.[a] ?? null
-		const show = (n: Numbers) => (pressed = { of, now: n })
-		busy = true
+		if (under.includes(a)) return
+		const mine = now.mine?.[a] ?? null
+		const show = (id: string | null) => (pressed = { of: post.numbers, now: changed(now, a, id) })
+		const body = new FormData(e.currentTarget as HTMLFormElement, button)
+		under = [...under, a]
 		said = ''
-		show(changed(had, a, mine ? null : '…')) // at once; its id is not known yet
+		show(mine ? null : '…') // at once; its id is not known yet
 		try {
-			const body = new FormData(e.currentTarget as HTMLFormElement, button)
 			const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body })
 			const answer = (await res.json()) as { id?: string | null; error?: string }
 			if (!res.ok) throw new Error(answer.error)
-			show(changed(had, a, mine ? null : (answer.id ?? null)))
+			show(mine ? null : (answer.id ?? null))
 			said = `${NAMES[a]}: ${mine ? 'taken back' : 'done'}`
+			left ||= mine === post.id && !post.act?.item
 		} catch (err) {
-			show(had)
+			show(mine)
 			said = (err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError) && err.message) || refusal(undefined)
 		} finally {
-			busy = false
+			under = under.filter((x) => x !== a)
 		}
 	}
 	const failed = $derived(said !== '' && !/: (done|taken back)$/.test(said))
@@ -106,7 +108,8 @@
 			{/if}
 		{/snippet}
 		<form method="POST" action="/act" onsubmit={press}>
-			<input type="hidden" name="post" value={post.id} />
+			<!-- Not one's own like: taking it back would leave the other buttons without a post. -->
+			<input type="hidden" name="post" value={target ?? post.id} />
 			<input type="hidden" name="to" value={page.url.pathname + page.url.search} />
 			{@render button('repost')}
 			{#if target && who === 'member'}

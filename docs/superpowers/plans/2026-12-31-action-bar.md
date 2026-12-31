@@ -90,3 +90,12 @@ Agreed with rmdes on 31 December. Without any bound one script with a member's l
 - A bare like or bookmark pings nobody about the site's feed, and a like taken back within the 30 seconds before a webmention goes out was never told.
 - One member's many webmentions do not hold up the others': the queue takes turns by author.
 - An account that is banned or deleted takes its likes along, from the numbers too.
+
+## As built
+
+- A press shows at once and is put right when the answer comes. Each button waits only for its own answer.
+- Below one's own like the form names the post that is liked, or taking the like back would leave the other buttons without a post.
+- The notices of a deleted account's likes are in the site's feed, because its own feed is gone. Those of everybody else are only in the member's feed.
+- With approval off, a first repost or quote approves its author, as a first post does.
+- The page waits two seconds at most for the numbers.
+- Not checked: Safari and Firefox, two running sites connected to each other, the live databases, real Mastodon and Bluesky.

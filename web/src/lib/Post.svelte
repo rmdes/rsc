@@ -3,6 +3,7 @@
 	import type { ClassValue } from 'svelte/elements'
 	import type { TimelineEntry } from './types'
 	import type { View } from './views'
+	import { tick } from 'svelte'
 	import { page } from '$app/state'
 	import { cardPicture, excerpt, firstPicture, linkCard } from './excerpt'
 	import { isWeb, linkText } from './link'
@@ -57,7 +58,7 @@
 		removable?: boolean // its link card, see LinkCard.svelte
 		context?: boolean // what it answers elsewhere
 		sub?: boolean // below a heading of the page, so its title is one deeper
-		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; thread?: TimelineEntry[] } | null
+		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
 		why?: { text: string; isNew: boolean } | null
 		written?: Snippet
 		notes?: Snippet
@@ -92,15 +93,27 @@
 	const picture = $derived(own ?? (same || (view === 'rich' && (!post.act || post.act.does === 'repost') && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
 	// The editor opens below the post, together with its replies. In cards there is no room for either.
 	let writing = $state<'reply' | 'quote' | null>(null)
-	let sentTo = $state<string>()
+	let sent = $state<{ kind: 'reply' | 'quote'; to: string }>()
+	let opener: Element | null = null
 	let js = $state(false)
 	$effect(() => void (js = true))
+	// The post of a conversation page has the page's own form for replies, with the same draft.
 	const inPlace = $derived(!cards && at !== 'page' && !page.data?.mustLogInToPost)
 	function write(what: typeof writing) {
 		const was = writing
 		writing = was === what ? null : what
-		sentTo = undefined
+		sent = undefined
+		if (writing) opener = document.activeElement
+		else back()
 		if (at !== 'reply' && replies && (was === 'reply' || writing === 'reply') && replies.expanded !== (writing === 'reply')) replies.toggle()
+	}
+	// The button that had the focus is gone with the editor.
+	const back = () => tick().then(() => opener instanceof HTMLElement && opener.focus())
+	function done(kind: 'reply' | 'quote', to: string) {
+		sent = { kind, to }
+		writing = null
+		if (kind === 'reply') replies?.reload?.()
+		back()
 	}
 	let copied = $state('')
 	const copy = () => navigator.clipboard.writeText(original ?? new URL(href, location.href).href).then(() => (copied = 'Copied'), () => (copied = 'Your browser refused'))
@@ -154,7 +167,7 @@
 		named={id}
 		{replies}
 		folds={at === 'reply'}
-		reply={inPlace ? () => write('reply') : undefined}
+		reply={inPlace && !here ? () => write('reply') : undefined}
 		quote={inPlace ? () => write('quote') : undefined}
 		{writing}
 	>
@@ -174,9 +187,9 @@
 		{/snippet}
 	</ActionBar>
 	{#if writing}
-		<InlineEditor id={writing === 'quote' && isWordless(post) ? (post.act?.item?.id ?? post.id) : post.id} kind={writing} sent={(to) => { sentTo = to; writing = null }} close={() => write(null)} />
-	{:else if sentTo}
-		<p class="sent" role="status">Sent. <a href={sentTo}>Look at it</a></p>
+		<InlineEditor id={writing === 'quote' && isWordless(post) ? (post.act?.item?.id ?? post.id) : post.id} kind={writing} sent={(to) => done(writing!, to)} close={() => write(null)} />
+	{:else if sent}
+		<p class="sent" role="status">Sent. {#if sent.kind === 'quote'}<a href={sent.to}>Look at it</a>{/if}</p>
 	{/if}
 {/snippet}
 

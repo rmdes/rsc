@@ -20,8 +20,12 @@ export function openThreads() {
 			delete loading[id]
 		}
 	}
+	// After a reply was sent into it.
+	async function reload(id: string) {
+		if (open[id]) open[id] = await fetchThread(id).catch(() => open[id])
+	}
 	// What Post.svelte takes as `replies`; null without any.
 	const of = (post: TimelineEntry) =>
-		post.replyCount ? { count: post.replyCount, expanded: !!open[post.id], busy: !!loading[post.id], toggle: () => toggle(post.id), thread: open[post.id] } : null
+		post.replyCount ? { count: post.replyCount, expanded: !!open[post.id], busy: !!loading[post.id], toggle: () => toggle(post.id), reload: () => reload(post.id), thread: open[post.id] } : null
 	return { of }
 }

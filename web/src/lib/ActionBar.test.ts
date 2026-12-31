@@ -55,7 +55,8 @@ test('below a like without words one acts on what it is about', () => {
 	const here = html({ act: { ...act, item: { id: 'p9', author: 'Mia', person: true, title: null, text: 'x', picture: null } } })
 	expect(here).toContain('href="/post/p9#reply"')
 	expect(here).toContain('href="/quote?post=p9"')
-	expect(here).toContain('name="post" value="p1"') // core goes on from there
+	expect(here).toContain('name="post" value="p9"')
+	expect(html({ act })).toContain('name="post" value="p1"') // a page elsewhere: core goes on from there
 	expect(names(html({ act: { ...act, gone: true, url: null }, numbers: null }))).toEqual([])
 	expect(names(html({ act: { ...act, words: true } }))).toContain('Quote')
 })

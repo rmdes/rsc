@@ -116,6 +116,10 @@ test('who may not: no session, a guest, somebody who waits; and no guest is made
   await s.repo.setSetting('approval', 'off')
   expect(await (await s.act({ cookie: guest }, 'like', post)).json()).toMatchObject({ code: 'guest' })
   expect((await s.act(eve, 'like', post)).status).toBe(201)
+  // As with a post: whoever could publish then needs no approval later.
+  await s.repo.setSetting('approval', 'on')
+  expect((await s.act(eve, 'repost', post)).status).toBe(201)
+  expect(await s.likes(post)).toBe(1)
 })
 
 test('a bad body', async () => {
@@ -339,6 +343,21 @@ test('taken back, a like leaves a notice in the member\'s feed only, and takes n
   expect(own.match(/<item>/g)).toHaveLength(102)
   expect(own).toContain('/post/x899</guid>')
   expect(site.match(/<item>/g)).toHaveLength(2)
+})
+
+test('the likes of a deleted account leave their notices in the site\'s feed, its own is gone', async () => {
+  const s = await setup()
+  const post = await s.one(BOB, { link: LINK }), paul = await s.member('paul')
+  const [his, hers] = [await s.made(paul, 'like', post), await s.made(s.ann, 'like', post)]
+  await s.remove(s.ann, hers)
+  expect(await s.service.deletePerson(paul.id)).toEqual({ ok: true })
+  const site = await s.feed('/users/rss.xml')
+  expect(site).toContain(`/post/${his}</guid>`)
+  expect(site).not.toContain(hers)
+  expect((await s.app.request(`/users/${paul.handle}/feed.xml`)).status).toBe(404)
+  // A site that never had the like shows nothing for its notice.
+  const [notice] = await s.read('https://peer.example/feed.xml', { guid: 'never-had', text: 'This post was removed by its author.' })
+  expect(s.item(notice)).toBeUndefined()
 })
 
 test('a bare like or bookmark, made or taken back, pings nobody about the site\'s feed', async () => {

@@ -104,7 +104,8 @@ export async function act(f: typeof fetch, does: ActName, id: string): Promise<s
 }
 
 export async function getNumbers(f: typeof fetch, posts: string[]): Promise<Record<string, Numbers>> {
-	const res = await f(`${base()}/numbers`, post({ posts }))
+	// No page waits long for them.
+	const res = await f(`${base()}/numbers`, { ...post({ posts }), signal: AbortSignal.timeout(2000) })
 	if (!res.ok) throw await refused(res, 'numbers')
 	return ((await res.json()) as { numbers: Record<string, Numbers> }).numbers
 }
