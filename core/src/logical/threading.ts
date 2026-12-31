@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { CHILD_IS_NEW } from '../networks/own-site.ts'
+import { childIsNew } from '../networks/own-site.ts'
 import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import { appendJournal, snapshotJournalCursor } from './journal.ts'
 import { isStructuralTombstone } from './projector.ts'
@@ -344,7 +344,7 @@ export function projectThread(
   projectItem: (id: string) => LogicalItemDto | undefined,
 ): LogicalThreadEnvelope | undefined {
   const itemRow = tx.prepare(`SELECT id, parent_state, parent_logical_item_id, timeline_sort_at FROM logical_items_v2 WHERE id = ?`)
-  const childrenOf = tx.prepare(`SELECT id, parent_logical_item_id, timeline_sort_at FROM logical_items_v2 WHERE parent_logical_item_id = ? AND (${CHILD_IS_NEW})`)
+  const childrenOf = tx.prepare(`SELECT id, parent_logical_item_id, timeline_sort_at FROM logical_items_v2 WHERE parent_logical_item_id = @id AND ${childIsNew(tx)}`)
   const requested = itemRow.get(requestedLogicalItemId) as ItemRow | undefined
   if (!requested) return undefined // the item does not exist -> ordinary 404
   const deleted = isDeletedMarker(tx, requestedLogicalItemId)
@@ -375,7 +375,7 @@ export function projectThread(
 
   // Fill the remaining budget breadth-first by depth, siblings by
   // (timelineSortAt ASC, logicalItemId ASC). The reserved path already counts.
-  let level: ThreadNode[] = (childrenOf.all(requestedLogicalItemId, requestedLogicalItemId) as { id: string; parent_logical_item_id: string; timeline_sort_at: string }[])
+  let level: ThreadNode[] = (childrenOf.all({ id: requestedLogicalItemId }) as { id: string; parent_logical_item_id: string; timeline_sort_at: string }[])
     .map((c) => ({ id: c.id, parent: c.parent_logical_item_id, timelineSortAt: c.timeline_sort_at, depth: requestedDepth + 1 }))
   outer: while (level.length) {
     level.sort(byOrder)
@@ -385,7 +385,7 @@ export function projectThread(
       if (node.depth > MAX_DEPTH) { truncated.depth = true; continue }
       if (nodes.size >= THREAD_NODE_BUDGET) { truncated.nodes = true; break outer } // 501st sentinel, not returned
       nodes.set(node.id, node)
-      for (const c of childrenOf.all(node.id, node.id) as { id: string; parent_logical_item_id: string; timeline_sort_at: string }[]) {
+      for (const c of childrenOf.all({ id: node.id }) as { id: string; parent_logical_item_id: string; timeline_sort_at: string }[]) {
         nextLevel.push({ id: c.id, parent: c.parent_logical_item_id, timelineSortAt: c.timeline_sort_at, depth: node.depth + 1 })
       }
     }

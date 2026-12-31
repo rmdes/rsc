@@ -16,7 +16,7 @@ import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
-import { cameBack, CHILD_IS_NEW, madeHere } from '../networks/own-site.ts'
+import { cameBack, childIsNew, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
 import type { ThereAnswer } from '../networks/types.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
@@ -480,8 +480,8 @@ export function itemOrdinaryVisible(tx: ReadTx, id: string): boolean {
 // posts covers a local reply not materialized yet. May repeat an id: replyCounts
 // dedupes.
 function childIds(tx: ReadTx, id: string): string[] {
-  const local = (tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND in_reply_to_post_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
-  const logical = (tx.prepare(`SELECT id FROM logical_items_v2 WHERE parent_state = 'resolved' AND parent_logical_item_id = ? AND (${CHILD_IS_NEW})`).all(id, id) as { id: string }[]).map((r) => r.id)
+  const local = (keptQuery(tx, `SELECT id FROM posts WHERE source = 'local' AND in_reply_to_post_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
+  const logical = (keptQuery(tx, `SELECT id FROM logical_items_v2 WHERE parent_state = 'resolved' AND parent_logical_item_id = @id AND ${childIsNew(tx)}`).all({ id }) as { id: string }[]).map((r) => r.id)
   return [...local, ...logical]
 }
 
