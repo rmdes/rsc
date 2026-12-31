@@ -5,6 +5,7 @@ vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => () => {}, applyAction: async () => {} }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
 vi.mock('$app/state', () => ({ page: {} }))
+import { takeAfter } from '#lib/server/after.ts'
 import { actions, load } from './+page.server.ts'
 const { default: Page } = await import('./+page.svelte')
 
@@ -44,6 +45,38 @@ test('a page that had to be read again keeps the words here, also when RSC has i
 	expect(show({ again: true })).toContain('That page had to be read again. You can still publish: the address is shown.')
 	expect(show({ type: 'reply', again: true, looked: { kind: 'post', id: 'p1' }, text: 'My words' })).toMatch(/<textarea[^>]*readonly[^>]*>My words</)
 	expect(show({})).not.toContain('read again')
+})
+
+test('a guest, or somebody whose session has ended, logs in and comes back to what was shared', async () => {
+	const at = async (q: string, me: object | null, { dest = 'document', data = false, session = true } = {}) => {
+		const all = new Map(session ? [['rsc.session_token', 's']] : [])
+		const cookies = { getAll: () => [...all].map(([name, value]) => ({ name, value })), set: (n: string, v: string) => void all.set(n, v), delete: (n: string) => void all.delete(n) }
+		const got = await (load as unknown as (e: object) => Promise<any>)({
+			url: new URL(`http://x/new?type=like&to=${encodeURIComponent(ICE)}${q}`), cookies, isDataRequest: data, request: new Request('http://x/', { headers: dest ? { 'sec-fetch-dest': dest } : {} }),
+			parent: async () => ({ me }), fetch: async () => Response.json({ error: 'x' }, { status: 401 })
+		})
+		return [got.who, got.back, takeAfter(cookies as never)]
+	}
+	const guest = { isAnonymous: true }, way = `/share?url=${encodeURIComponent(ICE)}&type=like`
+	expect(await at('&shared=1', guest)).toEqual(['guest', true, way])
+	expect(await at('&shared=1', null)).toEqual(['out', true, way])
+	expect(await at('&shared=1', null, { session: false, dest: '' })).toEqual(['out', true, way])
+	for (const not of [await at('', guest), await at('&shared=1', guest, { dest: 'image' }), await at('&shared=1', guest, { dest: '', data: true })]) expect(not).toEqual(['guest', false, null])
+
+	const out = show({ who: 'out', looked: null, back: true })
+	expect(out).toContain('then opens again')
+	expect(out).toMatch(/<a class="btn[^"]*" href="\/login">Log in<\/a>/)
+	const asGuest = show({ who: 'guest', me: guest, looked: null, back: true })
+	expect(asGuest).toMatch(/href="\/register">Register<\/a>[\s\S]*href="\/login">Log in<\/a>/)
+	expect(show({ who: 'out', looked: null })).toContain('target="_blank"')
+	expect(show({ who: 'guest', me: guest, looked: null })).not.toContain('/login')
+})
+
+test('words that came with the address are said to be shared: anybody can write such a link', () => {
+	const note = { type: 'note', to: '', looked: null }
+	expect(show({ ...note, text: 'One two' })).toMatch(/This text was shared to RSC\.[\s\S]*One two<\/textarea>/)
+	expect(show(note)).not.toContain('was shared to RSC')
+	expect(show({})).not.toContain('was shared to RSC')
 })
 
 async function publish(q: string, form: Record<string, string>, answer: object = { id: 'p1', post: { id: 'p1' }, missed: [] }, status = 201) {

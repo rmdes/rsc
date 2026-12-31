@@ -29,6 +29,8 @@
 	const troubles = $derived(data.sent.filter((c) => c.state === 'refused' || c.state === 'unclear'))
 
 	let busy = $state(false)
+	let js = $state(false) // then the browser asks, else the page
+	$effect(() => void (js = true))
 	// The card of the page and the copies come a moment later: looked at twice, as in Post.svelte.
 	$effect(() => {
 		if (busy || !data.fresh || !post) return
@@ -71,8 +73,15 @@
 				<a class="btn" href="/post/{encodeURIComponent(post.id)}">Look at it</a>
 				{#if data.fresh}
 					<form method="POST" action="?id={encodeURIComponent(post.id)}&/undo" use:enhance={undo}>
-						<input type="hidden" name="id" value={post.id} />
-						<button class="outline" disabled={busy}>{busy ? 'One moment…' : 'Undo'}</button>
+						{#if data.asks && !js}
+							<details class="confirm-gate">
+								<summary class="danger-link">Undo</summary>
+								<p class="field-hint">Your post is deleted, with your words and pictures. This can't be undone.</p>
+								<button>Delete my post</button>
+							</details>
+						{:else}
+							<button class="outline" disabled={busy}>{busy ? 'One moment…' : 'Undo'}</button>
+						{/if}
 					</form>
 				{/if}
 			</div>

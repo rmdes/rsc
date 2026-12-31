@@ -108,7 +108,7 @@ The same page, with these differences:
 - **The type changes in place** by script (`pick`, as in the New window), so the page is not read again and the share is not lost.
   Without script the links, the form and "Use another address" carry `shared` along.
 - **Words:** a share has a draft of its own, for its address. The draft of `/new` neither comes in nor is lost. `text` fills the field once
-  and then goes out of the address (as the layout does with `replied`).
+  and then goes out of the address (as the layout does with `replied`). Built otherwise: see "What changed while building".
 - **After posting** a type with `about` becomes `rsc.shared`, and the way leads to `/share/done` instead of the post, with the mark
   that `/new` gives today for copies that did not go out (`missed`).
 - **With script the confirmation takes the place of New in the history**, so that one step back leaves RSC. The form is sent by script here: on success

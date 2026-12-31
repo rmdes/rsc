@@ -148,14 +148,19 @@
 			<p>{data.me?.isWaiting ? 'This comes with your approval.' : 'Register to do that.'}</p>
 			{#if !data.me?.isWaiting}<p><a class="btn" href="/register">Register</a></p>{/if}
 		{:else if data.who === 'out'}
-			<p>Log in first, then open this page again.</p>
-			<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>
+			{#if data.back}
+				<p>Log in first. This page then opens again.</p>
+				<p><a class="btn" href="/login">Log in</a></p>
+			{:else}
+				<p>Log in first, then open this page again.</p>
+				<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>
+			{/if}
 		{:else if data.who === 'down'}
 			{#if !answer?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
 			<p><a class="btn" href={here(type)} data-sveltekit-reload>Try again</a></p>
 		{:else if data.who === 'guest'}
-			<p>Register to answer pages on other sites.</p>
-			<p><a class="btn" href="/register">Register</a></p>
+			<p>Register to answer pages on other sites.{#if data.back}{' '}Or log in: this page then opens again.{/if}</p>
+			<p class="ways"><a class="btn" href="/register">Register</a>{#if data.back}<a class="btn" href="/login">Log in</a>{/if}</p>
 		{:else if nowPost && type === 'reply'}
 			<p>RSC has that page as a post now. <a href="/post/{encodeURIComponent(nowPost)}#reply">Reply to it there</a></p>
 		{:else if !t.about || target}
@@ -183,6 +188,7 @@
 
 			<!-- By script only what was shared (publish, above). Else after a refusal load has to run again, or the page keeps a card that is gone. -->
 			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={data.shared ? undefined : sent} {@attach data.shared ? enhance(publish) : undefined}>
+				{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} busy={data.shared && sending} describedby={answer?.error && !past ? 'new-error' : undefined} bind:title bind:content />
 				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 			</form>
@@ -226,6 +232,7 @@
 	.page .after { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-md); margin-top: calc(var(--space-3) - var(--space-lg) - var(--space-sm)); font-size: var(--text-sm); }
 	.after a { padding-block: var(--space-3); }
 	.btn { text-decoration: none; }
+	.ways { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 	.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
 	.address { display: grid; flex: 1 1 20rem; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 	.address input { min-height: 44px; font-size: var(--text-md); }

@@ -1,10 +1,13 @@
 import { error, fail, redirect } from '@sveltejs/kit'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import { leftOf, missedOf, ownCopies } from '#lib/server/networks.ts'
-import { removePost } from '#lib/server/remove-post.ts'
+import { removeOwn } from '#lib/server/remove-post.ts'
+import { hasSession } from '#lib/server/session.ts'
 import type { LeftCopy, OwnCopy } from '#lib/networks.ts'
 import type { TimelineEntry } from '#lib/types.ts'
 import type { Actions, PageServerLoad } from './$types'
+
+const DOWN = "Can't load this page right now — try again shortly."
 
 // After something shared was posted: short, so that one step back leads to the app one came from.
 const FRESH_MS = 10 * 60_000
@@ -18,7 +21,8 @@ async function look(f: typeof fetch, id: string): Promise<{ post: TimelineEntry 
 
 export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 	const { me } = await parent()
-	if (!me) error(404, 'Not found') // a guest too may have written a note
+	// A guest too may have written a note. With a session and no name, core may not have answered.
+	if (!me) error(hasSession(cookies) ? 503 : 404, hasSession(cookies) ? DOWN : 'Not found')
 	const undone = url.searchParams.get('undone'), id = url.searchParams.get('id')
 	const all = {
 		meta: { title: 'Shared', noindex: true as const }, missedCopies: missedOf(url),
@@ -30,7 +34,7 @@ export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 		return all
 	}
 	const asked = undone || id
-	const { post, deleted } = asked ? await look(fetch, asked).catch(() => error(503, "Can't load this page right now — try again shortly.")) : { post: null, deleted: false }
+	const { post, deleted } = asked ? await look(fetch, asked).catch(() => error(503, DOWN)) : { post: null, deleted: false }
 	if (undone && deleted) return { ...all, left: await leftOf({ fetch, url, cookies }, undone) }
 	if (!post || post.source !== 'local' || post.author.id !== me.user.id) error(404, 'Not found')
 	if (undone) redirect(303, `/share/done?id=${encodeURIComponent(undone)}`)
@@ -44,13 +48,14 @@ export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 
 export const actions = {
 	undo: async (event) => {
-		const id = event.url.searchParams.get('id') ?? ''
+		const id = event.url.searchParams.get('id') ?? '', gone = `/share/done?undone=${encodeURIComponent(id)}`
 		const before = await look(event.fetch, id).catch(() => null)
-		if (!before) return fail(503, { error: 'That did not work. Try again shortly.' })
-		if (before.post && !isFresh(before.post)) return fail(409, { error: 'This post is older than ten minutes. Press “Look at it”: there, “Remove” is behind “…”.' })
-		const done = await removePost(event)
+		if (before?.deleted && !before.post) redirect(303, gone)
+		if (!before?.post) return fail(before ? 404 : 503, { error: 'That did not work. Try again shortly.' })
+		if (!isFresh(before.post)) return fail(409, { error: 'This post is older than ten minutes. Press “Look at it”: there, “Remove” is behind “…”.' })
+		const done = await removeOwn(event, id)
 		// A second tap finds the post gone, which is what was wanted.
-		if ('removed' in done || (await look(event.fetch, id).catch(() => null))?.deleted) redirect(303, `/share/done?undone=${encodeURIComponent(id)}`)
+		if ('removed' in done || (await look(event.fetch, id).catch(() => null))?.deleted) redirect(303, gone)
 		return done
 	}
 } satisfies Actions

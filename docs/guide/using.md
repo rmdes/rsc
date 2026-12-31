@@ -130,7 +130,7 @@ post, so remove a post if something in it should not be seen.
 
 The next page says what was done. **Undo** takes it back, for ten minutes. Go back to return to what you were reading.
 
-Text without an address becomes a note. Of a long text only the beginning arrives, about 400 words: copy it and paste it into New instead.
+Text without an address becomes a note. Of a long text only the beginning arrives, about 400 words. A very long text may not arrive at all: copy it and paste it into New instead.
 
 **On an iPhone** web apps are not in the share menu. Copy the address of the page, press **+**, choose the type and press **Paste**. The page is read at once.
 

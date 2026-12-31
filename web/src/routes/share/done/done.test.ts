@@ -57,10 +57,10 @@ async function server(...found: Found[]) {
 	const asked: string[] = []
 	return {
 		asked,
-		open: (q: string, me: object | null = ME) => (load as unknown as (e: object) => Promise<any>)({ url: new URL(`http://x/share/done${q}`), parent: async () => ({ me }), fetch: async () => Response.json({}), cookies: { getAll: () => [] } }),
-		undo: (status = 200) => (actions.undo as unknown as (e: object) => Promise<any>)({
+		open: (q: string, me: object | null = ME, held: object[] = []) => (load as unknown as (e: object) => Promise<any>)({ url: new URL(`http://x/share/done${q}`), parent: async () => ({ me }), fetch: async () => Response.json({}), cookies: { getAll: () => held } }),
+		undo: (status = 200, form: Record<string, string> = {}) => (actions.undo as unknown as (e: object) => Promise<any>)({
 			url: new URL('http://x/share/done?id=p1'), params: {}, cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] },
-			request: new Request('http://x/', { method: 'POST', body: new URLSearchParams({ id: 'p1' }) }),
+			request: new Request('http://x/', { method: 'POST', body: new URLSearchParams(form) }),
 			fetch: async (u: string, i: RequestInit) => { asked.push(`${i.method} ${new URL(u).pathname}`); return Response.json(status === 200 ? { left: [] } : { error: 'no' }, { status }) }
 		})
 	}
@@ -76,6 +76,8 @@ test('only for its author, and new for ten minutes', async () => {
 	expect((await (await server(minutesOld(6))).open('?id=p1')).fresh).toBe(true)
 	expect((await (await server(minutesOld(11))).open('?id=p1')).fresh).toBe(false)
 	await expect((await server('down')).open('?id=p1')).rejects.toMatchObject({ status: 503 })
+	// Core did not say who it is: the post may well be there.
+	await expect(open('?id=p1', null, [{ name: 'rsc.session_token', value: 's' }])).rejects.toMatchObject({ status: 503 })
 })
 
 test('"waits" only for somebody who waits; else the front page shows what became of it', async () => {
@@ -113,6 +115,22 @@ test('Undo removes it and says so, also when a second tap finds it gone', async 
 	await expect((await server('deleted')).undo(404)).rejects.toMatchObject(DONE)
 	// Still there, not to be seen, or not known: what core said.
 	for (const now of [post(), null, 'down'] as const) expect(await (await server(post(), now)).undo(500)).toMatchObject({ status: 400, data: { error: 'no' } })
+})
+
+test('Undo deletes the post of the address, as its author, whatever the form says', async () => {
+	const one = await server(post())
+	await expect(one.undo(200, { id: 'p2', asAdmin: '1', category: 'spam' })).rejects.toMatchObject(DONE)
+	expect(one.asked).toEqual(['DELETE /posts/p1'])
+	expect(show({ post: post(), fresh: true })).not.toContain('name="id"')
+	const unseen = await server(null) // so nobody knows how old it is
+	expect(await unseen.undo()).toMatchObject({ status: 404 })
+	expect(unseen.asked).toEqual([])
+})
+
+test('without script the page itself asks, where one\'s own words would go', () => {
+	const gate = /<details class="confirm-gate">\s*<summary[^>]*>Undo<\/summary>[\s\S]*can't be undone[\s\S]*<button[^>]*>Delete my post<\/button>\s*<\/details>/
+	expect(show({ post: post(), fresh: true, asks: true })).toMatch(gate)
+	expect(show({ post: post(), fresh: true })).not.toContain('<details class="confirm-gate"')
 })
 
 test('Undo leaves an old post, and one it could not look at', async () => {

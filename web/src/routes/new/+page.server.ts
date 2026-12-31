@@ -3,6 +3,7 @@ import { refusal } from '#lib/acts.ts'
 import { getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
 import { POST_TYPES, SHARED, typeOf } from '#lib/post-types.ts'
 import { COOKIE_AGE } from '#lib/remember.ts'
+import { keepAfter, waitsFor } from '#lib/server/after.ts'
 import { tellMissed } from '#lib/server/networks.ts'
 import { publishNew, readNew } from '#lib/server/new-post.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
@@ -31,7 +32,7 @@ function sentence(status: number | undefined, message: string, picture = false):
 export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest, request }) => {
 	const type = typeOf(url.searchParams.get('type'))
 	const to = url.searchParams.get('to')?.trim() ?? ''
-	// From routes/share. Text only from there: any other link that fills in words would look like one's own draft.
+	// Set by routes/share, but anybody can write such a link: the page says of its text that it was shared, or it would look like one's own.
 	const shared = url.searchParams.get('shared') === '1'
 	const page = {
 		type, to, origin: url.origin, looked: null as LookedUp | null, shared, again: shared && url.searchParams.has('again'),
@@ -39,7 +40,15 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	}
 	// One's own words need no page and no account: the page says itself who may write.
 	if (!POST_TYPES[type].about) return { ...page, who: 'member' as const }
-	if (!hasSession(cookies)) return { ...page, who: 'out' as const }
+	// Old browsers do not send the header.
+	const real = !isDataRequest && (request.headers.get('sec-fetch-dest') ?? 'document') === 'document'
+	// What was shared opens again after logging in (routes/share does the same). `back`: false if it cannot, the address being too long.
+	const loggedOff = <W extends 'out' | 'guest'>(who: W) => {
+		const keeps = shared && !!to && real
+		if (keeps) keepAfter(cookies, '/share?', new URLSearchParams({ url: to, type }))
+		return { ...page, who, back: keeps && waitsFor(cookies) === 'share' }
+	}
+	if (!hasSession(cookies)) return loggedOff('out')
 	const authed = fetcher({ fetch, url, cookies })
 	let { me } = await parent()
 	// The layout does not say whether the session has ended or core did not answer.
@@ -48,11 +57,9 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	} catch {
 		return { ...page, who: 'down' as const }
 	}
-	if (!me) return { ...page, who: 'out' as const }
-	if (me.isAnonymous) return { ...page, who: 'guest' as const }
-	// Old browsers do not send the header.
-	const dest = request.headers.get('sec-fetch-dest') ?? 'document'
-	if (!to || isDataRequest || dest !== 'document') return { ...page, who: 'member' as const }
+	if (!me) return loggedOff('out')
+	if (me.isAnonymous) return loggedOff('guest')
+	if (!to || !real) return { ...page, who: 'member' as const }
 	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
 	// After a refused reply its text is only in the answer to this request, or in the draft of the page that was shared.
