@@ -56,6 +56,35 @@
 	})
 	const hasDraft = $derived(!!content.trim() || !!title.trim())
 
+	// The size somebody dragged the window to, which the browser writes into its style, stays for the next time.
+	const SIZE = 'rsc:new-size'
+	$effect(() => {
+		const el = dialog
+		if (!el) return
+		try {
+			;[el.style.width, el.style.height] = (localStorage.getItem(SIZE) ?? ',').split(',')
+		} catch {
+			// no storage: the usual size
+		}
+		const seen = new ResizeObserver(() => {
+			if (!el.style.width && !el.style.height) return
+			try {
+				localStorage.setItem(SIZE, `${el.style.width},${el.style.height}`)
+			} catch {
+				// as above
+			}
+		})
+		seen.observe(el)
+		return () => seen.disconnect()
+	})
+
+	// Only a press that began beside the window closes it: dragging its corner, or selecting text, may end there.
+	let beside = false
+	function pressed(e: PointerEvent) {
+		const r = dialog!.getBoundingClientRect()
+		beside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+	}
+
 	function open() {
 		isOpen = true
 		dialog?.showModal()
@@ -122,8 +151,9 @@
 		bind:this={dialog}
 		class="composer-dialog"
 		aria-labelledby="{uid}-h"
+		onpointerdown={pressed}
 		onclick={(e) => {
-			if (e.target === dialog) dialog?.close()
+			if (e.target === dialog && beside) dialog?.close()
 		}}
 		onclose={closed}
 	>

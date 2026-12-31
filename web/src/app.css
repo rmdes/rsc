@@ -1928,8 +1928,8 @@ dialog.composer-dialog {
 /* On a phone it is the whole screen. */
 @media (max-width: 767px) {
 	dialog.composer-dialog {
-		width: 100vw;
-		height: 100dvh;
+		width: 100vw !important; /* over the size kept from a drag, which stands in its style */
+		height: 100dvh !important;
 		max-width: none;
 		max-height: none;
 		border-radius: 0;
