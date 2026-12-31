@@ -8,6 +8,8 @@
 
 **Tech Stack:** Hono 5 and better-sqlite3 (core), SvelteKit 3 / Svelte 5 (web), Takumi for the icon, vitest.
 
+**Reviewed** in a clean context, which built it in a copy; its 19 findings are in here. Nothing is deployed before Task 9.
+
 **Spec:** `docs/superpowers/specs/2026-12-31-installable-design.md` rev 2 (approved by rmdes). **Branch:** `installable`, on main `f8b39df5`.
 
 ## Global Constraints
@@ -49,7 +51,7 @@
 **Files:**
 - Modify: `core/src/cards/draw.ts:52-61`, `core/src/api/app.ts` (`readSite`; next to `app.put('/admin/about'…)`)
 - Create: `core/src/api/site-icon.ts`
-- Test: `core/test/site-icon.test.ts`; `core/test/site-settings.test.ts` (three `toEqual` get `icon: null`)
+- Test: `core/test/site-icon.test.ts`; `core/test/site-settings.test.ts` (three `toEqual`) and `core/test/admin-settings.test.ts:46` get `icon: null`
 
 **Interfaces:**
 - Consumes: `createPictureStore(service)` → `{ oneOfFew, upTo }` (`picture-routes.ts`), `isReadable(bytes)`.
@@ -128,13 +130,11 @@ Expected: FAIL, `expected undefined to be null` (the config has no `icon`).
 export async function squarePicture(photo: Buffer, { size = 256, ground = GROUND, format = 'jpeg' as 'jpeg' | 'png' } = {}): Promise<Buffer> {
   const node = container({ style: { width: size, height: size, display: 'flex', backgroundColor: ground }, children: [upright(size, size)] })
   return Buffer.from(await onePhoto(() => render(node, {
-    width: size, height: size, format, quality: 82, emoji: false,
+    width: size, height: size, ...(format === 'png' ? { format } : { format, quality: 82 }), emoji: false,
     images: [{ src: PHOTO, data: photo, cache: 'none' as const }],
   })))
 }
 ```
-
-If `tsc` refuses `quality` together with `png`, read the options in `node_modules/takumi-js` and give `quality` only for `jpeg`.
 
 - [ ] **Step 4: The routes**
 
@@ -182,7 +182,7 @@ In `core/src/api/app.ts`: `import { mountSiteIconRoutes } from './site-icon.ts'`
 
 - [ ] **Step 5: Adjust the exact answers in `core/test/site-settings.test.ts`**
 
-`{ name: null, description: null, imageUrl: null }` becomes `{ name: null, description: null, imageUrl: null, icon: null }`, and likewise in the two other `toEqual` of the first test. Search `core/test` for other exact comparisons: `grep -rn "imageUrl: null" core/test`.
+`{ name: null, description: null, imageUrl: null }` becomes `{ name: null, description: null, imageUrl: null, icon: null }`, and likewise in the two other `toEqual` of the first test. In `core/test/admin-settings.test.ts:46` `site` gets `icon: null` too.
 
 - [ ] **Step 6: Run and see it pass**
 
@@ -192,7 +192,7 @@ Expected: all pass, no output from tsc.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add core/src/cards/draw.ts core/src/api/site-icon.ts core/src/api/app.ts core/test/site-icon.test.ts core/test/site-settings.test.ts
+git add core/src/cards/draw.ts core/src/api/site-icon.ts core/src/api/app.ts core/test/site-icon.test.ts core/test/site-settings.test.ts core/test/admin-settings.test.ts
 git commit -m "feat(core): an icon for the site
 
 developed with the help of AI tools"
@@ -204,12 +204,12 @@ developed with the help of AI tools"
 
 **Files:**
 - Create: `web/src/routes/manifest.webmanifest/+server.ts`, `web/src/routes/app-icon.png/+server.ts`, `web/src/lib/server/app-icon.ts`, `web/src/lib/assets/app-icon.png`
-- Modify: `web/src/lib/api.ts` (`getInstanceConfig`, `NO_SITE`), `web/src/lib/types.ts` (`Site`), `web/src/routes/+layout.server.ts`, `web/src/routes/+layout.svelte`, `web/src/lib/look.ts`, `web/src/lib/Look.svelte`, `web/src/app.html`, `web/src/app.css`
+- Modify: `web/src/lib/api.ts` (`getInstanceConfig`, `NO_SITE`), `web/src/routes/+layout.server.ts`, `web/src/routes/+layout.svelte`, `web/src/lib/look.ts`, `web/src/lib/Look.svelte`, `web/src/app.html`, `web/src/app.css`
 - Test: `web/src/routes/installable.test.ts`
 
 **Interfaces:**
 - Consumes: Task 1's `site.icon` and `GET /site-icon`.
-- Produces: `iconPath(at: string | null): string` → `/app-icon.png?v=…`; `Site.icon: string | null`; `GROUNDS: Record<Palette, readonly [light: string, dark: string]>` and `barColours(look: Look): readonly [string, string]` in `look.ts`.
+- Produces: `iconPath(at: string | null): string` → `/app-icon.png?v=…`; `appIcon` in the data of every page; `GROUNDS: Record<Palette, readonly [light: string, dark: string]>` and `barColours(look: Look): readonly [string, string]` in `look.ts`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -229,7 +229,7 @@ const core = (site: object | null, status = 200) => vi.fn(async (u: string) =>
 const down = async () => { throw new TypeError('fetch failed') }
 const ask = (get: unknown, fetch: unknown, q = '') => (get as (e: object) => Promise<Response>)({ fetch, url: new URL(`https://rsc.test/x${q}`) })
 
-test('the description has the name, icon and colours of the site, and takes shares', async () => {
+test('the description has the name, icon and colours of the site', async () => {
 	const res = await ask(manifest, core({ name: 'Paul’s river', description: 'Feeds, slowly.', icon: AT }))
 	expect([res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual(['application/manifest+json', 'no-cache'])
 	const m = await res.json()
@@ -237,7 +237,6 @@ test('the description has the name, icon and colours of the site, and takes shar
 	expect(m.icons).toHaveLength(4)
 	for (const i of m.icons) expect(i).toMatchObject({ src: iconPath(AT), type: 'image/png' })
 	expect(m.icons.map((i: { sizes: string; purpose: string }) => `${i.sizes} ${i.purpose}`)).toEqual(['192x192 any', '192x192 maskable', '512x512 any', '512x512 maskable'])
-	expect(m.share_target).toEqual({ action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } })
 	expect(m.shortcuts.map((s: { url: string }) => s.url)).toEqual(['/new?type=note', '/new?type=bookmark', '/for-you'])
 	expect(await (await ask(manifest, core(null))).json()).toMatchObject({ name: 'RSC', short_name: 'RSC' })
 })
@@ -282,12 +281,12 @@ Expected: FAIL, the routes cannot be imported.
 cd core && node --input-type=module -e "
 import { readFileSync, writeFileSync } from 'node:fs'
 import { render } from 'takumi-js'
-import { image } from 'takumi-js/helpers'
+import { container, image } from 'takumi-js/helpers'
 const svg = readFileSync('../web/src/lib/assets/favicon.svg')
-writeFileSync('../web/src/lib/assets/app-icon.png', await render(image({ src: 'data:image/svg+xml;base64,' + svg.toString('base64'), width: 512, height: 512 }), { width: 512, height: 512, format: 'png', emoji: false }))"
+writeFileSync('../web/src/lib/assets/app-icon.png', await render(container({ style: { width: 512, height: 512, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#c2410c' }, children: [image({ src: 'data:image/svg+xml;base64,' + svg.toString('base64'), width: 380, height: 380 })] }), { width: 512, height: 512, format: 'png', emoji: false }))"
 ```
 
-Open the file and look: the orange square to all edges, the white feed sign inside.
+Open the file and look: orange to all edges, the white feed sign inside a circle of 80%, since phones may cut it round.
 
 - [ ] **Step 4: Write the code**
 
@@ -324,8 +323,7 @@ export const GET: RequestHandler = async ({ fetch }) => {
 		name, short_name: name, ...(site?.description && { description: site.description }),
 		display: 'standalone', background_color: ground, theme_color: ground,
 		icons: ['192x192', '512x512'].flatMap((sizes) => ['any', 'maskable'].map((purpose) => ({ src, sizes, type: 'image/png', purpose }))),
-		shortcuts: [{ name: 'New note', url: '/new?type=note' }, { name: 'Bookmark', url: '/new?type=bookmark' }, { name: 'For you', url: '/for-you' }],
-		share_target: { action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
+		shortcuts: [{ name: 'New note', url: '/new?type=note' }, { name: 'Bookmark', url: '/new?type=bookmark' }, { name: 'For you', url: '/for-you' }]
 	}), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } })
 }
 ```
@@ -372,9 +370,9 @@ export function barColours({ mode, palette }: Look): readonly [string, string] {
 		document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => m.setAttribute('content', bar[i]))
 ```
 
-`web/src/lib/api.ts`: `NO_SITE` gets `icon: null`; both types of `site` in `getInstanceConfig` get `icon: string | null` (`icon?: string | null` in the body's); the answer becomes `site: { ...NO_SITE, ...body.site }`. `web/src/lib/types.ts`: `Site` gets `icon: string | null`. `web/src/routes/+layout.server.ts`: `const site: Site = { …, icon: cfg.site.icon }`.
+`web/src/lib/api.ts`: `NO_SITE` gets `icon: null`; both types of `site` in `getInstanceConfig` get `icon: string | null` (`icon?: string | null` in the body's); the answer becomes `site: { ...NO_SITE, ...body.site }`. The type `Site` of the pages stays as it is: they need only the address of the icon.
 
-`web/src/routes/+layout.svelte`, in `<svelte:head>` after the favicon, with `import { barColours } from '#lib/look.ts'`. `iconPath` stands in a server file, so the layout's `load` gives `appIcon: iconPath(site.icon)` in `commonExtras`:
+`web/src/routes/+layout.svelte`, in `<svelte:head>` after the favicon, with `import { barColours } from '#lib/look.ts'`. `iconPath` stands in a server file, so the layout's `load` gives `appIcon: iconPath(cfg.site.icon)` in `commonExtras`:
 
 ```svelte
 	<link rel="manifest" href="/manifest.webmanifest" />
@@ -411,7 +409,7 @@ This block stands before the general `.composer-dialog-body` rule: move the medi
 - [ ] **Step 5: Run and see it pass**
 
 Run: `cd web && npx vitest run src/routes/installable.test.ts src/routes/layout.load.test.ts src/routes/layout.render.test.ts src/lib && npx svelte-check | tail -1`
-Expected: all pass, `0 ERRORS`. `layout.render.test.ts` builds its own `data`: give it `look: { mode: 'auto', palette: 'rsc' }` and `appIcon: '/app-icon.png?v=1'`, and add there:
+Expected: all pass, `0 ERRORS`. `layout.load.test.ts` compares the whole answer: `DEFAULT_LOOK` there gets `appIcon: '/app-icon.png?v=1'`. `layout.render.test.ts` builds its own `data`: give it `look: { mode: 'auto', palette: 'rsc' }` and the same `appIcon`, and add there:
 
 ```ts
 it('a phone finds what it needs to install RSC', () => {
@@ -436,7 +434,7 @@ Expected: `errors: []` in the manifest and `installabilityErrors: []`. If it ask
 - [ ] **Step 7: Commit**
 
 ```bash
-git add web/src/routes/manifest.webmanifest web/src/routes/app-icon.png web/src/lib/server/app-icon.ts web/src/lib/assets/app-icon.png web/src/lib/api.ts web/src/lib/types.ts web/src/routes/+layout.server.ts web/src/routes/+layout.svelte web/src/lib/look.ts web/src/lib/Look.svelte web/src/app.html web/src/app.css web/src/routes/installable.test.ts web/src/routes/layout.render.test.ts
+git add web/src/routes/manifest.webmanifest web/src/routes/app-icon.png web/src/lib/server/app-icon.ts web/src/lib/assets/app-icon.png web/src/lib/api.ts web/src/routes/+layout.server.ts web/src/routes/+layout.svelte web/src/lib/look.ts web/src/lib/Look.svelte web/src/app.html web/src/app.css web/src/routes/installable.test.ts web/src/routes/layout.render.test.ts web/src/routes/layout.load.test.ts
 git commit -m "feat(web): RSC can be installed on a phone
 
 developed with the help of AI tools"
@@ -451,7 +449,7 @@ developed with the help of AI tools"
 - Test: `web/src/routes/admin-settings.actions.test.ts`
 
 **Interfaces:**
-- Consumes: `PUT`/`DELETE /admin/site-icon`; `iconPath` (Task 2).
+- Consumes: `PUT`/`DELETE /admin/site-icon`; `data.appIcon` (Task 2).
 - Produces: actions `?/icon` and `?/removeIcon`.
 
 - [ ] **Step 1: Write the failing test** (append; use the file's own helpers for `event` if it has them, else this one)
@@ -482,7 +480,7 @@ Expected: FAIL, `actions.icon is not a function`.
 
 ```ts
 // web/src/routes/admin/settings/+page.server.ts, inside `actions`, after `save`; imports: errorMessage from '#lib/api.ts', base from '#lib/server/session.ts',
-// iconPath from '#lib/server/app-icon.ts', and type RequestEvent from '@sveltejs/kit'
+// and type RequestEvent from '@sveltejs/kit'
 	// A form of its own: the one above is one JSON request and takes no file.
 	icon: async (event) => {
 		const file = (await event.request.formData()).get('icon')
@@ -500,7 +498,7 @@ async function sendIcon(event: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>, 
 }
 ```
 
-`load` returns `icon: iconPath(settings.site.icon)` beside `settings`.
+The picture's address is `data.appIcon`, which the layout gives every page.
 
 ```svelte
 <!-- web/src/routes/admin/settings/+page.svelte, below the big form -->
@@ -508,7 +506,7 @@ async function sendIcon(event: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>, 
 <p class="field-hint" id="icon-hint">For people who install this site on their phone. Square, best at 512 pixels or more. Phones cut the corners or make it round, so keep what matters in the middle.</p>
 {#if form?.iconError}<p class="error" role="alert">{form.iconError}</p>{/if}
 {#if form?.iconSaved}<p class="notice confirm" role="status">Saved. A phone that has the app already may keep the old icon until it is installed again.</p>{/if}
-<p class="icons"><img class="round" src={data.icon} alt="The icon, round" width="72" height="72" /><img src={data.icon} alt="The icon, with rounded corners" width="72" height="72" /></p>
+<p class="icons"><img class="round" src={data.appIcon} alt="The icon, round" width="72" height="72" /><img src={data.appIcon} alt="The icon, with rounded corners" width="72" height="72" /></p>
 <form method="POST" action="?/icon#icon" enctype="multipart/form-data" class="field">
 	<label for="icon-file">{data.settings.site.icon ? 'Another picture' : 'Picture'}</label>
 	<input id="icon-file" name="icon" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required aria-describedby="icon-hint" />
@@ -575,7 +573,7 @@ test('"Install RSC" comes only by script, on a phone', () => {
 - [ ] **Step 2: Run them and see them fail**
 
 Run: `cd web && npx vitest run src/routes/settings/tabs.test.ts src/lib/AccountMenu.test.ts`
-Expected: FAIL on the list of tabs and on the missing page.
+Expected: FAIL on the list of tabs and on the missing page. The test of the menu passes already: it only guards the page without script. The rest of the menu entry is looked at in Chrome: with `hasTouch`, 390 pixels wide, and with a made-up `beforeinstallprompt`.
 
 - [ ] **Step 3: Write the code**
 
@@ -721,6 +719,7 @@ test('what is no web address is never one', () => {
 	for (const bad of ['javascript:alert(1)', 'data:text/html,x', '//evil.example', 'ftp://a.example', 'https://', 'news.example/ice', '', null, undefined]) expect(addressIn(bad), String(bad)).toBeNull()
 	expect(addressIn('see https://en.wikipedia.org/wiki/Ice_(film), please')).toBe('https://en.wikipedia.org/wiki/Ice_(film)')
 	expect(addressIn('x', null, `"${ICE}"`)).toBe(ICE)
+	expect(addressIn(' https://en.wikipedia.org/wiki/Washington,_D.C. ')).toBe('https://en.wikipedia.org/wiki/Washington,_D.C.') // alone, its last letter is its own
 })
 
 test('the type: as asked, else the last one, else bookmark; for a page only what is about a page', async () => {
@@ -773,11 +772,15 @@ import { isWeb } from './link.ts'
 
 // The first web address in what somebody shares or pastes. Apps put it anywhere, with words around it.
 export function addressIn(...parts: (string | null | undefined)[]): string | null {
-	for (const part of parts) for (const [found] of (part ?? '').matchAll(/https?:\/\/[^\s<>"“”]+/gi)) {
-		let at = found
-		// Punctuation of the sentence, and a bracket that was opened before the address.
-		while (/[.,;:!?'’]$/.test(at) || (at.endsWith(')') && !at.includes('('))) at = at.slice(0, -1)
-		if (isWeb(at)) return at
+	for (const part of parts) {
+		const whole = (part ?? '').trim()
+		if (/^https?:/i.test(whole) && !/\s/.test(whole) && isWeb(whole)) return whole // nothing around it: its last letter is its own
+		for (const [found] of whole.matchAll(/https?:\/\/[^\s<>"“”]+/gi)) {
+			let at = found
+			// Punctuation of the sentence, and a bracket that was opened before the address.
+			while (/[.,;:!?'’]$/.test(at) || (at.endsWith(')') && !at.includes('('))) at = at.slice(0, -1)
+			if (isWeb(at)) return at
+		}
 	}
 	return null
 }
@@ -939,6 +942,7 @@ test('only for its author; Undo removes it and says so', async () => {
 	const { load, actions } = await import('./+page.server.ts')
 	const open = (q: string, me: object | null = ME) => (load as unknown as (e: object) => Promise<any>)({ url: new URL(`http://x/share/done${q}`), parent: async () => ({ me }), fetch: async () => Response.json({}), cookies: { getAll: () => [] } })
 	expect(await open('?id=p1')).toMatchObject({ post: { id: 'p1' }, fresh: true })
+	expect(await open('?id=p1', { ...ME, isAnonymous: true })).toMatchObject({ post: { id: 'p1' } }) // a guest's note
 	for (const [q, me] of [['?id=p1', null], ['?id=p1', { ...ME, user: { id: 'u2' } }], ['?id=p2', ME], ['', ME]] as const) await expect(open(q, me), q).rejects.toMatchObject({ status: 404 })
 	expect(await open('?held=1')).toMatchObject({ held: true })
 	expect(await open('?undone=p1')).toMatchObject({ undone: true, left: [] })
@@ -976,7 +980,7 @@ const FRESH_MS = 10 * 60_000
 
 export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 	const { me } = await parent()
-	if (!me || me.isAnonymous) error(404, 'Not found')
+	if (!me) error(404, 'Not found') // a guest too may have written a note
 	const undone = url.searchParams.get('undone'), id = url.searchParams.get('id')
 	const all = {
 		meta: { title: 'Shared', noindex: true as const }, missedCopies: missedOf(url),
@@ -984,7 +988,8 @@ export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 	}
 	if (all.held) return all
 	if (undone) return { ...all, left: await leftOf({ fetch, url, cookies }, undone) }
-	const post = id ? (await getLogicalThread(fetch, id))?.entries.find((e) => e.id === id) : undefined
+	const thread = id ? await getLogicalThread(fetch, id).catch(() => error(503, "Can't load this page right now — try again shortly.")) : null
+	const post = thread?.entries.find((e) => e.id === id)
 	if (!post || post.source !== 'local' || post.author.id !== me.user.id) error(404, 'Not found')
 	// Core gives back the old post when a page is bookmarked a second time: that one is not undone with one tap.
 	return { ...all, post, copies: await ownCopies({ fetch, url, cookies }, post.id), fresh: Date.now() - Date.parse(post.publishedAt) < FRESH_MS }
@@ -1034,16 +1039,25 @@ The form sends the same id twice: in its address, for the way on, and as the fie
 	const troubles = $derived(data.copies.filter((c) => c.state === 'refused' || c.state === 'unclear'))
 	const own = $derived(!!(post?.act ? post.act.words : post?.content.trim())) // words of one's own are not thrown away by one tap
 
-	// The card of the page and the copies come a moment later.
+	// The card of the page and the copies come a moment later: looked at twice, as in Post.svelte.
 	$effect(() => {
-		if (!data.fresh) return
-		const timer = setTimeout(() => void invalidateAll(), 3000)
+		if (!data.fresh || !post) return
+		const age = Date.now() - Date.parse(post.publishedAt)
+		const next = [3000, 10_000].find((at) => at > age)
+		if (next === undefined) return
+		const timer = setTimeout(() => void invalidateAll(), next - age)
 		return () => clearTimeout(timer)
 	})
 	// In place of this page, so that one step back still leaves RSC.
+	let busy = false
 	const undo: SubmitFunction = ({ cancel }) => {
-		if (own && !confirm('Remove this post, with your words?')) return cancel()
-		return async ({ result, update }) => (result.type === 'redirect' ? goto(result.location, { replace: true }) : update())
+		if (busy || (own && !confirm('Remove this post, with your words?'))) return cancel()
+		busy = true
+		return async ({ result, update }) => {
+			if (result.type === 'redirect') return goto(result.location, { replace: true })
+			busy = false
+			await update()
+		}
 	}
 </script>
 
@@ -1150,7 +1164,7 @@ test('what was shared stands in the page, and stays on every way without script'
 	expect(note).toContain('too long')
 })
 
-async function publish(q: string, form: Record<string, string>, answer: object = { id: 'p1', held: false, missed: [] }, status = 201) {
+async function publish(q: string, form: Record<string, string>, answer: object = { id: 'p1', post: { id: 'p1' }, missed: [] }, status = 201) {
 	const set: [string, string][] = []
 	const event = {
 		url: new URL(`http://x/new?${q}`), request: new Request('http://x/', { method: 'POST', body: new URLSearchParams(form) }),
@@ -1186,6 +1200,8 @@ In `load`, in place of the present `const page = …`:
 		text: shared && !POST_TYPES[type].about ? (url.searchParams.get('text') ?? '') : '', cut: shared && url.searchParams.has('cut')
 	}
 ```
+
+The redirect of a reply to the post that RSC has by now gets one more condition, `&& !page.again`: after a refusal the words are only on this page.
 
 At the end of `publish`, in place of the present `redirect`:
 
@@ -1224,20 +1240,25 @@ In the script of `web/src/routes/new/+page.svelte` (imports: `applyAction, enhan
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
-		// A text that was just shared stands alone. It goes out of the address, or a reload would bring it again.
-		if (untrack(() => data.text)) {
-			const url = new URL(location.href)
-			for (const k of ['text', 'cut']) url.searchParams.delete(k)
-			void goto(url, { shallow: true, replace: true })
-		} else content = restoredText(DRAFT, untrack(() => content), refusedText, 'tab')
-		title ||= loadDraft(DRAFT, 'tab').title ?? ''
+		// Once: what is read in here must not run it again with every letter.
+		untrack(() => {
+			// A text that was just shared stands alone. It goes out of the address, or a reload would bring it again.
+			if (data.text) {
+				const url = new URL(location.href)
+				for (const k of ['text', 'cut']) url.searchParams.delete(k)
+				void goto(url, { shallow: true, replace: true })
+			} else {
+				content = restoredText(DRAFT, content, refusedText, 'tab')
+				title ||= loadDraft(DRAFT, 'tab').title ?? ''
+			}
+		})
 		js = true
 	})
 	$effect(() => {
 		if (js) saveDraft(DRAFT, { content, title }, 'tab')
 	})
 	// The layout forgets a draft that was sent, once the post is out: this form gives no answer here.
-	let sending = $state(false)
+	let sending = $state(false), broke = $state(false)
 	const sent = (event: SubmitEvent) => {
 		if (sending) return event.preventDefault() // a double click would publish twice
 		sending = true
@@ -1247,6 +1268,7 @@ In the script of `web/src/routes/new/+page.svelte` (imports: `applyAction, enhan
 	const publish: SubmitFunction = ({ cancel }) => {
 		if (sending) return cancel()
 		sending = true
+		broke = false
 		return async ({ result }) => {
 			if (result.type === 'redirect') {
 				saveDraft(DRAFT, {}, 'tab')
@@ -1256,21 +1278,24 @@ In the script of `web/src/routes/new/+page.svelte` (imports: `applyAction, enhan
 			sending = false
 			// The page has to be read anew, which only a real load does. The words come back from the draft.
 			if (result.type === 'failure' && result.data?.again) return location.replace(`${here(type)}&again=1`)
+			// applyAction would put the error page here, and chosen pictures would be gone.
+			if (result.type === 'error') return void (broke = true)
 			await applyAction(result)
 		}
 	}
 ```
 
-In the markup: `<TypePicker {types} {type} href={here} pick={js && data.shared ? (t) => (picked = t) : undefined} />`; below it
+`next` begins with `!(answer?.again || data.again) || !found`. In the markup: `<TypePicker {types} {type} href={here} pick={js && data.shared ? (t) => (picked = t) : undefined} />`; below it
 
 ```svelte
-		{#if data.again}<p class="notice" role="status">That page had to be read again. Look at the card, then publish.</p>{/if}
+		{#if data.again && !answer}<p class="notice" role="status">That page had to be read again. {next}</p>{/if}
+		{#if broke}<p class="error" role="alert">That did not go out. Look at your connection, then try again.</p>{/if}
 		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
 ```
 
-"Use another address" becomes `href="/new?type={type}{mark}"`; the form that asks for an address gets `{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}`; the form that posts gets the action `?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish`, `onsubmit={data.shared ? undefined : sent}`, `{@attach data.shared ? enhance(publish) : undefined}` and `busy={data.shared && sending}` on `NewFields`.
+"Use another address" becomes `href="/new?type={type}{mark}"`; the form that asks for an address gets `{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}` and takes the words along, since the draft belongs to the address: `onsubmit={data.shared ? (e) => saveDraft(`share:${String(new FormData(e.currentTarget).get('to')).trim()}`, { content, title }, 'tab') : undefined}`; the form that posts gets the action `?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish`, `onsubmit={data.shared ? undefined : sent}`, `{@attach data.shared ? enhance(publish) : undefined}` and `busy={data.shared && sending}` on `NewFields`.
 
-`{@attach enhance(…)}` is the present way of SvelteKit (`web/node_modules/@sveltejs/kit/src/runtime/app/forms/client.js`), and an empty attachment is allowed. The draft of a share is thrown away here by script, so its address needs no `replied` mark: without script there is no draft. `data.cut` must be kept in a `const cut = untrack(() => data.cut)` if the shallow `goto` takes the notice away.
+`{@attach enhance(…)}` is the present way of SvelteKit (`web/node_modules/@sveltejs/kit/src/runtime/app/forms/client.js`), and an empty attachment is allowed. The draft of a share is thrown away here by script, so its address needs no `replied` mark: without script there is no draft. The shallow `goto` runs no `load`, so the notice about a cut text stays.
 
 - [ ] **Step 5: New on a phone**
 
@@ -1278,7 +1303,10 @@ In the markup: `<TypePicker {types} {type} href={here} pick={js && data.shared ?
 
 ```css
 	/* With the card of a page above, the button must still be in sight. */
-	@media (max-width: 767px) { .about .words { flex: 0 0 8rem; } }
+	@media (max-width: 767px) {
+		.about .words { flex: 0 0 8rem; }
+		.about .words :global(.carta-input) { min-height: 4rem; } /* app.css gives it 7 */
+	}
 ```
 
 `web/src/lib/PageCard.svelte`, in the style, after the present `@media`:
@@ -1300,19 +1328,33 @@ In the markup: `<TypePicker {types} {type} href={here} pick={js && data.shared ?
 		.after .hint { display: none; }
 ```
 
-- [ ] **Step 6: Run and see it pass**
+- [ ] **Step 6: Now phones may offer it**
 
-Run: `cd web && npx vitest run src/routes/new src/routes/share src/lib && npx svelte-check | tail -1`
+`web/src/routes/manifest.webmanifest/+server.ts`, after `shortcuts` (with a comma behind that):
+
+```ts
+		share_target: { action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
+```
+
+and in the first test of `web/src/routes/installable.test.ts`:
+
+```ts
+	expect(m.share_target).toEqual({ action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } })
+```
+
+- [ ] **Step 7: Run and see it pass**
+
+Run: `cd web && npx vitest run src/routes/new src/routes/share src/routes/installable.test.ts src/lib && npx svelte-check | tail -1`
 Expected: pass, `0 ERRORS`. The present tests of `/new` build `data` without `shared`: `undefined` must behave as false.
 
-- [ ] **Step 7: Measure it in Chrome**
+- [ ] **Step 8: Measure it in Chrome**
 
-At 390 × 760 and 360 × 740, logged in, open `/share?text=` with an article that has a picture, a long title and an author (aaronparecki.com/2026/10/17/5/rebuilding-my-indieweb-projects). The bottom of the button must be above the height of the window in both. Change the type three times: no request for `/new` goes out, the card stays. Write words, press twice fast: one post. `history.length` is the same before posting and on the confirmation.
+At 390 × 760 and 360 × 740, logged in, open `/share?text=` with an article that has a picture, a long title and an author (aaronparecki.com/2026/10/17/5/rebuilding-my-indieweb-projects). The bottom of the button must be above the height of the window in both; also for a Reply to an event with its four answers (any page of events.indieweb.org). Change the type three times: no request for `/new` goes out, the card stays. Write words, press twice fast: one post. `history.length` is the same before posting and on the confirmation.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add web/src/routes/new web/src/lib/NewFields.svelte web/src/lib/PageCard.svelte
+git add web/src/routes/new web/src/lib/NewFields.svelte web/src/lib/PageCard.svelte web/src/routes/manifest.webmanifest web/src/routes/installable.test.ts
 git commit -m "feat(web): New for what was shared, and in one screen on a phone
 
 developed with the help of AI tools"

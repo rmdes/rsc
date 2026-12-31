@@ -1,6 +1,6 @@
 # RSC on a phone: installed, and shared to
 
-Status: rev 2, 2026-12-31. The design was approved by rmdes in two parts (installing, sharing), with pictures of the
+Status: rev 2, 2026-12-31, approved by rmdes; three small corrections while the plan was reviewed. The design was approved by rmdes in two parts (installing, sharing), with pictures of the
 two new screens. Rev 2 has the findings of a review against the code: see the end. This text waits for rmdes's approval;
 then comes the plan, and only then code.
 
@@ -46,7 +46,7 @@ prefers it) and `<meta name="apple-mobile-web-app-title">`.
 
 ## 2. The icon
 
-- **Upload:** a small form of its own in the admin settings, below "The site", with its own Save and "Remove": the big form there
+- **Upload:** a small form of its own in the admin settings, below the big one, with its own Save and "Remove": the big form there
   is one JSON request and takes no file. Below it the icon as a circle and as a rounded square, since phones cut
   it either way, and the hint to keep what matters in the middle.
 - **Drawn anew** by `squarePicture` in `core/src/cards/draw.ts`, which gets size, ground and format as options: 512 × 512, on white,
@@ -97,7 +97,7 @@ about a page count (`POST_TYPES[type].about`).
 
 **Logged out** (`!hasSession`, not "no `me`", which core being down gives too) and an address was shared: the way back is kept as for an app's
 question, and `/login` comes. `after.ts` then knows two pages, `/apps/allow?` and `/share?`, and still no other, and says which one waits: the
-login page has a sentence for each, and so does the change of account. The cookie is set only where `sec-fetch-dest` is `document` or missing, so
+login page has a sentence for each. The cookie is set only where `sec-fetch-dest` is `document` or missing, so
 that no picture or link in a stranger's post sets it. Everybody else goes on to `/new`, which already tells guests, people who wait
 and a server that is down what to do.
 
@@ -109,8 +109,8 @@ The same page, with these differences:
   Without script the links, the form and "Use another address" carry `shared` along.
 - **Words:** a share has a draft of its own, for its address. The draft of `/new` neither comes in nor is lost. `text` fills the field once
   and then goes out of the address (as the layout does with `replied`).
-- **After posting** a type with `about` becomes `rsc.shared`, and the way leads to `/share/done` instead of the post, with the marks that
-  `/new` gives today (`replied=1` lets the layout forget the draft, `missed` names copies that did not go out).
+- **After posting** a type with `about` becomes `rsc.shared`, and the way leads to `/share/done` instead of the post, with the mark
+  that `/new` gives today for copies that did not go out (`missed`).
 - **With script the confirmation takes the place of New in the history**, so that one step back leaves RSC. The form is sent by script here: on success
   `goto(…, { replace: true })`; a refusal is shown in place, and the button works again; where the page must be read anew (409) it is
   loaded again with that sentence, the words come back from the draft, chosen pictures and ticks do not. A double tap posts once.
