@@ -94,6 +94,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       for (const t of [...(page ? [about!] : []), ...links]) {
         if (targets.length < MAX_TARGETS && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)) targets.push(t)
       }
+      targets.push(...store.answersTo(job.postId).filter((t) => !targets.includes(t) && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)))
       store.expand(job.postId, targets, at())
     }
     store.finishJob(job)

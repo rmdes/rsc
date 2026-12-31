@@ -1296,6 +1296,20 @@ export const MIGRATIONS: string[][] = [
       event TEXT NOT NULL
     )`,
   ],
+  // Migration 51 (2026-12-31): events made here, and whether one goes, said by webmention. changed_at: of the date, the
+  // place or that it was cancelled; null until then. said_at: when that answer was given.
+  [
+    `CREATE TABLE IF NOT EXISTS post_events (
+      post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+      event TEXT NOT NULL,
+      changed_at TEXT
+    )`,
+    `CREATE TABLE IF NOT EXISTS webmention_answers (
+      webmention_id TEXT PRIMARY KEY REFERENCES webmentions(id) ON DELETE CASCADE,
+      answer TEXT NOT NULL CHECK (answer IN ('yes', 'no', 'maybe', 'interested')),
+      said_at TEXT NOT NULL
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

@@ -50,6 +50,23 @@ test('a post goes out as it is shown, under its own address', async () => {
   expect(s.fetchPage).not.toHaveBeenCalled()
 })
 
+test('an event says when and where, and leads to its page', async () => {
+  const s = await setup(), event = { start: '2099-01-23T10:00+01:00', end: null, place: 'Fish & Chips' }
+  const id = s.publish('Bring boots, see https://garden.example/ferns', { title: 'Walk', event })
+  const words = '<p><strong>Walk</strong></p><p>Friday 23 January 2099, 10:00 (UTC+01:00)<br>Fish &amp; Chips</p>'
+  expect((await s.build(id, 'mastodon'))!.html).toBe(`${words}${renderPostHtml({ content: 'Bring boots, see https://garden.example/ferns', source: 'local' })}`)
+  // Its own card, not that of a link in it.
+  expect((await s.build(id))!.card).toMatchObject({ url: `${PUB}/post/${id}`, title: 'Walk' })
+  // Beside pictures Bluesky shows no card.
+  const pictured = s.publish('', { title: 'Walk', event, pictures: [s.picture()] })
+  expect((await s.build(pictured))!.html).toBe(`${words}<p><a href="${PUB}/post/${pictured}">${PUB}/post/${pictured}</a></p>`)
+  expect(s.out.textChangedSince(id, T)).toBe(false)
+  const before = s.out.version(id)
+  s.store.cancelEvent({ postId: id, now: '2026-12-30T11:00:00.000Z' })
+  expect([s.out.textChangedSince(id, T), s.out.version(id)!.text === before!.text]).toEqual([true, false])
+  expect((await s.build(id, 'mastodon'))!.html).toContain('<p>This event is cancelled.</p>')
+})
+
 test('nothing goes out of what is gone or not public', async () => {
   const s = await setup()
   const [gone, guests, hidden] = [s.publish(), s.publish(), s.publish()]

@@ -14,7 +14,7 @@ import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import type { Does, EnclosureDto, LogicalItemDto, PostKind } from './types.ts'
 
 // ponytail: a link past this much of a stranger's HTML is not seen, as in link-cards/pick.ts.
-const ENOUGH = 50_000
+export const ENOUGH = 50_000
 
 const CLASSES = new Map(ACTS.map(([name, does]) => [`u-${name}`, does]))
 // An RSVP is a reply that also says whether one goes.
@@ -28,13 +28,13 @@ const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'br', 'dd', 
 // before the verb, may be the author's own: "I really liked", "Never liked".
 const LABEL = /^(?:liked|likes|favou?rited|bookmark(?:ed|s)?|saved|repost(?:ed|s)?|boosted|shared|rt|re|quot(?:ed|es|ing)|repl(?:ied|ies) to|in (?:reply|response) to)(?![\p{L}\p{N}])(?:\s+(?:a|the|this|post|page|note|article|by|from|on)(?![\p{L}\p{N}])){0,4}/iu
 // Before the link of an RSVP: "Going to", "RSVPs yes to".
-const RSVP_LABEL = /^(?:\S+\s+)?(?:(?:not |might |is |am )?go(?:ing)?|interested(?: in (?:going|attending))?|attending|rsvp(?:s|’d|'d)?(?::?\s+(?:yes|no|maybe|interested))?|yes|no|maybe)(?:\s+(?:to|in|for|at))?$/iu
+export const RSVP_LABEL = /^(?:\S+\s+)?(?:(?:not |might |is |am )?go(?:ing)?|interested(?: in (?:going|attending))?|attending|rsvp(?:s|’d|'d)?(?::?\s+(?:yes|no|maybe|interested))?|yes|no|maybe)(?:\s+(?:to|in|for|at))?$/iu
 const NO_WORDS = /^[\p{P}\p{Cf}\s]*$/u // an emoji is one
 
 // text: words between tags. end: which token closes this start tag, undefined if none does.
-interface Tok { tag: string | null; start: boolean; text: string; classes: string[]; href: string | undefined; value?: string; from: number; to: number; end?: number }
+export interface Tok { tag: string | null; start: boolean; text: string; classes: string[]; href: string | undefined; value?: string; datetime?: string; from: number; to: number; end?: number }
 
-function tokensOf(html: string): Tok[] {
+export function tokensOf(html: string): Tok[] {
   const list: Tok[] = [], open: number[] = [], count = new Map<string, number>()
   // Only when such a tag is open, so that end tags of nothing cost nothing.
   const close = (tag: string, end: number): void => {
@@ -53,7 +53,7 @@ function tokensOf(html: string): Tok[] {
     onStartTag({ tagName: tag, attrs, location }) {
       if (tag === 'a') close(tag, list.length - 1) // one link cannot hold another
       const attr = (name: string): string | undefined => attrs.find((a) => a.name === name)?.value
-      list.push({ tag, start: true, text: '', classes: attr('class')?.split(/\s+/) ?? [], href: attr('href'), value: attr('value'), from: location!.startOffset, to: location!.endOffset, ...(VOID.has(tag) && { end: list.length }) })
+      list.push({ tag, start: true, text: '', classes: attr('class')?.split(/\s+/) ?? [], href: attr('href'), value: attr('value'), datetime: attr('datetime'), from: location!.startOffset, to: location!.endOffset, ...(VOID.has(tag) && { end: list.length }) })
       if (VOID.has(tag)) return
       open.push(list.length - 1)
       count.set(tag, (count.get(tag) ?? 0) + 1)
@@ -68,6 +68,12 @@ function tokensOf(html: string): Tok[] {
   tokenizer.write(html, true)
   return list
 }
+
+// The words of the element that starts there.
+export const textIn = (list: Tok[], at: number): string => list.slice(at, list[at].end ?? at + 2).map((t) => t.text).join('')
+
+// For text and for the value of an attribute.
+export const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 // http(s) only and of a bounded length. As it is stored: with its #.
 const addressOf = (href: string | undefined): string | null => (webUrl(href) ? new URL(href!).href : null)
@@ -91,7 +97,7 @@ function answerIn(list: Tok[]): Rsvp | null {
   for (let i = 0; i < list.length; i++) {
     const t = list[i]
     if (!t.start) continue
-    if (t.classes.includes('p-rsvp')) return rsvpOf(t.value ?? list.slice(i, t.end ?? i + 2).map((x) => x.text).join(''))
+    if (t.classes.includes('p-rsvp')) return rsvpOf(t.value ?? textIn(list, i))
     if (t.classes.includes('h-cite') || t.classes.includes('h-entry')) i = t.end ?? list.length // somebody else's
   }
   return null

@@ -25,6 +25,8 @@ export const HIDDEN_BY_ADMIN = copyWhere(`li.hidden_at IS NOT NULL`)
 // post, or that the post answers, says the same; one that an admin hid, or that its own site
 // removed, stays away. Asked each time, because either copy may come first, and when the
 // feed's goes the response is back.
+// An RSVP without words: it stands with those who go (logical/going.ts), and is no reply to read.
+export const ONLY_ANSWER = `(w.content = '' AND EXISTS (SELECT 1 FROM webmention_answers WHERE webmention_id = w.id))`
 // The copy of a post made here, on its author's own site, is not news either.
 export const SEEN_BY_FEED = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(
   `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}

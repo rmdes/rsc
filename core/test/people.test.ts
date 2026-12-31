@@ -56,7 +56,7 @@ test('migration 28 approves exactly the people who have a public post', async ()
   }
   raw.close()
   const repo = await createSqliteRepository(file)
-  expect(repo.raw.pragma('user_version', { simple: true })).toBe(50)
+  expect(repo.raw.pragma('user_version', { simple: true })).toBe(51)
   expect(repo.raw.prepare(`SELECT id FROM users WHERE approved_at IS NOT NULL ORDER BY id`).pluck().all()).toEqual(['guest-poster', 'poster'])
   expect(repo.raw.pragma('foreign_key_check')).toEqual([])
 })

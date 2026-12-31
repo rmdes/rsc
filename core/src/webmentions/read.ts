@@ -3,6 +3,7 @@
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { baseOf, isElement, itemsIn, RAW, text, webAddress, type Item } from '../domain/hcard.ts'
 import { cut } from '../domain/profile.ts'
+import { rsvpOf } from '../domain/event.ts'
 import { KINDS, siteOf } from './rules.ts'
 import type { ReadResponse } from './store.ts'
 
@@ -158,8 +159,10 @@ export function readResponse(html: string, page: string, post: string, answers: 
   const author = authorOf(said.author?.[0] ?? (held || toUs ? read.feed?.properties?.author?.[0] : undefined))
   const now = Date.now()
   const published = Date.parse(text(said.published?.[0]) ?? '')
+  const answer = kind === 'reply' ? rsvpOf(text(said.rsvp?.[0])) : null
   return {
     kind: kind ?? 'mention',
+    ...(answer && { answer, wordless: !text(said.content?.[0])?.trim() }),
     page,
     authorName: cut(author.name, MAX_NAME) || siteOf(page),
     authorUrl: author.url,

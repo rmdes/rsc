@@ -4,7 +4,8 @@ import type { LogicalItemDto } from '../logical/types.ts'
 import { renderMarkdown } from '@rsc/render/src/render.ts'
 import { normalizePermalink } from '../logical/roots.ts'
 import { safeReplyRef } from '../logical/projector.ts'
-import { ACT_CLASS } from '../logical/acts.ts'
+import { ACT_CLASS, attr } from '../logical/acts.ts'
+import { eventHtml, eventMarkdown } from '../logical/event-text.ts'
 
 export interface FeedContext {
   publicUrl: string | null
@@ -112,7 +113,6 @@ export function replyWireElements(ref: string) {
 // The pictures of a post written here, which its text does not have. Not without a public
 // address: nobody else could load them.
 const pictures = (d: LogicalItemDto) => (d.origin === 'local' ? d.enclosures.filter((e) => /^https?:/.test(e.url)) : [])
-export const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 // What the post does with another page, by its class for sites that know it. Only the address: a
 // title would stay in feeds after that post is hidden.
 const SAID = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked', quote: 'Quoted' }
@@ -123,7 +123,7 @@ const actHtml = ({ act }: LogicalItemDto): string =>
   (act?.url ? `<p>${saidOf(act)} <a class="${ACT_CLASS[act.does]}" href="${attr(act.url)}">${attr(act.url)}</a></p>` : '')
 // Many readers show only the HTML, so the pictures are in it as well as attached.
 const localHtml = (d: LogicalItemDto): string =>
-  actHtml(d) + renderMarkdown(d.content ?? '') + pictures(d).map((e) => `<p><img src="${attr(e.url)}" alt="${attr(e.title ?? '')}"></p>`).join('')
+  (d.event ? eventHtml(d.event, d.title ?? '') : actHtml(d)) + renderMarkdown(d.content ?? '') + pictures(d).map((e) => `<p><img src="${attr(e.url)}" alt="${attr(e.title ?? '')}"></p>`).join('')
 
 export function itemContentFields(d: LogicalItemDto) {
   // EVERY render path funnels through here — the pulled feeds, push's fat-ping
@@ -132,7 +132,8 @@ export function itemContentFields(d: LogicalItemDto) {
   const ref = safeReplyRef(d.inReplyToRef)
   const reply = ref ? replyWireElements(ref) : undefined
   const content = d.content ?? ''
-  const markdown = d.origin === 'local' ? content : d.contentMarkdown ?? undefined
+  // An event's name and place are nowhere else in it.
+  const markdown = d.origin === 'local' ? (d.event ? [eventMarkdown(d.event), content].filter(Boolean).join('\n\n') : content) : d.contentMarkdown ?? undefined
   const sourceNs = { ...(reply?.sourceNs ?? {}), ...(markdown ? { markdown } : {}) }
   return {
     description: d.origin === 'local' ? localHtml(d) : content,

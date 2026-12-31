@@ -8,7 +8,7 @@ import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
 import { fixedWindow } from '../fixed-window.ts'
-import { rsvpOf } from '../domain/event.ts'
+import { eventInput, rsvpOf, type EventDto } from '../domain/event.ts'
 import { DomainError, type Post, type User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
 import type { Entry, Service } from '../domain/service.ts'
@@ -49,6 +49,7 @@ const POST_TYPES = [
   { type: 'article', name: 'Article', properties: ['name', 'content', 'photo', 'mp-syndicate-to'] },
   { type: 'photo', name: 'Photo', properties: ['photo', 'content', 'mp-syndicate-to'] },
   { type: 'reply', name: 'Reply', properties: ['in-reply-to', 'content', 'photo', 'mp-syndicate-to'] },
+  { type: 'event', name: 'Event', properties: ['name', 'start', 'end', 'location', 'content', 'photo', 'mp-syndicate-to'] },
   { type: 'rsvp', name: 'RSVP', properties: ['in-reply-to', 'rsvp', 'content', 'mp-syndicate-to'] },
   { type: 'quote', name: 'Quote', properties: ['quotation-of', 'content', 'photo', 'mp-syndicate-to'] },
   { type: 'repost', name: 'Repost', properties: ['repost-of', 'content', 'mp-syndicate-to'] },
@@ -200,11 +201,10 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   // What RSC would show to everybody although the author wants something else.
   function deceives(type: unknown, props: Props): void {
     const one = (name: string): unknown => props[name]?.[0]
-    if (type === 'h-event' || one('post-type') === 'event') throw wrong('Events cannot be made on RSC yet.')
     if (one('post-status') !== undefined && one('post-status') !== 'published') throw wrong('RSC keeps no drafts: it would publish this at once.')
     if (typeof one('published') === 'string' && Date.parse(one('published') as string) > Date.now() + CLOCKS_MS) throw wrong('RSC keeps no posts for later: it would publish this at once.')
     if (one('visibility') !== undefined && one('visibility') !== 'public') throw wrong('Posts on RSC are public.')
-    if (type !== undefined && type !== 'h-entry') throw wrong('RSC takes posts only (h-entry).')
+    if (type !== undefined && type !== 'h-entry' && type !== 'h-event') throw wrong('RSC takes posts (h-entry) and events (h-event).')
   }
 
   // One of the addresses: a post here by its id, a page elsewhere with the card RSC makes of it.
@@ -216,11 +216,20 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return found
   }
 
-  async function entryOf(me: User, props: Props, files: File[]): Promise<Entry> {
+  // Said in Micropub's words, or as they were stored here.
+  function eventOf(start: unknown, end: unknown, location: unknown): EventDto {
+    const event = eventInput({ start, end, place: location })
+    if (typeof event === 'string') throw wrong(event === 'start' ? 'An event needs its start, as 2027-01-23 or 2027-01-23T10:00+01:00.' : event === 'end' ? 'The end is no date, or is before the start.' : 'The location needs a name.')
+    return event
+  }
+
+  async function entryOf(me: User, type: unknown, props: Props, files: File[]): Promise<Entry> {
     const written = textOf(props.content?.[0]) || textOf(props.summary?.[0]), named = textOf(props.name?.[0])
     // What cannot be shown here is still there for whoever reads: a sound or a film as a link.
     const media = [...(props.audio ?? []), ...(props.video ?? [])].flatMap((v) => addressOf(v) ?? [])
     const acts = DOES.filter(([name]) => props[name]?.length), goes = props.rsvp?.length ? rsvpOf(props.rsvp[0]) : undefined
+    const isEvent = type === 'h-event' || props['post-type']?.[0] === 'event'
+    if (isEvent && (acts.length || goes !== undefined || props['in-reply-to']?.length)) throw wrong('An event is about no other page.')
     if (goes === null) throw wrong('An RSVP is yes, no, maybe or interested.')
     if (goes && (acts.length || !props['in-reply-to']?.length)) throw wrong('An RSVP needs the address of its event, as in-reply-to.')
     if (goes) acts.push(['in-reply-to', 'rsvp'])
@@ -231,9 +240,14 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const [act] = acts
     const alone = !act && !props['in-reply-to']?.length
     // An app may name every post. Only a post of one's own with a text has a title here; elsewhere it is mostly the title of the page.
-    const title = alone && written.trim() ? titleOf(named) ?? undefined : undefined
-    const content = [written.trim() || (alone ? named.trim() : ''), ...media].filter(Boolean).join('\n\n')
+    const title = alone && (written.trim() || isEvent) ? titleOf(named) ?? undefined : undefined
+    const content = [written.trim() || (alone && !isEvent ? named.trim() : ''), ...media].filter(Boolean).join('\n\n')
     if (content.length > MAX_TEXT) throw tooLong()
+    if (isEvent) {
+      if (title === undefined) throw wrong('An event needs a name.')
+      const event = eventOf(props.start, props.end, props.location)
+      return { content, title, event, pictures: await refs() }
+    }
     if (act) {
       const [name, does] = act
       if (does === 'quote' ? !content : false) throw wrong('A quote needs words.')
@@ -255,8 +269,8 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return { content, pictures: await refs(), inReplyTo: { page: found.kind === 'card' ? { url: found.card.url, cardId: found.card.id } : { url: found.url, cardId: null } } }
   }
 
-  async function create(c: Context, me: User, props: Props, files: File[]): Promise<Response> {
-    const entry = await entryOf(me, props, files), result = await service.submitPost(me, entry)
+  async function create(c: Context, me: User, type: unknown, props: Props, files: File[]): Promise<Response> {
+    const entry = await entryOf(me, type, props, files), result = await service.submitPost(me, entry)
     if (result.kind === 'had') {
       if (result.changed) copies.edited(c, result.id)
       return at(c, 200, result.id)
@@ -274,7 +288,8 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return c.body(null, status)
   }
 
-  const KNOWN = ['content', 'name', 'photo']
+  const WHEN = ['start', 'end', 'location']
+  const KNOWN = ['content', 'name', 'photo', ...WHEN]
   async function update(c: Context, me: User, body: Record<string, unknown>): Promise<Response> {
     const post = await ownPost(me, body.url), item = itemOf(post.id)
     if (!item) throw wrong('There is no such post of yours on RSC.')
@@ -301,7 +316,13 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const refs = replace.photo !== undefined || add.photo !== undefined || removes.includes('photo') ? await photos(me, wanted, [], [], had) : undefined
     const title = replace.name === undefined && add.name === undefined ? undefined : titleOf(textOf(listed(replace.name ?? add.name)[0])) ?? undefined
     if (title !== undefined && post.title === null) throw wrong('Only an article has a title.')
-    const entry = await service.editLocalPost(post, content.trim(), me, refs, title)
+    let event: EventDto | undefined
+    if (WHEN.some((n) => replace[n] !== undefined || add[n] !== undefined || removes.includes(n))) {
+      if (!item.event) throw wrong('Only an event has a date and a place.')
+      const [start, end, place] = WHEN.map((n) => replace[n] ?? add[n] ?? (removes.includes(n) ? undefined : item.event![n === 'location' ? 'place' : n as 'start' | 'end']))
+      event = eventOf(start, end, place)
+    }
+    const entry = await service.editLocalPost(post, content.trim(), me, refs, title, event)
     if ('error' in entry) throw wrong('There is no such post of yours on RSC.')
     copies.edited(c, post.id)
     return c.body(null, 204)
@@ -346,7 +367,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
         const { type, props, files } = read()
         deceives(type, props)
         if (files.length) need(a, 'media')
-        return limited(c, () => create(c, me, props, files))
+        return limited(c, () => create(c, me, type, props, files))
       }
       case 'update': need(a, 'update'); return limited(c, () => update(c, me, body))
       case 'delete': need(a, 'delete'); return remove(c, me, body.url)
@@ -357,6 +378,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
 
   // ---- questions ----
 
+  const typeOf = (item: LogicalItemDto): string => (item.event ? 'h-event' : 'h-entry')
   const mediaEndpoint = `${publicUrl}/micropub/media`
   function source(item: LogicalItemDto, only: string[]): Record<string, unknown[]> {
     const act = item.act && DOES.find(([, does]) => does === item.act!.does), photo = service.pictures.ofPost(item.id)
@@ -364,6 +386,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
       url: [item.permalink], published: [item.publishedAt], ...(item.updatedAt && { updated: [item.updatedAt] }),
       ...(item.content && { content: [item.content] }), ...(item.title && { name: [item.title] }),
       ...(act && item.act!.url && { [act[0]]: [item.act!.url] }), ...(item.act?.answer && { 'in-reply-to': [item.act.url], rsvp: [item.act.answer] }), ...(!item.act && item.replyAddress && { 'in-reply-to': [item.replyAddress] }),
+      ...(item.event && { start: [item.event.start], ...(item.event.end && { end: [item.event.end] }), ...(item.event.place && { location: [item.event.place] }) }),
       ...(photo.length && { photo: photo.map((p) => (p.alt ? { value: pictureUrl(p.id), alt: p.alt } : pictureUrl(p.id))) }),
     }
     return only.length ? Object.fromEntries(only.filter((n) => Object.hasOwn(all, n)).map((n) => [n, all[n]])) : all
@@ -383,11 +406,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
           const item = itemOf((await ownPost(me, url)).id)
           if (!item) throw wrong('There is no such post of yours on RSC.')
           const properties = source(item, only)
-          return c.json(only.length ? { properties } : { type: ['h-entry'], properties }, 200, OPEN)
+          return c.json(only.length ? { properties } : { type: [typeOf(item)], properties }, 200, OPEN)
         }
         const asked = Number(c.req.query('limit') ?? LISTED), n = Number.isInteger(asked) && asked > 0 ? Math.min(asked, 50) : LISTED
         const { timeline } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'local_author', account: { id: me.id, handle: me.handle, displayName: me.displayName } }, before: null, limit: n, viewer: { localAccountId: null } }))
-        return c.json({ items: timeline.map((i) => ({ type: ['h-entry'], properties: source(i, only) })) }, 200, OPEN)
+        return c.json({ items: timeline.map((i) => ({ type: [typeOf(i)], properties: source(i, only) })) }, 200, OPEN)
       }
       default: throw wrong('RSC does not know that question.')
     }

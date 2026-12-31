@@ -1,5 +1,5 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
-import type { EventDto } from '../domain/event.ts'
+import { readEvent, type EventDto } from '../domain/event.ts'
 import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
@@ -15,7 +15,7 @@ import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
-import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
+import { ONLY_ANSWER, SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { cameBack, childIsNew, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
@@ -29,6 +29,7 @@ import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { short } from '../domain/profile.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
+import { eventInText } from './event-text.ts'
 import { isBare, postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
@@ -783,22 +784,27 @@ function briefly(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<
     .get(id) as { title: string | null; content: string; contentMarkdown: string | null; name: string } | undefined
   if (post) {
     const [picture] = picturesOf(tx, id)
-    return brief({ kind: 'local', id, handle: '', displayName: post.name, avatar: null }, true, post.title, renderPostHtml({ ...post, source: 'local' }), picture ? pictureUrl(picture.id, null) : null)
+    return brief({ kind: 'local', id, handle: '', displayName: post.name, avatar: null }, true, post.title, renderPostHtml({ ...post, source: 'local' }), picture ? pictureUrl(picture.id, null) : null, ownEvent(tx, id))
   }
   const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow
   const cur = currentPresentation(tx, li), mat = cur && materialOf(tx, cur.entry.observation_version_id)
   if (!mat) return null
   const author = remoteAuthor(tx, li, cur.delivery, mat.normalized.originFeedUrl ?? null)
   // Its markdown is never rendered here, as in link-cards/pick.ts: that can take a second.
-  const content = (mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
-  const html = renderPostHtml({ content: content || (mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
+  const inText = eventInText(mat.material.content)
+  const content = (inText?.content ?? mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
+  const html = renderPostHtml({ content: content || (inText ? '' : mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
   const { photo } = cardText({ title: '', author: '', siteName: '', html, enclosures: projectEnclosures(mat.normalized.enclosures) })
-  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl))))
+  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, inText, linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl))))
 }
 
-// A followed list says it itself; else the post's own page, read for its card.
-const eventOfItem = (mat: { normalized: { event?: EventDto | null } }, card: LinkCardDto | null): EventDto | null =>
-  mat.normalized.event ?? (card?.kind === 'own' ? card.event : null)
+// Of an event made here.
+export const ownEvent = (tx: ReadTx, postId: string): EventDto | null =>
+  readEvent((keptQuery(tx, `SELECT event FROM post_events WHERE post_id = ?`).pluck().get(postId) as string | undefined) ?? null)
+
+// A followed list or the entry says it itself; else the post's own page, read for its card.
+const eventOfItem = (mat: { normalized: { event?: EventDto | null } }, inText: { event: EventDto } | null, card: LinkCardDto | null): EventDto | null =>
+  mat.normalized.event ?? inText?.event ?? (card?.kind === 'own' ? card.event : null)
 
 function actOf(tx: ReadTx, id: string, act: StoredAct, publicUrl: string | null): ActDto {
   const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id, publicUrl)
@@ -848,7 +854,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     linkCard: act?.item || act?.gone ? null : linkCardOf(tx, post.id, null, notGone(tx, post.id, publicUrl)),
     titleIsText: post.title !== null && ((act !== null && !act.words) || titleRepeats(post.title, post.content)),
     act,
-    event: null, // made here: not yet
+    event: ownEvent(tx, post.id),
     sourceLink: null,
     replyContext: null,
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
@@ -881,7 +887,8 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
   const act = does ? actOf(tx, item.id, does, publicUrl) : null
   // The act stands above the post, so the block of the text that only says it goes; and with it
   // the markdown, which would say it again. The stored text stays.
-  const content = does && mat.material.content ? withoutAct(mat.material.content, does.about) : mat.material.content
+  const inText = does || isAnswer ? null : eventInText(mat.material.content)
+  const content = inText ? inText.content : does && mat.material.content ? withoutAct(mat.material.content, does.about) : mat.material.content
   const contentMarkdown = content === mat.material.content ? mat.normalized.contentMarkdown ?? null : null
   // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage: the stored
   // text is what an edit is told by.
@@ -922,7 +929,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     pageCard: null,
     linkCard,
-    event: act || isAnswer ? null : eventOfItem(mat, linkCard),
+    event: act || isAnswer ? null : eventOfItem(mat, inText, linkCard),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),
@@ -1106,7 +1113,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
 // --- "For you" (spec 2026-12-29-mentions, §5) --------------------------------
 
 export interface ForYouEntry {
-  why: 'reply' | 'mention'
+  why: 'reply' | 'mention' | 'event'
   arrivedAt: string
   // One of the three: a post, what another website sent by webmention, or an answer to a copy.
   item: LogicalItemDto | null
@@ -1127,8 +1134,14 @@ const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me
 // webmentions, by when they were last changed or approved: the only time that is stored. Kind 4 is
 // an answer from Mastodon or Bluesky, by when it was shown.
 // CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
+// -1: an event the member answered has another date or place, or is cancelled. Before all else, for it is the latest news of that post.
 const FOR_YOU_SQL = `
   SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
+    SELECT p.id, -1 AS kind, e.changed_at AS arrived, p.published_at AS sort_at
+      FROM post_events e JOIN posts p ON p.id = e.post_id JOIN users u ON u.id = p.author_id
+      WHERE e.changed_at IS NOT NULL AND p.author_id <> @me AND ${personVisibleSql('u')}
+        AND EXISTS (SELECT 1 FROM item_acts a CROSS JOIN posts mine ON mine.id = a.logical_item_id WHERE a.about_key = about_key(p.url) AND a.does = 'rsvp' AND mine.author_id = @me AND mine.source = 'local')
+    UNION ALL
     SELECT p.id, 0 AS kind, COALESCE(li.created_at, p.published_at) AS arrived, p.published_at AS sort_at
       FROM posts mine CROSS JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me
@@ -1148,7 +1161,7 @@ const FOR_YOU_SQL = `
     SELECT w.id, CASE w.kind WHEN 'reply' THEN 2 ELSE 3 END, w.changed_at, w.published_at
       FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
-        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${OWN_WEBSITE} AND NOT ${SEEN_BY_FEED}
+        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${SEEN_BY_FEED}
     UNION ALL
     SELECT a.id, 4, a.changed_at, a.published_at
       FROM posts mine CROSS JOIN network_answers a ON a.post_id = mine.id
@@ -1168,7 +1181,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   const rows = tx.prepare(
     `SELECT * FROM (${FOR_YOU_SQL}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
      ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
-  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: 0 | 1 | 2 | 3 | 4; arrived: string; sort_at: string }[]
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: -1 | 0 | 1 | 2 | 3 | 4; arrived: string; sort_at: string }[]
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
@@ -1190,7 +1203,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
     }
     const item = projectItem(tx, r.id, { localAccountId: userId }, publicUrl)
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
-    entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
+    entries.push({ why: r.kind === -1 ? 'event' : r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }
   const last = page[page.length - 1]
   return {

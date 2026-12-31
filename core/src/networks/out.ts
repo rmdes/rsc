@@ -4,10 +4,11 @@ import { cardText } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { Cards } from '../cards/cards.ts'
 import { fitPicture } from '../cards/draw.ts'
-import { attr } from '../domain/feed.ts'
 import type { ReadLink } from '../link-cards/worker.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
-import { ACT_CLASS } from '../logical/acts.ts'
+import { ACT_CLASS, attr } from '../logical/acts.ts'
+import { CANCELLED, whenWords } from '../logical/event-text.ts'
+import { ownEvent } from '../logical/projector.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { picturesOf, SqlitePictures } from '../storage/pictures-sqlite.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -42,12 +43,13 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
       `SELECT p.title, p.content, p.content_markdown AS markdown, p.edited_at AS editedAt FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND p.url IS NOT NULL AND ${personVisibleSql('u')}`,
     ).get(postId) as { title: string | null; content: string; markdown: string | null; editedAt: string | null } | undefined
-    return post ? { text: JSON.stringify([post.title, post.content, post.markdown]), pictures: JSON.stringify(picturesOf(raw, postId)), edited: post.editedAt !== null } : null
+    const event = ownEvent(raw, postId)
+    return post ? { text: JSON.stringify([post.title, post.content, post.markdown, ...(event ? [event] : [])]), pictures: JSON.stringify(picturesOf(raw, postId)), edited: post.editedAt !== null } : null
   }
 
-  // Every older text of a post is kept with the time of the change.
+  // Every older text of a post is kept with the time of the change. Of an event only that time.
   const textChangedSince = (postId: string, at: string): boolean =>
-    raw.prepare(`SELECT 1 FROM post_revisions WHERE post_id = ? AND seen_at >= ?`).get(postId, at) !== undefined
+    raw.prepare(`SELECT 1 FROM post_revisions WHERE post_id = @postId AND seen_at >= @at UNION ALL SELECT 1 FROM post_events WHERE post_id = @postId AND changed_at >= @at`).get({ postId, at }) !== undefined
 
   function answered(postId: string, network: Network): Answered {
     const item = itemOf(postId)
@@ -101,8 +103,9 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
   // had: the pictures it has there. Null where it has not been before.
   function forSite(item: LogicalItemDto, now: string, had: string | null): NonNullable<Outgoing['site']> {
     const about = item.act?.url ? { property: ACT_CLASS[item.act.does].slice(2), url: item.act.url } : item.replyAddress ? { property: 'in-reply-to', url: item.replyAddress } : null
-    const said = item.content ?? ''
+    const said = [item.event?.cancelled && `**${CANCELLED}**`, item.content].filter(Boolean).join('\n\n')
     return {
+      ...(item.event && { event: item.event }),
       title: item.title, about, ...(item.act?.answer && { rsvp: item.act.answer }), markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
       pictures: had === null || had !== now ? 'new' : 'same',
     }
@@ -110,6 +113,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
 
   async function card(item: LogicalItemDto, html: string): Promise<CopyCard | null> {
     if (item.act) return quotedCard(item.act)
+    if (item.event) return ownCard(item, html)
     const page = item.parentLogicalItemId ? null : item.replyAddress
     // Below a real reply on Bluesky stands the post it answers: no card of that one.
     const url = page && !/^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(page) ? page : firstLink(html, publicUrl)
@@ -122,8 +126,12 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     const from = version(postId), item = itemOf(postId)
     if (!from || !item?.permalink) return null
     const html = renderPostHtml({ content: item.content ?? '', contentMarkdown: item.contentMarkdown, source: 'local' })
-    // Those networks have no titles: an article's is its first line.
-    const words = item.title ? `<p><strong>${attr(item.title)}</strong></p>${html}` : html
+    // Those networks have no titles: an article's is its first line. Of an event, when and where below it, and the way to
+    // its page: on Mastodon that stands below every post, on Bluesky only in the card, which there is none of beside pictures.
+    const { event } = item, when = event ? `${event.cancelled ? `<p>${CANCELLED}</p>` : ''}<p>${[whenWords(event), event.place].filter((s) => s !== null).map(attr).join('<br>')}</p>` : ''
+    const way = event && network === 'bluesky' && from.pictures !== '[]' ? `<p><a href="${attr(item.permalink)}">${attr(item.permalink)}</a></p>` : ''
+    const body = when + html
+    const words = (item.title ? `<p><strong>${attr(item.title)}</strong></p>${body}` : body) + way
     // What it is about is gone: nothing is left to say there.
     if (network === 'site' && item.act && item.act.url === null) return null
     const same = network === 'site' && had === from.pictures
@@ -133,7 +141,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
       post: {
         key: postId, createdAt: item.publishedAt, url: item.permalink, html: words, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
         ...(network === 'site' && { site: forSite(item, from.pictures, had) }),
-        card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
+        card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, body) : null,
       },
     }
   }

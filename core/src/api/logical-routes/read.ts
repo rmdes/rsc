@@ -20,7 +20,7 @@ import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared
 // /post/:id/comments.xml) plus GET /post/:id (the v2-only single-item route).
 
 export interface LogicalReadDeps {
-  store: LogicalReader & Pick<LogicalStore, 'numbersOf'>
+  store: LogicalReader & Pick<LogicalStore, 'numbersOf' | 'goersOf'>
   auth: Auth
   users: UserDirectory
   service: Service
@@ -167,7 +167,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     if (!env) return c.json(NOT_FOUND, 404)
     const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
     const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
-    return c.json({ ...env, nodes, ...responsesTo(env), fromNetworks: fromNetworks(env) }, env.deleted ? 410 : 200)
+    const asked = env.nodes.find((n) => n.kind === 'item' && n.item.id === env.requestedLogicalItemId)
+    const goes = asked?.kind === 'item' && asked.item.event ? store.goersOf(env.requestedLogicalItemId) : undefined
+    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), fromNetworks: fromNetworks(env) }, env.deleted ? 410 : 200)
   })
 
   // --- POST /numbers: likes and reposts, for a page of posts ------------------

@@ -1,5 +1,6 @@
 // Copies of posts on Mastodon and Bluesky (docs/superpowers/specs/2026-12-30-other-networks-design.md).
 // site: the member's own website (site.ts). Only a target: nothing is read back from there.
+import type { EventDto } from '../domain/event.ts'
 export type Network = 'mastodon' | 'bluesky' | 'site'
 // An answer that came back to a copy, for everybody. parentKey: of the answer it answers, if that is shown.
 export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string }
@@ -25,7 +26,7 @@ export interface Outgoing {
   replyTo: string | null // address there of the post it is to be a real reply to
   pictures: CopyPicture[] // at most 4
   card: CopyCard | null  // only used by Bluesky
-  site?: { title: string | null; markdown: string; about: { property: string; url: string } | null; rsvp?: string; pictures: 'new' | 'same' } // only for the own website
+  site?: { title: string | null; markdown: string; about: { property: string; url: string } | null; rsvp?: string; event?: EventDto; pictures: 'new' | 'same' } // only for the own website
 }
 export interface Sent { remoteId: string; url: string } // remoteId: status id, or at:// address
 // refused: for good. later: surely not done, try again. unclear: it may have been done.

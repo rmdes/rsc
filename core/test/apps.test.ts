@@ -61,7 +61,7 @@ async function setup() {
     const text = await res.text(), at = res.headers.get('location')
     return { status: res.status, at, id: at?.startsWith(`${PUB}/post/`) ? at.slice(`${PUB}/post/`.length) : '', body: text.startsWith('{') ? JSON.parse(text) : text }
   }
-  const make = (key: string, properties: object) => mp(key, { type: ['h-entry'], properties })
+  const make = (key: string, properties: object, type = 'h-entry') => mp(key, { type: [type], properties })
   const item = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))
   const link = (network: Network, who: Who = ann) => net.put(net.devices.key(who.id, who.unlock, { name: 'PC', session: 's' }, true)!, { memberId: who.id, network, accountId: '1', address: network === 'site' ? 'ann.example' : 'ann@m.example', server: 'https://m.example', limit: 500 }, { token: `T-${network}` })
   return { ...t, raw, net, apps, app, pages, fetchFn, sendCopies, editCopies, removeCopies, member, ann, web, ask, allow, token, redeem, codeOf, connect, mp, make, item, link }
@@ -222,11 +222,30 @@ test('an RSVP, changed by sending another, and what its app reads back', async (
   expect((await s.mp(key, { action: 'update', url: at, replace: { rsvp: ['no'] } })).body.error_description).toContain('again')
 })
 
+test('an event, by JSON or a form, changed and read back', async () => {
+  const s = await setup(), key = await s.connect()
+  const { id, at, status } = await s.make(key, { name: ['Low-tide walk'], start: ['2099-01-23T10:00:00+0100'], end: ['12:30'], location: [{ type: ['h-card'], properties: { name: ['The old steps'], 'street-address': ['1 Quay'], locality: ['Ghent'] } }] }, 'h-event')
+  expect([status, s.item(id)]).toMatchObject([201, { postKind: 'event', title: 'Low-tide walk', content: '', event: { start: '2099-01-23T10:00+01:00', end: '2099-01-23T12:30+01:00', place: 'The old steps, Ghent' } }])
+  const change = (body: object) => s.mp(key, { action: 'update', url: at, ...body })
+  expect((await change({ replace: { start: ['2099-01-22T10:00+01:00'] } })).status).toBe(204)
+  expect(s.item(id)!.event).toMatchObject({ start: '2099-01-22T10:00+01:00', end: '2099-01-23T12:30+01:00', place: 'The old steps, Ghent' })
+  expect((await change({ delete: ['end', 'location'], replace: { content: ['Bring boots.'] } })).status).toBe(204)
+  expect(s.item(id)).toMatchObject({ content: 'Bring boots.', event: { end: null, place: null } })
+  expect((await change({ delete: ['start'] })).status).toBe(400)
+  expect((await s.mp(key, undefined, `/micropub?q=source&url=${encodeURIComponent(at!)}`)).body).toMatchObject({ type: ['h-event'], properties: { name: ['Low-tide walk'], start: ['2099-01-22T10:00+01:00'] } })
+  const note = await s.make(key, { content: ['x'] })
+  expect((await s.mp(key, { action: 'update', url: note.at, replace: { start: ['2099-01-23'] } })).body.error_description).toContain('Only an event')
+})
+
 test('what would come out as something else is refused, with a sentence', async () => {
   const s = await setup(), key = await s.connect()
   const no = async (body: object) => { const r = await s.mp(key, body); expect(r.status, JSON.stringify(body)).toBe(400); return r.body.error_description as string }
   const p = (properties: object, type = 'h-entry') => ({ type: [type], properties })
-  expect(await no(p({ name: ['Party'], start: ['2027'] }, 'h-event'))).toContain('Events')
+  expect(await no(p({ name: ['Party'], start: ['2027'] }, 'h-event'))).toContain('needs its start')
+  expect(await no(p({ start: ['2099-01-23'], content: ['x'] }, 'h-event'))).toContain('needs a name')
+  expect(await no(p({ name: ['Party'], start: ['2099-01-23'], end: ['2099-01-22'] }, 'h-event'))).toContain('before the start')
+  expect(await no(p({ name: ['Party'], start: ['2099-01-23'], 'like-of': ['https://a.example/'] }, 'h-event'))).toContain('no other page')
+  expect(await no(p({ content: ['x'] }, 'h-recipe'))).toContain('h-entry')
   expect(await no(p({ rsvp: ['perhaps'], 'in-reply-to': ['https://far.example/1'] }))).toContain('yes, no, maybe')
   expect(await no(p({ rsvp: ['yes'] }))).toContain('address of its event')
   expect(await no(p({ content: ['x'], 'post-status': ['draft'] }))).toContain('no drafts')

@@ -2,7 +2,7 @@ import { setPictures, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { randomUUID } from 'node:crypto'
 import type { WriteTx } from './database.ts'
 import type { Does, LogicalItemDto } from './types.ts'
-import type { Rsvp } from '../domain/event.ts'
+import type { EventDto, Rsvp } from '../domain/event.ts'
 import { DomainError, type User, type AuditCategory } from '../domain/types.ts'
 import { appendJournal } from './journal.ts'
 import { wouldCycle, sweepStructuralTombstones, scheduleOrphanWork } from './threading.ts'
@@ -10,7 +10,7 @@ import { reapSourceIfOrphaned } from '../domain/source-repository.ts'
 import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
 // already reaches projector.ts through threading.ts, so this adds no cycle.
-import { parentReplyRef, postAt } from './projector.ts'
+import { ownEvent, parentReplyRef, postAt } from './projector.ts'
 import { aboutKey, forgetAbout, isBare, saveAct, storedAct } from './acts.ts'
 import { queueExpand } from '../webmentions/store.ts'
 import { siteOf } from '../webmentions/rules.ts'
@@ -126,7 +126,7 @@ function buildDto(
 // answersPage: the page of the webmention response this post answers.
 // replyPage: the web page a post with no parent here answers.
 // act: what the post does with another page. Through createAct only, which looks at that page first.
-export function createLocalPost(input: { tx: WriteTx; author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act }): LogicalItemDto {
+export function createLocalPost(input: { tx: WriteTx; author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act; event?: EventDto }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -161,6 +161,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; title?: stri
      VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
   ).run(id, author.id, randomUUID(), title, content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
   if (input.pictures?.length) setPictures(tx, author.id, { post: id }, input.pictures)
+  if (input.event) tx.prepare(`INSERT INTO post_events (post_id, event) VALUES (?, ?)`).run(id, JSON.stringify(input.event))
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
@@ -228,8 +229,20 @@ const NEEDS_WORDS = 'words are needed'
 // land between the route's lookup and this write. A distinct class so service.ts can answer it.
 export class PostRemovedError extends Error {}
 
-// title: only for a post that has one; an article stays an article.
-export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; title?: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[] }): LogicalItemDto & { unchanged?: true } {
+// Its page stays, for whoever wants to go there. For good: who has read it stays at home.
+export function cancelEvent(input: { tx: WriteTx; postId: string; now: string }): boolean {
+  const { tx, postId, now } = input, event = ownEvent(tx, postId)
+  if (!event || event.cancelled) return false
+  saveEvent(tx, postId, { ...event, cancelled: true }, now)
+  noteChange(tx, postId, now)
+  return true
+}
+function saveEvent(tx: WriteTx, postId: string, event: EventDto, now: string): void {
+  tx.prepare(`UPDATE post_events SET event = ?, changed_at = ? WHERE post_id = ?`).run(JSON.stringify(event), now, postId)
+}
+
+// title: only for a post that has one; an article stays an article. event: only for an event.
+export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; title?: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[]; event?: EventDto }): LogicalItemDto & { unchanged?: true } {
   const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
@@ -248,9 +261,12 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   )
   // The history of a post keeps its texts only, so a change of pictures leaves no version.
   const newPictures = input.pictures !== undefined && setPictures(tx, authorId, { post: postId }, input.pictures)
-  // Words may only be missing beside a picture.
-  if (!content.trim() && (title || !tx.prepare(`SELECT 1 FROM post_pictures WHERE post_id = ?`).get(postId))) throw new DomainError(NEEDS_WORDS)
-  if (content === cur.content && title === cur.title && !newPictures) return { ...dto(cur.edited_at), unchanged: true }
+  const had = ownEvent(tx, postId), event = had && input.event ? { ...input.event, ...(had.cancelled && { cancelled: true as const }) } : had
+  const isMoved = JSON.stringify(event) !== JSON.stringify(had)
+  if (isMoved) saveEvent(tx, postId, event!, now)
+  // Words may only be missing beside a picture, or in an event.
+  if (!content.trim() && !had && (title || !tx.prepare(`SELECT 1 FROM post_pictures WHERE post_id = ?`).get(postId))) throw new DomainError(NEEDS_WORDS)
+  if (content === cur.content && title === cur.title && !newPictures && !isMoved) return { ...dto(cur.edited_at), unchanged: true }
 
   // Snapshot the superseded version, then overwrite (posts is the sole content
   // authority; post_revisions is the sole history authority — spec §2.6).

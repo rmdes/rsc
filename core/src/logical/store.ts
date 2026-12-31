@@ -11,7 +11,9 @@ import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './jour
 import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
-import { createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
+import type { EventDto } from '../domain/event.ts'
+import { goersOf, type Goer } from './going.ts'
+import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
 import { answeredAt } from './acquisition.ts'
@@ -353,7 +355,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx, publicUrl)))
     },
-    createLocalPost(input: { author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
+    createLocalPost(input: { author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; event?: EventDto }): LogicalItemDto {
       return db.write((tx) => createLocalPost({ tx, ...input }))
     },
     // The reply-target gate: true iff the id is a local post or an
@@ -386,8 +388,14 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     itemsAt(page: string): string[] {
       return db.read((tx) => itemsAt(tx, page))
     },
-    editLocalPost(input: { postId: string; authorId: string; title?: string; content: string; now: string; pictures?: PictureRef[] }): ReturnType<typeof editLocalPost> {
+    editLocalPost(input: { postId: string; authorId: string; title?: string; content: string; now: string; pictures?: PictureRef[]; event?: EventDto }): ReturnType<typeof editLocalPost> {
       return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))
+    },
+    cancelEvent(input: { postId: string; now: string }): boolean {
+      return db.write((tx) => cancelEvent({ tx, ...input }))
+    },
+    goersOf(id: string): Goer[] {
+      return db.read((tx) => goersOf(tx, id, publicUrl))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
       db.write((tx) => deleteLocalPost({ tx, ...input }))

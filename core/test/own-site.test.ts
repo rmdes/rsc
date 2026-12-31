@@ -180,6 +180,22 @@ test('each type goes there as what it is', async () => {
   ])
 })
 
+test('an event goes there as one, and its changes; a site without events says so', async () => {
+  const s = await setup()
+  await s.connect()
+  const event = { start: '2099-01-23T10:00+01:00', end: '2099-01-23T12:30+01:00', place: 'The old steps' }
+  const { id } = await s.publish({ title: 'Walk', event }), { url } = copy(s, id)
+  expect(s.sent()).toMatchObject([{ type: ['h-event'], properties: { name: ['Walk'], start: [event.start], end: [event.end], location: ['The old steps'] } }])
+  await s.call('PATCH', `/posts/${id}`, { title: 'Walk', content: '', event: { start: '2099-01-24' } })
+  await s.settled()
+  expect(s.sent().at(-1)).toEqual({ action: 'update', url, replace: { name: ['Walk'], start: ['2099-01-24'] }, delete: ['end', 'location', 'content'] })
+  await s.call('POST', `/posts/${id}/cancel`)
+  await s.settled()
+  expect(s.sent().at(-1).replace.content).toEqual(['**This event is cancelled.**'])
+  s.w.status = 501
+  expect(copy(s, (await s.publish({ title: 'Walk', event })).id)).toMatchObject({ state: 'refused', why: 'Your website does not take this type of post.' })
+})
+
 test('pictures go to the media address first; a site without one gets no post without them', async () => {
   const s = await setup()
   await s.connect()

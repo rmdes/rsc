@@ -4,14 +4,17 @@ import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, type Rule } from './rules.ts'
-import { HIDDEN_BY_ADMIN, SEEN_BY_FEED, SPELLINGS } from './seen-by-feed.ts'
+import { HIDDEN_BY_ADMIN, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS } from './seen-by-feed.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
+import type { Rsvp } from '../domain/event.ts'
+import { plaintext } from '@rsc/render/src/plaintext.ts'
+import { RSVP_LABEL } from '../logical/acts.ts'
 import type { WriteTx } from '../logical/database.ts'
 import { projectItem } from '../logical/projector.ts'
 
-export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string }
+export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string; answer?: Rsvp; wordless?: boolean } // answer: of an RSVP; wordless: the page says nothing else
 export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
 // claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
 // told: 1 once a notice left for this target.
@@ -20,7 +23,7 @@ export type Owner = string | null // a member's id, or null for the admin
 export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
 export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member' | 'full'
 export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
-export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; answers: string[] } // ids of members' answers
+export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; answer?: Rsvp; answers: string[] } // ids of members' answers
 export interface AnsweredResponse { authorName: string; site: string; page: string }
 export interface ResponseLine { postId: string; kind: Exclude<Kind, 'reply'>; count: number; senders: { name: string; url: string; site?: string }[] } // site: only if the address is on another host
 type StoredRule = Rule & { id: number; createdAt: string }
@@ -290,33 +293,58 @@ export class WebmentionStore {
       // Changed text is lost while the owner is not visible. Acceptable: the post and its
       // responses are not shown then, and the sender's next webmention reads the page again.
       if (!post) return
+      // Only an event has people who go. Elsewhere it is a reply as it stands there.
+      const answer = (read.answer && this.isEvent(postId) && read.answer) || null
+      const content = answer && (read.wordless || RSVP_LABEL.test(plaintext(read.content).replace(/https?:\/\/\S+/g, '').trim())) ? '' : read.content
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
       // The address of a response now leads to another page: nothing moves with it.
       if (source !== read.page) this.drop(postId, source)
       const had = this.raw.prepare(
-        `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, published_at AS publishedAt, state, decided_by_admin AS byAdmin
+        `SELECT id, kind, author_name AS authorName, author_url AS authorUrl, content, published_at AS publishedAt, state, decided_by_admin AS byAdmin,
+           (SELECT answer FROM webmention_answers WHERE webmention_id = webmentions.id) AS answer
          FROM webmentions WHERE post_id = ? AND page = ?`,
-      ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'publishedAt' | 'state'> & { byAdmin: number }) | undefined
+      ).get(postId, read.page) as (Pick<StoredResponse, 'id' | 'kind' | 'authorName' | 'authorUrl' | 'content' | 'publishedAt' | 'state'> & { byAdmin: number; answer: Rsvp | null }) | undefined
       if (!had) {
         if (post.mode === 'off' || decision === 'drop') return
         // What a feed already brought takes no place, so it needs none.
         const seen = this.raw.prepare(`SELECT ${SEEN_BY_FEED} FROM (SELECT ? AS post_id, ? AS page) w`).pluck().get(postId, read.page)
         if (decision === 'waiting' && !seen && !this.roomToWait(post.ownerId, read.site)) return
+        const id = randomUUID()
         this.raw.prepare(
           `INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(randomUUID(), postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, decision)
+        ).run(id, postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, content, read.publishedAt, now, decision)
+        this.saveAnswer(id, answer, read.publishedAt)
         return
       }
       // Not the date: a page without one gets the time it was read.
-      const changed = had.kind !== read.kind || had.content !== read.content || had.authorName !== read.authorName || had.authorUrl !== read.authorUrl
+      const changed = had.kind !== read.kind || had.answer !== answer || had.content !== content || had.authorName !== read.authorName || had.authorUrl !== read.authorUrl
       const state = had.state === 'hidden' || decision === 'drop' ? 'hidden' : changed ? decision : had.state
       if (!changed && state === had.state && had.publishedAt !== '') return // '': emptied, and back
       this.raw.prepare(
         `UPDATE webmentions SET kind = ?, author_name = ?, author_url = ?, content = ?, published_at = ?, changed_at = ?, state = ?, decided_by_admin = ?
          WHERE id = ?`,
-      ).run(read.kind, read.authorName, read.authorUrl, read.content, read.publishedAt, now, state, had.state === 'hidden' ? had.byAdmin : 0, had.id)
+      ).run(read.kind, read.authorName, read.authorUrl, content, read.publishedAt, now, state, had.state === 'hidden' ? had.byAdmin : 0, had.id)
+      if (had.answer !== answer) this.saveAnswer(had.id, answer, now)
     }).immediate()
+  }
+
+  private isEvent(postId: string): boolean {
+    return this.raw.prepare(`SELECT 1 FROM post_events WHERE post_id = ?`).get(postId) !== undefined
+  }
+
+  private saveAnswer(id: string, answer: Rsvp | null, at: string): void {
+    this.raw.prepare(`DELETE FROM webmention_answers WHERE webmention_id = ?`).run(id)
+    if (answer) this.raw.prepare(`INSERT INTO webmention_answers (webmention_id, answer, said_at) VALUES (?, ?, ?)`).run(id, answer, at)
+  }
+
+  // Whom a new date or place of this event concerns: the pages that answered it. Its own page links to them.
+  // Empty for what is no event, or has not changed.
+  answersTo(postId: string): string[] {
+    return this.raw.prepare(
+      `SELECT w.page FROM post_events e JOIN webmentions w ON w.post_id = e.post_id JOIN webmention_answers n ON n.webmention_id = w.id
+       WHERE e.post_id = ? AND e.changed_at IS NOT NULL AND w.state = 'shown' AND w.published_at <> '' AND NOT ${HIDDEN_BY_ADMIN} ORDER BY n.said_at`,
+    ).pluck().all(postId) as string[]
   }
 
   // A hidden response stays without its text, so sending again cannot bring it back. It is
@@ -373,7 +401,7 @@ export class WebmentionStore {
   forThread(postIds: string[]): { replies: PublicResponse[]; lines: ResponseLine[] } {
     const shown = this.raw.prepare(
       `SELECT w.id, w.post_id AS postId, w.page, w.site, w.kind, w.author_name AS name, w.author_url AS authorUrl FROM webmentions w
-       WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.state = 'shown' AND w.published_at <> '' AND NOT ${SEEN_BY_FEED}
+       WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${SEEN_BY_FEED}
        ORDER BY w.published_at, w.rowid`,
     ).all(JSON.stringify(postIds)) as { id: string; postId: string; page: string; site: string; kind: Kind; name: string; authorUrl: string }[]
 
@@ -389,14 +417,15 @@ export class WebmentionStore {
 
     const ids = JSON.stringify(shown.filter((r) => r.kind === 'reply').slice(0, MAX_REPLIES).map((r) => r.id))
     const replies = this.raw.prepare(
-      `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt
+      `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt,
+         (SELECT answer FROM webmention_answers WHERE webmention_id = webmentions.id) AS answer
        FROM webmentions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at, rowid`,
-    ).all(ids) as Omit<PublicResponse, 'answers'>[]
+    ).all(ids) as (Omit<PublicResponse, 'answers' | 'answer'> & { answer: Rsvp | null })[]
     const answers = this.raw.prepare(
       `SELECT w.id, p.id AS answer FROM webmentions w JOIN posts p ON p.in_reply_to_post_id = w.post_id AND p.in_reply_to = w.page
        WHERE w.id IN (SELECT value FROM json_each(?)) AND p.source = 'local' ORDER BY p.published_at, p.id`,
     ).all(ids) as { id: string; answer: string }[]
-    return { replies: replies.map((r) => ({ ...r, answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })), lines: [...lines.values()] }
+    return { replies: replies.map(({ answer, ...r }) => ({ ...r, ...(answer && { answer }), answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })), lines: [...lines.values()] }
   }
 
   // The response a member's post answers, only while it is shown.
@@ -423,6 +452,7 @@ export class WebmentionStore {
     const rows = this.raw.prepare(
       `SELECT w.id, w.post_id AS postId, w.page, w.site, w.kind, w.author_name AS authorName, w.author_url AS authorUrl,
          w.content, w.published_at AS publishedAt, w.changed_at AS created_at, w.state, w.decided_by_admin AS byAdmin,
+         (SELECT answer FROM webmention_answers WHERE webmention_id = w.id) AS answer,
          substr(coalesce(nullif(p.title, ''), p.content), 1, 200) AS postText, u.handle AS ownerHandle
        FROM webmentions w JOIN posts p ON p.id = w.post_id JOIN users u ON u.id = p.author_id
        WHERE w.state = @state AND w.published_at <> '' AND NOT ${SEEN_BY_FEED}
@@ -431,9 +461,9 @@ export class WebmentionStore {
          ${after ? 'AND (w.changed_at, w.id) < (@at, @id)' : ''}
        ORDER BY w.changed_at DESC, w.id DESC LIMIT @take`,
     ).all({ state, owner, like, take: lim + 1, ...(after ? { at: after.createdAt, id: after.id } : {}) }) as
-      (Omit<ListedResponse, 'changedAt' | 'decidedByAdmin'> & { created_at: string; byAdmin: number })[]
+      (Omit<ListedResponse, 'changedAt' | 'decidedByAdmin' | 'answer'> & { created_at: string; byAdmin: number; answer: Rsvp | null })[]
     const { page, nextCursor } = splitPage(rows, lim)
-    return { items: page.map(({ created_at, byAdmin, ...r }) => ({ ...r, changedAt: created_at, decidedByAdmin: byAdmin === 1 })), nextCursor }
+    return { items: page.map(({ created_at, byAdmin, answer, ...r }) => ({ ...r, ...(answer && { answer }), changedAt: created_at, decidedByAdmin: byAdmin === 1 })), nextCursor }
   }
 
   countWaiting(ownerId: string): number {

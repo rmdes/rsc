@@ -35,7 +35,7 @@ import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRe
 import { createPictureStore, mountPictureRoutes, ownPictures } from './picture-routes.ts'
 import { mountSiteIconRoutes } from './site-icon.ts'
 import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
-import { rsvpOf } from '../domain/event.ts'
+import { eventInput, rsvpOf } from '../domain/event.ts'
 import { DomainError } from '../domain/types.ts'
 import { UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
@@ -352,18 +352,21 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { inReplyTo, answers, replyPage, quote, act, answerThere } = body
+    const event = body.event === undefined ? undefined : eventInput(body.event)
+    if (typeof event === 'string') return c.json({ error: `${event} invalid`, code: event }, 400)
     const content = body.content ?? ''
     if (!isString(content, 0, 100000)) return c.json({ error: 'content invalid' }, 400)
     // A picture can stand alone, a title cannot.
-    if (!content && !(Array.isArray(body.pictures) && body.pictures.length)) return c.json({ error: 'content invalid' }, 400)
+    if (!content && !event && !(Array.isArray(body.pictures) && body.pictures.length)) return c.json({ error: 'content invalid' }, 400)
     const title = body.title === undefined ? undefined : titleOf(body.title)
-    if (title === null || (title !== undefined && (!content.trim() || [inReplyTo, replyPage, quote, act].some((v) => v !== undefined)))) return c.json({ error: 'title invalid' }, 400)
+    if (title === null || (title !== undefined && ((!content.trim() && !event) || [inReplyTo, replyPage, quote, act].some((v) => v !== undefined)))) return c.json({ error: 'title invalid' }, 400)
+    if (event && title === undefined) return c.json({ error: 'title invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
     // The id of a webmention response to that post.
     if (answers !== undefined && (!isString(answers, 1, 64) || inReplyTo === undefined)) return c.json({ error: 'answers invalid' }, 400)
     if (quote !== undefined && (!isString(quote, 1, 64) || !content.trim() || [inReplyTo, answers, replyPage, answerThere].some((v) => v !== undefined))) return c.json({ error: 'quote invalid' }, 400)
     if (act !== undefined && (!content.trim() || [inReplyTo, answers, replyPage, answerThere, quote].some((v) => v !== undefined))) return c.json({ error: 'act invalid' }, 400)
-    const no = (quote !== undefined || act !== undefined) && refusal(c)
+    const no = (quote !== undefined || act !== undefined || event) && refusal(c)
     if (no) return no
     const does = quote !== undefined ? readAct(c, { does: 'quote', post: quote }) : act !== undefined ? readAct(c, act) : undefined
     if (does instanceof Response) return does
@@ -392,7 +395,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     const pictures = await readPictures(c, body.pictures)
     if (pictures instanceof Response) return pictures
     const result = await service.submitPost(me, {
-      content, title, pictures,
+      content, title, pictures, event,
       ...(replyTarget ? { inReplyTo: { post: replyTarget, answers: answered, answerThere: isString(answerThere, 1, 64) ? answerThere : undefined } } : page && { inReplyTo: { page } }),
       ...(does && { does }),
     })
@@ -412,7 +415,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ post: result.post, missed }, 201)
   })
 
-  // Likes, reposts, bookmarks and quotes are for registered, approved members.
+  // Likes, reposts, bookmarks, quotes and events are for registered, approved members.
   function refusal(c: Context): Response | null {
     const code = service.mayNotAct(c.get('coreUser').id)
     return code && c.json({ error: code === 'guest' ? 'registration required' : NOT_YET.error, code }, 403)
@@ -474,15 +477,26 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (!isString(content, 0, 100000)) return c.json({ error: 'content invalid' }, 400)
     const title = body.title === undefined ? undefined : titleOf(body.title)
     if (title === null || (title !== undefined && post.title === null)) return c.json({ error: 'title invalid' }, 400)
+    const event = body.event === undefined ? undefined : eventInput(body.event)
+    if (typeof event === 'string') return c.json({ error: `${event} invalid`, code: event }, 400)
     const pictures = await readPictures(c, body.pictures, post.id)
     if (pictures instanceof Response) return pictures
-    const entry = await service.editLocalPost(post, content, me, pictures, title)
+    const entry = await service.editLocalPost(post, content, me, pictures, title, event)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)
     copies.edited(c, post.id)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: entry }, 200)
+  })
+
+  // An event that does not take place. Its page stays, and those who answered are told. There is no way back.
+  app.post('/posts/:id/cancel', authed, limits.takingBack, async (c) => {
+    const me = c.get('coreUser'), post = await service.getPost(c.req.param('id'))
+    if (!post) return c.json({ error: 'unknown post' }, 404)
+    if (post.source !== 'local' || post.authorId !== me.id) return c.json({ error: 'not editable' }, 403)
+    if (service.cancelEvent(post, me)) copies.edited(c, post.id)
+    return c.json({ ok: true })
   })
 
   // Admins remove OTHERS' posts via DELETE /admin/posts/:id;

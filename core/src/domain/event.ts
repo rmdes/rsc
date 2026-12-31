@@ -4,7 +4,7 @@ import { short } from './profile.ts'
 
 // start and end: as written there, "2027-01-23" or "2027-01-23T10:00" with "+01:00", "Z" or nothing behind it.
 // The wall clock at the place is what people go by, so it is never turned into another zone here.
-export interface EventDto { start: string; end: string | null; place: string | null }
+export interface EventDto { start: string; end: string | null; place: string | null; cancelled?: true }
 
 const WHEN = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i
 const TIME = /^(\d{2}:\d{2}(?::\d{2})?)\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i
@@ -37,7 +37,7 @@ function placeOf(v: unknown): string | null {
   const p = inner(v)
   if (!p) {
     const text = say(v)
-    return text && !/^https?:/i.test(text) ? short(text, 200) : null
+    return text && !/^(?:https?|geo):/i.test(text) ? short(text, 200) : null
   }
   const at = inner(p.adr) ?? p
   const parts = [say(p.name), say(at.locality), say(at['country-name'])].filter((s): s is string => s !== null && !/^https?:/i.test(s))
@@ -51,7 +51,20 @@ export function eventOf(p: Props): EventDto | null {
   // "to 18:00" is on the day it starts, in the same zone.
   const full = when(only ? `${start.slice(0, 10)}T${said}` : said), zone = start.slice(16)
   const end = full?.length === 16 && zone ? full + zone : full
-  return { start, end: end && Date.parse(end) >= Date.parse(start) ? end : null, place: placeOf(p.location) }
+  return { start, end: end && !isBefore(end, start) ? end : null, place: placeOf(p.location), ...(/^cancell?ed$/i.test(say(p.status) ?? '') && { cancelled: true }) }
+}
+
+// By the days, where one of them has no time.
+const isBefore = (a: string, b: string): boolean => (a.length > 10 && b.length > 10 ? Date.parse(a) < Date.parse(b) : a.slice(0, 10) < b.slice(0, 10))
+
+// What a member or their app says of an event they make. A word for what is wrong with it: here nothing is left out silently.
+export function eventInput(v: unknown): EventDto | 'start' | 'end' | 'place' {
+  const { start, end, place } = Object(v) as Props
+  const event = eventOf({ start, end, location: place })
+  if (!event) return 'start'
+  if (event.end === null && end !== undefined && end !== null && end !== '') return 'end'
+  if (event.place === null && place !== undefined && place !== null && place !== '') return 'place'
+  return event
 }
 
 // Over everywhere, whatever the zone.
