@@ -157,13 +157,13 @@
 	.who span,
 	.address {
 		color: var(--color-secondary);
-		font-size: 0.8125rem;
+		font-size: var(--text-xs);
 	}
 	.text {
 		max-width: 68ch;
 	}
 	li a {
-		color: var(--color-accent-text);
+		color: var(--color-accent);
 	}
 	form {
 		display: flex;

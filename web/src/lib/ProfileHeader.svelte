@@ -108,13 +108,13 @@
 	.own {
 		display: inline-block;
 		padding-block: var(--space-xs);
-		font-weight: 600;
+		font-weight: 700;
 		color: var(--color-secondary);
 		text-decoration: none;
 		overflow-wrap: anywhere;
 	}
 	.own:hover {
-		color: var(--color-accent-text);
+		color: var(--color-accent);
 		text-decoration: underline;
 	}
 	.facts {

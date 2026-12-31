@@ -3,18 +3,17 @@ export const TABS = ['local', 'federated', 'personal', 'public'] as const
 export type Tab = (typeof TABS)[number]
 
 // Display labels, decoupled from the routing key: `personal` reads as
-// "following" (the sources you chose, not a private view) and `public` as
-// "explore" (the whole-instance firehose). The keys stay personal/public so
+// "Following" (the sources you chose, not a private view) and `public` as
+// "Explore" (the whole-instance firehose). The keys stay personal/public so
 // ?tab= bookmarks and resolveTab keep working.
 export const TAB_LABELS: Record<Tab, string> = {
-	local: 'local',
-	federated: 'federated',
-	personal: 'following',
-	public: 'explore'
+	local: 'Local',
+	federated: 'Federated',
+	personal: 'Following',
+	public: 'Explore'
 }
 
-// Page-head subtitle per tab — describes the scope each filter shows. Was
-// hardcoded to the `personal` line on every tab.
+// What each tab shows, as its description.
 export const TAB_SUBTITLES: Record<Tab, string> = {
 	local: 'Posts written here, on this instance',
 	federated: 'Posts from the instances this one federates with',

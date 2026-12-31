@@ -97,13 +97,13 @@
 
 <style>
 	.ask { display: grid; justify-items: start; gap: var(--space-sm); }
-	.ask label { font-size: 0.875rem; font-weight: 600; }
-	.ask input { width: 100%; min-height: 44px; font-size: 1rem; }
+	.ask label { font-size: var(--text-sm); font-weight: 700; }
+	.ask input { width: 100%; min-height: 44px; font-size: var(--text-md); }
 	.ask button { min-height: 44px; }
-	.hint { margin: 0; color: var(--color-secondary); font-size: 0.875rem; }
+	.hint { margin: 0; color: var(--color-secondary); font-size: var(--text-sm); }
 	.answered { display: grid; justify-items: start; gap: var(--space-sm); }
 	.answered p { margin: 0; }
-	.other { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-accent-text); font-size: 0.875rem; font-weight: 400; text-decoration: underline; }
+	.other { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 	/* The card takes its share: the text keeps a fixed height, and the window scrolls. */
 	.composer :global(.carta-editor) { flex: none; height: 12rem; }
 </style>

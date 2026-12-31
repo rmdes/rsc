@@ -2,16 +2,19 @@
 	import type { Snippet } from 'svelte'
 	import type { ClassValue } from 'svelte/elements'
 	import type { TimelineEntry } from './types'
+	import type { View } from './views'
+	import { page } from '$app/state'
+	import { cardPicture, excerpt, firstPicture, linkCard } from './excerpt'
 	import { isWeb } from './link'
 	import { answeredPage, replyTarget } from './wedge'
-	import Avatar from './Avatar.svelte'
+	import Byline from './Byline.svelte'
 	import CopiesLine from './CopiesLine.svelte'
 	import EditedMarker from './EditedMarker.svelte'
-	import FeedIcon from './FeedIcon.svelte'
+	import Icon from './Icon.svelte'
 	import LinkCard from './LinkCard.svelte'
 	import PageCard from './PageCard.svelte'
-	import PersonName from './PersonName.svelte'
 	import PostBody from './PostBody.svelte'
+	import PostFrame from './PostFrame.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import RemovePost from './RemovePost.svelte'
 	import ReplyContext from './ReplyContext.svelte'
@@ -24,6 +27,7 @@
 	let {
 		post,
 		at = 'river',
+		view = 'full',
 		mf = null,
 		here = false,
 		me = null,
@@ -32,7 +36,7 @@
 		reply,
 		context = true,
 		replies = null,
-		head,
+		why = null,
 		written,
 		notes,
 		more,
@@ -41,6 +45,7 @@
 	}: {
 		post: TimelineEntry
 		at?: 'river' | 'page' | 'reply' | 'own'
+		view?: View
 		mf?: 'entry' | 'cite' | null
 		here?: boolean // the post that was asked for
 		me?: { user: { id: string }; isAdmin?: boolean } | null
@@ -49,7 +54,7 @@
 		reply?: boolean // left out: only where the post begins a conversation nobody has joined
 		context?: boolean // what it answers elsewhere
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; thread?: TimelineEntry[] } | null
-		head?: Snippet
+		why?: { text: string; isNew: boolean } | null
 		written?: Snippet
 		notes?: Snippet
 		more?: Snippet
@@ -58,74 +63,88 @@
 	} = $props()
 
 	const remote = $derived(post.source === 'remote')
-	const host = $derived(URL.parse(post.url ?? '')?.hostname)
-	const id = $derived(`${at === 'reply' ? 'rt-' : ''}by-${post.id}`)
+	const original = $derived(remote && isWeb(post.url) ? post.url : null)
+	const href = $derived(`/post/${post.id}`)
+	const key = $derived(`${at === 'reply' ? 'rt-' : ''}${post.id}`)
+	const id = $derived(`by-${key}`)
 	const answers = $derived(mf === 'entry' ? replyTarget(post) : null)
-	const page = $derived(answeredPage(post))
+	const answered = $derived(answeredPage(post))
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
 	const canReply = $derived(reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId))
+	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
+
+	const cards = $derived(view === 'cards' || view === 'rich')
+	const card = $derived(cards ? linkCard(post, page.data?.me) : null)
+	const own = $derived(cards ? firstPicture(post) : null)
+	// The post's own page says what the post says, so of its card only the picture is of use.
+	const same = $derived(card?.kind === 'own' && !!post.title)
+	const picture = $derived(own ?? (same || view === 'rich' ? cardPicture(card) : null))
+	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
-{#snippet name()}
-	<Avatar author={post.author} />
-	<strong class={mf ? 'p-name' : undefined}>{post.author.displayName}</strong>
-	{#if post.publisherId}
-		<!-- Of another site: /p. /u is for members only. -->
-		<a class={['handle', mf && 'u-url']} {id} href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
-	{:else if post.author.handle}
-		<PersonName class={['handle', mf && 'u-url']} {id} handle={post.author.handle} />
-	{/if}
-{/snippet}
 {#snippet when()}
-	<a class={['permalink', ours && 'u-url']} id={at === 'own' ? id : undefined} href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published={mf !== null} /></a>
+	<a class={['permalink', ours && 'u-url']} id={at === 'own' ? id : undefined} {href}><RelativeTime datetime={post.publishedAt} published={mf !== null} /></a>
 	<EditedMarker {post} mf={mf === 'entry'} />
+	{#if here && at === 'reply'}<span class="here">You are here</span>{/if}
 {/snippet}
-
-<li class={['post', mf === 'entry' && 'h-entry', mf === 'cite' && 'u-comment h-cite', remote && 'remote', here && 'highlight', cls]}>
-	{@render head?.()}
-	{#if at === 'river'}
+{#snippet byline()}
+	{#if at === 'own'}
 		<div class="byline">
-			<span class="kind">{post.source}</span>
-			{#if remote && host}<span class="source-host">{host}</span>{/if}
-			{@render when()}
-			<FeedIcon author={post.author} />
-		</div>
-		<div class={['byline-name', mf && 'p-author h-card']}>{@render name()}</div>
-	{:else if at === 'own'}
-		<div class="byline">
-			<Avatar author={post.author} />
 			<!-- The page names the author once, above; readers want it on every post. -->
 			{#if mf}<a class="p-author h-card" href="/u/{post.author.handle}" hidden>{post.author.displayName}</a>{/if}
-			{@render when()}
+			<span class="when">{@render when()}</span>
 		</div>
 	{:else}
-		<div class="byline">
-			<span class={['byline-author', mf && 'p-author h-card']}>{@render name()}</span>
-			{#if at === 'page'}<span class="kind">{post.source}</span>{/if}
-			{@render when()}
-			{#if here}<span class="here">You are here</span>{/if}
+		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id}>{@render when()}</Byline>
+	{/if}
+{/snippet}
+{#snippet line()}<span class={mf === 'entry' ? 'p-name' : undefined}>{post.title}</span>{/snippet}
+{#snippet title()}
+	<svelte:element this={at === 'reply' ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
+{/snippet}
+{#snippet body()}
+	{@render written?.()}
+	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+	<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} />
+	{#if !same}<LinkCard {post} {removable} brief={cards} bare={!own && picture !== null} />{/if}
+	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
+	{@render notes?.()}
+{/snippet}
+{#snippet actions()}
+	{#if replies}
+		<ReplyToggle count={replies.count} {href} expanded={replies.expanded} busy={replies.busy} aria-describedby={id} onactivate={cards ? undefined : replies.toggle} />
+	{/if}
+	{@render more?.()}
+	{#if canReply}<a href="{href}#reply"><Icon name="reply" />Reply</a>{/if}
+	{#if context}<ReplyContext {post} />{/if}
+	{#if original || feed || mine || remove}
+		<button type="button" class="more" popovertarget="more-{key}" aria-label="More" aria-describedby={id}><Icon name="more" /></button>
+		<div class="post-menu" id="more-{key}" popover>
+			{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer">Open on {new URL(original).hostname}</a>{/if}
+			{#if mine}<a href="{href}/edit">Edit</a>{/if}
+			{#if feed}<a href={feed}>Feed of {post.author.displayName}</a>{/if}
+			{#if remove}<RemovePost {post} {me} action={remove} />{/if}
 		</div>
 	{/if}
-	{@render written?.()}
-	{#if post.title}<svelte:element this={at === 'reply' ? 'h3' : 'h2'} class={['title', mf === 'entry' && 'p-name']}>{post.title}</svelte:element>{/if}
-	{#if page}<PageCard url={page} card={post.pageCard} mf={mf === 'entry'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
-	<PostBody {post} mf={mf !== null} />
-	<LinkCard {post} {removable} />
-	<CopiesLine {post} mf={mf !== null} />
-	{@render notes?.()}
-	<div class="actions">
-		{#if replies}
-			<ReplyToggle count={replies.count} href="/post/{post.id}" expanded={replies.expanded} busy={replies.busy} aria-describedby={id} onactivate={replies.toggle} />
-		{/if}
-		{@render more?.()}
-		{#if canReply}<a class="source" href="/post/{post.id}">Reply</a>{/if}
-		{#if context}<ReplyContext {post} />{/if}
-		{#if remote && isWeb(post.url)}<a class={['source', at === 'river' && mf && 'u-url']} href={post.url} rel="noreferrer">{host ?? 'source'}</a>{/if}
-		{#if mine}<a class="edit" href="/post/{post.id}/edit">Edit</a>{/if}
-		{#if remove}<RemovePost {post} {me} action={remove} />{/if}
-	</div>
-	{#if replies?.thread}<ReplyTree thread={replies.thread} parentId={post.id} />{/if}
+{/snippet}
+
+<PostFrame
+	{view}
+	author={post.author}
+	datetime={post.publishedAt}
+	{why}
+	words={cards || view === 'list' ? excerpt(post) : ''}
+	{href}
+	{picture}
+	line={post.title ? line : undefined}
+	{byline}
+	title={post.title ? title : undefined}
+	{body}
+	{actions}
+	class={[mf === 'entry' && 'h-entry', mf === 'cite' && 'u-comment h-cite', here && 'highlight', cls]}
+>
+	{#if replies?.thread && !cards}<ReplyTree thread={replies.thread} parentId={post.id} />{/if}
 	{@render children?.()}
-</li>
+</PostFrame>

@@ -6,6 +6,7 @@
 	import { reasonText } from '#lib/feed-reasons.ts'
 	import Post from '#lib/Post.svelte'
 	import PersonName from '#lib/PersonName.svelte'
+	import Views from '#lib/Views.svelte'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -132,13 +133,17 @@
 
 	<section>
 		<h2>Timeline</h2>
-		<ul class="timeline">
+	<Views place="pages">
+		{#snippet children(view)}
+		<ul class={['timeline', view]}>
 			{#each posts as post (post.id)}
-				<Post {post} me={data.me} replies={threads.of(post)} />
+				<Post {post} {view} me={data.me} replies={threads.of(post)} />
 			{:else}
 				<li class="timeline-empty">Nothing to show — posts from the people you follow will appear as they arrive, or the timeline couldn't load.</li>
 			{/each}
 		</ul>
+		{/snippet}
+	</Views>
 
 		{#if data.nextCursor}
 			<a class="older" href="/u/{data.handle}/following?before={encodeURIComponent(data.nextCursor)}">Older posts</a>

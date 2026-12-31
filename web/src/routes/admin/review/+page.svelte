@@ -114,9 +114,9 @@
 
 <style>
 	.people { list-style: none; margin: 0; padding: 0; }
-	.people > li { border-top: 1px solid var(--color-divider); padding: var(--space-md) 0; }
-	.held-post { border-left: 2px solid var(--color-divider); padding-left: var(--space-md); margin: var(--space-sm) 0; display: grid; gap: var(--space-sm); }
-	.held-post .source { color: var(--color-accent-text); font-size: 0.8125rem; }
+	.people > li { border-top: 1px solid var(--color-border); padding: var(--space-md) 0; }
+	.held-post { border-left: 1px solid var(--color-border); padding-left: var(--space-md); margin: var(--space-sm) 0; display: grid; gap: var(--space-sm); }
+	.held-post .source { color: var(--color-accent); font-size: var(--text-xs); }
 	.row { display: inline-block; margin-right: var(--space-md); vertical-align: top; }
 	.row button { min-height: 44px; }
 	.pick, .domain { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-height: 44px; }
@@ -127,7 +127,7 @@
 		list-style: none;
 		margin: 0 0 var(--space-md);
 		padding: 0;
-		font-size: 0.8125rem;
+		font-size: var(--text-xs);
 	}
 
 	.bulk-outcomes .error {

@@ -99,21 +99,21 @@
 	}
 
 	.key-name {
-		font-weight: 600;
+		font-weight: 700;
 	}
 
 	fieldset.permissions-field {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-xs);
-		border: 1px solid var(--color-divider);
+		border: 1px solid var(--color-border);
 		border-radius: var(--radius);
 		padding: var(--space-sm) var(--space-md);
 		margin: 0;
 	}
 
 	fieldset.permissions-field legend {
-		font-size: 0.75rem;
+		font-size: var(--text-xs);
 		color: var(--color-secondary);
 		padding: 0 var(--space-xs);
 	}
@@ -122,6 +122,6 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-xs);
-		font-size: 0.875rem;
+		font-size: var(--text-sm);
 	}
 </style>

@@ -16,5 +16,5 @@
 
 <style>
 	.text { max-width: 68ch; margin: var(--space-sm) 0 0; white-space: pre-line; overflow-wrap: anywhere; }
-	summary { width: fit-content; line-height: 44px; cursor: pointer; font-size: 0.875rem; }
+	summary { width: fit-content; line-height: 44px; cursor: pointer; font-size: var(--text-sm); }
 </style>

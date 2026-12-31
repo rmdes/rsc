@@ -1,13 +1,19 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" %rsc.look%>
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		<script>
-			// apply saved theme before first paint; no-JS falls back to prefers-color-scheme
+			// The choice of light or dark was kept here once: into the cookie that the server reads.
 			const t = localStorage.theme;
-			if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+			if (t) {
+				delete localStorage.theme;
+				if (/^(dark|light)$/.test(t) && !/(^|; )rsc\.look=/.test(document.cookie)) {
+					document.cookie = `rsc.look=${t}.; path=/; max-age=34560000; samesite=lax`;
+					document.documentElement.dataset.theme = t;
+				}
+			}
 		</script>
 		%sveltekit.head%
 	</head>

@@ -5,7 +5,7 @@
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
 import { isNetwork, type FromThere, type ThereAnswer, type ThereLine } from './networks.ts'
-import { LINE_KINDS, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
+import { LINE_KINDS, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -18,6 +18,8 @@ export type SelectedAuthor =
 			canonicalFeedUrl: string | null
 			profileAvailable: boolean
 			attributionLevel: 'bound_single_publisher' | 'aggregate_assertion' | 'source_scoped_fallback'
+			person?: Person | null
+			logo?: string | null
 	  }
 
 export type ReplyContextDto = { kind: 'asserted_external'; authorLabel: string | null; snippet: string | null; url: string | null }
@@ -253,7 +255,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 	const author: TimelineEntry['author'] =
 		a.kind === 'local'
 			? { id: a.id, handle: a.handle, displayName: a.displayName, kind: 'local', avatar: a.avatar ?? null }
-			: { id: a.id, handle: '', displayName: a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl }
+			: { id: a.id, handle: '', displayName: a.person?.name ?? a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl, person: a.person ?? null, logo: a.logo ?? null }
 	return {
 		id: dto.id,
 		title: dto.title,

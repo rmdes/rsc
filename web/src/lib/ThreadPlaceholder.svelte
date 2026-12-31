@@ -7,7 +7,7 @@
 <style>
 	.thread-placeholder {
 		margin: 0;
-		font-size: 0.875rem;
+		font-size: var(--text-sm);
 		font-style: italic;
 		color: var(--color-secondary);
 	}

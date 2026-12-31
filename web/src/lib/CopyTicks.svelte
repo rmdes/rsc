@@ -34,8 +34,8 @@
 {/if}
 
 <style>
-	.copies { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-md); font-size: 0.875rem; }
-	.name { font-weight: 600; }
+	.copies { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-md); font-size: var(--text-sm); }
+	.name { font-weight: 700; }
 	label { display: inline-flex; align-items: center; gap: var(--space-sm); min-height: 44px; cursor: pointer; }
-	.public { color: var(--color-secondary); font-size: 0.8125rem; }
+	.public { color: var(--color-secondary); font-size: var(--text-xs); }
 </style>

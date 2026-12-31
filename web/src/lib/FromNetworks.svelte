@@ -27,7 +27,7 @@
 			<ul>
 				{#each inOrder(from.answers) as { answer, level, parent } (answer.key)}
 					<NetworkAnswer {answer} {postId} {level} {parent}>
-						{#if moderates}<AnswerActions item={answer} verbs={['remove', 'block']} action="?/answer" admin={moderates === 'admin'} />{/if}
+						{#snippet more()}{#if moderates}<AnswerActions item={answer} verbs={['remove', 'block']} action="?/answer" admin={moderates === 'admin'} />{/if}{/snippet}
 					</NetworkAnswer>
 				{/each}
 			</ul>
@@ -36,9 +36,15 @@
 {/if}
 
 <style>
-	section { border-top: 2px solid var(--color-divider); padding-block: var(--space-3) var(--space-md); }
-	h2 { margin: 0 0 var(--space-sm); font-size: 1.25rem; }
+	section { max-width: var(--column); margin: var(--space-xl) auto; }
+	h2 { margin-bottom: var(--space-md); font-size: var(--text-xl); }
 	p { margin: 0; }
-	ul { list-style: none; margin: 0; padding: 0; }
-	ul :global(> .post) { padding: var(--space-3) 0; }
+	ul { display: grid; gap: var(--space-lg); margin: var(--space-md) 0 0; padding: 0; list-style: none; }
+	/* Only so deep, or a phone has no room left for the words. */
+	ul :global(.under) { margin-left: calc(var(--level) * var(--space-lg)); }
+	ul :global(.level-1) { --level: 1; }
+	ul :global(.level-2) { --level: 2; }
+	ul :global(.level-3) { --level: 3; }
+	ul :global(.level-4) { --level: 4; }
+	@media (max-width: 767px) { ul :global(.under) { margin-left: calc(var(--level) * var(--space-3)); } }
 </style>

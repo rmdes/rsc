@@ -127,26 +127,26 @@
 </div>
 
 <style>
-	.lens h1 { font-size: 2.625rem; }
+	.lens h1 { font-size: var(--text-3xl); }
 	.page { display: grid; grid-template-columns: minmax(0, 47.5rem); gap: var(--space-lg); padding-block: var(--space-lg) var(--space-xl); }
 	.page p { margin: 0; }
-	.name { font-size: 0.875rem; font-weight: 600; }
-	.hint { color: var(--color-secondary); font-size: 0.875rem; }
+	.name { font-size: var(--text-sm); font-weight: 700; }
+	.hint { color: var(--color-secondary); font-size: var(--text-sm); }
 	.answered, .ask { display: grid; gap: var(--space-3); }
-	.page .after { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-md); margin-top: calc(-1 * var(--space-sm)); font-size: 0.875rem; }
+	.page .after { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-md); margin-top: calc(-1 * var(--space-sm)); font-size: var(--text-sm); }
 	.after a { padding-block: var(--space-3); }
 	.btn { text-decoration: none; }
 	.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
 	.address { flex: 1 1 20rem; min-width: 0; }
 	.address, .write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-	.address input { min-height: 44px; font-size: 1rem; }
-	.btn, .row button, .send button { min-height: 44px; padding-inline: 18px; font-size: 0.9375rem; }
+	.address input { min-height: 44px; font-size: var(--text-md); }
+	.btn, .row button, .send button { min-height: 44px; padding-inline: 18px; font-size: var(--text-sm); }
 	.send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) 20px; margin-top: var(--space-sm); }
-	section { display: grid; justify-items: start; gap: var(--space-3); border-top: 2px solid var(--color-divider); padding-top: var(--space-md); }
-	section h2 { font-size: 1.25rem; }
-	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border: 1px solid var(--color-foreground); color: var(--color-foreground); font-weight: var(--font-heading-weight); text-decoration: none; }
-	.bookmark:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
+	section { display: grid; justify-items: start; gap: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-md); }
+	section h2 { font-size: var(--text-xl); }
+	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border: 1px solid var(--color-foreground); color: var(--color-foreground); font-weight: 700; text-decoration: none; }
+	.bookmark:hover { background: var(--color-surface); }
 	/* Nothing to drag to there. */
 	@media (hover: none) { section { display: none; } }
-	@media (max-width: 767px) { .lens h1 { font-size: 1.875rem; } }
+	@media (max-width: 767px) { .lens h1 { font-size: var(--text-2xl); } }
 </style>

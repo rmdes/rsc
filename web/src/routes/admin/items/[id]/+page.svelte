@@ -225,7 +225,7 @@
 	.status dt {
 		flex: 0 0 9rem;
 		color: var(--color-secondary);
-		font-weight: 600;
+		font-weight: 700;
 	}
 	.status dd {
 		margin: 0;
@@ -259,7 +259,7 @@
 		border: 1px solid var(--color-border);
 		border-radius: var(--radius);
 		font-family: var(--font-mono, monospace);
-		font-size: 0.8125rem;
+		font-size: var(--text-xs);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		max-height: 16rem;

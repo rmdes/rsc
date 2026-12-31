@@ -9,7 +9,7 @@ export interface TimelineEntry {
 	url: string | null
 	publishedAt: string
 	source: 'local' | 'remote'
-	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; avatar?: string | null } // avatar: the picture's version, null without one
+	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; avatar?: string | null; person?: Person | null; logo?: string | null } // avatar: the picture's version, null without one. person: somebody of another site, null for a feed. logo: a feed's
 	inReplyTo?: string | null
 	inReplyToPostId?: string | null
 	// The parent's own address or guid, also when the parent is known here.
@@ -44,6 +44,9 @@ export interface TimelineEntry {
 	// first, enclosures second"); absent on placeholder entries.
 	enclosures?: EnclosureDto[]
 }
+
+// Somebody of another site (core's person-of.ts). picture: an https address.
+export interface Person { name: string; handle: string | null; site: string; picture: string | null; profile: string | null }
 
 // The page a post answers, as RSC read it (core's PageCardDto). Every word is a stranger's.
 export interface PageCardInfo {

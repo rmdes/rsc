@@ -43,14 +43,14 @@
 	.page-card { display: flex; gap: var(--space-md); align-items: flex-start; padding: var(--space-md); background: var(--color-surface); }
 	.said { flex: 1 1 0; min-width: 0; display: grid; gap: var(--space-sm); overflow-wrap: anywhere; }
 	.who, .by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
-	.who strong { font-weight: var(--font-heading-weight); }
-	.site { color: var(--color-secondary); font-size: 0.8125rem; }
+	.who strong { font-weight: 700; }
+	.site { color: var(--color-secondary); font-size: var(--text-xs); }
 	/* Not `.title`: the lists style that as a post's own title. */
 	.headline, .summary { max-width: 68ch; }
-	.headline { color: var(--color-foreground); text-decoration: none; font-weight: var(--font-heading-weight); font-size: 1.0625rem; line-height: 1.25; }
-	.headline.note { font-weight: 400; font-size: 0.9375rem; line-height: 1.5; }
-	.headline:hover { color: var(--color-accent-text); }
-	.summary { margin: 0; color: var(--color-secondary); font-size: 0.875rem; line-height: 1.5; }
+	.headline { color: var(--color-foreground); text-decoration: none; font-weight: 700; font-size: var(--text-lg); line-height: 1.25; }
+	.headline.note { font-weight: 400; font-size: var(--text-sm); line-height: 1.5; }
+	.headline:hover { color: var(--color-accent); }
+	.summary { margin: 0; color: var(--color-secondary); font-size: var(--text-sm); line-height: 1.5; }
 	.picture { flex: none; display: block; object-fit: cover; }
 	@media (max-width: 767px) { .picture { width: 80px; height: 80px; } }
 </style>

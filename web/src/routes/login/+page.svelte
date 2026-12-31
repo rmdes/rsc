@@ -49,10 +49,10 @@
 	.other {
 		margin-top: var(--space-md);
 		padding-top: var(--space-md);
-		border-top: 2px solid var(--color-divider);
+		border-top: 1px solid var(--color-border);
 	}
 	.other label {
-		font-weight: 600;
+		font-weight: 700;
 	}
 	.auth-form :is(input, button) {
 		min-height: 44px;

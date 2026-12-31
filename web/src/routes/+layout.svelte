@@ -3,7 +3,6 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import type { LayoutData } from './$types';
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
-	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
 	import MetaTags from '#lib/MetaTags.svelte'
@@ -18,18 +17,6 @@
 	const forYouNew = $derived(upTo99(data.me?.forYouNew));
 	const waiting = $derived(upTo99(data.me?.waitingResponses));
 
-	// This layout persists across SvelteKit's client-side navigation, so a
-	// native <details>'s open/closed state otherwise survives a route change —
-	// close it whenever the actual page changes (a river link was clicked).
-	// Keyed on pathname+search, not the full href: a #hash on the SAME page must
-	// not close this.
-	let menuOpen = $state(false);
-	const routeKey = $derived(page.url.pathname + page.url.search);
-	$effect(() => {
-		routeKey;
-		menuOpen = false;
-	});
-
 	// A reply to a web page was published (reply/+page.server.ts). Anybody can write a link with
 	// the mark, so only a draft that was sent goes.
 	afterNavigate(({ to }) => {
@@ -40,12 +27,8 @@
 		goto(url, { shallow: true, replace: true });
 	});
 
-	// Without JavaScript "New post" leads to the plain form in the menu (#compose). With it, the
-	// link opens the window itself, and the menu does not repeat the form.
-	let js = $state(false);
-	$effect(() => {
-		js = true;
-	});
+	// Connected sites, by the addresses of their members' feeds. Only the timeline loads them.
+	const sites = $derived([...new Set(((page.data.peers ?? []) as { feedUrl?: string | null }[]).flatMap((p) => URL.parse(p.feedUrl ?? '')?.host ?? []))]);
 </script>
 
 <svelte:head>
@@ -64,54 +47,25 @@
 	<a class="nav-brand" href="/">RSC</a>
 	<div class="nav-tabs">
 		{#each TABS as t (t)}
-			<a href="/?tab={t}" aria-current={page.url.pathname === '/' && data.tab === t ? 'page' : undefined}>{data.tabLabels[t]}</a>
+			<a href="/?tab={t}" title={data.tabSubtitles[t]} aria-current={page.url.pathname === '/' && data.tab === t ? 'page' : undefined}>{data.tabLabels[t]}</a>
 		{/each}
 		{#if data.me && !data.me.isAnonymous}
-			<a href="/for-you" aria-current={page.url.pathname === '/for-you' ? 'page' : undefined} aria-label={forYouNew ? `for you, ${forYouNew} new` : undefined}
-				>for you{#if forYouNew}<span class="nav-count">{forYouNew}</span>{/if}</a>
+			<a href="/for-you" aria-current={page.url.pathname === '/for-you' ? 'page' : undefined} aria-label={forYouNew ? `For you, ${forYouNew} new` : undefined}
+				>For you{#if forYouNew}<span class="nav-count">{forYouNew}</span>{/if}</a>
 			<!-- Only while some wait: the account menu has it always. -->
 			{#if waiting}
-				<a href="/settings/interactions" aria-current={page.url.pathname === '/settings/interactions' ? 'page' : undefined} aria-label={`interactions, ${waiting} waiting`}
-					>interactions<span class="nav-count">{waiting}</span></a>
+				<a href="/settings/interactions" aria-current={page.url.pathname === '/settings/interactions' ? 'page' : undefined} aria-label={`Interactions, ${waiting} waiting`}
+					>Interactions<span class="nav-count">{waiting}</span></a>
 			{/if}
 		{/if}
 	</div>
-	{#if page.url.pathname === '/'}
-		<!-- Mobile-only: below 768px the rail with the composer is not shown. Hidden by CSS at
-		     768px+, see .nav .new-post-mobile in app.css. -->
-		{#if data.mustLogInToPost}
-			<a class="spacer btn new-post-mobile" href="/login">New post</a>
-		{:else}
-			<ComposerDialog link="#compose" action="?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
-		{/if}
+	{#if data.mustLogInToPost}
+		<a class="btn new-post" href="/login">New post</a>
+	{:else}
+		<!-- Without JavaScript the link leads to the plain form of the timeline page. -->
+		<ComposerDialog link="/?tab={data.tab}#compose" action="/?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
-
-	{#if page.url.pathname === '/'}
-		<details class="nav-menu" bind:open={menuOpen}>
-			<summary class="nav-menu-toggle">Menu</summary>
-
-			<div class="nav-menu-panel">
-				{#if !js && !data.mustLogInToPost}
-					<div class="nav-menu-group" id="compose">
-						<h6>New post</h6>
-						<ComposerDialog action="?tab={data.tab}&/compose" pictures={data.me?.pictures} />
-						{#if data.me && !data.me.isAnonymous}
-							<div class="nav-menu-list"><a href="/reply">Reply to a web page</a></div>
-						{/if}
-					</div>
-				{/if}
-				<div class="nav-menu-group">
-					<h6>Subscribe to a feed</h6>
-					{#if data.me && !data.me.isAnonymous}
-						<SubscribeForm id="menu-sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={page.form?.url} />
-					{:else}
-						<p class="auth-note">Register to add feeds.</p>
-					{/if}
-				</div>
-			</div>
-		</details>
-	{/if}
 </nav>
 
 <!-- A page left open keeps the version it was loaded with. SvelteKit looks for a newer one on every
@@ -125,6 +79,9 @@
 
 <footer class="site-footer">
 	<a href="/about">About</a>
-	<a href="/users/rss.xml">Feed</a>
+	<a href="/users/rss.xml">All posts as a feed</a>
 	<a href="https://github.com/rmdes/rsc">Source</a>
+	{#if sites.length}
+		<span class="sites">Connected sites: {#each sites as host (host)}<a href="https://{host}/" rel="noreferrer">{host}</a>{/each}</span>
+	{/if}
 </footer>

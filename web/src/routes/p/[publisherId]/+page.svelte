@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types'
 	import Post from '#lib/Post.svelte'
+	import Views from '#lib/Views.svelte'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data }: { data: PageData } = $props()
@@ -14,19 +15,23 @@
 
 <div class="lens">
 	<div>
-		<h1>{data.publisher.displayName} <span class="badge-kind">publisher</span></h1>
+		<h1>{data.publisher.displayName}</h1>
 		<p class="subnav">
-			<a href={data.publisher.canonicalFeedUrl} target="_blank" rel="noreferrer">canonical feed ↗</a>
+			<a href={data.publisher.canonicalFeedUrl} target="_blank" rel="noreferrer">Its feed</a>
 		</p>
 	</div>
 
-	<ul class="timeline">
+	<Views place="pages">
+		{#snippet children(view)}
+	<ul class={['timeline', view]}>
 		{#each data.timeline as post (post.id)}
-			<Post {post} at="own" replies={threads.of(post)} />
+			<Post {post} {view} at="own" replies={threads.of(post)} />
 		{:else}
 			<li class="timeline-empty">No posts from this publisher yet.</li>
 		{/each}
 	</ul>
+		{/snippet}
+	</Views>
 
 	{#if data.nextCursor}
 		<a class="older" href="/p/{encodeURIComponent(data.publisher.id)}?before={encodeURIComponent(data.nextCursor)}">Older posts</a>

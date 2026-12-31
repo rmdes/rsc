@@ -8,6 +8,8 @@
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import Post from '#lib/Post.svelte'
+	import Icon from '#lib/Icon.svelte'
+	import Views from '#lib/Views.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
@@ -87,16 +89,6 @@
 		}
 	})
 
-	// Group Textcasting peers by instance host: "which Textcasting authors is this instance hosting..."
-	const peerHosts = $derived.by(() => {
-		const counts = new Map<string, number>()
-		for (const p of data.peers ?? []) {
-			const host = p.feedUrl ? URL.parse(p.feedUrl)?.host : null
-			if (host) counts.set(host, (counts.get(host) ?? 0) + 1)
-		}
-		return [...counts.entries()].map(([host, feeds]) => ({ host, feeds }))
-	})
-
 	// Open threads: post id → its flat thread snapshot. Root-only rivers never
 	// show a resolved reply as its own card, so there is nothing to hide — we
 	// iterate `posts` directly. Threads are snapshot-only; reload repairs.
@@ -105,140 +97,106 @@
 
 <svelte:head><title>{data.site.name}</title></svelte:head>
 
-<div class="shell">
-	<aside class="tools" id="compose-desktop">
-		{#if data.mustLogInToPost}
-			<p class="auth-note">Guest posting is off here. <a href="/login">Log in</a> to post.</p>
-		{:else}
-			<ComposerDialog
-				action="?tab={data.tab}&/compose"
-				pictures={data.me?.pictures}
-				member={!!data.me && !data.me.isAnonymous}
-			/>
-		{/if}
+<main class="wide">
+	<h1 class="visually-hidden">{data.tabLabels[data.tab]}</h1>
 
-		{#if data.me && !data.me.isAnonymous}
-			<a class="reply-page" href="/reply">Reply to a web page</a>
-			<details class="panel" open={!!form?.url}>
-				<summary>Subscribe to a feed</summary>
-				<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} />
+	<!-- "New post" leads here without JavaScript. With it, a window opens. -->
+	{#if !data.mustLogInToPost}
+		<noscript>
+			<div class="compose" id="compose">
+				<h2>New post</h2>
+				<ComposerDialog action="?tab={data.tab}&/compose" pictures={data.me?.pictures} />
+				{#if data.me && !data.me.isAnonymous}<a href="/reply">Reply to a web page</a>{/if}
+			</div>
+		</noscript>
+	{/if}
+
+	{#if data.coreDown}
+		<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>
+	{/if}
+
+	{#if data.addedFeed}
+		<p class="notice confirm" role="status">Now following <strong>@{data.addedFeed}</strong>.</p>
+	{:else if data.subscribed === 'added'}
+		<p class="notice confirm" role="status">Subscribed — new items will appear in this timeline.</p>
+	{:else if data.subscribed === 'pending'}
+		<!-- Core's own neutral wording. The page never infers why. -->
+		<p class="notice" role="status">This source is awaiting review.</p>
+	{/if}
+
+	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+	{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
+	{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
+	<LeftCopies left={form && 'left' in form ? form.left : data.left} />
+	<MissedCopies missed={data.missedCopies} />
+	{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
+	{#if data.held?.length}
+		<section class="held" aria-labelledby="held-h">
+			<h3 id="held-h" class="label">Waiting for review</h3>
+			<p class="field-hint">An admin approves new people once. Then these are published. Until then only you can see them.</p>
+			<ul>
+				{#each data.held as p, i (p.id)}
+					<li>
+						{#if p.page}<PageCard url={p.page.url} card={p.page.card} authorSrc={p.page.authorPhoto} pictureSrc={p.page.picture} />{/if}
+						<!-- Plain text, never markdown: rendering unvetted posts here could block the
+						     server, load a stranger's images, or hide where a link goes. -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
+						<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
+						<HeldPictures pictures={p.pictures} />
+						{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
+						<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
+							<input type="hidden" name="id" value={p.id} />
+							<details class="confirm-gate">
+								<summary class="danger-link">Delete</summary>
+								<p class="field-hint">Delete this waiting post? This can't be undone.</p>
+								<button type="submit" aria-label="Confirm delete your waiting post {i + 1}">Confirm delete</button>
+							</details>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
+	{#if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
+		<p class="notice">Your timeline is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
+	{/if}
+
+	<Views place={data.tab}>
+		{#snippet beside()}
+			<details class="add-feed" open={!!form?.url}>
+				<summary><Icon name="plus" />Add a feed</summary>
+				<div>
+					{#if data.me && !data.me.isAnonymous}
+						<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} />
+					{:else}
+						<p class="auth-note"><a href="/register">Register</a> to add feeds.</p>
+					{/if}
+				</div>
 			</details>
-		{:else}
-			<p class="auth-note">Register to add feeds.</p>
-		{/if}
-	</aside>
+		{/snippet}
+		{#snippet children(view)}
+			<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
+			<ul class={['timeline h-feed', view]}>
+				{#each posts as post (post.id)}
+					<Post {post} {view} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
+				{/each}
+			</ul>
+		{/snippet}
+	</Views>
 
-	<main>
-		<h1 class="visually-hidden">Timeline</h1>
-
-		<div class="page-head">
-			<span class="kicker">{data.tabLabels[data.tab]} river</span>
-			<h2>{data.tabSubtitles[data.tab]}</h2>
-		</div>
-
-		{#if data.coreDown}
-			<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>
-		{/if}
-
-		{#if data.addedFeed}
-			<p class="notice confirm" role="status">Now following <strong>@{data.addedFeed}</strong>.</p>
-		{:else if data.subscribed === 'added'}
-			<p class="notice confirm" role="status">Subscribed — new items will appear in this river.</p>
-		{:else if data.subscribed === 'pending'}
-			<!-- Core's own neutral wording. The page never infers why. -->
-			<p class="notice" role="status">This source is awaiting review.</p>
-		{/if}
-
-		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
-		{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
-		{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
-		<LeftCopies left={form && 'left' in form ? form.left : data.left} />
-		<MissedCopies missed={data.missedCopies} />
-		{#if data.heldFlash}<p class="notice confirm" role="status">Your post is waiting for review. Only you can see it.</p>{/if}
-		{#if data.held?.length}
-			<section class="held" aria-labelledby="held-h">
-				<h3 id="held-h" class="label">Waiting for review</h3>
-				<p class="field-hint">An admin approves new people once. Then these are published. Until then only you can see them.</p>
-				<ul>
-					{#each data.held as p, i (p.id)}
-						<li>
-							{#if p.page}<PageCard url={p.page.url} card={p.page.card} authorSrc={p.page.authorPhoto} pictureSrc={p.page.picture} />{/if}
-							<!-- Plain text, never markdown: rendering unvetted posts here could block the
-							     server, load a stranger's images, or hide where a link goes. -->
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
-							<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
-							<HeldPictures pictures={p.pictures} />
-							{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
-							<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
-								<input type="hidden" name="id" value={p.id} />
-								<details class="confirm-gate">
-									<summary class="danger-link">Delete</summary>
-									<p class="field-hint">Delete this waiting post? This can't be undone.</p>
-									<button type="submit" aria-label="Confirm delete your waiting post {i + 1}">Confirm delete</button>
-								</details>
-							</form>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		{#if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
-			<p class="notice">Your following river is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
-		{/if}
-
-		<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
-		<ul class="timeline h-feed">
-			{#each posts as post (post.id)}
-				<Post {post} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
-			{/each}
-		</ul>
-
-		{#if data.nextCursor}
-			<a class="older" href="/?tab={data.tab}&before={encodeURIComponent(data.nextCursor)}">Older posts</a>
-		{/if}
-	</main>
-
-	<aside class="meta">
-		<details class="panel" open>
-			<summary>Feed</summary>
-			<p class="feed-widget">
-				<a class="feed-badge" href="/users/rss.xml" target="_blank" rel="noreferrer" aria-label="All posts — RSS feed">
-					<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-						<circle cx="2.5" cy="13.5" r="2" />
-						<path d="M0 6.5v2.5a7 7 0 0 1 7 7h2.5A9.5 9.5 0 0 0 0 6.5z" />
-						<path d="M0 1v2.5A12.5 12.5 0 0 1 12.5 16H15A15 15 0 0 0 0 1z" />
-					</svg>
-				</a>
-				<a href="/users/rss.xml" target="_blank" rel="noreferrer">All posts · RSS</a>
-			</p>
-		</details>
-
-		{#if peerHosts.length}
-			<details class="panel" open>
-				<summary>Connected instances</summary>
-				<!-- Approved federation instances only (v2 governance plane) —
-				     instances that thread and interop with us. -->
-				<ul class="following-list peer-list">
-					{#each peerHosts as p (p.host)}
-						<li>
-							<a href="https://{p.host}/" rel="noreferrer">{p.host}</a>
-							<span class="badge-kind">{p.feeds} {p.feeds === 1 ? 'feed' : 'feeds'}</span>
-						</li>
-					{/each}
-				</ul>
-			</details>
-		{/if}
-	</aside>
-</div>
+	{#if data.nextCursor}
+		<a class="older" href="/?tab={data.tab}&before={encodeURIComponent(data.nextCursor)}">Older posts</a>
+	{/if}
+</main>
 
 <style>
-	/* Closer to the composer than to the next section, and 44px to hit. */
-	.reply-page { margin-block: calc(-1 * var(--space-md)); padding-block: 11px; font-size: 0.875rem; }
-	.held { border-top: 2px solid var(--color-divider); padding-top: var(--space-md); margin-bottom: var(--space-lg); }
+	.compose:not(:target) { display: none; }
+	.compose { display: grid; gap: var(--space-md); max-width: var(--column); margin: 0 auto var(--space-xl); }
+	.held { max-width: var(--column); margin: 0 auto var(--space-xl); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--color-surface); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
 	.held li { display: grid; gap: var(--space-sm); }
-	.held .source { color: var(--color-accent-text); font-size: 0.8125rem; }
+	.held .source { color: var(--color-accent); font-size: var(--text-xs); }
 	.held summary { padding: var(--space-3) 0; }
 	.held button { min-height: 44px; margin-top: var(--space-sm); }
 </style>

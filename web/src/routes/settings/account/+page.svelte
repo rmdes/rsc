@@ -43,7 +43,7 @@
 
 <style>
 	.save { align-self: flex-start; min-height: 44px; }
-	.on-browser { display: grid; gap: var(--space-md); margin-top: var(--space-lg); border-top: 2px solid var(--color-divider); padding-top: var(--space-lg); }
+	.on-browser { display: grid; gap: var(--space-md); margin-top: var(--space-lg); border-top: 1px solid var(--color-border); padding-top: var(--space-lg); }
 	.accounts {
 		list-style: none;
 		margin: 0;
@@ -71,7 +71,7 @@
 	}
 
 	.account-email {
-		font-weight: 600;
+		font-weight: 700;
 		overflow-wrap: anywhere;
 		margin-right: auto;
 		min-width: 0;

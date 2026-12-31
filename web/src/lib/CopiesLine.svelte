@@ -13,8 +13,8 @@
 {/if}
 
 <style>
-	.also { margin: var(--space-3) 0 0; color: var(--color-secondary); font-size: 0.8125rem; }
+	.also { margin: var(--space-3) 0 0; color: var(--color-secondary); font-size: var(--text-xs); }
 	/* 44px to hit, in a line that stays small. */
-	a { padding-block: 13px; color: var(--color-accent-text); text-underline-offset: 3px; }
+	a { padding-block: 13px; color: var(--color-accent); text-underline-offset: 3px; }
 	a:hover { color: var(--color-accent-hover); }
 </style>

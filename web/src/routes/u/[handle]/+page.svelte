@@ -6,6 +6,7 @@
 	import PostBody from '#lib/PostBody.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import CopiesLine from '#lib/CopiesLine.svelte'
+	import Views from '#lib/Views.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
@@ -74,30 +75,31 @@
 
 	{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 
-	<ul class="timeline">
+	<Views place="pages">
+		{#snippet children(view)}
+		{@const cards = view === 'cards' || view === 'rich'}
+	<ul class={['timeline', view]}>
 		{#each groups as { top: post, others } (post.threadRootId ?? post.id)}
 			{@const replies = threads.of(post)}
-			<Post {post} at="own" mf="entry" me={data.me} {replies} class={others.length > 0 ? 'stacked' : undefined}>
+			<Post {post} at="own" {view} mf="entry" me={data.me} {replies}>
 				{#snippet more()}
 					{#if !replies && others.length}
 						<a
-							class="wedge"
-							class:light={!!stackOpen[post.id]}
 							href="/post/{post.id}"
-							role="button"
-							aria-expanded={!!stackOpen[post.id]}
+							role={cards ? undefined : 'button'}
+							aria-expanded={cards ? undefined : !!stackOpen[post.id]}
 							onclick={(e) => {
+								if (cards) return
 								e.preventDefault()
 								stackOpen[post.id] = !stackOpen[post.id]
 							}}>{stackOpen[post.id] ? 'Hide' : `${others.length} more in this conversation`}</a>
 					{/if}
 				{/snippet}
-				{#if stackOpen[post.id] && !replies?.thread}
-					<ul class="replies">
+				{#if stackOpen[post.id] && !replies?.thread && !cards}
+					<ul class="replies stack">
 						{#each others as p (p.id)}
 							<li>
-								<span><RelativeTime datetime={p.publishedAt} /></span>
-								<div>
+								<span class="reply-context"><RelativeTime datetime={p.publishedAt} /></span>
 									{#if p.title}<h3 class="title">{p.title}</h3>{/if}
 									<PostBody post={p} />
 									<LinkCard post={p} />
@@ -105,7 +107,6 @@
 									{#if p.source === 'local' && data.me?.user.id === p.author.id}
 										<a class="edit" href="/post/{p.id}/edit">Edit</a>
 									{/if}
-								</div>
 							</li>
 						{/each}
 					</ul>
@@ -115,6 +116,8 @@
 			<li class="timeline-empty">Nothing to show — @{data.handle} hasn't posted yet, or the timeline couldn't load.</li>
 		{/each}
 	</ul>
+		{/snippet}
+	</Views>
 
 	{#if data.nextCursor}
 		<a class="older" href="/u/{data.handle}?before={encodeURIComponent(data.nextCursor)}">Older posts</a>

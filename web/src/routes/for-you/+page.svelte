@@ -3,6 +3,7 @@
 	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import Post from '#lib/Post.svelte'
 	import ResponseReply from '#lib/ResponseReply.svelte'
+	import Views from '#lib/Views.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
@@ -41,7 +42,6 @@
 <div class="lens">
 	<div class="page-head">
 		<h1>For you</h1>
-		<p>Posts that mention you and replies to yours, from here and from other websites.</p>
 		{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 		{#if data.unseen}
@@ -54,36 +54,34 @@
 		{/if}
 	</div>
 
-	<ul class="timeline">
-		{#each data.entries as { why, arrivedAt, yours, post, response, there } (there?.key ?? (post ?? response)?.id)}
-			{#snippet reason()}
-				<div class="why">
-					{#if arrivedAt > since}<span class="new-mark">new</span>{/if}
-					<span>{there ? `${there.name} answered on ${NETWORK_NAMES[there.network]}` : why === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'}</span>
-				</div>
-			{/snippet}
-			{#snippet written()}
-				{#if yours}
-					<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
-				{/if}
-			{/snippet}
-			{#if there}
-				<NetworkAnswer answer={there} postId={there.postId}>
-					{#snippet head()}{@render reason()}{@render written()}{/snippet}
-				</NetworkAnswer>
-			{:else if response}
-				<ResponseReply {response} answerable={why === 'reply'}>
-					{#snippet head()}{@render reason()}{@render written()}{/snippet}
-				</ResponseReply>
-			{:else if post}
-				<Post {post} reply replies={threads.of(post)} head={reason} {written} />
-			{/if}
-		{:else}
-			{#if !data.coreDown}
-				<li class="timeline-empty">Nothing here yet. When somebody mentions you or answers one of your posts, you find it here.</li>
-			{/if}
-		{/each}
-	</ul>
+	<Views place="for-you">
+		{#snippet children(view)}
+			<ul class={['timeline', view]}>
+				{#each data.entries as { why: kind, arrivedAt, yours, post, response, there } (there?.key ?? (post ?? response)?.id)}
+					{@const why = {
+						isNew: arrivedAt > since,
+						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
+					}}
+					{#snippet written()}
+						{#if yours}
+							<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
+						{/if}
+					{/snippet}
+					{#if there}
+						<NetworkAnswer answer={there} postId={there.postId} {view} {why} {written} />
+					{:else if response}
+						<ResponseReply {response} answerable={kind === 'reply'} {view} {why} {written} />
+					{:else if post}
+						<Post {post} {view} reply replies={threads.of(post)} {why} {written} />
+					{/if}
+				{:else}
+					{#if !data.coreDown}
+						<li class="timeline-empty">Nothing here yet. When somebody mentions you or answers one of your posts, you find it here.</li>
+					{/if}
+				{/each}
+			</ul>
+		{/snippet}
+	</Views>
 
 	{#if data.nextCursor}
 		<a class="older" href="/for-you?before={encodeURIComponent(data.nextCursor)}&since={encodeURIComponent(since)}&asOf={encodeURIComponent(data.asOf ?? '')}">Older posts</a>
@@ -91,21 +89,7 @@
 </div>
 
 <style>
-	.page-head p { margin-block: var(--space-sm); }
-	.why {
-		display: flex;
-		align-items: center;
-		gap: var(--space-sm);
-		margin-bottom: var(--space-sm);
-		color: var(--color-secondary);
-		font-size: 0.875rem;
-	}
-	.yours {
-		padding-left: var(--space-3);
-		border-left: 2px solid var(--color-divider);
-		color: var(--color-secondary);
-		font-size: 0.9375rem;
-		overflow-wrap: anywhere;
-	}
+	.page-head > :global(* + *) { margin-top: var(--space-md); }
+	.yours { color: var(--color-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
 	.yours a { color: inherit; }
 </style>

@@ -227,13 +227,12 @@
 			color: var(--color-foreground);
 			box-shadow: var(--shadow-lg);
 			font-family: var(--font-body);
-			font-size: 0.9375rem;
+			font-size: var(--text-sm);
 			font-style: normal;
 			font-weight: 400;
 			line-height: 1.45;
 			text-align: start;
 			white-space: normal;
-			letter-spacing: normal;
 			text-transform: none;
 			overflow-wrap: anywhere;
 
@@ -246,16 +245,15 @@
 				align-self: start;
 				width: 64px;
 				height: 64px;
-				font-size: 1.75rem;
+				font-size: var(--text-2xl);
 			}
 			.name {
-				font-family: var(--font-heading);
-				font-size: 1.125rem;
-				font-weight: var(--font-heading-weight);
+				font-size: var(--text-lg);
+				font-weight: 700;
 				line-height: 1.2;
 			}
 			.own {
-				font-weight: 600;
+				font-weight: 700;
 				color: var(--color-secondary);
 			}
 			p {
@@ -289,14 +287,14 @@
 			}
 			.site b {
 				color: var(--color-foreground);
-				font-weight: var(--font-heading-weight);
+				font-weight: 700;
 			}
 			.open {
 				padding-block: var(--space-sm);
 			}
 			/* Colour and line again: a table takes them off its links. */
 			.where a {
-				color: var(--color-accent-text);
+				color: var(--color-accent);
 				text-decoration: underline;
 				padding-block: var(--space-sm);
 			}

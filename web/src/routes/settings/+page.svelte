@@ -206,7 +206,7 @@
 	.letter :global(.avatar) {
 		width: 6rem;
 		height: 6rem;
-		font-size: 2.625rem;
+		font-size: var(--text-3xl);
 	}
 	.check {
 		display: inline-flex;
@@ -227,7 +227,7 @@
 	.links li {
 		padding: var(--space-xs) 0;
 		border-bottom: 1px solid var(--color-border);
-		font-size: 0.875rem;
+		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}
 	code {

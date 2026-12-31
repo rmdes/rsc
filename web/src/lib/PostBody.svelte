@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { kindOf } from '@rsc/render/src/enclosure.ts'
 	import { plaintext } from '@rsc/render/src/plaintext.ts'
-	import { toggleClamp, markClipped } from './expand'
+	import { isLong } from './excerpt'
 	import PersonCard from './PersonCard.svelte'
 
 	// THE {@html} chokepoint — the only one in the codebase. contentHtml is
@@ -12,7 +12,9 @@
 	// have a version's content/contentHtml, not a full TimelineEntry — can
 	// route through the same one chokepoint.
 	// `mf` marks the text as the microformats content of the post around it.
-	let { post, mf = false }: { mf?: boolean; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
+	// `brief`: words and pictures stay in the page, unseen; sound and video are shown. `cut`: cut after some lines
+	// if it is long, and the address of the whole.
+	let { post, mf = false, brief = false, cut = null }: { mf?: boolean; brief?: boolean; cut?: string | null; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
 
 	// MASTER.md "text first, enclosures second": native elements only, an
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
@@ -25,35 +27,52 @@
 	const enclosures = $derived((post.enclosures ?? []).filter((e) => httpUrl(e.url)))
 	const isImage = (e: { url: string; mimeType: string | null }): boolean => kindOf(e.mimeType, e.url) === 'image'
 	const images = $derived(enclosures.filter(isImage))
+
+	let measured = $state<boolean>()
+	let opened = $state(false)
+	const long = $derived(cut !== null && !opened && (measured ?? isLong(post)))
+	// Only the browser knows how high it is; pictures and turning the phone change that.
+	const measure = (el: HTMLElement) => {
+		if (cut === null) return
+		const look = () => (measured = el.scrollHeight > 17 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+		look()
+		el.addEventListener('load', look, true)
+		window.addEventListener('resize', look)
+		return () => {
+			el.removeEventListener('load', look, true)
+			window.removeEventListener('resize', look)
+		}
+	}
 </script>
 
-<!-- The card opens on the mentions in the text. -->
-<PersonCard mentions text={post.contentHtml}>
-	{#snippet children(names)}
-		<!-- click-to-expand is a pointer convenience; keyboard/AT users reach the full text via the conversation link -->
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<!-- Nothing is loaded for pointing at a link: a stranger chose where it leads. -->
-		<div class="body" class:e-content={mf} data-sveltekit-preload-data="off" onclick={toggleClamp} use:markClipped {@attach names}>
-			<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
-			{#if post.contentHtml !== undefined}
-				{@html post.contentHtml}
-			{:else}
-				<p>{plaintext(post.content)}</p>
-			{/if}
-		</div>
-	{/snippet}
-</PersonCard>
-{#if enclosures.length > 0}
-	<div class="enclosures">
-		{#if images.length > 0}
-			<div class={['images', images.length > 1 && 'several']}>
-				{#each images as e, i (e.url)}
-					<a href={e.url} rel="noreferrer" aria-label={e.title ? undefined : `Picture ${i + 1}`}><img class={[mf && 'u-photo']} loading="lazy" src={e.url} alt={e.title ?? ''} /></a>
-				{/each}
+{#snippet words()}
+	<!-- The card opens on the mentions in the text. -->
+	<PersonCard mentions text={post.contentHtml}>
+		{#snippet children(names)}
+			<!-- Nothing is loaded for pointing at a link: a stranger chose where it leads. -->
+			<div class={['body', mf && 'e-content', long && 'cut']} data-sveltekit-preload-data="off" {@attach names} {@attach measure}>
+				<!-- '' is a real answer: everything was sanitized away. Only a missing value falls back. -->
+				{#if post.contentHtml !== undefined}
+					{@html post.contentHtml}
+				{:else}
+					<p>{plaintext(post.content)}</p>
+				{/if}
 			</div>
-		{/if}
+		{/snippet}
+	</PersonCard>
+	{#if long && cut}<a class="show-all" href={cut} onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); opened = true }}>Show all</a>{/if}
+	{#if images.length > 0}
+		<div class={['images', images.length > 1 && 'several']}>
+			{#each images as e, i (e.url)}
+				<a href={e.url} rel="noreferrer" aria-label={e.title ? undefined : `Picture ${i + 1}`}><img class={[mf && 'u-photo']} loading="lazy" src={e.url} alt={e.title ?? ''} /></a>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
+
+{#if brief}<div hidden>{@render words()}</div>{:else}{@render words()}{/if}
+{#if enclosures.length > images.length}
+	<div class="enclosures">
 		{#each enclosures.filter((e) => !isImage(e)) as e (e.url)}
 			{#if kindOf(e.mimeType, e.url) === 'audio'}
 				<figure>
@@ -71,31 +90,13 @@
 {/if}
 
 <style>
-	.enclosures {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-		margin-top: 0.5rem;
-	}
-	.enclosures figure {
-		margin: 0;
-	}
-	.enclosures figcaption {
-		font-size: 0.8125rem;
-		color: var(--color-secondary);
-		margin-bottom: 0.25rem;
-	}
-	.enclosures audio,
-	.enclosures video {
-		width: 100%;
-		max-width: 100%;
-	}
+	.enclosures { display: grid; gap: var(--space-sm); }
+	.enclosures figure { margin: 0; }
+	.enclosures figcaption { margin-bottom: 4px; color: var(--color-secondary); font-size: var(--text-sm); }
+	.enclosures :is(audio, video) { display: block; width: 100%; max-width: 100%; }
+	.enclosures video { height: auto; border-radius: var(--radius); }
 	.images a { display: block; }
-	.images img { display: block; max-width: 100%; max-height: 36rem; }
+	.images img { display: block; max-width: 100%; max-height: 36rem; border-radius: var(--radius); }
 	.several { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
 	.several img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
-	.enclosures video {
-		border-radius: var(--radius);
-		height: auto;
-	}
 </style>

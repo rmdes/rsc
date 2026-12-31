@@ -35,12 +35,12 @@
 </div>
 
 <style>
-	.trouble { display: grid; gap: var(--space-xs); font-size: 0.875rem; }
+	.trouble { display: grid; gap: var(--space-xs); font-size: var(--text-sm); }
 	p { margin: 0; overflow-wrap: anywhere; }
 	a { padding-block: 12px; }
 	.do { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-md); }
 	button { min-height: 44px; }
 	summary { min-height: 44px; align-content: center; }
-	.forget { padding: 0; border: 0; background: none; color: var(--color-accent-text); }
+	.forget { padding: 0; border: 0; background: none; color: var(--color-accent); }
 	.forget:hover { background: none; text-decoration: underline; }
 </style>

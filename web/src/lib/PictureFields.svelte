@@ -153,12 +153,12 @@
 	li > div, .row { display: grid; gap: var(--space-xs); min-width: 0; }
 	.row { border-top: 1px solid var(--color-border); padding: var(--space-sm) 0; }
 	img { width: 92px; height: 72px; object-fit: cover; }
-	label { font-size: 0.8125rem; }
+	label { font-size: var(--text-xs); }
 	.check { display: flex; gap: var(--space-sm); align-items: center; min-height: 44px; }
-	summary { min-height: 44px; align-content: center; cursor: pointer; font-size: 0.875rem; }
-	.add { position: relative; display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-divider); font-size: 0.875rem; font-weight: 600; cursor: pointer; }
-	.add:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
-	.add:focus-within { outline: 2px solid var(--color-ring); outline-offset: 2px; }
-	.out { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-destructive); font-size: 0.8125rem; font-weight: 600; }
+	summary { min-height: 44px; align-content: center; cursor: pointer; font-size: var(--text-sm); }
+	.add { position: relative; display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-border); font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
+	.add:hover { background: var(--color-surface); }
+	.add:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+	.out { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-destructive); font-size: var(--text-xs); font-weight: 700; }
 	.field-hint:empty { display: none; }
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Avatar from '#lib/Avatar.svelte'
-	import ThemeToggle from '#lib/ThemeToggle.svelte'
+	import Icon from '#lib/Icon.svelte'
+	import Look from '#lib/Look.svelte'
 	import { page } from '$app/state'
 
 	type Me = {
@@ -32,15 +33,19 @@
 </script>
 
 {#if !me}
-	<div class="account-menu account-menu-guest">
-		<a href="/login">Log in</a>{#if registrationOpen} · <a href="/register">Register</a>{/if}
-		<ThemeToggle />
+	<div class="account-menu-guest">
+		<a href="/login">Log in</a>
+		{#if registrationOpen}<a href="/register">Register</a>{/if}
+		<details class="account-menu">
+			<summary class="account-menu-toggle" aria-label="Colours"><Icon name="colours" /></summary>
+			<div class="account-menu-panel"><Look /></div>
+		</details>
 	</div>
 {:else}
 	<details class="account-menu" bind:this={menu}>
 		<summary class="account-menu-toggle">
 			{#if needsAttention}<span class="account-menu-dot" aria-hidden="true"></span><span class="visually-hidden">Needs attention</span>{/if}
-			<span class="account-menu-handle">@{me.user.handle}</span>
+			<Avatar author={{ id: '', handle: me.user.handle, displayName: me.user.displayName, kind: 'local', avatar: me.user.avatar }} /><span class="visually-hidden">Your account: @{me.user.handle}</span>
 		</summary>
 		<div class="account-menu-panel">
 			<div class="nav-menu-group">
@@ -90,7 +95,7 @@
 				</div>
 			</div>
 			<div class="nav-menu-group">
-				<ThemeToggle variant="segmented" />
+				<Look />
 			</div>
 		</div>
 	</details>

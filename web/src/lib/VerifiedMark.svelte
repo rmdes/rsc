@@ -9,11 +9,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-xs);
-		font-family: var(--font-heading);
-		font-size: 0.6875rem;
-		font-weight: var(--font-heading-weight);
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
+		font-size: var(--text-xs);
+		font-weight: 700;
 		color: var(--color-foreground);
 		white-space: nowrap;
 	}

@@ -78,7 +78,7 @@
 	label { display: flex; gap: var(--space-3); align-items: flex-start; min-height: 44px; padding: var(--space-3) 0; cursor: pointer; }
 	label:has(:disabled) { cursor: default; }
 	label > input { flex: none; margin-top: 0.25rem; }
-	label > span { display: grid; gap: 2px; min-width: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
-	.facts, .address { color: var(--color-secondary); font-size: 0.8125rem; }
+	label > span { display: grid; gap: 2px; min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+	.facts, .address { color: var(--color-secondary); font-size: var(--text-xs); }
 	button { min-height: 44px; }
 </style>

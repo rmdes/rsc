@@ -23,7 +23,7 @@
 		href: string
 		expanded: boolean
 		busy?: boolean
-		onactivate: () => void
+		onactivate?: () => void // left out: a plain link
 	} & HTMLAnchorAttributes = $props()
 </script>
 
@@ -31,22 +31,11 @@
 	{...rest}
 	class="reply-toggle"
 	{href}
-	aria-expanded={expanded}
+	aria-expanded={onactivate ? expanded : undefined}
 	aria-busy={busy || undefined}
 	aria-label={replyToggleLabel(count, expanded, busy)}
-	onclick={(e) => replyToggleClick(e, busy, onactivate)}
+	onclick={(e) => onactivate && replyToggleClick(e, busy, onactivate)}
 >
-	<svg
-		aria-hidden="true"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		><path
-			d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"
-		/></svg
-	>
+	<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z" /></svg>
 	<span aria-hidden="true">{count}</span>
 </a>

@@ -148,7 +148,7 @@
 	.panel { margin-top: var(--space-md); }
 	.auth-form :is(input:not([type='hidden']), select, button) { min-height: 44px; }
 	summary { min-height: 44px; align-content: center; }
-	.field-hint { max-width: 68ch; margin-bottom: var(--space-sm); font-size: 0.8125rem; }
-	.post-link { padding-block: 11px; font-size: 0.875rem; }
-	section { border-top: 2px solid var(--color-divider); margin-top: var(--space-lg); padding-top: var(--space-md); }
+	.field-hint { max-width: 68ch; margin-bottom: var(--space-sm); font-size: var(--text-xs); }
+	.post-link { padding-block: 11px; font-size: var(--text-sm); }
+	section { border-top: 1px solid var(--color-border); margin-top: var(--space-lg); padding-top: var(--space-md); }
 </style>

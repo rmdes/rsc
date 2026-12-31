@@ -38,7 +38,7 @@
 	li { padding: var(--space-sm) 0; overflow-wrap: anywhere; }
 	li + li { border-top: 1px solid var(--color-border); }
 	p { margin: 0; }
-	.handle, .about { color: var(--color-secondary); font-size: 0.8125rem; }
+	.handle, .about { color: var(--color-secondary); font-size: var(--text-xs); }
 	.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-sm); }
 	.who a { display: inline-block; line-height: 44px; }
 	li :global(form) { margin-top: var(--space-sm); }

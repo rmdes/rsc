@@ -1,15 +1,20 @@
 <script lang="ts">
 	import type { TimelineEntry } from './types'
+	import { broken } from './broken'
 
-	// A member's picture when there is one, else the initial (rss.chat's populateAvatar
-	// fallback). Remote authors have none.
-	// `site` is the origin of the site a picture is on, when it is not this one.
+	// Round for a person, square for a feed; the letter of the name until there is a picture.
+	// `site` is the origin of the site a member's picture is on, when it is not this one.
 	let { author, site = '' }: { author: TimelineEntry['author']; site?: string } = $props()
+	const feed = $derived(author.kind === 'remote' && !author.person)
 	const initial = $derived((Array.from(author.displayName.trim())[0] ?? '?').toUpperCase())
+	const hue = $derived(Array.from(author.displayName).reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) % 360, 0))
+	const far = $derived(author.person?.picture ?? author.logo)
+	const src = $derived(author.avatar ? `${site}/u/${encodeURIComponent(author.handle)}/avatar.jpg?v=${encodeURIComponent(author.avatar)}` : far && /^(https:\/\/|\/u\/)/.test(far) ? far : null)
+	let failed = $state<string | null>(null)
 </script>
 
-{#if author.avatar}
-	<img src="{site}/u/{encodeURIComponent(author.handle)}/avatar.jpg?v={encodeURIComponent(author.avatar)}" alt="" width="28" height="28" loading="lazy" class="avatar" />
+{#if src && src !== failed}
+	<img {src} alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" class={['avatar', feed && 'square']} {@attach broken(() => (failed = src))} />
 {:else}
-	<span class="avatar" aria-hidden="true">{initial}</span>
+	<span class={['avatar', feed && 'square']} style="--hue:{hue}" aria-hidden="true">{initial}</span>
 {/if}

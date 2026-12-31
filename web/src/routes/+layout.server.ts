@@ -3,6 +3,8 @@ import type { Cookies } from '@sveltejs/kit'
 import { getAccounts, getMe, getInstanceConfig } from '#lib/api.ts'
 import { copyChoice } from '#lib/server/networks.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
+import { LOOK_COOKIE, readLook } from '#lib/look.ts'
+import { readViews, VIEWS_COOKIE } from '#lib/views.ts'
 import { resolveTab, mergeTabCopy } from '#lib/tabs.ts'
 import type { Site } from '#lib/types.ts'
 import { DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
@@ -16,10 +18,7 @@ async function otherAccounts(f: typeof fetch, cookies: Cookies) {
 	return all.filter((a) => !a.active).map(({ id, handle, displayName, avatar }) => ({ id, handle, displayName, avatar }))
 }
 
-// The pages with an editor for a new post or a reply.
-const WRITING = /^\/(reply|post\/[^/]+)?$/
-
-export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) => {
+export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, locals }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
 	const cfg = await getInstanceConfig(fetch)
 	const { labels: tabLabels, subtitles: tabSubtitles } = mergeTabCopy({ labels: cfg.tabLabels, subtitles: cfg.tabSubtitles })
@@ -30,11 +29,12 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends }) =
 	// Courtesy only — core enforces both switches (admin settings).
 	const mustLogInToPost = (me: { isAnonymous: boolean } | null) => !cfg.guestPosting && (!me || me.isAnonymous)
 	const site: Site = { name: cfg.site.name ?? DEFAULT_SITE_NAME, description: cfg.site.description ?? DEFAULT_SITE_DESCRIPTION, imageUrl: cfg.site.imageUrl }
-	const commonExtras = { mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
+	const look = (locals.look = readLook(cookies.get(LOOK_COOKIE), cfg.palette))
+	const commonExtras = { look, views: readViews(cookies.get(VIEWS_COOKIE)), mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const f = fetcher({ fetch, url, cookies })
-		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), WRITING.test(url.pathname) ? copyChoice({ fetch, url, cookies }) : undefined])
+		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), copyChoice({ fetch, url, cookies })])
 		const copies = choice && me && !me.isAnonymous && !me.isWaiting ? { ...choice, member: me.user.id } : undefined
 		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {

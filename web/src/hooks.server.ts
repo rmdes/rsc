@@ -1,6 +1,7 @@
 import type { Handle, HandleFetch } from '@sveltejs/kit/hooks'
 import { error } from '@sveltejs/kit'
 import { getMe } from '#lib/api.ts'
+import { LOOK_COOKIE, readLook } from '#lib/look.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 
 // One gate for the whole admin surface, mirroring core's own reasoning for
@@ -28,7 +29,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (large && !(event.request.headers.get('content-type')?.startsWith('multipart/form-data') && hasSession(event.cookies))) {
 		return new Response('Too large', { status: 413 })
 	}
-	const response = await resolve(event)
+	const response = await resolve(event, {
+		// After the layout's load, which knows the site's own colours. An error page may come without it.
+		transformPageChunk: ({ html }) => {
+			const { mode, palette } = event.locals.look ?? readLook(event.cookies.get(LOOK_COOKIE))
+			return html.replace('%rsc.look%', `data-palette="${palette}"${mode === 'auto' ? '' : ` data-theme="${mode}"`}`)
+		}
+	})
 	// A deleted post whose conversation is still shown: load cannot set a status without
 	// giving up the page. In-app navigation keeps its 200, or it would show an error page.
 	if (event.locals.gone && !event.isDataRequest && response.status === 200) {

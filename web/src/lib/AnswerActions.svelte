@@ -28,7 +28,7 @@
 <style>
 	form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-lg); }
 	button { min-height: 44px; }
-	.consequence { max-width: 68ch; font-size: 0.875rem; overflow-wrap: anywhere; }
+	.consequence { max-width: 68ch; font-size: var(--text-sm); overflow-wrap: anywhere; }
 	/* Its question goes on a line of its own. */
 	details[open] { flex-basis: 100%; }
 </style>

@@ -1,46 +1,69 @@
-/* RSC — tokens + layout. Source of truth: design-system/rsc/MASTER.md
-   (Modernist revision, 2026-07-28). Accent is RSS orange, not Modernist red. */
+/* RSC: colours, letters and layout. Source of truth: design-system/rsc/MASTER.md. */
 
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&family=Newsreader:opsz,wght@6..72,600&display=swap');
+
+/* The five palettes: ground, tint, ink, soft ink, accent, ink on the accent. All text on ground and
+   tint is at least 4.5:1. On --color-wash only --color-foreground is. The attribute may stand on any
+   element, as on the samples in the menu. */
+:root,
+[data-palette='rsc'] {
+	--color-background: light-dark(#ffffff, #17151b);
+	--color-surface: light-dark(#f7f4f7, #221f28);
+	--color-foreground: light-dark(#1d1a22, #f2eff4);
+	--color-secondary: light-dark(#69636f, #aaa3b2);
+	--color-accent: light-dark(#8f1d5f, #f393c5);
+	--color-on-accent: light-dark(#ffffff, #17151b);
+}
+
+[data-palette='solarized'] {
+	--color-background: light-dark(#fdf6e3, #002b36);
+	--color-surface: light-dark(#eee8d5, #073642);
+	--color-foreground: light-dark(#073642, #eee8d5);
+	--color-secondary: light-dark(#566c73, #93a1a1);
+	--color-accent: light-dark(#1e6ca4, #3ba9a0);
+	--color-on-accent: light-dark(#fdf6e3, #002b36);
+}
+
+[data-palette='nord'] {
+	--color-background: light-dark(#eceff4, #2e3440);
+	--color-surface: light-dark(#e5e9f0, #3b4252);
+	--color-foreground: light-dark(#2e3440, #eceff4);
+	--color-secondary: light-dark(#4c566a, #d8dee9);
+	--color-accent: light-dark(#4d6a8d, #88c0d0);
+	--color-on-accent: light-dark(#eceff4, #2e3440);
+}
+
+[data-palette='gruvbox'] {
+	--color-background: light-dark(#fbf1c7, #282828);
+	--color-surface: light-dark(#ebdbb2, #3c3836);
+	--color-foreground: light-dark(#3c3836, #ebdbb2);
+	--color-secondary: light-dark(#665c54, #bdae93);
+	--color-accent: light-dark(#ac3903, #fe8019);
+	--color-on-accent: light-dark(#fbf1c7, #282828);
+}
+
+[data-palette='catppuccin'] {
+	--color-background: light-dark(#eff1f5, #1e1e2e);
+	--color-surface: light-dark(#e6e9ef, #313244);
+	--color-foreground: light-dark(#4c4f69, #cdd6f4);
+	--color-secondary: light-dark(#5c5f77, #a6adc8);
+	--color-accent: light-dark(#8538ea, #cba6f7);
+	--color-on-accent: light-dark(#eff1f5, #1e1e2e);
+}
 
 :root {
-	/* system preference by default; data-theme (set by the toggle) overrides */
+	/* the device's choice; data-theme is the reader's own */
 	color-scheme: light dark;
 
-	/* Ground, surface and ink. Light values are Modernist's own; dark values sit
-	   on the same OKLCH neutral ramp — surface is neutral-900, the ground one
-	   step below it, ink is neutral-100. */
-	--color-background: light-dark(#f3f2f2, #1a1918);
-	--color-surface: light-dark(#eae9e9, #2d2b2b);
-	--color-foreground: light-dark(#201e1d, #f8f4f4);
-	--color-primary: light-dark(#201e1d, #f8f4f4);
-
-	/* neutral-700 on light, neutral-400 on dark — one ramp, same visual weight */
-	--color-secondary: light-dark(#605d5d, #bab6b6);
-	--color-muted: light-dark(#eae7e7, #444141);
-
-	/* Accent has three roles and they are not interchangeable:
-	   --color-accent       fills, icons, the 2px kind rules, uppercase labels
-	   --color-accent-text  anything at paragraph size (a deep ramp step)
-	   --color-accent-hover one step past the base — DARKER on light, LIGHTER on
-	                        dark; a darker hover on a dark ground reads disabled */
-	--color-accent: light-dark(#c2410c, #ea580c);
-	--color-accent-text: light-dark(#7c2d12, #f79a5f);
-	--color-accent-hover: light-dark(#9a3412, #f79a5f);
-	/* A label on an accent fill is the GROUND, never white: white on #ea580c is
-	   3.5:1. */
-	--color-on-accent: light-dark(#f3f2f2, #1a1918);
-
-	/* Ink at opacity, so rules stay visible in dark mode without a second token
-	   set. --color-border is the 1px peer rule, --color-divider the 2px section
-	   rule. Separation never depends on a shadow. */
-	--color-border: light-dark(rgba(32, 30, 29, 0.22), rgba(248, 244, 244, 0.22));
-	--color-divider: light-dark(rgba(32, 30, 29, 0.4), rgba(248, 244, 244, 0.38));
-
-	--color-destructive: light-dark(#b91c1c, #ef4444);
-	--color-ring: var(--color-accent);
-	--color-code-string: light-dark(#15803d, #4ade80);
-	--color-code-value: light-dark(#1d4ed8, #93c5fd);
+	--color-accent-hover: color-mix(in srgb, var(--color-accent) 85%, var(--color-foreground));
+	--color-wash: color-mix(in srgb, var(--color-accent) 13%, var(--color-background));
+	--color-muted: color-mix(in srgb, var(--color-foreground) 7%, var(--color-surface));
+	--color-border: color-mix(in srgb, var(--color-foreground) 13%, transparent);
+	/* the edge of a field: 3:1 */
+	--color-field: color-mix(in srgb, var(--color-foreground) 62%, var(--color-background));
+	--color-destructive: light-dark(#a51616, #ffa39c);
+	--color-code-string: light-dark(#125c27, #7ddf9a);
+	--color-code-value: light-dark(#1e46b0, #93c5fd);
 
 	--space-xs: 0.25rem;
 	--space-sm: 0.5rem;
@@ -49,37 +72,33 @@
 	--space-lg: 1.5rem;
 	--space-xl: 2rem;
 
-	/* Zero, on purpose. There is no scale. */
-	--radius: 0px;
+	/* The seven sizes. */
+	--text-xs: 0.8125rem;
+	--text-sm: 0.9rem;
+	--text-md: 1.03rem;
+	--text-lg: 1.15rem;
+	--text-xl: 1.35rem;
+	--text-2xl: 1.65rem;
+	--text-3xl: 2.1rem;
 
-	/* Light elevation is an ink-tinted shadow; dark elevation is a hairline edge
-	   plus ambient darkness (see the blocks below — light-dark() can't carry a
-	   shadow list, its arguments are comma-separated too). */
-	--shadow-md: 0 3px 10px rgba(45, 43, 43, 0.16);
-	--shadow-lg: 0 12px 32px rgba(45, 43, 43, 0.22);
+	--radius-sm: 9px;
+	--radius: 14px;
+	--radius-lg: 18px;
+	--radius-pill: 22px;
 
-	--font-heading: 'Archivo', system-ui, sans-serif;
-	--font-heading-weight: 800;
-	--font-body: 'Archivo', system-ui, sans-serif;
-}
+	--shadow-md: 0 0 0 1px var(--color-border), 0 4px 16px rgb(0 0 0 / 0.15);
+	--shadow-lg: 0 0 0 1px var(--color-border), 0 10px 36px rgb(0 0 0 / 0.3);
 
-/* Dark elevation, duplicated across both selectors for the same reason the rest
-   of the theming is: an explicit data-theme must beat the media query in BOTH
-   directions. */
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme='light']) {
-		--shadow-md: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 8px 24px rgba(0, 0, 0, 0.55);
-		--shadow-lg: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 12px 32px rgba(0, 0, 0, 0.6);
-	}
+	--font-body: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+	--font-serif: Newsreader, Georgia, serif; /* headlines of feeds and articles */
+	--column: 41rem; /* one column of posts */
 }
 
 :root[data-theme='dark'] {
 	color-scheme: dark;
-	--shadow-md: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 8px 24px rgba(0, 0, 0, 0.55);
-	--shadow-lg: 0 0 0 1px rgba(248, 244, 244, 0.14), 0 12px 32px rgba(0, 0, 0, 0.6);
 }
 
-[data-theme='light'] {
+:root[data-theme='light'] {
 	color-scheme: light;
 }
 
@@ -94,69 +113,44 @@ body {
 	background: var(--color-background);
 	color: var(--color-foreground);
 	font-family: var(--font-body);
-	font-size: 0.9375rem;
+	font-size: var(--text-md);
 	line-height: 1.55;
+	overflow-x: clip;
 }
 
 h1,
 h2,
 h3,
 h4 {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	line-height: 1.12;
-	letter-spacing: -0.015em;
+	font-weight: 700;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
 	margin: 0;
+	text-wrap: balance;
 }
 
-h1 { font-size: 2.625rem; }
-h2 { font-size: 2rem; }
-h3 { font-size: 1.5625rem; }
-h4 { font-size: 1.25rem; }
+h1 { font-size: var(--text-3xl); }
+h2 { font-size: var(--text-2xl); }
+h3 { font-size: var(--text-xl); }
+h4 { font-size: var(--text-lg); }
 
-/* The workhorse of this system: the 11px flush-left uppercase label. It replaces
-   every pill badge in the app — the local/remote kind, .badge-kind, federation
-   status, the reply count, the conversation wedge, admin stat captions. If you
-   are reaching for a rounded chip, you want this. */
-.label,
-.nav-menu-toggle,
-.site-footer,
-.page-head .kicker,
-.here,
-.badge-kind,
-.post .source,
-.edit,
-.edited,
-.older,
-.lens .subnav,
-.lens-stats .k,
-.wedge,
-.reply-toggle,
-.post .body.clipped:not(.expanded)::after,
-.admin-nav a,
-.stat-card dt,
-.danger-link,
-.composer-dialog-body .kicker {
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-}
-
+h6,
 .label {
+	font-size: var(--text-sm);
+	font-weight: 700;
+	letter-spacing: 0;
 	color: var(--color-secondary);
 }
 
 a {
-	/* paragraph-size accent text uses the deep ramp step, not the base accent */
-	color: var(--color-accent-text);
+	color: var(--color-accent);
 	text-underline-offset: 3px;
 }
 
 :focus-visible {
 	outline: 2px solid var(--color-accent);
 	outline-offset: 2px;
+	border-radius: var(--radius-sm);
 }
 
 ::selection {
@@ -170,241 +164,1427 @@ a {
 	}
 }
 
-/* Header nav — one horizontal line carrying the brand, the four rivers and the
-   primary action. The old .masthead-in-the-rail plus the bordered .tabs strip
-   above the river collapse into this; the river gets the full measure back. */
+.icon {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.9;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+/* Everything stands in one middle column, as wide as two cards. */
+.nav,
+.wide,
+.lens,
+.site-footer,
+.update p {
+	width: 100%;
+	max-width: 72rem;
+	margin-inline: auto;
+	padding-inline: max(1rem, 3vw);
+}
+
+/* Header: RSC, the timelines, New post, the account. */
 
 .nav {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--space-lg);
-	padding: var(--space-3) var(--space-md);
-	border-bottom: 2px solid var(--color-divider);
+	gap: var(--space-xs) var(--space-lg);
+	padding-block: var(--space-3);
 }
 
 .nav-brand {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.375rem;
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	font-size: var(--text-xl);
+	font-weight: 700;
 	letter-spacing: -0.02em;
 	color: var(--color-foreground);
 	text-decoration: none;
-	margin-right: var(--space-xl);
 }
 
-/* Wraps the river tabs so they can be pulled onto their own always-visible
-   row on mobile (see the 767px query below) without touching desktop at
-   all: display:contents makes the wrapper invisible to the box model here,
-   so the <a> tabs stay direct flex items of .nav exactly as before. */
 .nav-tabs {
-	display: contents;
+	display: flex;
+	flex: 1 1 24rem;
+	min-width: 0;
+	gap: 2px;
+	overflow-x: auto;
+	scrollbar-width: none;
 }
 
-.nav a:not(.btn) {
-	color: inherit;
+.nav-tabs a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0 13px;
+	border-radius: var(--radius-pill);
+	color: var(--color-secondary);
 	text-decoration: none;
-	font-size: 0.875rem;
+	white-space: nowrap;
+	outline-offset: -2px; /* the row scrolls, so it would be cut */
 }
 
-.nav a:not(.btn):hover,
-.nav a:not(.btn)[aria-current='page'] {
-	color: var(--color-accent);
+.nav-tabs a:hover {
+	background: var(--color-surface);
 }
 
-/* How many are new at "for you" or wait at "responses", and "new" at each of them: solid accent squares. */
+.nav-tabs a[aria-current='page'] {
+	color: var(--color-foreground);
+	font-weight: 700;
+}
+
+/* How many are new at "For you" or wait at "Interactions", and "new" at each of them. */
 .nav-count,
 .new-mark {
 	display: inline-block;
-	min-width: 1.125rem;
-	padding: 3px 4px;
+	min-width: 1.25rem;
+	padding: 3px 6px;
+	border-radius: var(--radius-pill);
 	background: var(--color-accent);
 	color: var(--color-on-accent);
-	font-size: 0.8125rem;
-	font-weight: var(--font-heading-weight);
+	font-size: var(--text-xs);
+	font-weight: 700;
 	line-height: 1;
 	text-align: center;
 }
 
 .nav-count {
-	margin-left: var(--space-xs);
+	margin-left: 6px;
 }
 
-.nav .spacer {
-	margin-left: auto;
+.new-post {
+	border-radius: var(--radius-pill);
+	padding-inline: 18px;
+	text-decoration: none;
+	white-space: nowrap;
 }
 
-/* "New post" is a mobile-only shortcut: mobile has no persistently-visible
-   composer, unlike desktop, where the .tools sidebar has one. It opens the
-   window itself (ComposerDialog.svelte, `link`). `.nav` prefix needed to outrank .btn's own display (same
-   specificity, declared later in this file). */
-.nav .new-post-mobile {
+.draft-badge {
+	padding-left: 8px;
+	border-left: 1px solid currentColor;
+	font-weight: 400;
+}
+
+@media (max-width: 767px) {
+	.nav {
+		column-gap: var(--space-sm);
+	}
+	.nav-brand {
+		flex: 1;
+	}
+	.nav-tabs {
+		order: 1;
+		flex-basis: 100%;
+		margin-inline: -13px;
+	}
+}
+
+/* The account menu, and the colours for people without an account. A native <details>. */
+
+.account-menu {
+	position: relative;
+}
+
+.account-menu-guest {
+	display: flex;
+	align-items: center;
+	gap: var(--space-xs) var(--space-3);
+}
+
+.account-menu-guest > a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.account-menu-guest > a:hover {
+	color: var(--color-accent);
+}
+
+.account-menu-toggle {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	list-style: none;
+	cursor: pointer;
+}
+
+.account-menu-toggle::-webkit-details-marker {
 	display: none;
 }
 
-/* Shell grid: tools | river | meta — separated by 2px RULES, not by a gap. The
-   grid runs edge to edge; the old centred max-width container is gone. */
+.account-menu-toggle:focus-visible {
+	border-radius: 50%;
+}
 
-.shell {
+.account-menu-toggle .avatar {
+	width: 40px;
+	height: 40px;
+}
+
+.account-menu-dot {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 13px;
+	height: 13px;
+	border: 2px solid var(--color-background);
+	border-radius: 50%;
+	background: var(--color-accent);
+}
+
+.account-menu-panel {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	z-index: 10;
+	width: min(19rem, 88vw);
+	max-height: calc(100dvh - 6rem);
+	overflow-y: auto;
+	padding: var(--space-sm) var(--space-md);
+	border-radius: var(--radius-lg);
+	background: var(--color-background);
+	box-shadow: var(--shadow-lg);
+}
+
+.nav-menu-group {
+	padding: var(--space-sm) 0;
+}
+
+.nav-menu-group + .nav-menu-group {
+	border-top: 1px solid var(--color-border);
+}
+
+.nav-menu-group h6 {
+	margin: 0;
+}
+
+.nav-menu-list a,
+.nav-menu-list button {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	width: calc(100% + 20px);
+	min-height: 44px;
+	margin-inline: -10px;
+	padding: 0 10px;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--color-foreground);
+	font-weight: 400;
+	text-align: left;
+	text-decoration: none;
+}
+
+.nav-menu-list a:hover,
+.nav-menu-list button:is(:hover, :active) {
+	background: var(--color-surface);
+}
+
+.nav-menu-list button.destructive {
+	color: var(--color-destructive);
+}
+
+.nav-menu-list a.accent {
+	color: var(--color-accent);
+	font-weight: 700;
+}
+
+.nav-menu-identity {
+	font-size: var(--text-lg);
+	font-weight: 700;
+}
+
+.nav-menu-list button.account-other {
+	min-height: 52px;
+	line-height: 1.3;
+}
+
+.account-other > span:last-child {
 	display: grid;
-	grid-template-columns: 16.5rem minmax(0, 1fr) 18.75rem;
-	align-items: stretch;
-	gap: 0;
+	min-width: 0;
+}
+
+.account-other strong,
+.account-current {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.account-self {
+	display: grid;
+	min-width: 0;
+	color: inherit;
+	line-height: 1.3;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+a.account-self:hover .nav-menu-identity {
+	color: var(--color-accent);
+}
+
+.account-current {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+/* One of a few: the views, light or dark, the parts of the editor's window. */
+.segments {
+	display: flex;
+	padding: 4px;
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+.segments button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: 44px;
+	padding: 0 13px;
+	border-radius: 11px;
+	background: none;
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.segments button:is(:hover, :active) {
+	background: none;
+	color: var(--color-foreground);
+}
+
+.segments button:is([aria-pressed='true'], [aria-selected='true']) {
+	background: var(--color-background);
+	color: var(--color-foreground);
+	font-weight: 700;
+	box-shadow: 0 1px 4px rgb(0 0 0 / 0.13);
+}
+
+/* A new version is out (+layout.svelte). It stays in sight on a long page. */
+.update {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	background: var(--color-surface);
+}
+
+.update p {
+	margin-block: 0;
+	font-size: var(--text-sm);
+}
+
+.update button {
+	display: inline;
+	min-height: 44px;
+	padding: 0;
+	background: none;
+	color: var(--color-accent);
+	text-decoration: underline;
+}
+
+.update button:is(:hover, :active) {
+	background: none;
+}
+
+.site-footer {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--space-lg);
+	padding-block: var(--space-xl);
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.site-footer a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.site-footer a:hover {
+	color: var(--color-accent);
+	text-decoration: underline;
+}
+
+.site-footer .sites {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	flex-basis: 100%;
+	gap: 0 var(--space-3);
+}
+
+/* Page headers */
+
+.page-head {
+	padding-block: var(--space-md) var(--space-lg);
+}
+
+.page-head .kicker {
+	display: block;
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+/* A part that opens. */
+
+.panel > summary {
+	display: list-item;
+	align-content: center;
+	min-height: 44px;
+	font-weight: 700;
+	cursor: pointer;
+	list-style-position: inside;
+}
+
+.panel > summary:hover {
+	color: var(--color-accent);
+}
+
+.panel > :not(summary) {
+	margin-bottom: var(--space-3);
+}
+
+/* Above a timeline: how to show it, and "Add a feed". */
+
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	padding-block: 2px var(--space-md);
+}
+
+.bar .segments {
+	max-width: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.bar .segments button:focus-visible {
+	outline-offset: -2px;
+}
+
+.add-feed {
+	position: relative;
+	margin-left: auto;
+}
+
+.add-feed > summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 44px;
+	color: var(--color-accent);
+	font-weight: 700;
+	list-style: none;
+	cursor: pointer;
+}
+
+.add-feed > summary::-webkit-details-marker {
+	display: none;
+}
+
+.add-feed > div {
+	position: absolute;
+	top: calc(100% + 4px);
+	right: 0;
+	z-index: 4;
+	width: min(24rem, calc(100vw - 2rem));
+	padding: var(--space-md);
+	border-radius: var(--radius-lg);
+	background: var(--color-background);
+	box-shadow: var(--shadow-lg);
+}
+
+@media (max-width: 767px) {
+	/* The words of the chosen view only: five do not fit. */
+	.bar .segments button:not([aria-pressed='true']) span {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+
+/* Timelines, in five views (lib/views.ts). */
+
+.timeline {
+	list-style: none;
+	margin: 0;
 	padding: 0;
 }
 
-.tools,
-.meta {
+.timeline:is(.full, .short) {
+	display: grid;
+	gap: 40px;
+	max-width: var(--column);
+	margin-inline: auto;
+}
+
+.timeline:is(.cards, .rich) {
+	display: grid;
+	gap: 18px;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr));
+}
+
+.post {
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+
+.post > * + *,
+.post .open > * + * {
+	margin-top: var(--space-3);
+}
+
+.post p {
+	margin-block: 0;
+	text-wrap: pretty;
+}
+
+/* Who: a round picture is a person, a square one a feed. The letter stands on a colour of its name. */
+
+.avatar {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: 40px;
+	height: 40px;
+	overflow: hidden;
+	border-radius: 50%;
+	background: oklch(45% 0.09 var(--hue, 0));
+	color: #fff;
+	font-weight: 700;
+	line-height: 1;
+}
+
+.avatar.square {
+	border-radius: var(--radius-sm);
+}
+
+img.avatar {
+	object-fit: cover;
+	background: var(--color-muted);
+}
+
+/* A logo is shown whole: its edges are often its words. */
+img.avatar.square {
+	object-fit: contain;
+	background: #fff;
+}
+
+.byline {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	line-height: 1.3;
+}
+
+.byline .names {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.byline .names > a:not(.handle) {
+	color: inherit;
+	text-decoration: none;
+}
+
+.byline .names > a:not(.handle):hover {
+	text-decoration: underline;
+}
+
+.handle,
+.byline .place {
+	color: var(--color-secondary);
+	text-decoration: none;
+}
+
+.handle:hover {
+	color: var(--color-accent);
+}
+
+/* The time leads to the conversation. */
+.byline .when {
+	display: flex;
+	align-items: center;
+	gap: 0 var(--space-sm);
+	flex: none;
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.permalink {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	margin-block: -8px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.permalink:hover {
+	color: var(--color-accent);
+	text-decoration: underline;
+}
+
+.here {
+	color: var(--color-accent);
+	font-size: var(--text-sm);
+	font-weight: 700;
+}
+
+.post .title {
+	font: 600 var(--text-2xl)/1.18 var(--font-serif);
+	letter-spacing: -0.01em;
+	text-wrap: balance;
+}
+
+.post .title a {
+	color: inherit;
+	text-decoration: none;
+}
+
+.post .title a:hover {
+	color: var(--color-accent);
+}
+
+/* People talk, so their words are a little larger. */
+.post.person > .body,
+.post.person .open > .body {
+	font-size: var(--text-lg);
+}
+
+.reply-context {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+}
+
+/* Below a post: its replies, Reply, and the rest behind "…". */
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	margin-left: -11px;
+	color: var(--color-secondary);
+}
+
+.post > .actions,
+.post .open > .actions {
+	margin-top: var(--space-xs);
+}
+
+.actions > :is(a, button) {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0 11px;
+	border-radius: var(--radius-pill);
+	background: none;
+	color: inherit;
+	font-size: var(--text-sm);
+	font-weight: 400;
+	text-decoration: none;
+}
+
+.actions > :is(a, button):hover,
+.actions > [aria-expanded='true'] {
+	background: var(--color-wash);
+	color: var(--color-foreground);
+}
+
+.actions > .reply-context {
+	padding-inline: 11px;
+}
+
+/* Loading the thread: the link does nothing until it is here. */
+.reply-toggle[aria-busy='true'] {
+	opacity: 0.45;
+	cursor: progress;
+}
+
+.actions > .more {
+	justify-content: center;
+	margin-left: auto;
+	padding: 0;
+}
+
+/* Behind "…". The button that opens it is its anchor; without anchors it stands in the middle. */
+.post-menu {
+	width: 16rem;
+	max-width: calc(100vw - 2rem);
+	padding: 6px;
+	border: 0;
+	border-radius: var(--radius);
+	background: var(--color-background);
+	color: var(--color-foreground);
+	box-shadow: var(--shadow-lg);
+}
+
+@supports (position-area: block-end) {
+	.post-menu {
+		inset: auto;
+		margin: 4px 0;
+		position-area: block-end span-inline-start;
+		position-try-fallbacks: flip-block;
+	}
+}
+
+.post-menu > a,
+.post-menu .danger-link {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 10px;
+	border-radius: var(--radius-sm);
+	color: inherit;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.post-menu .danger-link {
+	color: var(--color-destructive);
+}
+
+.post-menu > a:hover,
+.post-menu .danger-link:hover {
+	background: var(--color-surface);
+	text-decoration: none;
+}
+
+.post-menu .field-hint {
+	padding: 0 10px 8px;
+}
+
+.remove-admin {
+	display: grid;
+	gap: var(--space-sm);
+	margin-top: 6px;
+	padding: var(--space-sm) 4px 0;
+	border-top: 1px solid var(--color-border);
+}
+
+.source,
+.edit,
+.edited {
+	color: var(--color-accent);
+	font-size: var(--text-sm);
+}
+
+.older {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: fit-content;
+	min-height: 44px;
+	margin: var(--space-xl) auto;
+	padding: 0 20px;
+	border-radius: var(--radius-pill);
+	background: var(--color-surface);
+	color: var(--color-foreground);
+	font-weight: 700;
+	text-decoration: none;
+}
+
+.older:hover {
+	background: var(--color-wash);
+}
+
+/* The words of a post */
+
+.body > * {
+	margin-block: 0;
+}
+
+.body > * + * {
+	margin-top: 0.7em;
+}
+
+.body :is(h1, h2, h3, h4) {
+	font-size: var(--text-lg);
+}
+
+.body :is(h1, h2) {
+	font-size: var(--text-xl);
+}
+
+.body blockquote {
+	margin-inline: 0;
+	padding-left: var(--space-md);
+	border-left: 3px solid var(--color-border);
+	color: var(--color-secondary);
+}
+
+.body code {
+	padding: 1px 5px;
+	border-radius: 5px;
+	background: var(--color-muted);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 0.88em;
+}
+
+.body pre {
+	overflow-x: auto;
+	padding: var(--space-3) var(--space-md);
+	border-radius: var(--radius);
+	background: var(--color-muted);
+}
+
+.body pre code {
+	padding: 0;
+	background: none;
+}
+
+.body img {
+	max-width: 100%;
+	height: auto;
+	border-radius: var(--radius);
+}
+
+.body :is(ul, ol) {
+	padding-left: var(--space-lg);
+}
+
+.body table {
+	display: block;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+
+.body :is(td, th) {
+	padding: 4px 10px;
+	border: 1px solid var(--color-border);
+	text-align: left;
+}
+
+/* Shortened. "Show all" is a link to the post, and unfolds it in place with JavaScript. */
+.timeline.short .post > .body.cut {
+	max-height: 13rem;
+	overflow: hidden;
+	mask: linear-gradient(#000 65%, transparent);
+}
+
+.show-all {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	margin-block: -6px;
+	color: var(--color-accent);
+	font-weight: 700;
+	text-decoration: none;
+}
+
+.show-all:hover {
+	text-decoration: underline;
+}
+
+/* Cards. The whole post is in them, hidden: other sites read it. */
+
+.timeline:is(.cards, .rich) > .post {
 	display: flex;
 	flex-direction: column;
-	gap: var(--space-lg);
-	padding: var(--space-lg);
+	overflow: hidden;
+	border-radius: var(--radius-lg);
+	background: var(--color-surface);
+}
+
+.timeline:is(.cards, .rich) .in {
+	display: grid;
+	flex: 1;
+	align-content: start;
+	gap: var(--space-3);
+	margin: 0;
+	padding: 20px 22px 0;
+}
+
+.timeline:is(.cards, .rich) .post > .actions {
+	margin: 0;
+	padding: 6px 22px 8px 11px;
+}
+
+.side {
+	display: flex;
+	gap: 18px;
+}
+
+.side > .said {
+	flex: 1;
 	min-width: 0;
+	display: grid;
+	gap: 6px;
+	align-content: start;
 }
 
-.tools {
-	border-right: 2px solid var(--color-divider);
+.side .picture {
+	flex: none;
+	width: 148px;
+	height: 128px;
+	border-radius: var(--radius);
 }
 
-.meta {
-	border-left: 2px solid var(--color-divider);
+.picture {
+	display: block;
+	object-fit: cover;
+	background: var(--color-muted);
 }
 
-.shell > main {
-	padding: var(--space-lg) var(--space-xl);
-	min-width: 0;
+.rich .picture {
+	width: 100%;
+	aspect-ratio: 16 / 9;
 }
 
-@media (max-width: 1023px) {
-	.shell {
-		grid-template-columns: 15rem minmax(0, 1fr);
-	}
-	/* The META rail is what drops at tablet, not the tools rail: subscribing and
-	   the source list are actions, About and the peer list are reference. It
-	   becomes a two-cell ruled band below the river. */
-	.meta {
-		grid-column: 1 / -1;
-		border-left: 0;
-		border-top: 2px solid var(--color-divider);
-		flex-direction: row;
-		flex-wrap: wrap;
-		gap: 0;
-		padding: 0;
-	}
-	.meta > * {
-		flex: 1 1 20rem;
-		padding: var(--space-lg);
-		border-top: 0;
-	}
-	.meta > * + * {
-		border-left: 1px solid var(--color-border);
-	}
+:is(.cards, .rich) .title {
+	font-size: var(--text-xl);
 }
 
-/* Below 768 the whole grid is one column and the nav collapses into .nav-menu
-   (see below). Rail rules turn horizontal; the 2px kind rule on a row does NOT
-   get quieter — it is the local/remote signal. */
+.excerpt {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+	overflow: hidden;
+	color: inherit;
+	text-decoration: none;
+	white-space: pre-line;
+}
+
+.feed .title ~ .excerpt {
+	color: var(--color-secondary);
+}
+
+.rich .excerpt {
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+}
+
+/* Words without a picture are the picture. */
+.rich .excerpt.loud {
+	padding-block: 10px;
+	font-size: var(--text-xl);
+	line-height: 1.4;
+	-webkit-line-clamp: 9;
+	line-clamp: 9;
+}
+
 @media (max-width: 767px) {
-	.shell {
-		grid-template-columns: minmax(0, 1fr);
+	.side {
+		gap: 14px;
 	}
-	.tools {
-		/* the tools rail's content lives in the menu panel at this width */
-		display: none;
+	.side .picture {
+		width: 96px;
+		height: 96px;
 	}
-	.meta {
-		flex-direction: column;
+	.timeline:is(.cards, .rich) .in {
+		padding: 16px 16px 0;
 	}
-	.meta > * + * {
-		border-left: 0;
-		border-top: 1px solid var(--color-border);
+	.timeline:is(.cards, .rich) .post > .actions {
+		padding: 4px 16px 6px 5px;
 	}
-	.shell > main {
-		padding: var(--space-lg) var(--space-md);
+}
+
+/* List: one line for each post, which unfolds in place. */
+
+.timeline.list > .post + .post {
+	border-top: 1px solid var(--color-border);
+}
+
+.row {
+	display: grid;
+	grid-template-columns: 28px 11rem minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: 48px;
+	padding-inline: 6px;
+	border-radius: var(--radius-sm);
+	line-height: 1.3;
+	list-style: none;
+	cursor: pointer;
+}
+
+.row::-webkit-details-marker {
+	display: none;
+}
+
+.row:hover {
+	background: var(--color-surface);
+}
+
+.row:focus-visible {
+	outline-offset: -2px;
+}
+
+.row .avatar {
+	width: 28px;
+	height: 28px;
+	font-size: var(--text-xs);
+}
+
+.row .avatar.square {
+	border-radius: 7px;
+}
+
+.row > span:not(.avatar) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.row .name {
+	font-weight: 700;
+}
+
+.feed .row .line {
+	font: 600 var(--text-lg)/1.3 var(--font-serif);
+}
+
+.row time {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.post .open {
+	max-width: var(--column);
+	margin: 0;
+	padding: var(--space-sm) 0 var(--space-lg) 46px;
+}
+
+@media (max-width: 767px) {
+	.row {
+		grid-template-columns: 28px minmax(0, 1fr) auto;
+		gap: 1px 10px;
+		padding-block: 8px;
 	}
-	.nav {
-		padding: var(--space-sm) var(--space-md);
-		gap: var(--space-md);
-		flex-wrap: wrap;
+	.row .avatar {
+		grid-row: 1 / 3;
 	}
-	/* Rivers stay directly reachable at every width — quick-switching between
-	   local/federated/personal/public is a primary, frequent action, not
-	   secondary chrome to bury behind a menu tap. Forced onto its own full
-	   line via flex-basis so it doesn't jostle for space with New post /
-	   AccountMenu / Menu on line one. */
-	.nav-tabs {
-		display: flex;
-		order: 10;
-		flex: 1 0 100%;
-		flex-wrap: wrap;
-		column-gap: var(--space-3);
-		padding-top: var(--space-sm);
-		margin-top: var(--space-sm);
-		border-top: 1px solid var(--color-border);
+	.row .name {
+		color: var(--color-secondary);
+		font-size: var(--text-sm);
+		font-weight: 400;
 	}
-	.nav-tabs a {
-		flex-shrink: 0;
-		padding: var(--space-xs) 0;
+	.row > .line:not(.avatar) {
+		display: -webkit-box;
+		grid-area: 2 / 2 / 3 / 4;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		white-space: normal;
 	}
-	.nav .new-post-mobile {
-		display: inline-flex;
-		text-decoration: none;
+	.row time {
+		grid-area: 1 / 3;
 	}
-	/* .nav-menu sits in the flex row (its summary is the Menu toggle, staying
-	   inline with brand/New post while closed) but its panel must stay
-	   full-bleed and in-flow, not a floating dropdown: once open, force it
-	   onto its own 100%-width line so it spans edge to edge and pushes the
-	   page down, same as before the toggle moved into .nav. */
-	.nav-menu[open] {
-		flex: 1 0 100%;
+	.post .open {
+		padding-left: 0;
 	}
-	.nav-brand {
-		font-size: 1.25rem;
-		margin-right: 0;
-	}
-	.post {
-		gap: var(--space-3);
-	}
-	.post .title {
-		font-size: 1.375rem;
-		max-width: 20ch;
-	}
-	.post .byline {
-		gap: var(--space-sm);
-	}
-	/* The remote row's source host gets its own line rather than an ellipsis:
-	   MASTER.md makes naming the host half of the local/remote signal, and
-	   "ordinaryn…" names nothing. `order: 1` moves it after every other child
-	   (all at the default `order: 0`) regardless of source position, so the
-	   date and the feed link stay on the FIRST line — the timestamp IS the
-	   permalink, and it can never be the thing that drops. */
-	.post .byline .source-host {
-		order: 1;
-		flex-basis: 100%;
-	}
-	/* the action row's items each need the 44px floor once they're the only
-	   touch targets in reach */
-	.post .actions > * {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-	}
-	.stat-grid {
-		grid-template-columns: repeat(2, 1fr);
-	}
-	.stat-card:nth-child(n + 3) {
-		border-top: 1px solid var(--color-border);
-	}
-	.stat-card:nth-child(odd) {
-		border-left: 0;
-	}
+}
+
+/* Replies hang below what they answer. */
+
+.replies {
+	list-style: none;
+	display: grid;
+	gap: var(--space-lg);
+	margin: var(--space-md) 0 0;
+	padding: 0 0 0 var(--space-lg);
+	border-left: 1px solid var(--color-border);
+}
+
+.replies .avatar {
+	width: 32px;
+	height: 32px;
+	font-size: var(--text-sm);
+}
+
+.replies .title {
+	font-size: var(--text-xl);
+}
+
+.replies .post.person > .body {
+	font-size: var(--text-md);
+}
+
+@media (max-width: 767px) {
 	.replies {
 		padding-left: var(--space-3);
 	}
+	/* Or a phone has no room left for the words. */
+	.replies .replies .replies .replies {
+		padding-left: 0;
+		border-left: 0;
+	}
+}
+
+/* The post that was asked for, inside its conversation. */
+.replies .post.highlight {
+	padding: var(--space-md);
+	border-radius: var(--radius-lg);
+	background: var(--color-surface);
+}
+
+/* A member's other posts in the same conversation. */
+.stack > li {
+	display: grid;
+	gap: var(--space-xs);
+}
+
+/* Pages about somebody or something, forms and conversations. */
+
+.lens h1 {
+	overflow-wrap: anywhere;
+}
+
+.lens .subnav {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+}
+
+.lens-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 var(--space-lg);
+	margin: 0 0 var(--space-lg);
+}
+
+.lens-stats > div {
+	display: flex;
+	gap: 6px;
+}
+
+.lens-stats .n {
+	order: -1;
+	margin: 0;
+	font-weight: 700;
+}
+
+.lens-stats .k {
+	color: var(--color-secondary);
+}
+
+/* Forms */
+
+form.composer,
+form.add-remote,
+form.auth-form,
+.follow-form,
+.import-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+}
+
+form.auth-form {
+	max-width: 24rem;
+}
+
+form:is(.composer, .auth-form, .follow-form, .import-form) > button {
+	align-self: flex-start;
+}
+
+.auth-note,
+.field-hint,
+.consequence {
+	margin: 0;
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.field {
+	display: grid;
+	gap: var(--space-xs);
+}
+
+.field label {
+	font-size: var(--text-sm);
+	font-weight: 700;
+}
+
+.field-error {
+	margin: 0;
+	color: var(--color-destructive);
+	font-size: var(--text-sm);
+}
+
+/* 16px or more, or a phone zooms in. */
+input:not([type='checkbox'], [type='radio']),
+textarea,
+select {
+	width: 100%;
+	min-height: 44px;
+	padding: 8px 12px;
+	border: 1px solid var(--color-field);
+	border-radius: var(--radius-sm);
+	background: var(--color-background);
+	color: var(--color-foreground);
+	font: inherit;
+	font-size: var(--text-md);
+	caret-color: var(--color-accent);
+}
+
+input:not([type='checkbox'], [type='radio']):focus,
+textarea:focus,
+select:focus {
+	border-color: var(--color-accent);
+	outline: 1px solid var(--color-accent);
+	outline-offset: 0;
+}
+
+[aria-invalid='true'] {
+	border-color: var(--color-destructive) !important;
+}
+
+input:is([type='checkbox'], [type='radio']) {
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--color-accent);
+	cursor: pointer;
+}
+
+textarea {
+	min-height: 5.625rem;
+	resize: vertical;
+}
+
+.btn,
+button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 8px 18px;
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: var(--color-accent);
+	color: var(--color-on-accent);
+	font: inherit;
+	font-weight: 700;
+	line-height: 1.2;
+	cursor: pointer;
+	transition: background-color 150ms ease;
+}
+
+.btn {
+	text-decoration: none;
+}
+
+:is(.btn, button):is(:hover, :active) {
+	background: var(--color-accent-hover);
+}
+
+/* The second choice beside a filled button. */
+.outline,
+.unfollow-form button,
+.follow-form button,
+.admin-split .btn-secondary,
+.admin-split .btn-danger {
+	background: var(--color-surface);
+	color: var(--color-foreground);
+	box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+:is(.outline, .unfollow-form button, .follow-form button, .admin-split .btn-secondary, .admin-split .btn-danger):is(:hover, :active) {
+	background: var(--color-wash);
+}
+
+.unfollow-form:not(.follow-row) button,
+.admin-split .btn-danger {
+	color: var(--color-destructive);
+}
+
+:is(.btn, button):disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+/* A button that reads as words. */
+.danger-link {
+	min-height: 44px;
+	padding: 0;
+	background: none;
+	color: var(--color-destructive);
+	font-weight: 400;
+}
+
+a.danger-link,
+summary.danger-link {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.danger-link:is(:hover, :active) {
+	background: none;
+	text-decoration: underline;
+}
+
+.badge-kind {
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+	font-weight: 400;
+}
+
+.badge-kind.on {
+	color: var(--color-accent);
+}
+
+/* What the page has to say. Never by colour alone: the words say it. */
+
+.notice,
+.error {
+	margin: 0 0 var(--space-md);
+	padding: var(--space-3) var(--space-md);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--color-destructive) 12%, var(--color-background));
+}
+
+.confirm {
+	background: var(--color-wash);
+}
+
+:is(.notice, .error) a {
+	color: inherit;
+}
+
+.timeline-empty {
+	list-style: none;
+	padding: var(--space-lg) 0;
+	color: var(--color-secondary);
+}
+
+.stat-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+	gap: var(--space-3);
+	margin: 0;
+}
+
+.stat-card {
+	display: flex;
+	flex-direction: column;
+	padding: var(--space-md);
+	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+.stat-card dt {
+	order: 2;
+	color: var(--color-secondary);
+	font-size: var(--text-sm);
+}
+
+.stat-card dd {
+	margin: 0;
+	font-size: var(--text-2xl);
+	font-weight: 700;
+	line-height: 1.2;
+}
+
+.status-label {
+	font-weight: 700;
+}
+
+/* The versions of one post, oldest first. */
+
+.history {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.history li {
+	padding: var(--space-lg) 0;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.history time,
+.history .badge-kind {
+	display: block;
+	margin-bottom: var(--space-3);
+}
+
+.history li.current {
+	border-top: 3px solid var(--color-accent);
+	border-bottom: 0;
+	margin-top: -1px;
+}
+
+.history li.current .badge-kind {
+	color: var(--color-accent);
+}
+
+.history .title {
+	font-weight: 700;
+	font-size: var(--text-2xl);
+	margin: 0 0 var(--space-sm);
+}
+
+/* Tables, for what is one: sources, users, feeds. */
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--text-sm);
+}
+
+.table th {
+	text-align: left;
+	font-size: var(--text-xs);
+	font-weight: 700;
+	color: var(--color-secondary);
+	padding: var(--space-sm);
+	border-bottom: 1px solid var(--color-border);
+}
+
+.table td {
+	padding: var(--space-sm);
+	border-bottom: 1px solid var(--color-border);
+	overflow-wrap: anywhere;
+}
+
+.table tbody tr:hover {
+	background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
+}
+
+.table a {
+	color: inherit;
+	text-decoration: none;
+}
+
+.table a:hover {
+	color: var(--color-accent);
 }
 
 /* Tables can't survive a narrow column: below 700px a .table-records table
-   becomes stacked ruled records, its column headings demoted to a label line
-   above each row via the cells' own data-label. Mark the table
+   becomes stacked records, and each cell names its column from its own
+   data-label. Mark the table
    `class="table table-records"` and give each td a data-label. */
 @media (max-width: 699px) {
 	.table-records thead {
@@ -428,881 +1608,18 @@ a {
 	/* the label line: every cell except the first prints its column name */
 	.table-records td:not(:first-child)::before {
 		content: attr(data-label) ' ';
-		font-family: var(--font-heading);
-		font-size: 0.625rem;
-		font-weight: var(--font-heading-weight);
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
+		font-size: var(--text-xs);
+		font-weight: 700;
 		color: var(--color-secondary);
 	}
 	.table-records td:first-child {
-		font-family: var(--font-heading);
-		font-weight: var(--font-heading-weight);
-		font-size: 1rem;
+		font-weight: 700;
+		font-size: var(--text-md);
 		margin-top: var(--space-xs);
 	}
 }
 
-/* Mobile menu — a full-bleed ruled panel, not a dropdown: nothing floats in
-   this system. Native <details>, so it opens with JavaScript off. */
-
-.nav-menu {
-	border-bottom: 2px solid var(--color-divider);
-}
-
-.nav-menu-toggle {
-	display: none;
-	align-items: center;
-	min-height: 44px;
-	padding-left: var(--space-xs);
-	color: var(--color-foreground);
-	text-decoration: none;
-	background: none;
-	border: 0;
-	cursor: pointer;
-}
-
-.nav-menu[open] .nav-menu-toggle {
-	color: var(--color-accent);
-}
-
-@media (max-width: 767px) {
-	.nav-menu-toggle {
-		display: inline-flex;
-		margin-left: 0;
-	}
-}
-
-@media (min-width: 768px) {
-	.nav-menu-panel {
-		display: none; /* rivers and the tools rail are visible again */
-	}
-}
-
-.nav-menu-group {
-	border-top: 2px solid var(--color-divider);
-	padding: var(--space-md);
-}
-
-.nav-menu-group h6 {
-	margin: 0 0 var(--space-3);
-	color: var(--color-accent);
-}
-
-/* Ordinary menu rows — sources, account, links. */
-.nav-menu-list {
-	display: flex;
-	flex-direction: column;
-}
-
-.nav-menu-list a,
-.nav-menu-list button {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--space-3);
-	min-height: 44px;
-	border-bottom: 1px solid var(--color-border);
-	color: var(--color-foreground);
-	text-decoration: none;
-	font-size: 0.9375rem;
-}
-
-.nav-menu-list button {
-	width: 100%;
-	padding: 0;
-	background: none;
-	border: 0;
-	border-bottom: 1px solid var(--color-border);
-	font: inherit;
-	font-size: 0.875rem;
-	text-align: left;
-	cursor: pointer;
-}
-
-/* Same tie as .theme-segmented button above: `.nav-menu-list button` and the
-   generic `button:hover` (app-wide) are equal specificity, so the LATER one
-   in the file was winning and painting a full-width accent-orange bar behind
-   the (width: 100%) Log-out row on hover. A dedicated override, not just
-   source-order luck. */
-.nav-menu-list button:hover,
-.nav-menu-list button:active {
-	background: none;
-}
-
-.nav-menu-list a:last-child,
-.nav-menu-list button:last-child {
-	border-bottom: 0;
-}
-
-.nav-menu-list button.destructive {
-	color: var(--color-destructive);
-}
-
-.nav-menu-list a.accent {
-	color: var(--color-accent-text);
-	font-weight: 600;
-}
-
-.nav-menu-identity {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.375rem;
-	letter-spacing: -0.015em;
-}
-
-/* The other accounts on this browser: picture, name, @name. */
-.nav-menu-list button.account-other {
-	justify-content: flex-start;
-	min-height: 52px;
-}
-
-.account-other > span:last-child {
-	display: grid;
-	min-width: 0;
-}
-
-.account-other strong,
-.account-current {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.account-self {
-	display: grid;
-	min-width: 0;
-	color: inherit;
-	text-decoration: none;
-	overflow-wrap: anywhere;
-}
-
-a.account-self:hover .nav-menu-identity {
-	color: var(--color-accent-text);
-}
-
-.account-current {
-	color: var(--color-secondary);
-	font-size: 0.8125rem;
-	font-weight: 400;
-}
-
-/* Account menu — the one control carrying identity/settings/admin/theme
-   content at every width. Unlike .nav-menu, this is never display:none'd —
-   that asymmetry was the actual bug (Admin was unreachable on desktop
-   because its only trigger only existed below 768px). */
-.account-menu {
-	position: relative;
-	margin-left: auto;
-}
-
-.account-menu-guest {
-	display: flex;
-	align-items: center;
-	gap: var(--space-xs);
-	font-size: 0.875rem;
-}
-
-.account-menu-guest a {
-	color: inherit;
-	text-decoration: none;
-}
-
-.account-menu-guest a:hover {
-	color: var(--color-accent);
-}
-
-.account-menu-toggle {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--space-xs);
-	min-height: 44px;
-	max-width: 12rem;
-	font-size: 0.875rem;
-	font-weight: 600;
-	color: var(--color-foreground);
-	cursor: pointer;
-}
-
-/* On a flex container, text-overflow doesn't apply to the raw text node the
-   way it would in a block context — it needs its own block/inline-block box
-   to ellipsize and to shrink below its content size. */
-.account-menu-handle {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	min-width: 0;
-}
-
-.account-menu[open] .account-menu-toggle {
-	color: var(--color-accent);
-}
-
-.account-menu-dot {
-	display: inline-block;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--color-accent);
-	flex-shrink: 0;
-}
-
-.account-menu-panel {
-	position: absolute;
-	top: 100%;
-	right: 0;
-	z-index: 10;
-	min-width: 14rem;
-	background: var(--color-background);
-	border: 1px solid var(--color-divider);
-}
-
-/* The panel's own 1px border plus the first group's 2px border-top would
-   otherwise stack into a heavy 3px double rule at the top of the dropdown. */
-.account-menu-panel > .nav-menu-group:first-child {
-	border-top: 0;
-}
-
-/* Site footer — label-style row; carries the About link */
-
-/* A new version is out (+layout.svelte). It stays in sight on a long page. */
-.update {
-	position: sticky;
-	top: 0;
-	z-index: 5;
-}
-
-.update p {
-	margin: 0;
-	padding: 0 var(--space-md);
-	border-bottom: 2px solid var(--color-accent);
-	background: var(--color-surface);
-	font-size: 0.875rem;
-}
-
-.update button {
-	display: inline;
-	min-height: 44px;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--color-accent-text);
-	font: inherit;
-	font-weight: 600;
-	text-decoration: underline;
-}
-
-.update button:is(:hover, :active) {
-	background: none; /* over the filled button's */
-}
-
-.site-footer {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-lg);
-	padding: var(--space-lg) var(--space-md);
-	border-top: 2px solid var(--color-divider);
-}
-
-.site-footer a {
-	color: var(--color-secondary);
-	text-decoration: none;
-}
-
-.site-footer a:hover {
-	color: var(--color-accent);
-}
-
-/* Page headers (author lens, conversation, history, admin): a kicker in the
-   label style over the h1, on a 2px rule. */
-
-.page-head {
-	padding: var(--space-xl) var(--space-xl) var(--space-md);
-	border-bottom: 2px solid var(--color-divider);
-}
-
-/* The river heading sits directly in <main>, which already carries its own
-   inline padding — .page-head's own inline padding would double it up. */
-main > .page-head {
-	padding-inline: 0;
-}
-
-.page-head .kicker {
-	display: block;
-	color: var(--color-accent);
-	margin-bottom: var(--space-sm);
-}
-
-.theme-toggle {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 36px;
-	height: 36px;
-	padding: 0;
-	background: transparent;
-	color: var(--color-foreground);
-	border: 1px solid var(--color-divider);
-	border-radius: var(--radius);
-	cursor: pointer;
-	transition: background-color 200ms ease;
-}
-
-.theme-toggle:hover {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
-}
-
-.theme-segmented { display: flex; border: 1px solid var(--color-divider); }
-.theme-segmented button {
-	flex: 1; padding: var(--space-xs) var(--space-sm); background: none; border: 0;
-	color: var(--color-secondary); text-transform: uppercase; font-size: 0.6875rem; letter-spacing: 0.08em; font-weight: var(--font-heading-weight);
-	cursor: pointer;
-}
-/* Same tie as .nav a used to have: `.theme-segmented button` and the generic
-   `button:hover` (app-wide) are equal specificity, so the LATER one in the
-   file (button:hover) was winning and painting every inactive segment
-   accent-orange on hover — the .active look, but with grey text left behind.
-   A dedicated hover rule, not just source-order luck. */
-.theme-segmented button:hover { background: color-mix(in srgb, var(--color-foreground) 7%, transparent); }
-.theme-segmented button.active { background: var(--color-accent); color: var(--color-on-accent); }
-.theme-segmented button + button { border-left: 1px solid var(--color-divider); }
-
-/* Rail sections (native details — works without JS). The boxed panel loses its
-   border, radius and surface: a labelled section under a 2px rule. */
-
-.panel {
-	/* in the meta rail this keeps the rules of .meta > * away */
-	border: 0;
-	border-top: 2px solid var(--color-divider);
-}
-
-.panel > summary {
-	padding: var(--space-3) 0;
-	font-family: var(--font-heading);
-	font-size: 0.8125rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-	cursor: pointer;
-	list-style-position: inside;
-}
-
-.panel > summary:hover {
-	color: var(--color-accent);
-}
-
-.panel > :not(summary) {
-	padding: 0 0 var(--space-3);
-}
-
-/* Forms */
-
-form.composer,
-form.add-remote,
-form.auth-form {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-sm);
-}
-
-form.auth-form {
-	max-width: 24rem;
-}
-
-.auth-note {
-	color: var(--color-secondary);
-	font-size: 0.8125rem;
-}
-
-.field {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-xs);
-}
-
-.field label {
-	font-size: 0.75rem;
-	font-weight: 400;
-	color: var(--color-secondary);
-}
-
-/* The notice rule, small: ink stays readable where red text would fall under 4.5:1. */
-.field-error {
-	margin: 0;
-	padding-left: var(--space-sm);
-	border-left: 2px solid var(--color-destructive);
-	font-size: 0.8125rem;
-}
-
-[aria-invalid='true'] {
-	border-color: var(--color-destructive);
-}
-
-.field-hint {
-	margin: 0;
-	color: var(--color-secondary);
-	font-size: 0.75rem;
-}
-
-input:not([type='checkbox']),
-textarea,
-select {
-	background: var(--color-surface);
-	color: var(--color-foreground);
-	padding: 6px 10px;
-	min-height: 36px;
-	border: 1px solid var(--color-divider);
-	border-radius: var(--radius);
-	font: inherit;
-	font-size: 0.875rem;
-	width: 100%;
-	caret-color: var(--color-accent);
-	transition: border-color 200ms ease;
-}
-
-input:not([type='checkbox']):hover,
-textarea:hover,
-select:hover {
-	border-color: color-mix(in srgb, var(--color-foreground) 45%, transparent);
-}
-
-/* The ring is :focus-visible now — no soft 3px glow. */
-input:not([type='checkbox']):focus,
-textarea:focus,
-select:focus {
-	border-color: var(--color-accent);
-	outline: none;
-	box-shadow: none;
-}
-
-/* Excluded from the text-input rule above (that width:100%/min-height:36px
-   was stretching every checkbox in the app into a giant rectangle inside
-   any wide container — most visible in /admin/users' table). A checkbox is
-   a fixed-size control, not a growable field. */
-input[type='checkbox'] {
-	width: 16px;
-	height: 16px;
-	min-height: 0;
-	padding: 0;
-	margin: 0;
-	accent-color: var(--color-accent);
-	cursor: pointer;
-}
-
-textarea {
-	min-height: 5.625rem;
-	resize: vertical;
-}
-
-/* Labels are FLUSH LEFT, including inside a button wider than its label. This
-   is the rule most likely to look wrong if skipped. */
-.btn, button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: 6px;
-	background: var(--color-accent);
-	color: var(--color-on-accent);
-	padding: var(--space-sm) var(--space-3);
-	border: 1px solid transparent;
-	border-radius: var(--radius);
-	font-family: var(--font-heading);
-	font-size: 0.875rem;
-	font-weight: var(--font-heading-weight);
-	line-height: 1.2;
-	cursor: pointer;
-	transition: background-color 200ms ease;
-}
-
-.btn:hover, button:hover {
-	background: var(--color-accent-hover);
-}
-
-.btn:active, button:active {
-	background: var(--color-accent-hover);
-}
-
-/* The second choice beside a filled button. */
-.outline {
-	background: transparent;
-	color: var(--color-foreground);
-	border: 2px solid var(--color-foreground);
-}
-
-.outline:hover, .outline:active {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
-}
-
-.btn:disabled, button:disabled {
-	opacity: 0.45;
-	cursor: not-allowed;
-}
-
-/* Timeline — posts separated by whitespace/proximity (.timeline's gap), not a
-   ruled divider: .post carries no border-bottom. Still not a stack of cards —
-   no card background, border box, radius, or shadow. */
-
-.timeline {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-sm);
-}
-
-.post {
-	display: grid;
-	grid-template-columns: 2px minmax(0, 1fr);
-	gap: var(--space-lg);
-	padding: var(--space-lg) 0;
-	overflow-wrap: break-word;
-}
-
-/* local vs remote: the 2px left rule's colour AND the .kind label's text —
-   never colour alone. The old 4% accent tint is gone: a tinted row reads as a
-   selection state, and dropping it means an SSE prepend can't reflow anything. */
-.post::before {
-	content: '';
-	grid-column: 1;
-	grid-row: 1 / -1;
-	background: var(--color-primary);
-}
-
-.post.remote::before {
-	background: var(--color-accent);
-}
-
-.post > * {
-	grid-column: 2;
-}
-
-/* Byline, two rows: a meta row in the label style, then the name row. */
-.post .byline {
-	display: flex;
-	align-items: baseline;
-	gap: var(--space-3);
-	flex-wrap: wrap;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: 400;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-	color: var(--color-secondary);
-}
-
-.post .byline-name {
-	display: flex;
-	align-items: center;
-	gap: var(--space-sm);
-	flex-wrap: wrap;
-	margin-top: var(--space-sm);
-}
-
-.post .byline-name strong {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.125rem;
-}
-
-/* A name without spaces must not make a phone scroll sideways. */
-.post .byline strong,
-.post .byline .source-host,
-.post .byline-name strong,
-.post .handle,
-.reply-context {
-	overflow-wrap: anywhere;
-}
-
-.post .handle {
-	color: var(--color-secondary);
-	font-size: 0.8125rem;
-	text-decoration: none;
-}
-
-.post .handle:hover {
-	color: var(--color-accent);
-}
-
-/* Timestamp IS the permalink: every row's date links to /post/<id>. */
-.post .permalink,
-.post time {
-	color: inherit;
-	font-size: inherit;
-	text-decoration: none;
-}
-
-.post .byline .permalink {
-	margin-left: auto;
-}
-
-.post .permalink:hover {
-	color: var(--color-accent);
-}
-
-/* The kind badge: pill → flush-left uppercase word. */
-.post .kind {
-	padding: 0;
-	color: var(--color-foreground);
-}
-
-.post.remote .kind {
-	color: var(--color-accent);
-}
-
-/* Every other badge in the app takes the same treatment. */
-.badge-kind {
-	display: inline-block;
-	padding: 0;
-	margin: 0;
-	color: var(--color-secondary);
-	vertical-align: middle;
-}
-
-.badge-kind.on {
-	color: var(--color-accent);
-}
-
-/* Action row — reply count, Reply, Permalink, Edit, Remove — all label style. */
-.post .actions {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--space-lg);
-	margin-top: var(--space-3);
-}
-
-/* Admin's inline Remove form (a timeline card or the thread root): the same
-   required-category + optional-note controls as admin/items/[id]'s Hide/Restore
-   forms, sized to sit inside the label-styled actions row instead of a
-   dedicated moderation section. The author's own one-click Remove has none of
-   this — it stays a bare form+button. */
-.remove-admin {
-	display: inline-flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--space-xs);
-}
-.remove-admin select,
-.remove-admin input:not([type='hidden']) {
-	width: auto;
-}
-.remove-admin input:not([type='hidden']) {
-	max-width: 10rem;
-}
-
-.post .source,
-.edit,
-.edited {
-	color: var(--color-accent-text);
-	text-decoration: none;
-}
-
-.post .source:hover,
-.edit:hover,
-.edited:hover {
-	color: var(--color-accent-hover);
-	text-decoration: underline;
-}
-
-.edited {
-	color: var(--color-accent);
-}
-
-.reply-context {
-	color: var(--color-secondary);
-	font-size: 0.8125rem;
-}
-
-.post .title {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.6875rem;
-	max-width: 30ch;
-	margin-top: var(--space-3);
-}
-
-.post p {
-	margin: var(--space-sm) 0 0;
-	max-width: 68ch;
-	text-wrap: pretty;
-}
-
-.older {
-	display: inline-flex;
-	align-items: center;
-	min-height: 44px;
-	padding: 0;
-	color: var(--color-accent-text);
-	text-decoration: none;
-}
-
-/* Lens pages (/u/[handle], /u/[handle]/following) and the conversation page —
-   full width now, with ruled sections rather than a 42rem centred column. */
-
-.lens {
-	display: flex;
-	flex-direction: column;
-}
-
-.lens > *:not(.page-head):not(.lens-stats) {
-	padding-inline: var(--space-xl);
-}
-
-.lens h1 {
-	font-size: 3.25rem;
-}
-
-.lens .subnav {
-	display: flex;
-	gap: var(--space-md);
-	color: var(--color-secondary);
-}
-
-.lens .subnav a {
-	text-decoration: none;
-	overflow-wrap: anywhere;
-}
-
-/* Author lens stat row — equal cells, 1px rules between, the same construction
-   as the admin overview. */
-
-.lens-stats {
-	display: grid;
-	grid-template-columns: repeat(3, 1fr);
-	border-bottom: 2px solid var(--color-divider);
-	margin: 0;
-}
-
-.lens-stats > div {
-	display: flex;
-	flex-direction: column;
-	padding: var(--space-md) var(--space-xl);
-}
-
-.lens-stats > div + div {
-	border-left: 1px solid var(--color-border);
-}
-
-.lens-stats .n {
-	order: 1;
-	margin: 0;
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.75rem;
-	line-height: 1;
-}
-
-.lens-stats .k {
-	order: 2;
-	color: var(--color-secondary);
-	margin-top: var(--space-xs);
-}
-
-/* After the rules it changes: at equal weight the later one wins. */
-@media (max-width: 767px) {
-	.lens h1 {
-		font-size: 2.125rem;
-	}
-	.lens > *:not(.page-head):not(.lens-stats) {
-		padding-inline: var(--space-md);
-	}
-	.page-head {
-		padding: var(--space-md) var(--space-md) var(--space-3);
-	}
-	.lens-stats > div {
-		padding: var(--space-3) var(--space-md);
-	}
-	.lens-stats .n {
-		font-size: 1.375rem;
-	}
-	.lens-stats .k {
-		font-size: 0.625rem;
-	}
-}
-
-/* /post/[id]/history — read-only revision list, oldest to newest, current
-   version last. A ruled list rather than boxed cards: these are versions of
-   one post, not separate posts. */
-
-.history {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-}
-
-.history li {
-	padding: var(--space-lg) 0;
-	border-bottom: 1px solid var(--color-border);
-}
-
-.history time,
-.history .badge-kind {
-	display: block;
-	margin-bottom: var(--space-3);
-}
-
-/* The current version is marked by a 2px ACCENT rule (was 2px ink). */
-.history li.current {
-	border-top: 2px solid var(--color-accent);
-	border-bottom: 0;
-	margin-top: -1px;
-}
-
-.history li.current .badge-kind {
-	color: var(--color-accent);
-}
-
-.history .title {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.5625rem;
-	margin: 0 0 var(--space-sm);
-}
-
-/* Data tables — the right construction for sources, users, feeds and the
-   connected-instances list. Prefer these over .following-list boxes wherever
-   the content is genuinely tabular. */
-
-.table {
-	width: 100%;
-	border-collapse: collapse;
-	font-size: 0.875rem;
-}
-
-.table th {
-	text-align: left;
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-	color: var(--color-secondary);
-	padding: var(--space-sm);
-	border-bottom: 2px solid var(--color-divider);
-}
-
-.table td {
-	padding: var(--space-sm);
-	border-bottom: 1px solid var(--color-border);
-	overflow-wrap: anywhere;
-}
-
-.table tbody tr:hover {
-	background: color-mix(in srgb, var(--color-foreground) 4%, transparent);
-}
-
-.table a {
-	color: inherit;
-	text-decoration: none;
-}
-
-.table a:hover {
-	color: var(--color-accent);
-}
-
-/* .following-list survives for the genuinely non-tabular lists (admin emails,
-   the peer list) — as ruled rows, not boxes. */
+/* Lists of one thing each. */
 
 .following-list {
 	list-style: none;
@@ -1322,38 +1639,6 @@ textarea {
 	padding: var(--space-sm) 0;
 }
 
-.unfollow-form button,
-.follow-form button {
-	min-height: 44px;
-	background: transparent;
-	border: 1px solid var(--color-divider);
-	color: var(--color-foreground);
-}
-
-.unfollow-form button {
-	color: var(--color-destructive);
-}
-
-.unfollow-form button:hover,
-.follow-form button:hover {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
-}
-
-/* Visitor Follow reuses .unfollow-form's layout but reads as the positive
-   action it is — accent, not destructive red. */
-.follow-row button {
-	color: var(--color-accent);
-	border-color: var(--color-accent);
-}
-
-.follow-form,
-.import-form {
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-sm);
-	align-items: stretch;
-}
-
 .follow-form input {
 	min-width: 10rem;
 }
@@ -1370,265 +1655,6 @@ textarea {
 	clip: rect(0, 0, 0, 0);
 	white-space: nowrap;
 	border: 0;
-}
-
-/* Empty state — a ruled row, not a dashed box */
-
-.timeline-empty {
-	list-style: none;
-	color: var(--color-secondary);
-	border-bottom: 1px solid var(--color-border);
-	padding: var(--space-lg) 0;
-	text-align: left;
-}
-
-/* Notices — a 2px left rule and flush-left text; no box */
-
-.notice,
-.error {
-	border-left: 2px solid var(--color-destructive);
-	padding: var(--space-sm) 0 var(--space-sm) var(--space-3);
-	margin: 0 0 var(--space-md);
-	font-size: 0.875rem;
-}
-
-/* Affirmative flash (feed added): the same rule in the accent — the palette has
-   no dedicated success colour, and accent is its affirmative token. */
-.confirm {
-	border-left-color: var(--color-accent);
-}
-
-/* The labelled wedge on the author lens ("2 more in this conversation") — a
-   flush-left accent label, not a pill. */
-
-.wedge {
-	display: inline-flex;
-	align-items: center;
-	min-height: 44px;
-	padding: 0;
-	margin-right: var(--space-md);
-	color: var(--color-accent);
-	line-height: 1;
-	text-decoration: none;
-	cursor: pointer;
-}
-
-.wedge:hover {
-	color: var(--color-accent-hover);
-}
-
-.wedge.light {
-	color: var(--color-secondary);
-}
-
-/* Compact reply count (ReplyToggle). Every behavioural contract is unchanged —
-   real <a> first, 44×44 target from min-height/min-width + padding,
-   aria-expanded, aria-busy during the fetch. What changes: square, and the
-   count adopts the label style so it sits in the action row rather than
-   floating as a chip. */
-
-.reply-toggle {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: var(--space-sm);
-	min-height: 44px;
-	min-width: 44px;
-	padding: 0;
-	margin-right: var(--space-md);
-	color: var(--color-secondary);
-	line-height: 1;
-	text-decoration: none;
-	cursor: pointer;
-	transition: color 200ms;
-}
-
-.reply-toggle svg {
-	width: 0.875rem;
-	height: 0.875rem;
-}
-
-.reply-toggle:hover {
-	color: var(--color-accent);
-}
-
-.reply-toggle[aria-expanded='true'] {
-	color: var(--color-accent);
-}
-
-/* Loading the thread: the anchor is inert until the fetch settles. The focus
-   ring is the global :focus-visible rule — nothing here overrides it. */
-.reply-toggle[aria-busy='true'] {
-	opacity: 0.45;
-	cursor: progress;
-}
-
-/* Nested replies unfold indented behind a 1px rule, level by level. Peers
-   inside are whitespace-separated (gap), same treatment as .timeline — .post
-   no longer draws its own border-bottom. */
-
-.replies {
-	list-style: none;
-	margin: var(--space-md) 0 0;
-	padding-left: var(--space-lg);
-	border-left: 1px solid var(--color-border);
-	display: flex;
-	flex-direction: column;
-	gap: var(--space-sm);
-}
-
-.replies .post {
-	padding: var(--space-3) 0;
-}
-
-/* Per-post feed icon (ported from rss.chat): the author's feed, one click,
-   ready to paste into a reader. The RSS mark stays the RSS mark — it is a
-   recognised logo, not an interface icon. */
-
-.feed-icon {
-	color: var(--color-accent);
-	display: inline-flex;
-	padding: var(--space-xs);
-}
-
-.feed-icon svg {
-	width: 0.75rem;
-	height: 0.75rem;
-}
-
-/* Long posts clamp; clicking the text unfolds them. The decision whether a post
-   is actually clipped happens at click time, in JS. */
-
-.post .body {
-	position: relative;
-	max-height: 18rem;
-	overflow: hidden;
-	cursor: default;
-}
-
-.post .body.expanded {
-	max-height: none;
-}
-
-/* The affordance: bodies JS has measured as actually clipped end on a rule with
-   a flush-left uppercase label. No gradient — there is no card surface left to
-   dissolve into, which also retires the old .post.remote fade override. */
-.post .body.clipped:not(.expanded)::after {
-	content: 'Show more';
-	position: absolute;
-	inset: auto 0 0 0;
-	padding: var(--space-sm) 0 0;
-	text-align: left;
-	color: var(--color-accent-text);
-	background: var(--color-background);
-	border-top: 1px solid var(--color-border);
-	cursor: pointer;
-}
-
-/* Avatar (MASTER.md → Avatar): the author's picture or the initial of their display
-   name, the same box for both, so nothing moves when a picture arrives. */
-
-.avatar {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 1.75rem;
-	height: 1.75rem;
-	background: var(--color-muted);
-	color: var(--color-foreground);
-	border: 1px solid var(--color-border);
-	font-family: var(--font-heading);
-	font-size: 0.875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: normal;
-	flex: none;
-}
-
-img.avatar {
-	object-fit: cover;
-	align-self: center;
-}
-
-/* Groups avatar, name and handle for microformats; the byline lays them out. */
-.byline-author {
-	display: contents;
-}
-
-/* Author-lens conversation folds: a date-keyed ruled sub-list under the top
-   row, not peeking card edges (those depended on rounded corners). */
-
-.post.stacked .replies {
-	border-left: 0;
-	border-top: 1px solid var(--color-border);
-	padding-left: 0;
-	margin-top: var(--space-md);
-}
-
-.post.stacked .replies > li {
-	display: grid;
-	grid-template-columns: 6rem minmax(0, 1fr);
-	gap: var(--space-lg);
-	padding: var(--space-3) 0;
-	border-bottom: 1px solid var(--color-border);
-}
-
-.post.stacked .replies > li::before {
-	content: none;
-}
-
-/* The post you arrived at, inside its conversation — the same 2px accent left
-   rule as .post.remote, so it reads at a glance three levels down. */
-
-.post.highlight::before {
-	background: var(--color-accent);
-}
-
-.post.highlight .byline .here {
-	color: var(--color-accent);
-}
-
-/* Rich post bodies. Scoped inside .body so page chrome is untouched. */
-
-.post .body blockquote {
-	margin: var(--space-md) 0;
-	padding-left: var(--space-lg);
-	border-left: 2px solid var(--color-divider);
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.1875rem;
-	line-height: 1.25;
-	max-width: 44ch;
-	color: var(--color-foreground);
-}
-
-.post .body h1,
-.post .body h2,
-.post .body h3,
-.post .body h4 {
-	margin: var(--space-md) 0 var(--space-xs);
-	line-height: 1.15;
-}
-.post .body h1 { font-size: 1.375rem; }
-.post .body h2 { font-size: 1.25rem; }
-.post .body h3 { font-size: 1.0625rem; }
-.post .body h4 { font-size: 1rem; }
-
-.post .body code {
-	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	font-size: 0.9em;
-	background: var(--color-muted);
-	padding: 1px 4px;
-}
-
-.post .body pre {
-	background: var(--color-muted);
-	padding: var(--space-3);
-	overflow-x: auto;
-}
-
-.post .body pre code {
-	background: none;
-	padding: 0;
 }
 
 /* A post waiting for approval (home and Admin → Review): its source as typed. */
@@ -1671,51 +1697,15 @@ img.avatar {
 	color: var(--color-secondary);
 }
 
-.post .body img {
-	max-width: 100%;
-	height: auto;
-}
-
-.post .body ul,
-.post .body ol {
-	padding-left: var(--space-lg);
-}
-
-/* Meta-rail widgets: the firehose feed badge (classic RSS square) and the
-   Textcasting-peers list. */
-
-.feed-widget {
-	display: flex;
-	align-items: center;
-	gap: var(--space-sm);
-	margin: 0;
-}
-
-.feed-widget .feed-badge {
-	display: inline-flex;
-	padding: 7px;
-	background: var(--color-accent);
-	color: var(--color-on-accent);
-}
-
-.feed-widget .feed-badge svg {
-	width: 0.9375rem;
-	height: 0.9375rem;
-}
-
-.peer-list li {
-	gap: var(--space-sm);
-}
-
 /* Second step before something with consequences: a native <details>. */
 .action-name {
-	font-weight: 600;
+	font-weight: 700;
 }
 
 .consequence {
 	margin: 0;
 	color: var(--color-secondary);
-	font-size: 0.8125rem;
+	font-size: var(--text-xs);
 }
 
 .confirm-gate summary {
@@ -1748,32 +1738,36 @@ img.avatar {
 	margin: var(--space-sm) 0;
 }
 
-/* Admin section nav — same treatment as the header nav's rivers. The old soft
-   box-shadow focus override is gone; the global accent ring applies. */
+/* The parts of the admin and settings pages. */
 
 .admin-nav {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0 var(--space-lg);
-	border-bottom: 2px solid var(--color-divider);
+	gap: 2px;
+	margin: var(--space-sm) -13px var(--space-md);
 }
 
 .admin-nav a {
 	display: inline-flex;
 	align-items: center;
 	min-height: 44px;
-	padding: 0;
-	color: var(--color-foreground);
+	padding: 0 13px;
+	border-radius: var(--radius-pill);
+	color: var(--color-secondary);
 	text-decoration: none;
-	transition: color 200ms;
 }
 
-.admin-nav a:hover,
+.admin-nav a:hover {
+	background: var(--color-surface);
+}
+
 .admin-nav a[aria-current='page'] {
-	color: var(--color-accent);
+	background: var(--color-surface);
+	color: var(--color-foreground);
+	font-weight: 700;
 }
 
-/* Admin records (an item, a feed's runs): sections under a 1px rule, ids in monospace. */
+/* Admin records (an item, a feed's runs): sections under a line, ids in monospace. */
 
 .feed-info {
 	display: flex;
@@ -1790,7 +1784,7 @@ img.avatar {
 
 .mono {
 	font-family: var(--font-mono, monospace);
-	font-size: 0.8125rem;
+	font-size: var(--text-xs);
 	overflow-wrap: anywhere;
 }
 
@@ -1798,7 +1792,7 @@ img.avatar {
 
 .settings-more {
 	margin-top: var(--space-xl);
-	border-top: 2px solid var(--color-divider);
+	border-top: 1px solid var(--color-border);
 	padding-top: var(--space-md);
 }
 
@@ -1819,86 +1813,7 @@ img.avatar {
 	padding: var(--space-xs) 0;
 }
 
-/* Admin overview stats — one ruled row of equal cells, no card borders. */
-
-.stat-grid {
-	margin: 0;
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-	border-bottom: 2px solid var(--color-divider);
-}
-
-.stat-card {
-	display: flex;
-	flex-direction: column;
-	padding: var(--space-md) var(--space-xl);
-}
-
-.stat-card + .stat-card {
-	border-left: 1px solid var(--color-border);
-}
-
-.stat-card dt {
-	order: 2;
-	color: var(--color-secondary);
-	margin-top: var(--space-xs);
-}
-
-.stat-card dd {
-	order: 1;
-	margin: 0;
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.75rem;
-	line-height: 1;
-}
-
-.status-label {
-	font-weight: 600;
-}
-
-/* Destructive text affordance, matching .edit/.source's weight — not a filled
-   or outlined button (that's the admin users list, which has more room).
-   44px to hit; in a row of labels the extra height stands over the space around it. */
-.danger-link {
-	display: inline-flex;
-	align-items: center;
-	min-height: 44px;
-	background: none;
-	border: 0;
-	padding: 0;
-	color: var(--color-destructive);
-	cursor: pointer;
-}
-
-.post .actions .danger-link {
-	margin-block: -14px;
-}
-
-.danger-link:hover {
-	background: none;
-	text-decoration: underline;
-}
-
-/* Compose dialog — writing happens in an overlay, not the sidebar. Native
-   <dialog> supplies the focus trap, Esc handling, and ::backdrop. */
-
-.composer-open {
-	width: 100%;
-}
-
-.composer-open .draft-badge,
-.new-post-mobile .draft-badge {
-	margin-left: auto;
-	padding: 0;
-	color: inherit;
-	opacity: 0.75;
-	font-family: var(--font-heading);
-	font-size: 0.625rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-}
+/* The editor's window. Native <dialog>: it keeps the focus inside, Esc closes it. */
 
 dialog.composer-dialog {
 	width: min(42rem, 92vw);
@@ -1912,8 +1827,8 @@ dialog.composer-dialog {
 	margin: auto;
 	padding: 0; /* backdrop-click detection: no clickable inset on the dialog */
 	border: 0;
-	border-radius: var(--radius);
-	background: var(--color-surface);
+	border-radius: var(--radius-lg);
+	background: var(--color-background);
 	color: var(--color-foreground);
 	box-shadow: var(--shadow-lg);
 }
@@ -1925,9 +1840,8 @@ dialog.composer-dialog {
 	}
 }
 
-/* No blur — Modernist doesn't blur. */
 dialog.composer-dialog::backdrop {
-	background: color-mix(in srgb, #2d2b2b 50%, transparent);
+	background: color-mix(in srgb, #000 45%, transparent);
 }
 
 .composer-dialog-body {
@@ -1937,41 +1851,31 @@ dialog.composer-dialog::backdrop {
 	padding: var(--space-lg);
 }
 
+.dialog-close {
+	width: 44px;
+	padding: 0;
+	background: none;
+	color: var(--color-foreground);
+	font-size: var(--text-xl);
+	font-weight: 400;
+}
+
+.dialog-close:is(:hover, :active) {
+	background: var(--color-surface);
+}
+
 .composer-dialog-body header {
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
 	gap: var(--space-md);
 	padding-bottom: var(--space-3);
-	border-bottom: 2px solid var(--color-divider);
-}
-
-.composer-dialog-body .kicker {
-	display: block;
-	color: var(--color-accent);
-	margin-bottom: var(--space-xs);
+	border-bottom: 1px solid var(--color-border);
 }
 
 .composer-dialog-body h2 {
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
-	font-size: 1.375rem;
-}
-
-.dialog-close {
-	width: 36px;
-	height: 36px;
-	padding: 0;
-	justify-content: center;
-	background: transparent;
-	border: 1px solid var(--color-divider);
-	color: var(--color-foreground);
-	font-size: 1.125rem;
-	line-height: 1;
-}
-
-.dialog-close:hover {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
+	font-weight: 700;
+	font-size: var(--text-xl);
 }
 
 /* The editing surface fills whatever size the user drags the dialog to:
@@ -2037,7 +1941,7 @@ dialog.composer-dialog::backdrop {
 
 body .carta-theme__default.carta-editor {
 	background: var(--color-background);
-	border: 1px solid var(--color-divider);
+	border: 1px solid var(--color-border);
 	border-radius: var(--radius);
 	font-family: inherit;
 }
@@ -2053,7 +1957,7 @@ body .carta-theme__default button {
 }
 
 body .carta-theme__default .carta-toolbar {
-	border-bottom: 1px solid var(--color-divider);
+	border-bottom: 1px solid var(--color-border);
 	color: var(--color-secondary);
 }
 
@@ -2063,16 +1967,11 @@ body .carta-theme__default .carta-toolbar button {
 }
 
 body .carta-theme__default .carta-toolbar-left button {
-	font-family: var(--font-heading);
-	font-size: 0.6875rem;
-	font-weight: var(--font-heading-weight);
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
+	font-size: var(--text-xs);
+	font-weight: 700;
 	padding: 7px 12px;
 }
 
-/* The active Write/Preview tab becomes a solid accent cell — Modernist's
-   segmented-control treatment — instead of an underline. */
 body .carta-theme__default .carta-toolbar-left button.carta-active {
 	background: var(--color-accent);
 	color: var(--color-on-accent);
@@ -2081,7 +1980,7 @@ body .carta-theme__default .carta-toolbar-left button.carta-active {
 
 body .carta-theme__default .carta-icon:hover,
 body .carta-theme__default .carta-icon-full:hover {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
+	background: var(--color-surface);
 	border-radius: var(--radius);
 	color: var(--color-foreground);
 }
@@ -2089,7 +1988,7 @@ body .carta-theme__default .carta-icon-full:hover {
 /* Overflow menu popup (narrow toolbars) — default.css gives it no background. */
 body .carta-theme__default .carta-icons-menu {
 	background: var(--color-surface);
-	border: 1px solid var(--color-divider);
+	border: 1px solid var(--color-border);
 	border-radius: var(--radius);
 	box-shadow: var(--shadow-md);
 	color: var(--color-secondary);
@@ -2100,7 +1999,7 @@ body .carta-theme__default .carta-icons-menu {
    styling the textarea alone drifts the caret off the visible text. */
 body .carta-theme__default .carta-input {
 	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	font-size: 0.875rem;
+	font-size: var(--text-sm);
 	caret-color: var(--color-accent);
 	color: var(--color-foreground);
 	height: auto;
@@ -2126,7 +2025,7 @@ body .carta-theme__default .carta-input textarea::placeholder {
 
 body .carta-theme__default .carta-renderer {
 	color: var(--color-foreground);
-	font-size: 0.9375rem;
+	font-size: var(--text-sm);
 	height: auto;
 	min-height: 7rem;
 	overflow-y: visible;
@@ -2145,7 +2044,7 @@ body .carta-emoji {
 	--title-color: var(--color-foreground);
 	--description-color: var(--color-secondary);
 	--hover-background: var(--color-accent);
-	border: 1px solid var(--color-divider);
+	border: 1px solid var(--color-border);
 	border-radius: var(--radius);
 	box-shadow: var(--shadow-md);
 }
@@ -2163,12 +2062,13 @@ body .carta-emoji {
 	overscroll-behavior: contain;
 	margin: 0;
 	padding: 0;
-	border: 2px solid var(--color-foreground);
+	border: 0;
+	border-radius: var(--radius);
 	background: var(--color-background);
 	color: var(--color-foreground);
 	box-shadow: var(--shadow-lg);
 	font-family: var(--font-body);
-	font-size: 0.9375rem;
+	font-size: var(--text-sm);
 	line-height: 1.2;
 	list-style: none;
 }
@@ -2193,7 +2093,7 @@ body .carta-emoji {
 }
 
 .mention-list [aria-selected='true'] {
-	box-shadow: inset 4px 0 0 var(--color-accent);
+	background: var(--color-wash);
 }
 
 .mention-list .who {
@@ -2211,7 +2111,7 @@ body .carta-emoji {
 .mention-list .who span,
 .mention-list .site {
 	color: var(--color-secondary);
-	font-size: 0.875rem;
+	font-size: var(--text-sm);
 }
 
 .mention-list .site {
@@ -2265,8 +2165,7 @@ body .carta-emoji {
 	display: flex;
 	align-items: center;
 	cursor: pointer;
-	font-family: var(--font-heading);
-	font-weight: var(--font-heading-weight);
+	font-weight: 700;
 }
 
 .admin-split summary::before {
@@ -2278,33 +2177,14 @@ body .carta-emoji {
 	content: '▾';
 }
 
-.admin-split .btn-secondary {
-	background: transparent;
-	color: var(--color-foreground);
-	border-color: var(--color-divider);
-}
-
-.admin-split .btn-secondary:hover {
-	background: color-mix(in srgb, var(--color-foreground) 7%, transparent);
-}
-
-.admin-split .btn-danger {
-	background: transparent;
-	color: var(--color-destructive);
-	border-color: var(--color-destructive);
-}
-
-.admin-split .btn-danger:hover {
-	background: color-mix(in srgb, var(--color-destructive) 10%, transparent);
-}
-
 .admin-split button {
 	min-height: 44px;
 }
 
 .admin-split .ask {
-	border-left: 2px solid var(--color-destructive);
-	padding: var(--space-xs) 0 var(--space-xs) var(--space-md);
+	padding: var(--space-md);
+	border-radius: var(--radius);
+	background: color-mix(in srgb, var(--color-destructive) 10%, var(--color-background));
 	max-width: 60ch;
 }
 
@@ -2332,11 +2212,10 @@ body .carta-emoji {
 .admin-list > ul > li {
 	display: flex;
 	border-bottom: 1px solid var(--color-border);
-	border-left: 2px solid transparent;
 }
 
 .admin-list > ul > li.open {
-	border-left-color: var(--color-accent);
+	background: var(--color-surface);
 }
 
 .admin-list .tick {
@@ -2361,7 +2240,7 @@ body .carta-emoji {
 .admin-item .facts,
 .admin-item .rows li > :not(a) {
 	color: var(--color-secondary);
-	font-size: 0.875rem;
+	font-size: var(--text-sm);
 }
 
 .admin-item {
@@ -2378,7 +2257,7 @@ body .carta-emoji {
 .admin-item h3.label {
 	margin: var(--space-sm) 0 calc(-1 * var(--space-sm));
 	padding-top: var(--space-3);
-	border-top: 2px solid var(--color-divider);
+	border-top: 1px solid var(--color-border);
 }
 
 .admin-item .rows li {
@@ -2406,7 +2285,7 @@ body .carta-emoji {
 		display: grid;
 		align-content: start;
 		gap: var(--space-md);
-		border-right: 2px solid var(--color-divider);
+		border-right: 1px solid var(--color-border);
 		padding-right: var(--space-md);
 	}
 
@@ -2418,3 +2297,4 @@ body .carta-emoji {
 		display: none;
 	}
 }
+
