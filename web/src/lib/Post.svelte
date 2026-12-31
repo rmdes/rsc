@@ -68,7 +68,7 @@
 	const original = $derived(remote && isWeb(post.url) ? post.url : null)
 	const href = $derived(`/post/${post.id}`)
 	const key = $derived(`${at === 'reply' ? 'rt-' : ''}${post.id}`)
-	const id = $derived(`by-${key}`)
+	const id = $derived(`${at === 'reply' ? 'rt-' : ''}by-${post.id}`)
 	const answers = $derived(mf === 'entry' ? replyTarget(post) : null)
 	const answered = $derived(answeredPage(post))
 	// In a list another site's post keeps its own address, which is the link to it below.

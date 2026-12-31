@@ -83,7 +83,7 @@ test('post: an answer is plain text, linked to its place there, without microfor
 test('post: answers stand under what they answer, only so deep; a long one is folded', async () => {
 	const deep = Array.from({ length: 8 }, (_, i) => answer(`d${i}`, { parentKey: i ? `d${i - 1}` : null, text: `deep ${i}` }))
 	const { part } = await shown({ lines: [], answers: [answer('a', { text: 'first' }), answer('b', { text: 'last', network: 'mastodon' }), answer('c', { parentKey: 'a', name: 'Cy' }), answer('x', { parentKey: 'gone', text: 'orphan' }), ...deep] })
-	expect([...part.matchAll(/--level: ?(\d)/g)].map((m) => m[1]).join('')).toBe('0100' + '01234444')
+	expect([...part.matchAll(/<li class="post[^"]*?(?:level-(\d)[^"]*)?"/g)].map((m) => m[1] ?? '0').join('')).toBe('0100' + '01234444')
 	expect(part.indexOf('Cy')).toBeLessThan(part.indexOf('last'))
 	expect(words(part)).toContain('answers Mia Fern')
 	const long = (await shown({ lines: [], answers: [answer('a', { text: 'word '.repeat(4000) })] })).part
@@ -151,7 +151,7 @@ test('For you: who answered where, to which post, and what they wrote', async ()
 	const there = { ...answer('a', { text: '<i>hi</i>' }), postId: 'p1' }
 	const load = async (entry: object) => (await forYouLoad(event({ core: () => Response.json({ entries: [{ why: 'reply', arrivedAt: T, item: null, response: null, yours: { id: 'p1', text: 'My ferns' }, there, ...entry }], nextCursor: null, asOf: T, seenAt: null }) }) as never)) as Record<string, any>
 	const body = html(ForYou, await load({}))
-	expect(words(body)).toContain('new Mia Fern answered on Bluesky You wrote: My ferns')
+	expect(words(body)).toMatch(/new Answered on Bluesky M Mia Fern @\S+ on Bluesky .*You wrote: My ferns/)
 	expect(body).toContain('&lt;i>hi&lt;/i>')
 	for (const href of ['/post/p1"', '/post/p1?answer=a#reply"', 'https://bsky.app/a"']) expect(body).toContain(`href="${href}`)
 	expect(body).not.toContain('value="remove"')

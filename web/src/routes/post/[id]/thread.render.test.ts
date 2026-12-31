@@ -190,10 +190,10 @@ test('a response stands after the members\' replies, its answer under it; gone, 
 test('a response says who, from where and when, and leads to its page and to the reply form', () => {
 	const { body } = show('root', { replies: [response({ postId: 'root' })] })
 	const one = body.slice(body.lastIndexOf('<li', body.indexOf('Jane text')))
-	expect(words(one)).toContain('J Jane from jane.example')
-	expect(one).toMatch(/<span class="avatar" aria-hidden="true">J</)
+	expect(words(one)).toContain('J Jane on jane.example')
+	expect(one).toMatch(/<span class="avatar" style="--hue: ?\d+;?" aria-hidden="true">J</)
 	expect(one).toMatch(/<a [^>]*href="https:\/\/jane\.example\/"[^>]*rel="nofollow noopener"/)
-	expect(one).toMatch(/<a [^>]*href="https:\/\/jane\.example\/1"[^>]*rel="nofollow noopener"[^>]*>source</)
+	expect(one).toMatch(/<a [^>]*href="https:\/\/jane\.example\/1"[^>]*rel="nofollow noopener"[^>]*>(<!--.*?-->)*<time/)
 	expect(one).toContain('href="/post/root?to=w1#reply"')
 	expect(body).toContain('id="reply"')
 	expect(one).not.toContain('<img')
@@ -215,7 +215,7 @@ test('a stranger\'s name and addresses stay text', () => {
 	})
 	expect(body).not.toMatch(/<img|javascript:|data:text/)
 	expect(body).toContain('&lt;img src=x onerror=alert(1)>')
-	expect(words(body)).toContain('from xn--bcher-kva.example') // a look-alike shows
+	expect(words(body)).toContain('on xn--bcher-kva.example') // a look-alike shows
 	expect(words(body)).toContain('Bo')
 })
 

@@ -15,5 +15,5 @@ test('a post whose HTML was sanitized away shows nothing, never its raw source',
 test('a mention is served as the link it is', () => {
 	const contentHtml = '<p>Hello <a href="https://rsc.example/u/paul" rel="noreferrer">@paul</a></p>'
 	const { body } = render(PostBody, { props: { mf: true, post: { content: '', contentHtml } } })
-	expect(body.replace(/<!--.*?-->/g, '')).toBe(`<div class="body e-content" data-sveltekit-preload-data="off">${contentHtml}</div> `)
+	expect(body.replace(/<!--.*?-->/g, '').trim()).toBe(`<div class="body e-content" data-sveltekit-preload-data="off">${contentHtml}</div>`)
 })

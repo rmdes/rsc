@@ -59,7 +59,7 @@ test('a caller-supplied aria-label in rest does not override the computed name',
 // stylesheet later tasks edit. Trimming it must fail CI, not a design review.
 test('the 44x44 touch target survives in app.css', () => {
   const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8')
-  const block = css.slice(css.indexOf('.reply-toggle {'))
+  const block = css.slice(css.indexOf('.actions > :is(a, button) {'))
   const rules = block.slice(0, block.indexOf('}'))
   expect(rules).toContain('min-height: 44px')
   expect(rules).toContain('min-width: 44px')

@@ -47,7 +47,7 @@ test('what another website sent: who, from where, to which post; only a reply ca
 	const entry = (why: string, over = {}) => ({ why, arrivedAt: T(9), item: null, response: { ...response, ...over }, yours: { id: 'p1', text: 'How my post starts' } })
 	const show = async (e: unknown) => html(await loaded(answer({ entries: [e, reply] })))
 	const replied = await show(entry('reply'))
-	for (const words of ['Replied to you', 'Greg', 'from micro.test', '<p>maybe <b>later</b></p>', 'You wrote:', 'href="/post/p1?to=w1#reply"', 'href="https://micro.test/greg/1"']) expect(replied).toContain(words)
+	for (const words of ['Replied to you', 'Greg', 'on micro.test', '<p>maybe <b>later</b></p>', 'You wrote:', 'href="/post/p1?to=w1#reply"', 'href="https://micro.test/greg/1"']) expect(replied).toContain(words)
 	expect(replied).not.toContain('<script>x')
 	expect(marks(replied)).toBe(1)
 	const mentioned = await show(entry('mention', { content: '' }))

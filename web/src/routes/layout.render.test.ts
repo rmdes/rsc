@@ -38,9 +38,9 @@ describe('"for you" in the menu', () => {
 	});
 
 	it('says how many are new, in words too', () => {
-		expect(entry({ ...member, forYouNew: 3 })).toMatch(/aria-label="for you, 3 new"[\s\S]*>3</);
+		expect(entry({ ...member, forYouNew: 3 })).toMatch(/aria-label="For you, 3 new"[\s\S]*>3</);
 		expect(entry({ ...member, forYouNew: 99 })).toContain('>99<');
-		expect(entry({ ...member, forYouNew: 100 })).toMatch(/aria-label="for you, 99\+ new"[\s\S]*>99\+</);
+		expect(entry({ ...member, forYouNew: 100 })).toMatch(/aria-label="For you, 99\+ new"[\s\S]*>99\+</);
 	});
 
 	it('has no number when nothing is new or counting failed', () => {
@@ -54,7 +54,7 @@ describe('"responses" in the menu', () => {
 	const entry = (me: object) => /<a[^>]*href="\/settings\/interactions"[^>]*aria-label[\s\S]*?<\/a>/.exec(layout('/', { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false, ...me }).body)?.[0];
 
 	it('is there only while some wait, with their number', () => {
-		expect(entry({ waitingResponses: 2 })).toMatch(/aria-label="interactions, 2 waiting"[\s\S]*>2</);
+		expect(entry({ waitingResponses: 2 })).toMatch(/aria-label="Interactions, 2 waiting"[\s\S]*>2</);
 		expect(entry({ waitingResponses: 200 })).toMatch(/99\+ waiting"[\s\S]*>99\+</);
 		expect(entry({ waitingResponses: 0 })).toBeUndefined();
 		expect(entry({ waitingResponses: 2, isAnonymous: true })).toBeUndefined();
