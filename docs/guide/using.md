@@ -66,6 +66,18 @@ Press play on a podcast or a video in a post. When you scroll on or open another
 
 Reloading the page ends it and empties the queue. Videos on YouTube play there, not here.
 
+### On your phone
+
+You can install a site like an app: with its own icon, and without the browser's bars. It comes from the site, not from a store, and it is
+always up to date. The steps are also under **Settings > Install**; on a phone the menu behind your picture has **Install RSC**.
+
+- **Android:** in Chrome press **⋮**, then **Add to Home screen** or **Install app**. Firefox, Edge and Opera only add a link that opens the browser. Hold the icon
+  of the app for a new note, a bookmark, or For you.
+- **iPhone:** log in first, in the browser you install from, since the app takes your login along once. Then press **Share** and **Add to Home Screen**. If the
+  app asks you to log in later, use your password: a login link from an email opens in the browser there.
+
+It needs a connection: nothing is kept for reading offline.
+
 ### Colours
 
 Your picture at the top right opens a menu with light, dark or auto (as your device), and five palettes. RSC remembers
@@ -110,6 +122,17 @@ draft.
 
 Behind **…** under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
 post, so remove a post if something in it should not be seen.
+
+### Share a page to RSC
+
+**On Android**, with the site installed: press **Share** in any app and choose the site. New opens with that page filled in. The type is the one you shared as last,
+**Bookmark** the first time; press another one if you like. Write a few words or none, and press the button. Nothing goes out before that.
+
+The next page says what was done. **Undo** takes it back, for ten minutes. Go back to return to what you were reading.
+
+Text without an address becomes a note. Of a long text only the beginning arrives, about 400 words: copy it and paste it into New instead.
+
+**On an iPhone** web apps are not in the share menu. Copy the address of the page, press **+**, choose the type and press **Paste**. The page is read at once.
 
 ### Pictures
 

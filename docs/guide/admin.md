@@ -131,6 +131,14 @@ otherwise. **Admin > Other networks** lists the newest of all members. There, an
 **Block for all**. Your decision overrules the member's. This is separate from webmentions, feeds and
 bans: a block in one does nothing in the others.
 
+## The icon on a phone
+
+People can install your site on their phone. Under **Admin > Settings**, below the other settings, you choose the picture for its icon: square, best at 512
+pixels or more, at most 10 MB. Phones cut the corners or make it round, so keep what matters in the middle; the page shows both. RSC draws the
+picture anew and keeps nothing else of the file. Without one the app has RSC's orange icon.
+
+The name of the app is the site name. A phone that has the app already may keep the old icon and name until it is installed again.
+
 ## The about page
 
 **Admin > About page** holds the text of `/about`: what your site is about, who it is for, its rules. It is

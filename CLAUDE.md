@@ -106,6 +106,11 @@ Load-bearing invariants — don't break these without understanding why:
 - **A picture in a post is drawn anew before it is stored** (`fitPicture` in `core/src/cards/draw.ts`):
   no byte a member sent is ever served. It belongs to one post, goes with it (`post_pictures`), and is
   public only while that post is. Pictures show in their own colours, never through a filter.
+- **Opening an address never posts.** Anybody can link to `/share` and `/new?shared=1`: they fill in New, and a person presses the button. `/share` sets a cookie only for a real page
+  load. What was shared has a draft of its own (`shareKey` in `draft.ts`).
+- **The installed app's `id`, `start_url` and `scope` are `/`, for good:** phones know it by them. While core is down the manifest and the icon answer 503; the defaults would be taken for
+  the site's new name and icon.
+- **A page's load never returns a name that the layout's load has** (`copies` twice broke whole pages: the New window on every page reads it; `routes/layout-keys.test.ts`).
 - **An address is read before it is saved** (`core/src/domain/check-feed.ts`, inside `subscribeByUrl`),
   and every address RSC does not take (private, unknown, blocked, deleted, connected) gets one answer,
   `unavailable`, without a request. Core sends codes, never `diagnostic` text; the sentences are in

@@ -83,6 +83,11 @@ The footer has the site's own feed and the connected sites.
   screen readers and on pointing; numbers at Reply, Repost and Like. What the reader has pressed is filled, in the accent. A press shows at once and goes back with a sentence if it was refused.
 - Reply and Quote open the editor right below the post, Reply together with the replies there are. In cards they lead to a page.
 - Behind "…": the original, copy the link, Edit, the feed, Remove. It is a native popover.
+- **New on a phone** fits one screen: the card of the page is one row (picture 64px, site, title in two lines), the types are 52px high, the field for words is low and "Use another address"
+  stands below the button. The button is in sight at 390 × 760.
+- **After a share** (`/share/done`): what was done as the heading, the row of the page, the copies, "Look at it" and "Undo" (outline) beside each other, and one line that says to go back.
+- **Installed on a phone** the site looks as in the browser. The bar of the phone has the ground of the reader's palette (`GROUNDS` in `look.ts`, which a test holds against `app.css`). `viewport-fit=cover`: whatever
+  reaches an edge of the screen keeps clear of it with `env(safe-area-inset-*)`, as the one column, the footer, the New window and the player do.
 - A reply is a post in small. The post one asked for stands on the surface colour in its conversation and says "You are here".
 - Text first, then what comes with it. Pictures in their own colours. Sound and video are the browser's own players.
 - **What plays goes on** (`Player.svelte`, `player.svelte.ts`). Out of view of its post it moves, the element itself, to a bar at the bottom of every page: 60px high, at most

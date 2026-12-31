@@ -68,4 +68,4 @@ RSC does not start with an invalid value. The log names the setting.
 | `RSC_PORT` | `8787` | Port of core. Fixed on Cloudron |
 | `RSC_AUTH_OPENAPI` | `off` | Development only |
 | `CORE_API_URL` | none, required | For the web app: where core is. Set for you on Docker and Cloudron |
-| `BODY_SIZE_LIMIT` | `512K` | For the web app: the largest form it accepts. `11M` leaves room for 10 MB of pictures and the longest post. Set for you on Docker and Cloudron |
+| `BODY_SIZE_LIMIT` | `512K` | For the web app: the largest form it accepts. `11M` leaves room for 10 MB of pictures and the longest post. A larger form is refused, also the icon for phones. Set for you on Docker and Cloudron |

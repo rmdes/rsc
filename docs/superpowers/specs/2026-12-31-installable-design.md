@@ -183,6 +183,11 @@ fixed, or written in the guide, before rsc.rmdes.be gets it.
 without Docker or Cloudron. `MASTER.md`: the narrow New, the edges, the confirmation. `CLAUDE.md`: opening an address never posts; the app's
 `id` never changes.
 
+## What changed while building
+
+A shared text stays in the address, since SvelteKit brings the old address back on going back; the draft has its own key for each address or text. "Use another address" takes the words along and
+stands below the form on a phone. A Reply to an event scrolls a little on small phones; RSVP fits. Undo is refused after ten minutes also from a page that was left open. RSVP does not become the remembered type.
+
 ## Changes in rev 2
 
 From a review in a clean context: Undo could have deleted an old bookmark; the confirmation could not show a post that waits, nor "Taken back"; a
