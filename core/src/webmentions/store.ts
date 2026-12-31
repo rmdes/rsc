@@ -256,6 +256,12 @@ export class WebmentionStore {
     return [target, ...authors].some((a) => decide({ site: siteOf(target), authorUrl: authorKey(a) }, 'accept', rules) === 'drop')
   }
 
+  // The post on its author's own website, which tells the others itself. waiting: nobody knows yet.
+  onOwnSite(postId: string): 'waiting' | 'sent' | null {
+    const state = this.raw.prepare(`SELECT state FROM post_copies WHERE post_id = ? AND network = 'site'`).pluck().get(postId) as string | undefined
+    return state === 'sent' ? 'sent' : state === 'waiting' || state === 'sending' ? 'waiting' : null
+  }
+
   // Before the notice leaves: a crash in between costs one needless notice, not a missed
   // one. False: an edit has dropped this target meanwhile.
   markTold(job: Job): boolean {

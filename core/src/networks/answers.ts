@@ -51,7 +51,7 @@ async function sort(copy: CopyThere, posts: Iterable<unknown>, read: (copy: Copy
 
 const NONE: Thread = { likes: 0, shares: 0, answers: [], notTaken: [] }
 
-export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?: () => number } = {}): Record<Network, AnswerReader> {
+export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?: () => number } = {}): Record<Exclude<Network, 'site'>, AnswerReader> {
   const ask = createAsk(deps)
 
   // Nobody's clock is trusted: nothing is from the future.

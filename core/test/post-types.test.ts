@@ -85,7 +85,7 @@ test('a bookmark with words is a post like others: public, edited, and not delet
   const { status, body } = await s.post({ content: 'For the *walk*.', act: { does: 'bookmark', post: far } }), id = body.post.id
   expect(status).toBe(201)
   expect(s.item(id)).toMatchObject({ postKind: 'bookmark', content: 'For the *walk*.', act: { does: 'bookmark', words: true, item: { id: far } } })
-  const local = (await (await s.app.request('/timeline?lens=local')).json() as any).timeline.map((x: any) => x.id)
+  const local = (await (await s.app.request('/timeline?origin=local')).json() as any).timeline.map((x: any) => x.id)
   expect(local).toContain(id)
   const numbers = async () => ((await (await s.send('POST', '/numbers', s.ann.cookie, { posts: [far] })).json()) as any).numbers[far]
   expect(await numbers()).toMatchObject({ mine: { bookmark: id }, written: ['bookmark'] })

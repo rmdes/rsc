@@ -7,6 +7,7 @@ import { fitPicture } from '../cards/draw.ts'
 import { attr } from '../domain/feed.ts'
 import type { ReadLink } from '../link-cards/worker.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
+import { ACT_CLASS } from '../logical/acts.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { picturesOf, SqlitePictures } from '../storage/pictures-sqlite.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -60,7 +61,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
 
   async function pictures(postId: string, network: Network): Promise<CopyPicture[]> {
     const found: CopyPicture[] = []
-    for (const { id, alt } of picturesOf(raw, postId).slice(0, MAX_PICTURES)) {
+    for (const { id, alt } of picturesOf(raw, postId).slice(0, network === 'site' ? undefined : MAX_PICTURES)) {
       const jpeg = jpegs.publicJpeg(id)
       if (jpeg) found.push({ jpeg: network === 'bluesky' && jpeg.length > BLUESKY_PICTURE ? await fitPicture(jpeg, BLUESKY_PICTURE) : jpeg, alt })
     }
@@ -96,6 +97,16 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     return { ...await ownCard(quoted, renderPostHtml({ content: quoted.content ?? '', contentMarkdown: quoted.contentMarkdown, source: 'local' })), url }
   }
 
+  // As the author wrote it, and as what it is. A site that does not know the word for a quote still has the address.
+  function forSite(item: LogicalItemDto, had: number): NonNullable<Outgoing['site']> {
+    const about = item.act?.url ? { property: ACT_CLASS[item.act.does].slice(2), url: item.act.url } : item.replyAddress ? { property: 'in-reply-to', url: item.replyAddress } : null
+    const said = item.content ?? ''
+    return {
+      title: item.title, about, markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
+      hadPictures: had > 0,
+    }
+  }
+
   async function card(item: LogicalItemDto, html: string): Promise<CopyCard | null> {
     if (item.act) return quotedCard(item.act)
     const page = item.parentLogicalItemId ? null : item.replyAddress
@@ -106,7 +117,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
 
   // Null: as for `version`, which is the one the post was made from: it may have changed since.
   // textOnly: for an edit on Bluesky, which takes nothing else.
-  async function build(postId: string, network: Network, { replyTo, answers }: Answered, textOnly: boolean): Promise<{ post: Outgoing; version: Version } | null> {
+  async function build(postId: string, network: Network, { replyTo, answers, pictures: had = 0 }: Answered & { pictures?: number }, textOnly: boolean): Promise<{ post: Outgoing; version: Version } | null> {
     const from = version(postId), item = itemOf(postId)
     if (!from || !item?.permalink) return null
     const html = renderPostHtml({ content: item.content ?? '', contentMarkdown: item.contentMarkdown, source: 'local' })
@@ -117,6 +128,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
       version: from,
       post: {
         key: postId, createdAt: item.publishedAt, url: item.permalink, html: words, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
+        ...(network === 'site' && { site: forSite(item, had) }),
         card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
       },
     }

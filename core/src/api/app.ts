@@ -393,6 +393,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
     if (result.kind !== 'published') return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
+    if (does && does.does !== 'quote') return c.json({ post: result.post, missed: [], ask: copies.acted(c, result.post.id, body.copies) }, 201)
     const missed = copies.published(c, result.post.id, body.copies, answerThere)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: result.post, missed }, 201)
@@ -432,11 +433,11 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
 
   // For web only, as /numbers. Without words; with words it is a post like others.
   app.post('/acts', authed, async (c, next) => refusal(c) ?? next(), limits.acts, jsonWrite, async (c) => {
-    const does = readAct(c, await readJsonBody(c))
+    const body = await readJsonBody(c), does = readAct(c, body)
     if (does instanceof Response) return does
     if (does.does === 'quote') return c.json({ error: 'does invalid' }, 400)
     const result = await service.submitPost(c.get('coreUser'), { content: '', does })
-    if (result.kind === 'published') return c.json({ id: result.post.id }, 201)
+    if (result.kind === 'published') return c.json({ id: result.post.id, ask: copies.acted(c, result.post.id, body?.copies) }, 201)
     if (result.kind === 'had') return c.json({ id: result.id })
     return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
   })

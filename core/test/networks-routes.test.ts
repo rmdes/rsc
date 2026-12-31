@@ -70,7 +70,7 @@ async function setup({ on = true } = {}) {
     feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
     sources: { service: createSourceService(t.repo, PUB), repo: t.repo.sources },
     logical: { store: t.store, acquisition: createAcquisition({ db: t.db }) },
-    networks: { store: net, on: on ? { publicUrl: PUB, mastodon, bluesky, worker } : null },
+    networks: { store: net, on: on ? { publicUrl: PUB, mastodon, bluesky, site: { begin: vi.fn(), finish: vi.fn(), signOut: vi.fn() }, worker } : null },
   })
   const call = async (method: string, path: string, who: { cookie?: string; unlock?: string; key?: string }, body?: unknown) => {
     const res = await app.request(path, {
@@ -128,10 +128,10 @@ test('connect Mastodon: there and back, then this browser is connected and anoth
   const finish = { server: back.split('/').at(-1), state: 'state-1', returned: 'state-1', code: 'CODE' }
   expect(await s.call('POST', '/me/networks/mastodon/finish', s.ann, finish)).toMatchObject({ status: 200, body: { address: 'ann@m.example' } })
   expect(s.mastodon.finish).toHaveBeenCalledWith(expect.objectContaining({ verifier: 'VERIFIER' }), 'CODE')
-  const none = { network: 'bluesky', here: null, elsewhere: null }
-  expect((await s.call('GET', '/me/networks', s.ann)).body).toEqual({ available: true, networks: [{ network: 'mastodon', here: { address: 'ann@m.example', ticked: false }, elsewhere: null }, none], open: [], devices: [expect.objectContaining({ here: true })] })
+  const site = { network: 'site', here: null, elsewhere: null }, none = { network: 'bluesky', here: null, elsewhere: null }
+  expect((await s.call('GET', '/me/networks', s.ann)).body).toEqual({ available: true, acts: null, knownSite: null, networks: [site, { network: 'mastodon', here: { address: 'ann@m.example', ticked: false }, elsewhere: null }, none], open: [], devices: [expect.objectContaining({ here: true })] })
   for (const unlock of [undefined, 'short', newKey()]) {
-    expect((await s.call('GET', '/me/networks', { ...s.ann, unlock })).body.networks).toEqual([{ network: 'mastodon', here: null, elsewhere: 'ann@m.example' }, none])
+    expect((await s.call('GET', '/me/networks', { ...s.ann, unlock })).body.networks).toEqual([site, { network: 'mastodon', here: null, elsewhere: 'ann@m.example' }, none])
   }
   // Without the cookie too, so that a device that is not connected can say so.
   expect((await s.call('GET', '/me', { ...s.ann, unlock: undefined })).body.networks).toEqual(['mastodon'])
@@ -267,7 +267,7 @@ test('without a public address nothing is available, and posts go on as before',
 test('a post goes where the ticks say, and the choice is kept also when it is empty', async () => {
   const s = await setup()
   s.connect('mastodon'); s.connect('bluesky')
-  const ticks = async () => (await s.call('GET', '/me/networks', s.ann)).body.networks.map((n: { here: { ticked: boolean } }) => n.here.ticked)
+  const ticks = async () => (await s.call('GET', '/me/networks', s.ann)).body.networks.slice(1).map((n: { here: { ticked: boolean } }) => n.here.ticked)
   const open = vi.spyOn(s.net, 'openSession')
   const post = await s.publish(['mastodon'])
   expect(post.status).toBe(201)
@@ -300,7 +300,7 @@ test('nothing is copied for guests, for those who wait, or for a form begun as s
   await s.settled()
   expect(s.mastodon.send).not.toHaveBeenCalled()
   expect(s.repo.raw.prepare('SELECT count(*) FROM post_copies').pluck().get()).toBe(0)
-  expect((await s.call('GET', '/me/networks', s.ann)).body.networks[0].here.ticked).toBe(false)
+  expect((await s.call('GET', '/me/networks', s.ann)).body.networks[1].here.ticked).toBe(false)
 })
 
 test('whatever breaks about networks, a post is published, changed and deleted', async () => {

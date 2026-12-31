@@ -118,6 +118,7 @@ export type LogicalItemDto = {
   directReplyCount: number
   conversationReplyCount: number
   classification: { personal: boolean; federated: boolean }
+  sameAs?: string // the post here that this one from its author's own site is the copy of
 }
 
 export type LogicalSingleItemEnvelope = {

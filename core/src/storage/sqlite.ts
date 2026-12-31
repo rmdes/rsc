@@ -1181,6 +1181,71 @@ export const MIGRATIONS: string[][] = [
       title TEXT NOT NULL
     )`,
   ],
+  // Migration 48 (2026-12-31): the member's own website as a third network. A CHECK cannot be changed, so
+  // the two tables are made anew. network_reads goes first and comes back last: dropping what it
+  // points at would empty it.
+  [
+    `CREATE TEMP TABLE reads_48 AS SELECT * FROM network_reads`,
+    `DROP TABLE network_reads`,
+    `ALTER TABLE network_links RENAME TO links_48`,
+    `CREATE TABLE network_links (
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky', 'site')),
+      browser TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      address TEXT NOT NULL,
+      server TEXT NOT NULL,
+      char_limit INTEGER NOT NULL,
+      ticked INTEGER NOT NULL DEFAULT 0,
+      sealed BLOB NOT NULL,
+      PRIMARY KEY (member_id, network, browser)
+    )`,
+    `INSERT INTO network_links (member_id, network, browser, account_id, address, server, char_limit, ticked, sealed)
+     SELECT member_id, network, browser, account_id, address, server, char_limit, ticked, sealed FROM links_48`,
+    `DROP TABLE links_48`,
+    `ALTER TABLE post_copies RENAME TO copies_48`,
+    `CREATE TABLE post_copies (
+      post_id TEXT NOT NULL,
+      network TEXT NOT NULL CHECK (network IN ('mastodon', 'bluesky', 'site')),
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      form TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      server TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'sent', 'refused', 'unclear')),
+      why TEXT,
+      remote_id TEXT,
+      url TEXT,
+      sent_at TEXT,
+      edited INTEGER NOT NULL DEFAULT 0,
+      reply_to TEXT,
+      answers TEXT,
+      pictures INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (post_id, network),
+      UNIQUE (form, network)
+    )`,
+    // In the order they were made, which the lists go by.
+    `INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, why, remote_id, url, sent_at, edited, reply_to, answers)
+     SELECT post_id, network, member_id, form, account_id, server, state, why, remote_id, url, sent_at, edited, reply_to, answers FROM copies_48 ORDER BY rowid`,
+    `DROP TABLE copies_48`,
+    `CREATE INDEX IF NOT EXISTS post_copies_member_idx ON post_copies(member_id)`,
+    `CREATE INDEX IF NOT EXISTS post_copies_sent_idx ON post_copies(sent_at)`,
+    `CREATE INDEX IF NOT EXISTS post_copies_site_idx ON post_copies(url) WHERE network = 'site'`,
+    `CREATE TABLE network_reads (
+      post_id TEXT NOT NULL,
+      network TEXT NOT NULL,
+      likes INTEGER NOT NULL DEFAULT 0,
+      shares INTEGER NOT NULL DEFAULT 0,
+      due_at TEXT NOT NULL,
+      PRIMARY KEY (post_id, network),
+      FOREIGN KEY (post_id, network) REFERENCES post_copies(post_id, network) ON DELETE CASCADE
+    )`,
+    `INSERT INTO network_reads (post_id, network, likes, shares, due_at) SELECT post_id, network, likes, shares, due_at FROM reads_48`,
+    `DROP TABLE reads_48`,
+    `CREATE TABLE IF NOT EXISTS site_choices (
+      member_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      acts INTEGER NOT NULL
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

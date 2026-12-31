@@ -18,7 +18,8 @@ export class WebsiteLoginError extends Error {
   }
 }
 
-export interface LoginServer { me: string; endpoint: string; issuer: string }
+// token, revoke, micropub: only for posting there (networks/site.ts).
+export interface LoginServer { me: string; endpoint: string; issuer: string; token: string | null; revoke: string | null; micropub: string | null }
 
 // "Ann.example" is https://ann.example/. No port, user, dots in the path or address in numbers,
 // as the standard has it. Null: not usable.
@@ -58,14 +59,15 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
   })
 
   // The login server a website names, and the address of the website after its redirects.
-  async function discover(website: string): Promise<LoginServer> {
+  // posting: also where it takes posts, for which the page itself may have to be read.
+  async function discover(website: string, posting = false): Promise<LoginServer> {
     const page = await get(website, 'text/html, */*;q=0.5')
     const me = websiteAddress(page.url)
     if (me === null) throw new WebsiteLoginError('no-login')
-    const inHeader = endpointFromLink(page.link, page.url, 'indieauth-metadata')
+    const inHeader = endpointFromLink(page.link, page.url, 'indieauth-metadata'), micropub = endpointFromLink(page.link, page.url, 'micropub')
     // The head is at the start: a long page is cut, not refused.
-    const named = inHeader ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => { throw new WebsiteLoginError('unreachable') })
-    const metadataUrl = secure(inHeader ?? named)
+    const named = inHeader && (micropub || !posting) ? null : await readPageLogin(page.body.slice(0, 500_000), page.url).catch(() => { throw new WebsiteLoginError('unreachable') })
+    const metadataUrl = secure(inHeader ?? named?.login)
     // A site that names only an authorization_endpoint is of before 2022: its server has no name
     // to check in the answer, and without that somebody else's server can stand in between.
     if (metadataUrl === null) throw new WebsiteLoginError('no-login')
@@ -81,12 +83,23 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
     // keep their description at the root, so the host is compared.
     const issuer = secure(said.issuer) && new URL(said.issuer as string).origin === new URL(answer.url).origin ? (said.issuer as string) : null
     if (endpoint === null || issuer === null) throw new WebsiteLoginError('no-login')
-    return { me, endpoint, issuer }
+    return { me, endpoint, issuer, token: secure(said.token_endpoint), revoke: secure(said.revocation_endpoint), micropub: secure(micropub ?? named?.micropub) }
+  }
+
+  // The website that a server's answer is about, if the server may speak for it. `asked`: the address the person typed.
+  async function vouched(server: LoginServer, asked: string, me: unknown): Promise<string> {
+    const said = websiteAddress(me)
+    if (said === null) throw new WebsiteLoginError('refused')
+    if (said === asked || said === server.me) return said
+    // Another address than the one RSC read: only if that page names the same server, or any
+    // server could speak for any website.
+    const other = await discover(said)
+    if (other.endpoint !== server.endpoint || other.issuer !== server.issuer) throw new WebsiteLoginError('refused')
+    return said
   }
 
   return {
-    discover,
-    // The website the server vouches for. `asked`: the address the person typed.
+    discover, vouched,
     async redeem(a: { server: LoginServer; asked: string; code: string; verifier: string; clientId: string; redirectUri: string }): Promise<string> {
       const said = await request(async (signal) => {
         const guard = await checkFetchHop(a.server.endpoint, lookupFn)
@@ -100,18 +113,12 @@ export function createWebsiteClient({ fetchFn = fetch, lookupFn, readPageLogin, 
         if (res.status >= 500) throw new WebsiteLoginError('unreachable')
         if (!res.ok) throw new WebsiteLoginError('refused')
         try {
-          return websiteAddress(Object(JSON.parse((await readCappedBody(res)).body ?? '')).me)
+          return (Object(JSON.parse((await readCappedBody(res)).body ?? '')) as { me?: unknown }).me
         } catch {
           throw new WebsiteLoginError('refused')
         }
       })
-      if (said === null) throw new WebsiteLoginError('refused')
-      if (said === a.asked || said === a.server.me) return said
-      // Another address than the one RSC read: only if that page names the same server, or any
-      // server could speak for any website.
-      const other = await discover(said)
-      if (other.endpoint !== a.server.endpoint || other.issuer !== a.server.issuer) throw new WebsiteLoginError('refused')
-      return said
+      return vouched(a.server, a.asked, said)
     },
   }
 }

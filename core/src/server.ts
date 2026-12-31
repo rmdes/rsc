@@ -26,7 +26,7 @@ import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
-import { readPageCard, readPageEndpoint, readPageResponse } from './domain/read-page.ts'
+import { readPageCard, readPageEndpoint, readPageLogin, readPageResponse } from './domain/read-page.ts'
 import { createCards } from './cards/cards.ts'
 import { createPhotoLoader } from './cards/photo.ts'
 import { createLinkCardWorker, createLinkReader } from './link-cards/worker.ts'
@@ -35,6 +35,8 @@ import { blueskyClientKey, createBluesky } from './networks/bluesky.ts'
 import { createMastodon } from './networks/mastodon.ts'
 import { createOut } from './networks/out.ts'
 import { NetworkStore } from './networks/store.ts'
+import { createSite } from './networks/site.ts'
+import { createWebsiteClient } from './domain/website-login.ts'
 import { createNetworkWorker } from './networks/worker.ts'
 import { siteOf } from './webmentions/rules.ts'
 import { createSender } from './webmentions/send.ts'
@@ -110,17 +112,17 @@ networkStore.restart()
 async function startNetworks(publicUrl: string) {
   let clientKey = await repo.getSetting('bluesky_client_key')
   if (!clientKey) await repo.setSetting('bluesky_client_key', clientKey = blueskyClientKey())
-  const mastodon = createMastodon(), bluesky = createBluesky({ publicUrl, clientKey })
+  const mastodon = createMastodon(), bluesky = createBluesky({ publicUrl, clientKey }), site = createSite({ publicUrl, website: createWebsiteClient({ readPageLogin }) })
   const worker = createNetworkWorker({
     store: networkStore,
-    clients: { mastodon, bluesky },
+    clients: { mastodon, bluesky, site },
     answers: createAnswers(),
     out: createOut({
       raw: repo.raw, publicUrl, itemOf, copiesOf: (ids) => networkStore.of(ids), readLink: createLinkReader(linkPages), loadPhoto: createPhotoLoader(outside),
       cards, siteName: async () => (await repo.getSetting('site_name')) || DEFAULT_SITE_NAME,
     }),
   })
-  return { mastodon, bluesky, worker }
+  return { mastodon, bluesky, site, worker }
 }
 const networks = config.publicUrl ? await startNetworks(config.publicUrl) : null
 const app = createApp({

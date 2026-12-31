@@ -17,6 +17,7 @@ export interface Copy {
   remoteId: string | null; url: string | null; sentAt: string | null
   edited: boolean
   replyTo: string | null; answers: string | null // as in Outgoing
+  pictures: number // how many it has there
 }
 export interface NewCopies { postId: string; memberId: string; browser: string; form: string; networks: Network[]; replyTo: string | null; answers: string | null }
 
@@ -46,7 +47,7 @@ export type Acted = 'ok' | 'unknown' | 'blocked' | 'by-admin' | 'by-member'
 const FIRST_READ_MS = 5 * 60_000, DAY_MS = 86_400_000
 
 const LINK = `member_id AS memberId, network, browser, account_id AS accountId, address, server, char_limit AS "limit", ticked`
-const COPY = `post_id AS postId, network, member_id AS memberId, account_id AS accountId, server, state, why, remote_id AS remoteId, url, sent_at AS sentAt, edited, reply_to AS replyTo, answers`
+const COPY = `post_id AS postId, network, member_id AS memberId, account_id AS accountId, server, state, why, remote_id AS remoteId, url, sent_at AS sentAt, edited, reply_to AS replyTo, answers, pictures`
 const STATE = `CASE by_admin WHEN 1 THEN 'removed' ELSE state END`
 // Removed here and gone there: only kept so that it does not come back.
 const HAS_WORDS = `(a.kind <> 'answer' OR a.text IS NOT NULL)`
@@ -61,7 +62,7 @@ const toCopy = <T extends Copy>(r: unknown): T => ({ ...(r as T), edited: (r as 
 
 // Mastodon servers number their accounts, so two of them have the same number. On Bluesky an
 // account keeps its id when it moves to another server.
-const sameAccount = (a: string, b: string): string => `(${a}.account_id = ${b}.account_id AND (${a}.network = 'bluesky' OR ${a}.server = ${b}.server))`
+const sameAccount = (a: string, b: string): string => `(${a}.account_id = ${b}.account_id AND (${a}.network <> 'mastodon' OR ${a}.server = ${b}.server))`
 
 export class NetworkStore {
   private raw: Database.Database
@@ -133,7 +134,7 @@ export class NetworkStore {
     const read = (): Sealed | null => {
       follow()
       const now = seen()
-      if (now && (now.accountId !== was.accountId || (network !== 'bluesky' && now.server !== was.server))) return keys
+      if (now && (now.accountId !== was.accountId || (network === 'mastodon' && now.server !== was.server))) return keys
       if (now && !(sealed && now.sealed.equals(sealed))) {
         const opened = open(unlock, id, now.sealed)
         if (opened) [sealed, keys] = [now.sealed, opened]
@@ -160,6 +161,7 @@ export class NetworkStore {
     this.raw.transaction(() => {
       this.raw.prepare(`DELETE FROM network_links WHERE member_id = ? AND network = ?`).run(memberId, network)
       this.devices.emptied(memberId)
+      if (network === 'site') this.raw.prepare(`DELETE FROM site_choices WHERE member_id = ?`).run(memberId) // asked again
       this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = 'disconnected' WHERE member_id = ? AND network = ? AND state = 'waiting'`).run(memberId, network)
     }).immediate()
   }
@@ -168,6 +170,26 @@ export class NetworkStore {
   tick(memberId: string, browser: string, networks: Network[]): void {
     this.raw.prepare(`UPDATE network_links SET ticked = network IN (SELECT value FROM json_each(?)) WHERE member_id = ? AND browser = ?`)
       .run(JSON.stringify(networks), memberId, browser)
+  }
+
+  // Whether a like, repost or bookmark also goes to the member's website. Null: not asked yet.
+  actsToSite(memberId: string): boolean | null {
+    const v = this.raw.prepare(`SELECT acts FROM site_choices WHERE member_id = ?`).pluck().get(memberId) as number | undefined
+    return v === undefined ? null : v === 1
+  }
+  // The website a member logs in with, or whose front page is verified on the profile: offered, no more.
+  knownSite(memberId: string): string | null {
+    return (this.raw.prepare(
+      `SELECT url FROM (SELECT a.accountId AS url, 0 AS nth FROM account a JOIN users u ON u.auth_user_id = a.userId WHERE u.id = @memberId AND a.providerId = 'website'
+       UNION ALL SELECT url, 1 + position FROM profile_links WHERE user_id = @memberId AND verified_at IS NOT NULL AND url LIKE 'https://%' AND length(url) - length(replace(url, '/', '')) = 3 AND url LIKE '%/') ORDER BY nth LIMIT 1`,
+    ).pluck().get({ memberId }) as string | undefined) ?? null
+  }
+  // A like, repost or bookmark: what the choice is about.
+  isAct(postId: string): boolean {
+    return this.raw.prepare(`SELECT 1 FROM item_acts WHERE logical_item_id = ? AND does IN ('like', 'repost', 'bookmark')`).get(postId) !== undefined
+  }
+  setActsToSite(memberId: string, on: boolean): void {
+    this.raw.prepare(`INSERT INTO site_choices (member_id, acts) VALUES (?, ?) ON CONFLICT DO UPDATE SET acts = excluded.acts`).run(memberId, Number(on))
   }
 
   // The networks a copy now waits for. Left out: what this browser is not connected to, and
@@ -214,6 +236,10 @@ export class NetworkStore {
   // No further attempt by itself.
   giveUp(postId: string, network: Network, why: string): void {
     this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = ? WHERE post_id = ? AND network = ? AND state = 'waiting'`).run(why, postId, network)
+  }
+
+  notePictures(postId: string, network: Network, n: number): void {
+    this.raw.prepare(`UPDATE post_copies SET pictures = ? WHERE post_id = ? AND network = ?`).run(n, postId, network)
   }
 
   // Whether the last change arrived. For the author.
@@ -277,7 +303,7 @@ export class NetworkStore {
       `SELECT c.post_id AS postId, c.network, c.account_id AS accountId, c.server, c.remote_id AS remoteId, c.sent_at AS sentAt, ifnull(r.likes, 0) AS likes, ifnull(r.shares, 0) AS shares
        FROM post_copies c JOIN posts p ON p.id = c.post_id
          LEFT JOIN network_reads r ON r.post_id = c.post_id AND r.network = c.network LEFT JOIN network_modes m ON m.member_id = c.member_id
-       WHERE c.state = 'sent' AND c.sent_at > @oldest AND c.sent_at <= @first AND ifnull(r.due_at, c.sent_at) <= @at AND ifnull(m.mode, 'show') <> 'off' AND ${member('c.member_id')}
+       WHERE c.network <> 'site' AND c.state = 'sent' AND c.sent_at > @oldest AND c.sent_at <= @first AND ifnull(r.due_at, c.sent_at) <= @at AND ifnull(m.mode, 'show') <> 'off' AND ${member('c.member_id')}
        ORDER BY ifnull(r.due_at, c.sent_at), c.rowid LIMIT 1`,
     ).get({ at, oldest: new Date(now.getTime() - 30 * DAY_MS).toISOString(), first: new Date(now.getTime() - FIRST_READ_MS).toISOString() }) as (ReadJob & { sentAt: string }) | undefined
     if (!row) return undefined

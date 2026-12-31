@@ -48,7 +48,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
   store: NetworkStore
   out: Out
   clients: Partial<Record<Network, Client>>
-  answers: Record<Network, AnswerReader>
+  answers: Record<Exclude<Network, 'site'>, AnswerReader>
   now?: () => number
 }) {
   const runs = new Map<string, Run>()
@@ -62,7 +62,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
   const copyOf = (postId: string, network: Network): Copy | undefined => store.copiesOf(postId).find((c) => c.network === network)
   // Mastodon servers number their accounts, so the same number elsewhere is somebody else's post.
   const fits = ({ link }: Session, c: Copy): boolean =>
-    link.network === c.network && link.memberId === c.memberId && link.accountId === c.accountId && (c.network === 'bluesky' || link.server === c.server)
+    link.network === c.network && link.memberId === c.memberId && link.accountId === c.accountId && (c.network !== 'mastodon' || link.server === c.server)
 
   const newRun = (postId: string, session: Session, what: Run['what'], over: Partial<Run> = {}): Run => ({
     postId, session, what, tries: 0, working: null, stop: null, removed: false, again: false, mayBeThere: false, unclearSince: null, there: null, editClaimed: false, ...over,
@@ -112,7 +112,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
     run.claimed = undefined
     if (!copy) return store.giveUp(postId, network, DISCONNECTED)
 
-    let end: Outcome<Sent>, version: Version | null = null, gone = false
+    let end: Outcome<Sent>, version: Version | null = null, gone = false, pictures = 0
     const began = now()
     try {
       const made = await build(run, copy)
@@ -121,6 +121,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
       else if (run.stop !== null) end = { refused: run.stop }
       else {
         version = made.version
+        pictures = made.post.pictures.length
         end = await ask(network, () => client.send(session, made.post))
       }
     } catch {
@@ -130,6 +131,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
 
     if ('ok' in end) {
       store.settle(postId, network, end, new Date(now()).toISOString())
+      store.notePictures(postId, network, pictures)
       return sent(run, end.ok, run.there ?? version!)
     }
     if ('unclear' in end) {
@@ -172,6 +174,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
       // Whoever deletes the post has seen this copy and deals with it.
       if (!made || run.removed || run.stop !== null) return
       end = await ask(network, () => clients[network]!.edit(session, at, made.post))
+      if ('ok' in end) store.notePictures(postId, network, made.post.pictures.length)
     } catch {
       failed(network)
       end = { later: OURS }
@@ -226,7 +229,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
 
   // False: the network did not answer, or asks to wait. What was read until then counts.
   async function read(job: ReadJob): Promise<boolean> {
-    const from = answers[job.network], until = now() + READ_MS
+    const from = answers[job.network as Exclude<Network, 'site'>], until = now() + READ_MS
     const thread = await from.thread(job)
     if (!thread) return false
     const found: Found = { answers: [...thread.answers], gone: [...thread.notTaken] }

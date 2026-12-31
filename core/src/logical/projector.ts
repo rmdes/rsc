@@ -16,6 +16,7 @@ import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
+import { cameBack, CHILD_IS_NEW, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
 import type { ThereAnswer } from '../networks/types.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
@@ -480,7 +481,7 @@ export function itemOrdinaryVisible(tx: ReadTx, id: string): boolean {
 // dedupes.
 function childIds(tx: ReadTx, id: string): string[] {
   const local = (tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND in_reply_to_post_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
-  const logical = (tx.prepare(`SELECT id FROM logical_items_v2 WHERE parent_state = 'resolved' AND parent_logical_item_id = ?`).all(id) as { id: string }[]).map((r) => r.id)
+  const logical = (tx.prepare(`SELECT id FROM logical_items_v2 WHERE parent_state = 'resolved' AND parent_logical_item_id = ? AND (${CHILD_IS_NEW})`).all(id, id) as { id: string }[]).map((r) => r.id)
   return [...local, ...logical]
 }
 
@@ -657,6 +658,11 @@ function permalinkOf(tx: ReadTx, id: string): string | null {
 // normalized.permalink has no #, the feed's own link has.
 const shownPermalink = ({ material: { link }, normalized: { permalink } }: NonNullable<ReturnType<typeof materialOf>>): string | null =>
   safeUrl(permalink !== null && normalizePermalink(link) !== permalink ? permalink : link)
+
+const sameAsOf = (tx: ReadTx, permalink: string | null): { sameAs?: string } => {
+  const id = permalink && keptQuery(tx, `SELECT ${madeHere('@url')}`).pluck().get({ url: permalink }) as string | null
+  return id ? { sameAs: id } : {}
+}
 
 // LogicalItemDto.replyAddress of a local post.
 function replyAddressOf(tx: ReadTx, post: PostRow): string | null {
@@ -916,6 +922,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
     classification: { personal: personalRemote(tx, item.id, viewer.localAccountId), federated: federatedRemote(tx, item.id) },
+    ...sameAsOf(tx, shownPermalink(mat)),
   })
 }
 
@@ -1004,6 +1011,9 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
     if (lens.kind === 'personal') { w += ` AND ${REMOTE_SUBSCRIBED}`; params.push(lens.account.id) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
     if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${bareLike('li.id')}`
+    // Made here too, and the post here stands in this same timeline.
+    if (lens.kind === 'public') w += ` AND li.id NOT IN (${cameBack(`p.in_reply_to_post_id IS NULL AND NOT ${bareLike('p.id')}`)})`
+    if (lens.kind === 'personal') { w += ` AND li.id NOT IN (${cameBack('p.in_reply_to_post_id IS NULL AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?))')})`; params.push(lens.account.id, lens.account.id) }
     if (lens.kind === 'publisher') { w += ` AND EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = li.id AND pc.publisher_id = ? AND s2.governance = 'allowed')`; params.push(lens.publisher.id) }
     w += ` AND ${REMOTE_VISIBLE}` // last: it costs the most, and the lens leaves few rows
     parts.push(`SELECT li.id AS id, li.timeline_sort_at AS sort_at FROM logical_items_v2 li WHERE ${w}`)

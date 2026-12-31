@@ -15,6 +15,7 @@ import { BlueskyLoginError, type Bluesky } from './bluesky.ts'
 import type { About, Left } from './devices.ts'
 import { browserOf, isUnlock } from './keys.ts'
 import { MastodonLoginError, mastodonServer, type MastodonClient, type MastodonPending } from './mastodon.ts'
+import { SiteLoginError, type SiteClient, type SitePending } from './site.ts'
 import type { Act, Copy, Listed, Mode, NetworkStore } from './store.ts'
 import type { Link, Network, Sealed, Session } from './types.ts'
 import type { NetworkWorker } from './worker.ts'
@@ -26,11 +27,12 @@ export interface NetworkRouteDeps {
     publicUrl: string
     mastodon: Pick<MastodonClient, 'begin' | 'finish' | 'signOut'>
     bluesky: Pick<Bluesky, 'begin' | 'finish' | 'signOut' | 'clientMetadata'>
+    site: Pick<SiteClient, 'begin' | 'finish' | 'signOut'>
     worker: NetworkWorker
   } | null
 }
 
-const NETWORKS: Network[] = ['mastodon', 'bluesky']
+const NETWORKS: Network[] = ['site', 'mastodon', 'bluesky']
 const ACTS: readonly unknown[] = ['show', 'remove', 'block'] satisfies Act[]
 const MODES: readonly unknown[] = ['show', 'hold', 'off'] satisfies Mode[]
 const HOUR_MS = 60 * 60_000
@@ -51,7 +53,7 @@ function keyOf(store: NetworkStore, c: Context, make = false): string | null {
   return cookie && store.devices.key(c.get('coreUser').id, cookie, aboutOf(c), make)
 }
 // Whether this connection is to the account that has the copy (as sameAccount in store.ts).
-const fits = (l: Link, c: Copy): boolean => l.network === c.network && l.accountId === c.accountId && (c.network === 'bluesky' || l.server === c.server)
+const fits = (l: Link, c: Copy): boolean => l.network === c.network && l.accountId === c.accountId && (c.network !== 'mastodon' || l.server === c.server)
 // Each server has a way back of its own, as in website-login-plugin.ts.
 const serverId = (server: string): string => createHash('sha256').update(server).digest('hex').slice(0, 32)
 
@@ -95,6 +97,24 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
       }
     },
 
+    // A like, repost or bookmark goes to the member's own website only, as they chose once. asked: `copies` as the
+    // form of the New window sent it, which is a choice as well. Gives the site to ask about while nothing is chosen.
+    acted(c: Context, postId: string, asked: unknown): string | null {
+      if (!store || !on) return null
+      try {
+        const { id } = c.get('coreUser'), { to, member } = Object(asked) as Record<string, unknown>
+        const [session] = sessions(c, ['site'])
+        if (!session) return null
+        if (member === id && Array.isArray(to)) store.setActsToSite(id, to.includes('site'))
+        const chosen = store.actsToSite(id)
+        if (chosen) on.worker.sendCopies(postId, postId, [session])
+        return chosen === null ? session.link.address : null
+      } catch {
+        failed('copying a post')
+        return null
+      }
+    },
+
     edited(c: Context, postId: string): void {
       if (!on) return
       try {
@@ -129,7 +149,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     try {
       return await work(c)
     } catch (err) {
-      if (err instanceof MastodonLoginError || err instanceof BlueskyLoginError) return c.json({ error: err.code }, 400)
+      if (err instanceof MastodonLoginError || err instanceof BlueskyLoginError || err instanceof SiteLoginError) return c.json({ error: err.code }, 400)
       failed(what)
       return c.json({ error: 'internal error' }, 500)
     }
@@ -157,6 +177,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
       }),
       open,
       devices: store.devices.list(id, unlockOf(c)),
+      acts: store.actsToSite(id), knownSite: store.knownSite(id),
     })
   }))
 
@@ -226,11 +247,17 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
   mountActs('/admin/networks', [], () => null)
 
   if (!on) return
-  const { publicUrl, mastodon, bluesky, worker } = on
+  const { publicUrl, mastodon, bluesky, site, worker } = on
   const starts = fixedWindow(HOUR_MS, STARTS_PER_HOUR)
   const TOO_MANY = { error: 'too-many' }
-  // Logins at Mastodon on their way, by their state. They hold secrets: only in memory.
-  const logins = new Map<string, { memberId: string; login: MastodonPending }>()
+  // Logins on their way, by their state. They hold secrets: only in memory.
+  const logins = new Map<string, { memberId: string } & ({ network: 'mastodon'; login: MastodonPending } | { network: 'site'; login: SitePending })>()
+  const waitFor = (entry: typeof logins extends Map<string, infer E> ? E : never): void => {
+    const { state } = entry.login
+    for (const old of logins.keys()) if (logins.size >= MAX_WAITING) logins.delete(old)
+    logins.set(state, entry)
+    setTimeout(() => logins.delete(state), WAIT_MS).unref()
+  }
 
   // For web's page of that name, which Bluesky reads: no session.
   app.get('/bluesky-client.json', (c) => c.json(bluesky.clientMetadata()))
@@ -241,10 +268,29 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     if (server === null) return c.json({ error: 'address' }, 400)
     if (!starts.take(id)) return c.json(TOO_MANY, 429)
     const login = await mastodon.begin(server, `${publicUrl}/connect/mastodon/${serverId(server)}`)
-    for (const state of logins.keys()) if (logins.size >= MAX_WAITING) logins.delete(state)
-    logins.set(login.state, { memberId: id, login })
-    setTimeout(() => logins.delete(login.state), WAIT_MS).unref()
+    waitFor({ memberId: id, network: 'mastodon', login })
     return c.json({ url: login.url, state: login.state })
+  }))
+
+  app.post('/me/networks/site/start', ...member, approved, jsonWrite, safely('connecting to a website', async (c) => {
+    const { id } = c.get('coreUser')
+    const typed = (await readJsonBody(c))?.website
+    if (!isString(typed, 1, 2048)) return c.json({ error: 'address' }, 400)
+    if (!starts.take(id)) return c.json(TOO_MANY, 429)
+    const login = await site.begin(typed, (server) => `${publicUrl}/connect/site/${serverId(server.endpoint)}`)
+    waitFor({ memberId: id, network: 'site', login })
+    return c.json({ url: login.url, state: login.state })
+  }))
+
+  // Likes, reposts and bookmarks to the own website too, from now on. post: the one that was asked about.
+  app.put('/me/networks/acts', ...member, approved, limit, jsonWrite, safely('choosing where likes go', async (c) => {
+    const { on: yes, post } = await readJsonBody(c) ?? {}
+    if (typeof yes !== 'boolean') return c.json({ error: 'on invalid' }, 400)
+    const { id } = c.get('coreUser'), unlock = keyOf(store, c)
+    store.setActsToSite(id, yes)
+    const session = yes && unlock && isString(post, 1, 64) && store.isAct(post) ? store.openSession(id, 'site', unlock) : null
+    if (session) worker.sendCopies(post as string, post as string, [session]) // only an own post of this member (store.begin)
+    return c.json({ ok: true })
   }))
 
   // The mark that the login must come back with carries the member too.
@@ -283,10 +329,19 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     const { server, state, returned, code } = await readJsonBody(c) ?? {}
     const unlock = unlockOf(c)
     const found = typeof state === 'string' && state === returned ? logins.get(state) : undefined
-    if (!unlock || !found || found.memberId !== c.get('coreUser').id) return c.json({ error: 'expired' }, 400)
+    if (!unlock || found?.network !== 'mastodon' || found.memberId !== c.get('coreUser').id) return c.json({ error: 'expired' }, 400)
     logins.delete(found.login.state)
     if (server !== serverId(found.login.server) || !isString(code, 1, 4096)) return c.json({ error: 'refused' }, 400)
     return keep(c, 'mastodon', await mastodon.finish(found.login, code))
+  }))
+
+  app.post('/me/networks/site/finish', ...member, approved, jsonWrite, safely('connecting to a website', async (c) => {
+    const { server, state, returned, code, iss } = await readJsonBody(c) ?? {}
+    const found = typeof state === 'string' && state === returned ? logins.get(state) : undefined
+    if (!unlockOf(c) || found?.network !== 'site' || found.memberId !== c.get('coreUser').id) return c.json({ error: 'expired' }, 400)
+    logins.delete(found.login.state)
+    if (server !== serverId(found.login.server.endpoint) || !isString(code, 1, 4096)) return c.json({ error: 'refused' }, 400)
+    return keep(c, 'site', await site.finish(found.login, code, iss))
   }))
 
   app.post('/me/networks/bluesky/finish', ...member, approved, jsonWrite, safely('connecting to Bluesky', async (c) => {

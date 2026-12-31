@@ -1,3 +1,4 @@
+import type { SiteLinks } from '../webmentions/read.ts'
 import { Worker } from 'node:worker_threads'
 import type { Discovered } from './discovery.ts'
 import type { PageProfile } from './hcard.ts'
@@ -20,7 +21,7 @@ export const readPageProfile = (html: string, url: string, opts?: { limitMs?: nu
 export const readPageResponse = (html: string, url: string, post: string, { answers = null, ...opts }: { limitMs?: number; answers?: string | null } = {}): Promise<Omit<ReadResponse, 'site'> | null> => inLine('response', html, url, opts, { post, answers })
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
 export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
-export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('login', html, url, opts)
+export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<SiteLinks> => inLine('login', html, url, opts)
 
 interface About { post: string; answers: string | null } // as in readResponse
 type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card' | 'login'

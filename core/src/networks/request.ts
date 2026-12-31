@@ -52,8 +52,8 @@ export function createSafeFetch({ fetchFn = fetch, lookupFn, deadlineMs = 10_000
 }
 
 export interface Ask { method?: string; key?: string; headers?: Record<string, string>; json?: unknown; form?: FormData | URLSearchParams }
-// `body` is null where the answer is not JSON.
-export interface Answer { status: number; body: unknown }
+// `body` is null where the answer is not JSON. location: as a whole address.
+export interface Answer { status: number; body: unknown; location?: string | null }
 
 export function createAsk(deps: RequestDeps = {}): (url: string, ask?: Ask) => Promise<Answer> {
   const safeFetch = createSafeFetch(deps)
@@ -67,6 +67,7 @@ export function createAsk(deps: RequestDeps = {}): (url: string, ask?: Ask) => P
       },
       body: json === undefined ? form : JSON.stringify(json),
     })
-    return { status: res.status, body: await res.json().catch(() => null) }
+    const at = res.headers.get('location')
+    return { status: res.status, body: await res.json().catch(() => null), ...(at !== null && { location: URL.canParse(at, url) ? new URL(at, url).href : null }) }
   }
 }

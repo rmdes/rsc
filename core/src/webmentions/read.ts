@@ -180,12 +180,16 @@ export function readEndpoint(html: string, page: string): string | null {
   return webAddress((href.trim() ? resolve(href, baseOf(base, page)) : resolve('', page))?.href ?? null)
 }
 
-// Where the login server of a page describes itself (domain/website-login.ts). Only in <head>:
-// below it, some sites let others write.
-export function readLogin(html: string, page: string): string | null {
-  let href: string | undefined
+// Where the login server of a page describes itself, and where the page takes posts by Micropub
+// (domain/website-login.ts). Only in <head>: below it, some sites let others write.
+export interface SiteLinks { login: string | null; micropub: string | null }
+export function readLogin(html: string, page: string): SiteLinks {
+  const found = new Map<string, string>()
   const { base } = walk(parse(html), (e) => {
-    if (href === undefined && e.tagName === 'link' && (e.parentNode as Tree.Element | null)?.tagName === 'head' && attr(e, 'rel')?.toLowerCase().split(/\s+/).includes('indieauth-metadata')) href = attr(e, 'href')?.trim() || undefined
+    if (e.tagName !== 'link' || (e.parentNode as Tree.Element | null)?.tagName !== 'head') return
+    const href = attr(e, 'href')?.trim()
+    if (href) for (const rel of attr(e, 'rel')?.toLowerCase().split(/\s+/) ?? []) if (!found.has(rel)) found.set(rel, href)
   })
-  return href === undefined ? null : webAddress(resolve(href, baseOf(base, page))?.href ?? null)
+  const at = (rel: string): string | null => (found.has(rel) ? webAddress(resolve(found.get(rel)!, baseOf(base, page))?.href ?? null) : null)
+  return { login: at('indieauth-metadata'), micropub: at('micropub') }
 }

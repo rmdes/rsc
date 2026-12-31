@@ -1,5 +1,6 @@
 // Imports nothing that builds queries itself: store.ts and logical/projector.ts both use this
 // while the modules are still loading.
+import { madeHere } from '../networks/own-site.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from '../logical/item-visible.ts'
 
 // SQL about the response `w`: its page is the address of an item `li` of which `cond` holds.
@@ -24,6 +25,7 @@ export const HIDDEN_BY_ADMIN = copyWhere(`li.hidden_at IS NOT NULL`)
 // post, or that the post answers, says the same; one that an admin hid, or that its own site
 // removed, stays away. Asked each time, because either copy may come first, and when the
 // feed's goes the response is back.
-export const SEEN_BY_FEED = copyWhere(
+// The copy of a post made here, on its author's own site, is not news either.
+export const SEEN_BY_FEED = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(
   `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
-     AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)
+     AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)})`

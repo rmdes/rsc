@@ -114,6 +114,12 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       return breathe()
     }
 
+    // Whoever was told already is told of changes from here too.
+    const there = post.content === null || job.told ? null : store.onOwnSite(job.postId)
+    if (there === 'sent') store.finishJob(job)
+    if (there === 'waiting') store.postpone(job, new Date(now().getTime() + 60_000).toISOString())
+    if (there) return breathe()
+
     const host = countingHost(siteOf(job.url))
     let until = hosts.take(host) ? undefined : new Date(hosts.endsAt()).toISOString()
     const result = until ? 'stopped' : await notify(post.source, job.url, (page, endpoint) => {
