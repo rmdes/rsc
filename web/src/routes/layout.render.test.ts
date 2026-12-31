@@ -113,3 +113,8 @@ describe('the + of the phone', () => {
 		expect(html).not.toContain('Subscribe to a feed');
 	});
 });
+
+it('the corner says the name of the site', () => {
+	const site = { origin: 'http://web.test', name: 'Garden & <b>Co</b>' };
+	expect(layout('/', null, { site }).body).toMatch(/<a class="nav-brand" href="\/"[^>]*>Garden &amp; &lt;b>Co&lt;\/b><\/a>/);
+});
