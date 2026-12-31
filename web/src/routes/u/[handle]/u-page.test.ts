@@ -75,7 +75,7 @@ test('a live local handle renders as today — no redirect', async () => {
 
 test('an uppercase address names the account by its own handle', async () => {
 	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? notReserved() : isStats(u) ? stats() : river()))
-	const event = { fetch, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }
+	const event = { fetch, cookies: { getAll: () => [] }, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }
 	const { meta } = (await load(event as never)) as { meta: { image: string } }
 	expect(meta).toMatchObject({ title: '@alice — RSC', canonical: 'http://x/u/alice' })
 	expect(meta.image).toMatch(/^\/u\/alice\/card\.jpg\?v=/)
