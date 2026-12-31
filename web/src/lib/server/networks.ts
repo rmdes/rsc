@@ -4,7 +4,7 @@ import { NETWORK_NAMES, answerRefused, copyRefused, isNetwork, type AnswersMode,
 import { fetcher } from './session.ts'
 import { unlockOf, withUnlock } from './unlock.ts'
 
-type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>
+type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'> & { request?: Request }
 
 export const PAGE = '/settings/networks'
 // The mark of a login that is on its way, one for each network: only the browser that began may finish.

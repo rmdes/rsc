@@ -12,6 +12,7 @@ import type { Service } from '../domain/service.ts'
 import type { Post } from '../domain/types.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import { BlueskyLoginError, type Bluesky } from './bluesky.ts'
+import type { About, Left } from './devices.ts'
 import { browserOf, isUnlock } from './keys.ts'
 import { MastodonLoginError, mastodonServer, type MastodonClient, type MastodonPending } from './mastodon.ts'
 import type { Act, Copy, Listed, Mode, NetworkStore } from './store.ts'
@@ -43,6 +44,12 @@ const unlockOf = (c: Context): string | null => {
   const v = c.req.header('x-rsc-unlock')
   return isUnlock(v) ? v : null
 }
+const aboutOf = (c: Context): About => ({ name: (c.req.header('x-rsc-device') ?? '').replace(/[^\w .-]/g, '').slice(0, 60), session: c.get('sessionId') })
+// What opens the connections of this device. make: as somebody connects here.
+function keyOf(store: NetworkStore, c: Context, make = false): string | null {
+  const cookie = unlockOf(c)
+  return cookie && store.devices.key(c.get('coreUser').id, cookie, aboutOf(c), make)
+}
 // Whether this connection is to the account that has the copy (as sameAccount in store.ts).
 const fits = (l: Link, c: Copy): boolean => l.network === c.network && l.accountId === c.accountId && (c.network === 'bluesky' || l.server === c.server)
 // Each server has a way back of its own, as in website-login-plugin.ts.
@@ -54,7 +61,7 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
 
   // Opened at the last moment, only for these networks, and only for the worker.
   function sessions(c: Context, wanted: Network[]): Session[] {
-    const unlock = unlockOf(c), { id } = c.get('coreUser')
+    const unlock = keyOf(store!, c), { id } = c.get('coreUser')
     return unlock ? wanted.flatMap((n) => store!.openSession(id, n, unlock) ?? []) : []
   }
   const there = (postId: string): Network[] => store!.copiesOf(postId).filter((x) => x.state === 'sent').map((x) => x.network)
@@ -70,13 +77,14 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
       } catch {
         failed('noting what a post answers')
       }
-      const unlock = unlockOf(c), { id } = c.get('coreUser')
+      const { id } = c.get('coreUser')
       const { to, form, member } = Object(asked) as Record<string, unknown>
       // Another member: the account was changed after the form was opened.
       if (!on || c.get('sessionIsAnonymous') !== false || member !== id || !Array.isArray(to) || !isString(form, 1, 64)) return []
       const wanted = NETWORKS.filter((n) => to.includes(n))
-      if (!unlock) return wanted
       try {
+        const unlock = keyOf(store, c)
+        if (!unlock) return wanted
         store.tick(id, browserOf(unlock, id), wanted)
         const open = sessions(c, wanted)
         on.worker.sendCopies(postId, form, open)
@@ -127,7 +135,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     }
   }
   const browser = (c: Context): string => {
-    const unlock = unlockOf(c)
+    const unlock = keyOf(store, c)
     return unlock ? browserOf(unlock, c.get('coreUser').id) : ''
   }
   const linksHere = (c: Context): Link[] => store.mine(c.get('coreUser').id, browser(c))
@@ -135,7 +143,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
 
   app.get('/me/networks', ...member, safely('reading the connections', async (c) => {
     const { id } = c.get('coreUser')
-    const here = linksHere(c), others = store.elsewhere(id, browser(c))
+    const ring = browser(c), here = store.mine(id, ring), others = store.elsewhere(id, ring)
     const open = await Promise.all(store.openOnes(id).map(async (copy) => {
       const { postId, network, server, url, state, why, postGone } = copy
       const post = postGone ? undefined : await service.getPost(postId)
@@ -148,6 +156,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
         return { network, here: link ? { address: link.address, ticked: link.ticked } : null, elsewhere: others.find((l) => l.network === network)?.address ?? null }
       }),
       open,
+      devices: store.devices.list(id, unlockOf(c)),
     })
   }))
 
@@ -251,14 +260,17 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
   }))
 
   // Keeps the new access, or gives it back at once.
-  async function keep(c: Context, unlock: string, network: Network, { account, keys }: { account: Pick<Link, 'accountId' | 'address' | 'server' | 'limit'>; keys: Sealed }): Promise<Response> {
+  const giveBack = ({ link, keys }: Left): Promise<void> => on![link.network].signOut({ link, keys, save: () => {}, over: () => {} })
+
+  async function keep(c: Context, network: Network, { account, keys }: { account: Pick<Link, 'accountId' | 'address' | 'server' | 'limit'>; keys: Sealed }): Promise<Response> {
     const { id } = c.get('coreUser')
     const link = { ...account, memberId: id, network }
     let kept = false
     try {
-      kept = store.put(unlock, link, keys)
+      const unlock = keyOf(store, c, true)
+      kept = unlock !== null && store.put(unlock, link, keys)
     } finally {
-      if (!kept) await on![network].signOut({ link: { ...link, browser: browserOf(unlock, id), ticked: false }, keys, save: () => {}, over: () => {} })
+      if (!kept) await giveBack({ link: { ...link, browser: '', ticked: false }, keys })
     }
     if (kept) return c.json({ address: account.address })
     return service.people.isVisible(id) ? c.json({ error: 'other-account' }, 400) : c.json(NOT_YET, 403)
@@ -273,20 +285,46 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     if (!unlock || !found || found.memberId !== c.get('coreUser').id) return c.json({ error: 'expired' }, 400)
     logins.delete(found.login.state)
     if (server !== serverId(found.login.server) || !isString(code, 1, 4096)) return c.json({ error: 'refused' }, 400)
-    return keep(c, unlock, 'mastodon', await mastodon.finish(found.login, code))
+    return keep(c, 'mastodon', await mastodon.finish(found.login, code))
   }))
 
   app.post('/me/networks/bluesky/finish', ...member, approved, jsonWrite, safely('connecting to Bluesky', async (c) => {
     const { params, state } = await readJsonBody(c) ?? {}
     const unlock = unlockOf(c)
     if (!unlock || !isString(params, 1, 8192) || !isString(state, 1, 100)) return c.json({ error: 'expired' }, 400)
-    return keep(c, unlock, 'bluesky', await bluesky.finish(new URLSearchParams(params), markOf(c.get('coreUser').id, state)))
+    return keep(c, 'bluesky', await bluesky.finish(new URLSearchParams(params), markOf(c.get('coreUser').id, state)))
+  }))
+
+  // ---- devices ----
+
+  // Before /me/networks/:network, which would take the name.
+  app.post('/me/networks/devices/code', ...member, approved, safely('adding a device', (c) => {
+    const key = keyOf(store, c)
+    return key ? c.json(store.devices.code(c.get('coreUser').id, key)) : c.json({ error: 'not-connected' }, 409)
+  }))
+
+  app.post('/me/networks/devices', ...member, approved, jsonWrite, safely('adding a device', async (c) => {
+    const { code } = await readJsonBody(c) ?? {}, cookie = unlockOf(c)
+    const left = cookie && isString(code, 1, 40) ? store.devices.join(c.get('coreUser').id, cookie, code, aboutOf(c)) : null
+    if (!left) return c.json({ error: 'code' }, 400)
+    await Promise.all(left.map(giveBack))
+    return c.json({ ok: true })
+  }))
+
+  // Logs it out too.
+  app.delete('/me/networks/devices/:id', ...member, safely('removing a device', async (c) => {
+    const { id } = c.get('coreUser'), had = store.elsewhere(id, '')
+    if (!store.devices.remove(id, c.req.param('id') ?? '', unlockOf(c))) return c.json({ error: 'unknown device' }, 404)
+    // Nobody can open these any more: what waited for them ends.
+    const now = store.elsewhere(id, '')
+    for (const { network } of had) if (!now.some((l) => l.network === network)) await worker.disconnect(id, network, null)
+    return c.json({ ok: true })
   }))
 
   app.delete('/me/networks/:network', ...member, safely('disconnecting', async (c) => {
     const network = NETWORKS.find((n) => n === c.req.param('network'))
     if (!network) return c.json({ error: 'unknown network' }, 404)
-    const { id } = c.get('coreUser'), unlock = unlockOf(c)
+    const { id } = c.get('coreUser'), unlock = keyOf(store, c)
     await worker.disconnect(id, network, unlock ? store.openSession(id, network, unlock) : null)
     return c.json({ ok: true })
   }))
@@ -304,7 +342,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     if (what === 'forget') return store.forget(postId, network, id) ? c.json({ ok: true }) : nothing()
     // Where a copy is known only from an unclear answer, there is no address to delete.
     if (what === 'again' ? copy.postGone : !copy.postGone || copy.state !== 'sent') return nothing()
-    const unlock = unlockOf(c)
+    const unlock = keyOf(store, c)
     const session = unlock && store.openSession(id, network, unlock)
     if (!session || !fits(session.link, copy)) return c.json({ error: 'not-connected' }, 409)
     if (what === 'again') return worker.tryAgain(postId, session) ? c.json({ ok: true }) : nothing()

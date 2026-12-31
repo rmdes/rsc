@@ -1159,6 +1159,21 @@ export const MIGRATIONS: string[][] = [
        JOIN presentation_entries_v2 p ON p.delivery_id = d.id JOIN observation_versions_v2 v ON v.id = p.observation_version_id
      ) WHERE words IS NOT NULL ORDER BY sequence DESC`,
   ],
+  // Migration 46 (2026-12-31): the devices of a member (networks/devices.ts). What is connected already is
+  // changed over when its browser comes: only that one can open it.
+  [
+    `CREATE TABLE IF NOT EXISTS network_devices (
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      browser TEXT NOT NULL,
+      ring TEXT NOT NULL,
+      sealed BLOB NOT NULL,
+      name TEXT NOT NULL,
+      session TEXT NOT NULL,
+      added_at TEXT NOT NULL,
+      used_at TEXT NOT NULL,
+      PRIMARY KEY (member_id, browser)
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

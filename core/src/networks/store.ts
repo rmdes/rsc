@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { webUrl } from '../webmentions/rules.ts'
 import { MAX_ANSWERS, MAX_READ, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
+import { Devices } from './devices.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
 import { member, noteAnswer, shownSql, takesAnswers } from './shown.ts'
 import type { FromNetworks, Link, Network, Outcome, Sealed, Sent, Session, ThereAnswer } from './types.ts'
@@ -64,9 +65,12 @@ const sameAccount = (a: string, b: string): string => `(${a}.account_id = ${b}.a
 
 export class NetworkStore {
   private raw: Database.Database
+  // `unlock` below is the key they share, not the cookie: devices.key gives it.
+  readonly devices: Devices
 
   constructor(raw: Database.Database) {
     this.raw = raw
+    this.devices = new Devices(raw)
   }
 
   // False: another account is connected, or this is nobody who may connect one.
@@ -139,6 +143,8 @@ export class NetworkStore {
   drop(memberId: string, network: Network): void {
     this.raw.transaction(() => {
       this.raw.prepare(`DELETE FROM network_links WHERE member_id = ? AND network = ?`).run(memberId, network)
+      // Or a device long forgotten would get what is connected later.
+      this.raw.prepare(`DELETE FROM network_devices WHERE member_id = ? AND ring NOT IN (SELECT browser FROM network_links WHERE member_id = ?)`).run(memberId, memberId)
       this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = 'disconnected' WHERE member_id = ? AND network = ? AND state = 'waiting'`).run(memberId, network)
     }).immediate()
   }

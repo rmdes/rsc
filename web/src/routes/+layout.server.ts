@@ -18,7 +18,7 @@ async function otherAccounts(f: typeof fetch, cookies: Cookies) {
 	return all.filter((a) => !a.active).map(({ id, handle, displayName, avatar }) => ({ id, handle, displayName, avatar }))
 }
 
-export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, locals }) => {
+export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, locals, request }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
 	const cfg = await getInstanceConfig(fetch)
 	const { labels: tabLabels, subtitles: tabSubtitles } = mergeTabCopy({ labels: cfg.tabLabels, subtitles: cfg.tabSubtitles })
@@ -34,7 +34,7 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, loc
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const f = fetcher({ fetch, url, cookies })
-		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), copyChoice({ fetch, url, cookies })])
+		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), copyChoice({ fetch, url, cookies, request })])
 		const copies = choice && me && !me.isAnonymous && !me.isWaiting ? { ...choice, member: me.user.id } : undefined
 		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {

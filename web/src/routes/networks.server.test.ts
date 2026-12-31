@@ -143,3 +143,20 @@ test('/bluesky-client.json is what core says', async () => {
 	expect(new URL(String(ok.fetch.mock.calls[0][0])).pathname).toBe('/bluesky-client.json')
 	expect(((await client(event({ answer: () => new Response('', { status: 404 }) }) as never)) as Response).status).toBe(404)
 })
+
+test('devices: a code with something to scan, typed on the other one, and removing one', async () => {
+	const code = event({ answer: () => Response.json({ code: 'ABCD2345', until: 'x' }) })
+	expect(await actions.code(code as never)).toMatchObject({ code: 'ABCD2345', link: 'http://x/settings/networks#add=ABCD2345', qr: { size: 29 } })
+	expect(sent(code)).toMatchObject({ path: '/me/networks/devices/code', method: 'POST', unlock: KEY })
+	// The new device has no key yet: it gets one with this.
+	const add = event({ fields: { code: ' abcd-2345 ' }, jar: { 'rsc.session_token': 's' }, answer: () => Response.json({ ok: true }) })
+	add.cookies.set.mockImplementation((n: string, v: string) => { add.cookies.getAll = () => [{ name: n, value: v }] })
+	expect(await goes(actions.add(add as never))).toBe('/settings/networks?added')
+	expect(sent(add)).toMatchObject({ path: '/me/networks/devices', body: { code: 'abcd-2345' }, unlock: expect.stringMatching(/^[\w-]{43}$/) })
+	const wrong = event({ fields: { code: 'x' }, answer: () => Response.json({ error: 'code' }, { status: 400 }) })
+	expect(await actions.add(wrong as never)).toMatchObject({ status: 400, data: { deviceError: expect.stringContaining('does not know that code') } })
+	const gone = event({ fields: { id: 'a/../b' }, answer: () => Response.json({ ok: true }) })
+	expect(await actions.remove(gone as never)).toEqual({ removed: true })
+	expect(sent(gone)).toMatchObject({ path: '/me/networks/devices/a%2F..%2Fb', method: 'DELETE' })
+	expect(await goes(actions.code(event({ answer: () => new Response('{}', { status: 401 }) }) as never))).toBe('/login')
+})

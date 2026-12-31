@@ -7,6 +7,7 @@ import { HandleTakenError } from '../domain/types.ts'
 declare module 'hono' {
   interface ContextVariableMap {
     coreUser: User
+    sessionId: string
     sessionIsAnonymous: boolean
     isAdmin: boolean
   }
@@ -67,6 +68,7 @@ export function sessionAuth(auth: Auth, users: UserDirectory, adminEmails: Reado
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session) return c.json({ error: 'authentication required' }, 401)
     c.set('coreUser', await ensureCoreUser(users, session.user.id))
+    c.set('sessionId', session.session.id)
     c.set('sessionIsAnonymous', (session.user as { isAnonymous?: boolean | null }).isAnonymous === true)
     c.set('isAdmin', deriveIsAdmin(session.user as { email?: string | null; emailVerified?: boolean | null }, adminEmails))
     if (c.get('isAdmin')) users.people.stampApproved(c.get('coreUser').id, new Date().toISOString())

@@ -152,7 +152,7 @@ Load-bearing invariants — don't break these without understanding why:
   another site's copy never does. Nothing received by webmention enters a timeline, a feed, the
   firehose or a reply count.
 - **Nothing on the server can open a member's Mastodon or Bluesky keys** (`core/src/networks/`). What opens
-  them is only in the member's browser: cookie `rsc.unlock`, which web hands to core as `x-rsc-unlock` on the calls
+  them is only on the member's devices, which share one random key: each has it sealed with its own cookie `rsc.unlock` (`devices.ts`), which web hands to core as `x-rsc-unlock` on the calls
   that need it and on no others (`web/src/lib/server/unlock.ts`; `cookieHeader` and `handleFetch` keep it out).
   What comes back to the copies is therefore read in public, without any key (`answers.ts`), and is a stranger's plain text.
   Its moderation is separate from webmentions, feeds and bans; what may be seen is decided in `networks/shown.ts` only.

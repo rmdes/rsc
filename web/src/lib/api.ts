@@ -597,6 +597,10 @@ export const getConnections = (f: typeof fetch) => call<Connections>(f, 'GET', '
 export const startConnecting = (f: typeof fetch, network: Network, who: { server: string } | { handle: string }) => call<{ url: string; state: string }>(f, 'POST', `/me/networks/${network}/start`, who)
 export const finishConnecting = (f: typeof fetch, network: Network, body: Record<string, unknown>) => call(f, 'POST', `/me/networks/${network}/finish`, body)
 export const disconnectNetwork = (f: typeof fetch, network: Network) => call(f, 'DELETE', `/me/networks/${network}`)
+// A code that lets another device of the same member share the connections of this one.
+export const newDeviceCode = (f: typeof fetch) => call<{ code: string; until: string }>(f, 'POST', '/me/networks/devices/code')
+export const addDevice = (f: typeof fetch, code: string) => call(f, 'POST', '/me/networks/devices', { code })
+export const removeDevice = (f: typeof fetch, id: string) => call(f, 'DELETE', `/me/networks/devices/${encodeURIComponent(id)}`)
 export const getOwnCopies = async (f: typeof fetch, postId: string) => (await call<{ copies: OwnCopy[] }>(f, 'GET', `/me/posts/${encodeURIComponent(postId)}/copies`)).copies
 export const doWithCopy = (f: typeof fetch, postId: string, network: Network, what: string) => call(f, 'POST', `/me/copies/${encodeURIComponent(postId)}/${network}`, { do: what })
 

@@ -130,9 +130,14 @@ go along. Otherwise a link in your post gets its card there too.
 - **A copy fails:** you see it below your post and in those settings, with **Try again**.
   If a change does not reach a copy, your post says so.
 
-Connect once in each browser you write in: the key to your accounts is in that browser, and RSC's server keeps
-only the locked half. On a device that is not connected, the editor and the settings say so. If you clear your cookies, connect again. RSC can write, change and delete posts there
-and add pictures, and on Mastodon also search. It can never read your messages.
+Connect on any device, also on a phone that is your only one. To post from another device too, open these settings on the
+connected one, press **Add a device**, and scan the code with the other device, or type it there. Log in there to the same
+account first. The code works once, for ten minutes. From then on both have the same connections, also those you add later.
+
+**Your devices** lists them. **Remove** logs a device out of RSC, and it can no longer post to your networks: do that when you lose one.
+RSC's server keeps no key that opens your accounts, each device holds its own. If you clear the cookies of a device, add it again.
+
+RSC can write, change and delete posts there and add pictures, and on Mastodon also search. It can never read your messages.
 
 ### What comes back
 

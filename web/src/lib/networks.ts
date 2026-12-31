@@ -8,7 +8,9 @@ export interface Connection { network: Network; here: { address: string; ticked:
 type State = 'waiting' | 'sending' | 'sent' | 'refused' | 'unclear'
 // A copy that failed, or that is left over although its post is deleted.
 export interface Trouble { postId: string; network: Network; url: string | null; state: State; why: string | null; postGone: boolean; here: boolean }
-export interface Connections { available: boolean; networks: Connection[]; open: (Trouble & { text: string | null })[] }
+// here: this one. together: it shares the connections of this one.
+export interface Device { id: string; name: string; here: boolean; together: boolean; addedAt: string; usedAt: string }
+export interface Connections { available: boolean; networks: Connection[]; devices?: Device[]; open: (Trouble & { text: string | null })[] }
 // For the author of the post. edit: what a change of the post now does to the copy.
 export interface OwnCopy { network: Network; state: State; why: string | null; url: string | null; here: boolean; edit: 'follows' | 'no' | 'not-connected' }
 export interface LeftCopy { network: Network; url: string | null; state: State }

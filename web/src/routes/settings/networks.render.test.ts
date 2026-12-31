@@ -6,7 +6,7 @@ vi.mock('$app/state', () => ({ page: { data: {} } }))
 const { default: Page } = await import('./networks/+page.svelte')
 
 const net = (network: string, here: object | null = null, elsewhere: string | null = null) => ({ network, here, elsewhere })
-const member = { who: 'member', available: true, networks: [net('mastodon'), net('bluesky')], open: [], done: null, problem: null }
+const member = { who: 'member', available: true, networks: [net('mastodon'), net('bluesky')], devices: [], open: [], done: null, problem: null }
 const page = (data: object, form: object | null = null) => render(Page, { props: { data, form } } as never).body.replace(/<!--.*?-->/g, '')
 const words = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
@@ -57,4 +57,22 @@ test('what is open: each copy with the start of its post', () => {
 	expect(html).toMatch(/href="\/post\/p1"[^>]*>The ferns &lt;b/)
 	expect(html).toMatch(/role="status"[^>]*>Taken off the list\./)
 	expect(page({ ...member, open }, { error: 'No.' })).toMatch(/role="alert"[^>]*>No\./)
+})
+
+const dev = (over: object = {}) => ({ id: 'd1', name: 'Firefox on Android', here: true, together: true, addedAt: '2026-12-31T00:00:00Z', usedAt: '2026-12-31T00:00:00Z', ...over })
+const on = { ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true }), net('bluesky')] }
+
+test('devices: this one is not removed here, others are, and only a connected one gives a code', () => {
+	const html = page({ ...on, devices: [dev(), dev({ id: 'd2', name: '', here: false, together: false })] })
+	expect(html.match(/action="\?\/remove#devices"/g)).toHaveLength(1)
+	expect(html).toMatch(/name="id" value="d2"[\s\S]*logged out of RSC/)
+	expect(words(html)).toContain('Connected by itself')
+	expect(html).toContain('Add a device')
+	expect(html).not.toContain('?/add"')
+	const shown = page({ ...on, devices: [dev()] }, { code: 'ABCD2345', link: 'x', qr: { size: 21, path: 'M0 0h1v1h-1z' } })
+	expect(shown).toMatch(/<svg class="qr[^"]*"[^>]*role="img"[\s\S]*ABCD2345/)
+	const other = page({ ...member, devices: [dev({ here: false, together: false })] })
+	expect(other).toMatch(/This device is not connected[\s\S]*action="\?\/add"[\s\S]*<input id="code"/)
+	expect(other).not.toContain('action="?/code')
+	expect(page(member)).not.toContain('Your devices')
 })

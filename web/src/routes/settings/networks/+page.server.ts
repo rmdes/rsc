@@ -1,8 +1,9 @@
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { disconnectNetwork, getMyAnswers, startConnecting } from '#lib/api.ts'
+import { addDevice, disconnectNetwork, getMyAnswers, newDeviceCode, removeDevice, startConnecting } from '#lib/api.ts'
 import { NETWORK_NAMES, accountName, connectProblem, isNetwork } from '#lib/networks.ts'
 import { PAGE, STATE, actOnCopy, connections, liftBlock, onAnswer, saveMode, statePath } from '#lib/server/networks.ts'
+import { qr } from '#lib/server/qr.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { ensureUnlock, withUnlock } from '#lib/server/unlock.ts'
 
@@ -21,13 +22,21 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		who: 'member' as const,
 		...found,
+		devices: found.devices ?? [],
 		// Null for a member who has nothing to do with this.
 		answers: answers.mode !== 'show' || answers.waiting.length || answers.shown.length || answers.removed.length || answers.blocked.length || found.networks.some((n) => n.here || n.elsewhere) ? answers : null,
-		done: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address)}.`
+		done: event.url.searchParams.has('added') && found.networks.some((n) => n.here) ? 'This device is added.'
+			: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address)}.`
 			: gone?.now && !gone.now.here && !gone.now.elsewhere ? `Disconnected from ${NETWORK_NAMES[gone.network]}.`
 			: null,
 		problem: failed && problem ? { network: failed.network, text: connectProblem(failed.network, problem) } : null
 	}
+}
+
+function deviceFailed(err: unknown, deviceError: string) {
+	const { status = 503 } = err as { status?: number }
+	if (status === 401) redirect(303, '/login')
+	return fail(status, { deviceError })
 }
 
 export const actions = {
@@ -60,6 +69,35 @@ export const actions = {
 			return fail(status ?? 503, { network, problem: connectProblem(network, 'failed') })
 		}
 		redirect(303, `${PAGE}?disconnected=${network}`)
+	},
+	// On a device that is connected: shows the code. The link carries it behind the #, which no server sees.
+	code: async (event) => {
+		try {
+			const { code } = await newDeviceCode(withUnlock(event, fetcher(event)))
+			const link = `${event.url.origin}${PAGE}#add=${code}`
+			return { code, link, qr: qr(link) }
+		} catch (err) {
+			return deviceFailed(err, 'That did not work. Try again later.')
+		}
+	},
+	// On the new one.
+	add: async (event) => {
+		const code = String((await event.request.formData()).get('code') ?? '').trim()
+		ensureUnlock(event.cookies)
+		try {
+			await addDevice(withUnlock(event, fetcher(event)), code)
+		} catch (err) {
+			return deviceFailed(err, 'RSC does not know that code. It works once, for ten minutes, and only for your own account. Get a new one if you need it.')
+		}
+		redirect(303, `${PAGE}?added`)
+	},
+	remove: async (event) => {
+		try {
+			await removeDevice(withUnlock(event, fetcher(event)), String((await event.request.formData()).get('id') ?? ''))
+		} catch (err) {
+			return deviceFailed(err, 'That did not work. Try again later.')
+		}
+		return { removed: true as const }
 	},
 	copy: actOnCopy,
 	answer: onAnswer,

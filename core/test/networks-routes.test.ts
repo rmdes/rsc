@@ -92,8 +92,9 @@ async function setup({ on = true } = {}) {
   }
   const ann = await person('ann@x.test')
   type Who = Awaited<ReturnType<typeof person>>
+  const keyOf = (who: Who): string => net.devices.key(who.id, who.unlock, { name: 'Test', session: '' }, true)!
   const connect = (network: Network, who: Who = ann, over = {}) =>
-    net.put(who.unlock, { memberId: who.id, network, accountId: network === 'bluesky' ? DID : '1', address: network === 'bluesky' ? 'ann.example' : 'ann@m.example', server: network === 'bluesky' ? 'https://pds.example' : SERVER, limit: 500, ...over }, { token: 'TOKEN' })
+    net.put(keyOf(who), { memberId: who.id, network, accountId: network === 'bluesky' ? DID : '1', address: network === 'bluesky' ? 'ann.example' : 'ann@m.example', server: network === 'bluesky' ? 'https://pds.example' : SERVER, limit: 500, ...over }, { token: 'TOKEN' })
   const settled = () => new Promise((r) => setTimeout(r, 30))
   let form = 0
   const publish = async (to: Network[] | undefined, who: Who = ann, over = {}) => {
@@ -102,7 +103,7 @@ async function setup({ on = true } = {}) {
     return { ...res, id: res.body.post?.id as string }
   }
   const rows = (id: string) => Object.fromEntries(net.copiesOf(id).map((c) => [c.network, c.state]))
-  return { ...t, app, net, mastodon, bluesky, worker, call, person, ann, connect, settled, publish, rows }
+  return { ...t, app, net, mastodon, bluesky, worker, call, person, ann, keyOf, connect, settled, publish, rows }
 }
 type S = Awaited<ReturnType<typeof setup>>
 type Who = S['ann']
@@ -128,7 +129,7 @@ test('connect Mastodon: there and back, then this browser is connected and anoth
   expect(await s.call('POST', '/me/networks/mastodon/finish', s.ann, finish)).toMatchObject({ status: 200, body: { address: 'ann@m.example' } })
   expect(s.mastodon.finish).toHaveBeenCalledWith(expect.objectContaining({ verifier: 'VERIFIER' }), 'CODE')
   const none = { network: 'bluesky', here: null, elsewhere: null }
-  expect((await s.call('GET', '/me/networks', s.ann)).body).toEqual({ available: true, networks: [{ network: 'mastodon', here: { address: 'ann@m.example', ticked: false }, elsewhere: null }, none], open: [] })
+  expect((await s.call('GET', '/me/networks', s.ann)).body).toEqual({ available: true, networks: [{ network: 'mastodon', here: { address: 'ann@m.example', ticked: false }, elsewhere: null }, none], open: [], devices: [expect.objectContaining({ here: true })] })
   for (const unlock of [undefined, 'short', newKey()]) {
     expect((await s.call('GET', '/me/networks', { ...s.ann, unlock })).body.networks).toEqual([{ network: 'mastodon', here: null, elsewhere: 'ann@m.example' }, none])
   }
@@ -143,7 +144,7 @@ test('connect Bluesky: there and back', async () => {
   const back = await startBluesky(s)
   expect(back.state).toMatch(/^[\w-]{32}$/)
   expect(await s.call('POST', '/me/networks/bluesky/finish', s.ann, back)).toMatchObject({ status: 200, body: { address: 'ann.example' } })
-  expect(s.net.mine(s.ann.id, browserOf(s.ann.unlock, s.ann.id))).toMatchObject([{ network: 'bluesky', accountId: DID }])
+  expect(s.net.mine(s.ann.id, browserOf(s.keyOf(s.ann), s.ann.id))).toMatchObject([{ network: 'bluesky', accountId: DID }])
 })
 
 test('a login begun by another member, or finished with another state, connects nothing', async () => {

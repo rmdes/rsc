@@ -1,14 +1,15 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 import type { Network, Sealed } from './types.ts'
 
-// The access keys of a connection are sealed with a cookie that only the member's browser has
-// (spec 2026-12-30-other-networks §2): a stolen database opens nothing.
+// The access keys of a connection are sealed with a key that is stored only sealed itself, with a cookie that
+// only the member's browser has (spec 2026-12-30-other-networks §2, devices.ts): a stolen database opens nothing.
 const ALGORITHM = 'aes-256-gcm'
 const NONCE = 12
 const TAG = 16
-type Owner = { memberId: string; network: Network }
+// device: the key that a member's devices share, for one of them. code: the same, on its way to a new one (devices.ts).
+type Owner = { memberId: string; network: Network | 'device' | 'code' }
 
-// The cookie's value: 32 random bytes as base64url.
+// Such a key, and the cookie's value: 32 random bytes as base64url.
 export const isUnlock = (v: unknown): v is string => typeof v === 'string' && v.length === 43 && /^[\w-]+$/.test(v)
 
 // The cookie is random, so it needs no salt. `use` keeps what is made from it apart.
@@ -17,7 +18,7 @@ function derive(unlock: string, ...use: string[]): Buffer {
   return Buffer.from(hkdfSync('sha256', unlock, '', JSON.stringify(use), 32))
 }
 
-// What the database knows a browser by.
+// What the database knows a browser, or such a key, by.
 export const browserOf = (unlock: string, memberId: string): string => derive(unlock, 'browser', memberId).toString('hex')
 
 // nonce, tag, sealed text
