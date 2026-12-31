@@ -116,8 +116,11 @@ export const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g
 // What the post does with another page, by its class for sites that know it. Only the address: a
 // title would stay in feeds after that post is hidden.
 const SAID = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked', quote: 'Quoted' }
+const GOES = { yes: 'Going', no: 'Not going', maybe: 'Might go', interested: 'Interested in going' }
+const saidOf = ({ does, answer }: NonNullable<LogicalItemDto['act']>): string =>
+  (does === 'rsvp' ? `<data class="p-rsvp" value="${answer!}">${GOES[answer!]}</data> to` : SAID[does])
 const actHtml = ({ act }: LogicalItemDto): string =>
-  (act?.url ? `<p>${SAID[act.does]} <a class="${ACT_CLASS[act.does]}" href="${attr(act.url)}">${attr(act.url)}</a></p>` : '')
+  (act?.url ? `<p>${saidOf(act)} <a class="${ACT_CLASS[act.does]}" href="${attr(act.url)}">${attr(act.url)}</a></p>` : '')
 // Many readers show only the HTML, so the pictures are in it as well as attached.
 const localHtml = (d: LogicalItemDto): string =>
   actHtml(d) + renderMarkdown(d.content ?? '') + pictures(d).map((e) => `<p><img src="${attr(e.url)}" alt="${attr(e.title ?? '')}"></p>`).join('')

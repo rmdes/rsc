@@ -126,7 +126,7 @@ test('a page gives a card with its pictures, and asked again the same card witho
   const found = await t.look('http://jane.example/old')
   expect(found).toEqual({
     kind: 'card', authorPhoto: expect.stringMatching(URI), picture: expect.stringMatching(URI),
-    card: { id: expect.any(String), url: PAGE, site: 'jane.example', title: 'On bread', summary: 'How to bake.', author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: true },
+    card: { id: expect.any(String), url: PAGE, site: 'jane.example', title: 'On bread', summary: 'How to bake.', author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: true, event: null },
   })
   expect(t.fetchPicture.mock.calls).toEqual([[PHOTO], [PICTURE]])
   expect(await t.look('http://jane.example/old#part')).toEqual(found)

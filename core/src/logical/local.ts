@@ -2,6 +2,7 @@ import { setPictures, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { randomUUID } from 'node:crypto'
 import type { WriteTx } from './database.ts'
 import type { Does, LogicalItemDto } from './types.ts'
+import type { Rsvp } from '../domain/event.ts'
 import { DomainError, type User, type AuditCategory } from '../domain/types.ts'
 import { appendJournal } from './journal.ts'
 import { wouldCycle, sweepStructuralTombstones, scheduleOrphanWork } from './threading.ts'
@@ -112,6 +113,7 @@ function buildDto(
     sourceLink: null,
     replyContext: null,
     enclosures: [],
+    event: null,
     publishedAt: post.publishedAt,
     updatedAt: post.editedAt,
     updatedAtProvenance: post.editedAt ? 'explicit' : null,
@@ -177,12 +179,13 @@ export function createLocalPost(input: { tx: WriteTx; author: User; title?: stri
   )
 }
 
-export interface Act { does: Exclude<Does, 'reply'>; about: string }
+// answer: only of an RSVP, and always there.
+export interface Act { does: Exclude<Does, 'reply'>; about: string; answer?: Rsvp }
 
-// A like, repost, bookmark or quote. Only a quote needs words. Of the first three a member has one of each
+// A like, repost, bookmark, RSVP or quote. Only a quote needs words. Of the others a member has one of each
 // for an address: the second one gives the first one's id. Null: what it is about may not be seen (any more).
-export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean; gotWords?: true } | null {
-  const { tx, author, act: { does, about } } = input
+export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean; gotWords?: true; changed?: true } | null {
+  const { tx, author, act: { does, about, answer } } = input
   if (postAt(tx, about, '', input.publicUrl).gone) return null
   if (does === 'quote') {
     if (!input.content.trim()) throw new DomainError(NEEDS_WORDS)
@@ -191,15 +194,32 @@ export function createAct(input: { tx: WriteTx; author: User; act: Act; content:
     const had = tx.prepare(
       `SELECT p.id FROM item_acts a JOIN posts p ON p.id = a.logical_item_id WHERE a.about_key = ? AND a.does = ? AND p.author_id = ? AND p.source = 'local'`,
     ).pluck().get(aboutKey(about), does, author.id) as string | undefined
-    if (had && input.content && isBare(storedAct(tx, had)!)) {
+    if (had) {
+      const was = storedAct(tx, had)!
+      if (answer && was.answer !== answer) {
+        // Another answer, in the same post. With words, those are told below.
+        saveAct(tx, had, { ...was, answer }, true)
+        if (!input.content) {
+          noteChange(tx, had, input.now)
+          return { id: had, isNew: false, changed: true }
+        }
+      }
+    }
+    if (had && input.content && (answer || isBare(storedAct(tx, had)!))) {
       // Pressed first, then said: the words belong to the one there is.
-      saveAct(tx, had, { does, about, words: true }, true)
+      saveAct(tx, had, { does, about, words: true, answer }, true)
       editLocalPost({ tx, postId: had, authorId: author.id, content: input.content, now: input.now, publicUrl: input.publicUrl })
       return { id: had, isNew: false, gotWords: true }
     }
     if (had) return { id: had, isNew: false }
   }
   return { id: createLocalPost({ ...input, replyToId: null }).id, isNew: true }
+}
+// A post that says something else now, without a change of its text: no version is kept of that.
+function noteChange(tx: WriteTx, postId: string, now: string): void {
+  tx.prepare(`UPDATE posts SET edited_at = ? WHERE id = ?`).run(now, postId)
+  appendJournal(tx, { kind: 'upsert', logicalItemId: postId, changeMask: 'presentation' }, now)
+  queueExpand(tx, postId, now)
 }
 const NEEDS_WORDS = 'words are needed'
 

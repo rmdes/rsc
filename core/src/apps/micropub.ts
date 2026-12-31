@@ -8,6 +8,7 @@ import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
 import { fixedWindow } from '../fixed-window.ts'
+import { rsvpOf } from '../domain/event.ts'
 import { DomainError, type Post, type User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
 import type { Entry, Service } from '../domain/service.ts'
@@ -48,6 +49,7 @@ const POST_TYPES = [
   { type: 'article', name: 'Article', properties: ['name', 'content', 'photo', 'mp-syndicate-to'] },
   { type: 'photo', name: 'Photo', properties: ['photo', 'content', 'mp-syndicate-to'] },
   { type: 'reply', name: 'Reply', properties: ['in-reply-to', 'content', 'photo', 'mp-syndicate-to'] },
+  { type: 'rsvp', name: 'RSVP', properties: ['in-reply-to', 'rsvp', 'content', 'mp-syndicate-to'] },
   { type: 'quote', name: 'Quote', properties: ['quotation-of', 'content', 'photo', 'mp-syndicate-to'] },
   { type: 'repost', name: 'Repost', properties: ['repost-of', 'content', 'mp-syndicate-to'] },
   { type: 'like', name: 'Like', properties: ['like-of', 'content', 'mp-syndicate-to'] },
@@ -198,7 +200,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   // What RSC would show to everybody although the author wants something else.
   function deceives(type: unknown, props: Props): void {
     const one = (name: string): unknown => props[name]?.[0]
-    if (type === 'h-event' || props.rsvp || one('post-type') === 'event' || one('post-type') === 'rsvp') throw wrong('RSC cannot show events and RSVPs yet.')
+    if (type === 'h-event' || one('post-type') === 'event') throw wrong('Events cannot be made on RSC yet.')
     if (one('post-status') !== undefined && one('post-status') !== 'published') throw wrong('RSC keeps no drafts: it would publish this at once.')
     if (typeof one('published') === 'string' && Date.parse(one('published') as string) > Date.now() + CLOCKS_MS) throw wrong('RSC keeps no posts for later: it would publish this at once.')
     if (one('visibility') !== undefined && one('visibility') !== 'public') throw wrong('Posts on RSC are public.')
@@ -218,8 +220,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const written = textOf(props.content?.[0]) || textOf(props.summary?.[0]), named = textOf(props.name?.[0])
     // What cannot be shown here is still there for whoever reads: a sound or a film as a link.
     const media = [...(props.audio ?? []), ...(props.video ?? [])].flatMap((v) => addressOf(v) ?? [])
-    const acts = DOES.filter(([name]) => props[name]?.length)
-    if (acts.length + (props['in-reply-to']?.length ? 1 : 0) > 1 && !(acts.length === 1 && acts[0][1] === 'quote')) throw wrong('A post is about one page: a reply, a like, a repost, a bookmark or a quote.')
+    const acts = DOES.filter(([name]) => props[name]?.length), goes = props.rsvp?.length ? rsvpOf(props.rsvp[0]) : undefined
+    if (goes === null) throw wrong('An RSVP is yes, no, maybe or interested.')
+    if (goes && (acts.length || !props['in-reply-to']?.length)) throw wrong('An RSVP needs the address of its event, as in-reply-to.')
+    if (goes) acts.push(['in-reply-to', 'rsvp'])
+    if (!goes && acts.length + (props['in-reply-to']?.length ? 1 : 0) > 1 && !(acts.length === 1 && acts[0][1] === 'quote')) throw wrong('A post is about one page: a reply, a like, a repost, a bookmark or a quote.')
     // Last, when nothing else is wrong: it fetches and stores.
     const refs = () => photos(me, props.photo ?? [], files, props['mp-photo-alt'] ?? [])
     const pictured = Boolean(props.photo?.length || files.length)
@@ -232,11 +237,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (act) {
       const [name, does] = act
       if (does === 'quote' ? !content : false) throw wrong('A quote needs words.')
-      if (does !== 'quote' && pictured) throw wrong('A like, repost or bookmark has no pictures.')
+      if (does !== 'quote' && pictured) throw wrong('A like, repost, bookmark or RSVP has no pictures.')
       const found = await about(me, props[name][0])
       const url = found.kind === 'post' ? service.aboutOf(found.id) : found.kind === 'card' ? found.card.url : found.url
       if (url === null) throw wrong('That post has no address of its own.')
-      return { content, pictures: await refs(), does: { does, about: url } }
+      return { content, pictures: await refs(), does: { does, about: url, ...(goes && { answer: goes }) } }
     }
     if (!content && !pictured) throw wrong('There is nothing in this post.')
     if (alone) return { content, title, pictures: await refs() }
@@ -252,7 +257,10 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
 
   async function create(c: Context, me: User, props: Props, files: File[]): Promise<Response> {
     const entry = await entryOf(me, props, files), result = await service.submitPost(me, entry)
-    if (result.kind === 'had') return at(c, 200, result.id)
+    if (result.kind === 'had') {
+      if (result.changed) copies.edited(c, result.id)
+      return at(c, 200, result.id)
+    }
     if (result.kind !== 'published') throw result.kind === 'unknown' ? wrong('That post is no longer here.') : new Refused(403, 'forbidden', 'This account may not post.')
     const to = new Set(listed(props['mp-syndicate-to']))
     // Mastodon and Bluesky get no likes, reposts and bookmarks, as from RSC itself.
@@ -270,7 +278,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   async function update(c: Context, me: User, body: Record<string, unknown>): Promise<Response> {
     const post = await ownPost(me, body.url), item = itemOf(post.id)
     if (!item) throw wrong('There is no such post of yours on RSC.')
-    if (service.bareAct(post.id)) throw wrong('A like, repost or bookmark without words cannot be changed. Delete it, and make a new one.')
+    if (service.bareAct(post.id)) throw wrong('A like, repost, bookmark or RSVP without words cannot be changed. Delete it, and make a new one.')
     const [replace, add] = [body.replace ?? {}, body.add ?? {}], remove = body.delete ?? {}
     if (!isObject(replace) || !isObject(add) || !(isObject(remove) || Array.isArray(remove))) throw wrong('replace, add and delete are lists of properties.')
     for (const [name, v] of [...Object.entries(replace), ...Object.entries(add)]) if (!Array.isArray(v)) throw wrong(`${name} must be a list.`)
@@ -354,7 +362,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const all: Record<string, unknown[]> = {
       url: [item.permalink], published: [item.publishedAt], ...(item.updatedAt && { updated: [item.updatedAt] }),
       ...(item.content && { content: [item.content] }), ...(item.title && { name: [item.title] }),
-      ...(act && item.act!.url && { [act[0]]: [item.act!.url] }), ...(!act && item.replyAddress && { 'in-reply-to': [item.replyAddress] }),
+      ...(act && item.act!.url && { [act[0]]: [item.act!.url] }), ...(item.act?.answer && { 'in-reply-to': [item.act.url], rsvp: [item.act.answer] }), ...(!item.act && item.replyAddress && { 'in-reply-to': [item.replyAddress] }),
       ...(photo.length && { photo: photo.map((p) => (p.alt ? { value: pictureUrl(p.id), alt: p.alt } : pictureUrl(p.id))) }),
     }
     return only.length ? Object.fromEntries(only.filter((n) => Object.hasOwn(all, n)).map((n) => [n, all[n]])) : all

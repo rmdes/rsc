@@ -5,6 +5,7 @@ import { Tokenizer, TokenizerMode } from 'parse5'
 import { kindOf } from '@rsc/render/src/enclosure.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
+import { rsvpOf, type Rsvp } from '../domain/event.ts'
 import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { isItsText, seen } from '../domain/profile.ts'
 import { pageKey } from '../domain/same-page.ts'
@@ -16,7 +17,8 @@ import type { Does, EnclosureDto, LogicalItemDto, PostKind } from './types.ts'
 const ENOUGH = 50_000
 
 const CLASSES = new Map(ACTS.map(([name, does]) => [`u-${name}`, does]))
-export const ACT_CLASS = Object.fromEntries(ACTS.map(([name, does]) => [does, `u-${name}`])) as Record<Does, string>
+// An RSVP is a reply that also says whether one goes.
+export const ACT_CLASS = Object.fromEntries([...ACTS, ['in-reply-to', 'rsvp']].map(([name, does]) => [does, `u-${name}`])) as Record<Does, string>
 const MARKED = new RegExp(`\\bu-(?:${ACTS.map(([name]) => name).join('|')})\\b`)
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
 const SHOWS = new Set(['audio', 'img', 'video'])
@@ -25,10 +27,12 @@ const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'br', 'dd', 
 // What generators write before the link: "Liked", "In reply to a post by". Anything else, also
 // before the verb, may be the author's own: "I really liked", "Never liked".
 const LABEL = /^(?:liked|likes|favou?rited|bookmark(?:ed|s)?|saved|repost(?:ed|s)?|boosted|shared|rt|re|quot(?:ed|es|ing)|repl(?:ied|ies) to|in (?:reply|response) to)(?![\p{L}\p{N}])(?:\s+(?:a|the|this|post|page|note|article|by|from|on)(?![\p{L}\p{N}])){0,4}/iu
+// Before the link of an RSVP: "Going to", "RSVPs yes to".
+const RSVP_LABEL = /^(?:\S+\s+)?(?:(?:not |might |is |am )?go(?:ing)?|interested(?: in (?:going|attending))?|attending|rsvp(?:s|’d|'d)?(?::?\s+(?:yes|no|maybe|interested))?|yes|no|maybe)(?:\s+(?:to|in|for|at))?$/iu
 const NO_WORDS = /^[\p{P}\p{Cf}\s]*$/u // an emoji is one
 
 // text: words between tags. end: which token closes this start tag, undefined if none does.
-interface Tok { tag: string | null; start: boolean; text: string; classes: string[]; href: string | undefined; from: number; to: number; end?: number }
+interface Tok { tag: string | null; start: boolean; text: string; classes: string[]; href: string | undefined; value?: string; from: number; to: number; end?: number }
 
 function tokensOf(html: string): Tok[] {
   const list: Tok[] = [], open: number[] = [], count = new Map<string, number>()
@@ -49,7 +53,7 @@ function tokensOf(html: string): Tok[] {
     onStartTag({ tagName: tag, attrs, location }) {
       if (tag === 'a') close(tag, list.length - 1) // one link cannot hold another
       const attr = (name: string): string | undefined => attrs.find((a) => a.name === name)?.value
-      list.push({ tag, start: true, text: '', classes: attr('class')?.split(/\s+/) ?? [], href: attr('href'), from: location!.startOffset, to: location!.endOffset, ...(VOID.has(tag) && { end: list.length }) })
+      list.push({ tag, start: true, text: '', classes: attr('class')?.split(/\s+/) ?? [], href: attr('href'), value: attr('value'), from: location!.startOffset, to: location!.endOffset, ...(VOID.has(tag) && { end: list.length }) })
       if (VOID.has(tag)) return
       open.push(list.length - 1)
       count.set(tag, (count.get(tag) ?? 0) + 1)
@@ -82,6 +86,17 @@ function citedIn(list: Tok[], at: number): string | null {
   return first
 }
 
+// Whether one goes: the first p-rsvp of the post itself.
+function answerIn(list: Tok[]): Rsvp | null {
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i]
+    if (!t.start) continue
+    if (t.classes.includes('p-rsvp')) return rsvpOf(t.value ?? list.slice(i, t.end ?? i + 2).map((x) => x.text).join(''))
+    if (t.classes.includes('h-cite')) i = t.end ?? list.length
+  }
+  return null
+}
+
 interface Marked { at: number; does: Does | null; url: string }
 
 // The first element that one of the classes marks; with `about`, the first link to that address.
@@ -101,10 +116,11 @@ function marked(list: Tok[], about?: string): Marked | null {
   return null
 }
 
-export function findAct(content: string): { does: Does; url: string } | null {
+export function findAct(content: string): { does: Does; url: string; answer: Rsvp | null } | null {
   if (!MARKED.test(content)) return null
-  const found = marked(tokensOf(content.slice(0, ENOUGH)))
-  return found && { does: found.does!, url: found.url }
+  const list = tokensOf(content.slice(0, ENOUGH)), found = marked(list)
+  const answer = found?.does === 'reply' ? answerIn(list) : null
+  return found && { does: answer ? 'rsvp' : found.does!, url: found.url, answer }
 }
 
 // Whether a text is only the address, perhaps shortened.
@@ -127,7 +143,7 @@ function blockOf(list: Tok[], { at, does, url }: Marked, html: string): [number,
   for (; i >= 0 && !BLOCK.has(list[i].tag!); i--) before = take(list[i]) + before
   for (; j < list.length && !BLOCK.has(list[j].tag!); j++) after += take(list[j])
   if (more || before.length > 200 || !NO_WORDS.test(after)) return null
-  if (!NO_WORDS.test(before.trim().replace(LABEL, ''))) return null
+  if (!NO_WORDS.test(before.trim().replace(LABEL, '')) && !(does === 'reply' && RSVP_LABEL.test(before.trim()))) return null
   if (list[i]?.end === j && list[i].start) return [list[i].from, list[j].to]
   return [list[i]?.to ?? 0, list[j]?.from ?? html.length]
 }
@@ -167,9 +183,10 @@ export function titleRepeats(title: string, content: string | null): boolean {
 export const isReply = (item: Pick<LogicalItemDto, 'parentLogicalItemId' | 'inReplyToRef'>): boolean => item.parentLogicalItemId !== null || item.inReplyToRef !== null
 
 // The one place that decides the kind of a post.
-export function postKindOf(item: Pick<LogicalItemDto, 'parentLogicalItemId' | 'inReplyToRef' | 'act' | 'title' | 'titleIsText' | 'content' | 'contentMarkdown' | 'enclosures'>): PostKind {
+export function postKindOf(item: Pick<LogicalItemDto, 'parentLogicalItemId' | 'inReplyToRef' | 'act' | 'event' | 'title' | 'titleIsText' | 'content' | 'contentMarkdown' | 'enclosures'>): PostKind {
   if (isReply(item)) return 'reply'
   if (item.act) return item.act.does
+  if (item.event) return 'event'
   const attached = new Set(item.enclosures.map((e) => kindOf(e.mimeType, e.url)))
   if (attached.has('video')) return 'video'
   if (attached.has('audio')) return 'recording'
@@ -180,29 +197,30 @@ export function postKindOf(item: Pick<LogicalItemDto, 'parentLogicalItemId' | 'i
 
 // ---- what is stored -------------------------------------------------------------------
 
-export interface StoredAct { does: Does; about: string; words: boolean }
+export interface StoredAct { does: Does; about: string; words: boolean; answer?: Rsvp | null }
 
 // Acts of one page share it, however they spell the address. With its #: scripting.com has one
 // page a day, and each note on it is a post of its own.
 export const aboutKey = (url: string): string => (pageKey(url) ?? url) + (URL.canParse(url) ? new URL(url).hash : '')
 
-// A like, repost or bookmark without words of its own: nothing to answer or to edit.
-export const isBare = (act: Pick<StoredAct, 'does' | 'words'>): boolean => !act.words && ['like', 'repost', 'bookmark'].includes(act.does)
+// A like, repost, bookmark or RSVP without words of its own: nothing to answer or to edit.
+export const isBare = (act: Pick<StoredAct, 'does' | 'words'>): boolean => !act.words && ['like', 'repost', 'bookmark', 'rsvp'].includes(act.does)
 // Of those, the ones kept out of public timelines (bareLike in item-visible.ts).
 export const isBareLike = (act: Pick<StoredAct, 'does' | 'words'> | null | undefined): boolean => !!act && isBare(act) && act.does !== 'repost'
 
 export function storedAct(tx: ReadTx, itemId: string): (StoredAct & { byFeed: boolean }) | undefined {
-  const r = keptQuery(tx, `SELECT does, about, words, by_feed AS byFeed FROM item_acts WHERE logical_item_id = ?`).get(itemId) as { does: Does; about: string; words: number; byFeed: number } | undefined
+  const r = keptQuery(tx, `SELECT a.does, a.about, a.words, n.answer, a.by_feed AS byFeed FROM item_acts a LEFT JOIN item_answers n ON n.logical_item_id = a.logical_item_id AND a.does = 'rsvp' WHERE a.logical_item_id = ?`).get(itemId) as { does: Does; about: string; words: number; answer: Rsvp | null; byFeed: number } | undefined
   return r && { ...r, words: r.words === 1, byFeed: r.byFeed === 1 }
 }
 
 // What the feed says goes before what the page says.
-export function saveAct(tx: WriteTx, itemId: string, act: StoredAct, byFeed: boolean): void {
-  keptQuery(tx,
+export function saveAct(tx: WriteTx, itemId: string, { answer, ...act }: StoredAct, byFeed: boolean): void {
+  const { changes } = keptQuery(tx,
     `INSERT INTO item_acts (logical_item_id, does, about, about_key, words, by_feed) VALUES (@itemId, @does, @about, @key, @words, @byFeed)
      ON CONFLICT (logical_item_id) DO UPDATE SET does = excluded.does, about = excluded.about, about_key = excluded.about_key, words = excluded.words, by_feed = excluded.by_feed
      WHERE excluded.by_feed = 1 OR by_feed = 0`,
   ).run({ itemId, ...act, key: aboutKey(act.about), words: Number(act.words), byFeed: Number(byFeed) })
+  if (changes && answer) keptQuery(tx, `INSERT INTO item_answers (logical_item_id, answer) VALUES (?, ?) ON CONFLICT DO UPDATE SET answer = excluded.answer`).run(itemId, answer)
 }
 
 export function dropAct(tx: WriteTx, itemId: string): void {
@@ -230,7 +248,7 @@ export function followShown(tx: WriteTx, itemId: string, deliveryId: string): bo
     return had !== undefined
   }
   const { contentMarkdown = null, enclosures = [] } = JSON.parse(v.normalized) as { contentMarkdown?: string | null; enclosures?: EnclosureDto[] }
-  saveAct(tx, itemId, { does: said?.does ?? had!.does, about, words: hasWords({ title, content, contentMarkdown, enclosures }, about) }, said !== null)
+  saveAct(tx, itemId, { does: said?.does ?? had!.does, about, words: hasWords({ title, content, contentMarkdown, enclosures }, about), answer: said ? said.answer : had!.answer }, said !== null)
   return about !== had?.about
 }
 

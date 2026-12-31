@@ -191,7 +191,7 @@ test('a bare like, repost or bookmark stands for what it is about; once that is 
   await s.remove(s.ann, post)
   expect(await s.numbers([post, mine, theirs, id])).toEqual({})
   expect((await s.act(paul, 'bookmark', mine)).status).toBe(404)
-  expect(s.item(id)!.act).toEqual({ does: 'like', url: null, words: false, gone: true, item: null })
+  expect(s.item(id)!.act).toEqual({ does: 'like', url: null, words: false, answer: null, gone: true, item: null })
 })
 
 test('a post deleted or hidden in that moment is not liked', async () => {
@@ -224,7 +224,7 @@ test('a quote has words, perhaps pictures, and what it is about; an edit changes
   const s = await setup()
   const post = await s.one(BOB, { link: LINK, text: 'Far' })
   const id = await s.write(s.ann, { content: 'Well **said**', quote: post })
-  const about = { does: 'quote', url: LINK, words: true, gone: false, item: { id: post } }
+  const about = { does: 'quote', url: LINK, words: true, answer: null, gone: false, item: { id: post } }
   expect(s.item(id)).toMatchObject({ postKind: 'quote', content: 'Well **said**', act: about })
   expect(await s.write(s.ann, { content: 'Again', quote: post })).not.toBe(id) // as many as one likes
   expect((await s.send('PATCH', `/posts/${id}`, s.ann.cookie, { content: 'Badly said' })).status).toBe(200)

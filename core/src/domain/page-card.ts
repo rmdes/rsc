@@ -4,16 +4,18 @@ import { html as spec, parse } from 'parse5'
 import { attr, authorOf, entryIn, RECEIVED, walk } from '../webmentions/read.ts'
 import { ACTS } from '../webmentions/rules.ts'
 import type { Does } from '../logical/types.ts'
+import { eventOf, rsvpOf, type EventDto, type Rsvp } from './event.ts'
 import { baseOf, cardsIn, first, itemsIn, takeOutPrivate, text, webAddress, type Found } from './hcard.ts'
 import { isItsText, seen, short } from './profile.ts'
 import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
 // What the page's entry does with another page: likes, bookmarks, reposts, quotes or answers it.
-export interface PageAct { does: Does; url: string }
+export interface PageAct { does: Does; url: string; answer?: Rsvp | null }
 // owner: the page's own h-card, whoever wrote the entry on it.
+// event: the page is about one. Then title and summary are its own.
 // shared: the picture for link cards elsewhere (OpenGraph), and whether it is no wide one.
-export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; act: PageAct | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
+export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; act: PageAct | null; event: EventDto | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
 
 // Whether an entry's own address is this page. A page is often opened with a query added
 // (utm_…), but a query in the entry's address (/?p=1) names a page of its own, and a fragment a part of one.
@@ -36,9 +38,21 @@ function actOf(said: Record<string, unknown[] | undefined>): PageAct | null {
     const target = said[name]?.[0]
     const cited = typeof target === 'object' && target !== null ? (target as { properties?: Record<string, unknown[] | undefined> }).properties?.url?.[0] : null
     const url = webAddress(text(cited)) ?? webAddress(text(target))
-    if (url) return { does, url }
+    if (!url) continue
+    const answer = does === 'reply' ? rsvpOf(text(said.rsvp?.[0])) : null
+    return answer ? { does: 'rsvp', url, answer } : { does, url }
   }
   return null
+}
+
+type Item = ReturnType<typeof itemsIn>[number]
+// The one event a page is about: the one with its address, or the only one there is if that names no other
+// page. Some put it inside the entry. A list of events is no event.
+function eventIn(items: Item[], page: string): Record<string, unknown[] | undefined> | null {
+  const near = items.flatMap((i) => [i, ...(i.type?.includes('h-feed') ? [] : i.children ?? [])]).filter((i) => i.type?.includes('h-event')).map((i) => i.properties ?? {})
+  const at = (p: Record<string, unknown[] | undefined>): string[] => (p.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
+  const own = near.filter((p) => at(p).some((u) => isPage(u, page)))
+  return own.length === 1 ? own[0] : near.length === 1 && at(near[0]).length === 0 ? near[0] : null
 }
 
 export function readCard(html: string, page: string): PageRead {
@@ -81,6 +95,9 @@ export function readCard(html: string, page: string): PageRead {
   const titled = said !== undefined && seen(first(said, 'content')) !== '' && !['', seen(first(said, 'content'))].includes(seen(first(said, 'name')))
   if (own.length > 0 ? !own.some((u) => isPage(u, page)) : !(alone && titled)) said = undefined
 
+  const about = eventIn(items, page), event = about && eventOf(about)
+  if (event) said = about! // its name, words and picture
+
   // The page's own h-card: not one in an entry or a cite, which may be a commenter's.
   const cards = cardsIn(items, ['h-entry', 'h-cite'])
   const urls = (c: (typeof cards)[number]): string[] => (c.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
@@ -116,10 +133,11 @@ export function readCard(html: string, page: string): PageRead {
 
   return {
     title: note ? null : short(title || tab, 200),
-    summary: short((said && first(said, 'summary')) || (note ? content : null) || tags.get('og:description') || tags.get('description'), 300),
+    summary: short((said && first(said, 'summary')) || (note || event ? content : null) || tags.get('og:description') || tags.get('description'), 300),
     picture: (said ? webAddress(first(said, 'featured')) ?? webAddress(first(said, 'photo')) : null) ?? address(tags.get('og:image')),
     shared: image ? { image, whole } : null,
-    act: said ? actOf(said) : null,
+    act: said && !event ? actOf(said) : null,
+    event,
     author,
     owner,
     oembed: said || author ? null : address(oembed),

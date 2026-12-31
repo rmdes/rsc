@@ -33,8 +33,8 @@ export interface Entry {
   inReplyTo?: { post: Post; answers?: { id: string; page: string }; answerThere?: string } | { page: ReplyPage }
   does?: Act
 }
-// had: the member did it before. gotWords: that one had none, and has these now. unknown: what it is about may not be seen.
-export type SubmitResult = { kind: 'published'; post: PostWithAuthor; gotWords?: true } | { kind: 'had'; id: string } | { kind: 'unknown' | 'guest' | 'waiting' } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
+// had: the member did it before; changed: with another answer now. gotWords: that one had none, and has these now. unknown: what it is about may not be seen.
+export type SubmitResult = { kind: 'published'; post: PostWithAuthor; gotWords?: true } | { kind: 'had'; id: string; changed?: true } | { kind: 'unknown' | 'guest' | 'waiting' } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
 
 export function createService(repo: Repository, bus: EventBus, publicUrl: string | null, logical: LocalWriteStore) {
   async function ensureLocalUser(handle: string, displayName: string): Promise<User> {
@@ -133,8 +133,9 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
         const made = logical.createAct({ author, act: does, content, pictures, now })
         if (!made) return { kind: 'unknown' }
         repo.people.stampApproved(author.id, now)
+        if (made.changed) bus.emitNewPost({ authorId: author.id, handle: author.handle, bareLike: logical.bareAct(made.id) !== null })
         if (made.gotWords) return { kind: 'published', gotWords: true, post: await published(author, made.id) }
-        return made.isNew ? { kind: 'published', post: await published(author, made.id, !content && does.does !== 'repost') } : { kind: 'had', id: made.id }
+        return made.isNew ? { kind: 'published', post: await published(author, made.id, !content && does.does !== 'repost') } : { kind: 'had', id: made.id, changed: made.changed }
       }
       const { post: replyTo, answers, answerThere, page: replyPage } = (inReplyTo ?? {}) as Partial<Extract<Entry['inReplyTo'], { post: Post }> & { page: ReplyPage }>
       if (!repo.people.isVisible(author.id)) {
@@ -292,7 +293,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       const author = await repo.getUser(post.authorId)
       const does = logical.bareAct(id)
       logical.deleteLocalPost({ postId: id, actor, now: new Date().toISOString() })
-      if (author) bus.emitNewPost({ authorId: post.authorId, handle: author.handle, bareLike: does === 'like' || does === 'bookmark' })
+      if (author) bus.emitNewPost({ authorId: post.authorId, handle: author.handle, bareLike: does !== null && does !== 'repost' })
       return { ok: true }
     },
     getSetting(key: string) { return repo.getSetting(key) },

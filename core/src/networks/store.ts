@@ -185,9 +185,9 @@ export class NetworkStore {
        UNION ALL SELECT url, 1 + position FROM profile_links WHERE user_id = @memberId AND verified_at IS NOT NULL AND url LIKE 'https://%' AND length(url) - length(replace(url, '/', '')) = 3 AND url LIKE '%/') ORDER BY nth LIMIT 1`,
     ).pluck().get({ memberId }) as string | undefined) ?? null
   }
-  // A like, repost or bookmark: what the choice is about.
+  // A like, repost, bookmark or RSVP: what the choice is about.
   isAct(postId: string): boolean {
-    return this.raw.prepare(`SELECT 1 FROM item_acts WHERE logical_item_id = ? AND does IN ('like', 'repost', 'bookmark')`).get(postId) !== undefined
+    return this.raw.prepare(`SELECT 1 FROM item_acts WHERE logical_item_id = ? AND does IN ('like', 'repost', 'bookmark', 'rsvp')`).get(postId) !== undefined
   }
   setActsToSite(memberId: string, on: boolean): void {
     this.raw.prepare(`INSERT INTO site_choices (member_id, acts) VALUES (?, ?) ON CONFLICT DO UPDATE SET acts = excluded.acts`).run(memberId, Number(on))

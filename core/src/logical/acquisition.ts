@@ -1,4 +1,5 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
+import type { EventDto } from '../domain/event.ts'
 import { picturesIn } from '../domain/html-pictures.ts'
 import { randomUUID, createHash } from 'node:crypto'
 import { parseFeed } from 'feedsmith'
@@ -151,6 +152,7 @@ interface RawItem {
   replyContextAuthor?: string | null
   replyContextSnippet?: string | null
   enclosures: EnclosureDto[]
+  event?: EventDto | null
   // Optional stable identity seed for the fallback delivery key. The feed adapters
   // leave it undefined (their rawDate is already the RAW value — empty when absent —
   // so the fallback key is stable across polls). The h-feed adapter sets it because
@@ -192,6 +194,7 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
     replyContextAuthor: e.replyContextAuthor,
     replyContextSnippet: e.replyContextSnippet,
     enclosures: [],
+    event: e.event ?? null,
     identitySeed: e.guid,
   }))
 }
@@ -323,6 +326,8 @@ function canonicalMaterialFor(it: RawItem, keyKind: KeyKind, key: string): Buffe
     // every poll (the 2026-07-25 runaway). The media's identity is its type/size/
     // duration; the volatile URL is delivery metadata, still stored for playback.
     enclosures: it.enclosures.map((e) => [e.mimeType, e.sizeBytes, e.durationSeconds]),
+    // Only where there is one: any other entry must keep its fingerprint, or it would look edited.
+    ...(it.event && { event: it.event }),
   }
   return Buffer.from(JSON.stringify(material), 'utf8')
 }
@@ -371,7 +376,7 @@ export async function parseCandidates(doc: string, pageUrl = 'https://source.inv
     // originFeedUrl (spec §7): the item's claimed origin feed (RSS <source url>),
     // http(s) only — reconcile schedules verification from it on aggregate claims.
     const originFeedUrl = it.sourceFeedUrl && /^https?:\/\//i.test(it.sourceFeedUrl) ? it.sourceFeedUrl : null
-    const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null }
+    const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null, ...(it.event && { event: it.event }) }
     candidates.push({ wireOrdinal: ordinal, keyKind, key, fingerprint, canonicalMaterial, rawEvidenceJson: JSON.stringify(rawEvidence), normalizedJson: JSON.stringify(normalized), enclosures: it.enclosures })
   }
   return { candidates, findings, candidateCount, omitted, itemsTruncated: omitted > 0, about: { logo: logoFrom(logos, pageUrl), severalAuthors: several(authors) } }

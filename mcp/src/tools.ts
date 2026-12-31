@@ -194,7 +194,7 @@ function isBlank(s: string | null): boolean {
   return s === null || s.trim() === ''
 }
 
-const DID = { reply: 'answers', repost: 'reposts', like: 'likes', bookmark: 'bookmarks', quote: 'quotes' }
+const DID = { reply: 'answers', repost: 'reposts', like: 'likes', bookmark: 'bookmarks', quote: 'quotes', rsvp: 'answers the event' }
 
 // One line, so that a stranger's words in it cannot pass for the header of another entry.
 function actLine({ does, url, gone, item }: NonNullable<RscItem['act']>): string {

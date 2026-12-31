@@ -29,7 +29,7 @@ type Read = Omit<Result, 'kind' | 'asked'> & { act: PageAct | null }
 // null: it says nothing. 'away': it may answer later.
 export type ReadLink = (asked: string) => Promise<Read | 'away' | null>
 
-const nothing = (url: string, now: () => Date): Read => ({ url, title: null, summary: null, picture: null, whole: false, act: null, readAt: now().toISOString() })
+const nothing = (url: string, now: () => Date): Read => ({ url, title: null, summary: null, picture: null, whole: false, act: null, event: null, readAt: now().toISOString() })
 
 export interface LinkReaderDeps {
   publicUrl: string | null
@@ -65,7 +65,7 @@ export function createLinkReader({ publicUrl, fetchPage, fetchJson, readCard, no
     }
     // Some sites escape twice. Text only: it is never read as HTML.
     const plain = (s: string | null): string | null => (s && seen(decodeEntities(s))) || null
-    return { url, title: plain(title), summary: plain(page.summary), picture: secure(picture), whole: page.shared?.whole ?? false, act: page.act, readAt: now().toISOString() }
+    return { url, title: plain(title), summary: plain(page.summary), picture: secure(picture), whole: page.shared?.whole ?? false, act: page.act, event: page.event, readAt: now().toISOString() }
   }
 }
 
@@ -139,8 +139,8 @@ export function createLinkCardWorker({ store, itemOf, ...pages }: LinkReaderDeps
   function write(job: CardJob, kind: LinkKind, r: Omit<Result, 'kind'>): void {
     if (!store.siteOn()) return
     const on = job.sourceId === null || store.feedOn(job.sourceId)
-    const said = on ? worthShowing(kind, { title: r.title, summary: r.summary, picture: r.picture !== null }) : null
-    store.finish(job, said && { asked: r.asked, url: r.url, picture: r.picture, whole: r.whole, readAt: r.readAt, ...said, kind })
+    const said = on ? worthShowing(kind, { title: r.title, summary: r.summary, picture: r.picture !== null, event: !!r.event }) : null
+    store.finish(job, said && { asked: r.asked, url: r.url, picture: r.picture, whole: r.whole, readAt: r.readAt, event: r.event, ...said, kind })
   }
 
   // Never rejects. At shutdown the database may be closed under it.

@@ -17,6 +17,8 @@ import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 
 // --- Ordinary-read DTOs (spec §3.4) --------------------------------------
 
+import type { EventDto, Rsvp } from '../domain/event.ts'
+
 export type LogicalItemId = string
 
 // V3 widens V2's exact three-level enum to FOUR, strongest first — the intentional
@@ -56,21 +58,22 @@ export type EnclosureDto = {
 }
 
 // What RSC read of a page that a post answers, when that page is not a post here.
-export type PageCardDto = { id: string; url: string; site: string; title: string | null; summary: string | null; author: { name: string | null; url: string | null } | null; authorPhoto: boolean; picture: boolean }
+export type PageCardDto = { id: string; url: string; site: string; title: string | null; summary: string | null; author: { name: string | null; url: string | null } | null; authorPhoto: boolean; picture: boolean; event: EventDto | null }
 
 // What RSC read of the page that a post points to. `own`: the post's own page; `link`: the page it
 // is about, or the first link in it. picture: its address, null without one.
-export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null; whole: boolean }
+export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; event: EventDto | null }
 
-export type Does = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
-export type PostKind = Does | 'video' | 'recording' | 'photo' | 'article' | 'note'
+export type Does = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'rsvp'
+export type PostKind = Does | 'event' | 'video' | 'recording' | 'photo' | 'article' | 'note'
 // What the post does with another page. words: it has some of its own. item: that page is a post
 // here, given as it is now; title, text and author are a stranger's, as plain text. gone: it is one
 // that may not be seen, or an address on this site that shows nothing. Then url is null, or it
 // could tell the words of a title.
 export type ActDto = {
   does: Does; url: string | null; words: boolean; gone: boolean
-  item: { id: LogicalItemId; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
+  answer: Rsvp | null // only of an rsvp
+  item: { id: LogicalItemId; author: string; person: boolean; title: string | null; text: string; picture: string | null; event: EventDto | null } | null
 }
 
 export type LogicalItemDto = {
@@ -104,6 +107,7 @@ export type LogicalItemDto = {
   linkCard: LinkCardDto | null // null when act.item or act.gone says it all
   postKind: PostKind
   titleIsText: boolean // the title repeats the text, or how it starts
+  event: EventDto | null // the post is an event: its list says so, or its own page
   act: ActDto | null // null for a reply to a post here, or with inReplyToRef
   sourceLink: string | null
   replyContext: ReplyContextDto | null

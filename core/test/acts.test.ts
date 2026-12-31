@@ -140,7 +140,7 @@ test.each<[string, string]>([
 // ---- the kind ------------------------------------------------------------------------
 
 const enc = (mimeType: string) => [{ url: 'https://jane.example/f', mimeType, title: null, sizeBytes: null, durationSeconds: null }]
-const act = (does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote') => ({ does, url: X, words: false, gone: false, item: null })
+const act = (does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote') => ({ does, url: X, words: false, answer: null, gone: false, item: null })
 test.each<[string, Partial<LogicalItemDto>, string]>([
   ['words', {}, 'note'],
   ['a headline', { title: 'Ice' }, 'article'],
@@ -481,7 +481,7 @@ test('a post that RSC has is given as it is now, without a card; http, www. and 
   const link = 'https://bob.example/1'
   const post = await s.one(BOB, { link, title: 'Huts &amp;amp; paths', text: `<p>Open <b>all year</b>.</p><img src="https://bob.example/p.gif" width="1" height="1"><img src="https://bob.example/hut.jpg">` })
   const [id] = await s.read(JANE, ...['https://bob.example/1', 'http://bob.example/1', 'https://www.bob.example/1', 'https://bob.example/1#two'].map((u, i) => ({ link: `${DEED}${i}`, text: mark('like-of', u) })))
-  expect(s.item(id)!.act).toEqual({ does: 'like', url: link, words: false, gone: false, item: { id: post, author: 'bob.example', person: false, title: 'Huts & paths', text: 'Open all year.', picture: 'https://bob.example/hut.jpg' } })
+  expect(s.item(id)!.act).toEqual({ does: 'like', url: link, words: false, answer: null, gone: false, item: { id: post, author: 'bob.example', person: false, title: 'Huts & paths', text: 'Open all year.', picture: 'https://bob.example/hut.jpg', event: null } })
   expect(s.ids({ kind: 'personal', account: s.ann }).map((i) => s.item(i)!.act?.item?.id).filter(Boolean)).toEqual([post, post, post, post])
   await s.work()
   expect(s.fetchPage).not.toHaveBeenCalled()

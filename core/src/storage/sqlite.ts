@@ -1268,6 +1268,34 @@ export const MIGRATIONS: string[][] = [
     )`,
     `CREATE INDEX IF NOT EXISTS apps_member_idx ON apps(member_id)`,
   ],
+  // Migration 50 (2026-12-31): RSVPs, which are acts with an answer, and the events that pages tell of. A CHECK
+  // cannot be changed, so item_acts is made anew; nothing points at it.
+  [
+    `ALTER TABLE item_acts RENAME TO acts_50`,
+    `CREATE TABLE item_acts (
+      logical_item_id TEXT PRIMARY KEY REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      does TEXT NOT NULL CHECK (does IN ('reply', 'repost', 'like', 'bookmark', 'quote', 'rsvp')),
+      about TEXT NOT NULL,
+      about_key TEXT NOT NULL,
+      words INTEGER NOT NULL,
+      by_feed INTEGER NOT NULL
+    )`,
+    `INSERT INTO item_acts (logical_item_id, does, about, about_key, words, by_feed) SELECT logical_item_id, does, about, about_key, words, by_feed FROM acts_50`,
+    `DROP TABLE acts_50`,
+    `CREATE INDEX IF NOT EXISTS item_acts_about_idx ON item_acts(about_key, does)`,
+    `CREATE TABLE IF NOT EXISTS item_answers (
+      logical_item_id TEXT PRIMARY KEY REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      answer TEXT NOT NULL CHECK (answer IN ('yes', 'no', 'maybe', 'interested'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS link_card_events (
+      logical_item_id TEXT PRIMARY KEY REFERENCES link_cards(logical_item_id) ON DELETE CASCADE,
+      event TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS page_card_events (
+      card_id TEXT PRIMARY KEY REFERENCES page_cards(id) ON DELETE CASCADE,
+      event TEXT NOT NULL
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

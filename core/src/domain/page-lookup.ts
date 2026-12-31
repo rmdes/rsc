@@ -116,7 +116,7 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
     }
     const authorPhoto = await image(author?.photo)
     return { kind: 'card', card: cards.add(userId, {
-      asked, url, title, summary: page.summary, author, authorPhoto, picture: await image(picture),
+      asked, url, title, summary: page.summary, author, authorPhoto, picture: await image(picture), event: page.event,
     }, new Date().toISOString()) }
   }
 

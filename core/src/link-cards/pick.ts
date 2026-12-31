@@ -97,10 +97,10 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
 }
 
 // What the page says of itself; `picture`: whether it has one.
-export interface Said { title: string | null; summary: string | null; picture: boolean }
+export interface Said { title: string | null; summary: string | null; picture: boolean; event?: boolean }
 
 // Null: nothing to show. A titled post says its page's title itself.
 export function worthShowing(kind: LinkKind, page: Said): { title: string | null; summary: string | null } | null {
   const title = kind === 'own' ? null : page.title
-  return title || page.summary || page.picture ? { title, summary: page.summary } : null
+  return title || page.summary || page.picture || page.event ? { title, summary: page.summary } : null
 }

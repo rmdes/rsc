@@ -103,7 +103,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     const about = item.act?.url ? { property: ACT_CLASS[item.act.does].slice(2), url: item.act.url } : item.replyAddress ? { property: 'in-reply-to', url: item.replyAddress } : null
     const said = item.content ?? ''
     return {
-      title: item.title, about, markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
+      title: item.title, about, ...(item.act?.answer && { rsvp: item.act.answer }), markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
       pictures: had === null || had !== now ? 'new' : 'same',
     }
   }

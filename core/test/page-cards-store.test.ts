@@ -42,7 +42,7 @@ async function setup() {
 
 const DTO = {
   url: PAGE, site: 'jane.example', title: 'A title', summary: 'A summary',
-  author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: false,
+  author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: false, event: null,
 }
 
 test('a card is read again by the address asked, by the same member, within a day', async () => {
@@ -213,7 +213,7 @@ test('back to version 32 and forward again keeps the cards', async () => {
   first.raw.pragma('user_version = 32')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(49)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(50)
   expect(again.pageCards.ofReader(id, 'ann')).toEqual({ url: PAGE })
   again.raw.close()
 })

@@ -1,5 +1,6 @@
 import { mf2 } from 'microformats-parser'
 import { mf2tojf2, type Jf2, type Jf2Value } from '@paulrobertlloyd/mf2tojf2'
+import { eventOf } from './event.ts'
 import { toParsedItem } from './ingest.ts'
 import type { ParsedItem } from './ingest.ts'
 
@@ -83,9 +84,11 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
   const entries: Jf2[] = jf2.type === 'entry' ? [jf2] : (jf2.children ?? [])
   const now = new Date().toISOString()
   const hentries = entries
-    .filter((e) => e.type === 'entry')
-    .map((e) => {
-      const content = jf2Content(e)
+    .flatMap((e) => {
+      const event = e.type === 'event' ? eventOf(e as Record<string, unknown>) : null
+      if (e.type !== 'entry' && !event) return []
+      // An event's name is its title, also when it says nothing else.
+      const content = event && !e.content && !e.summary ? '' : jf2Content(e)
       // mf2tojf2 already drops implied names; the !== content guard is belt-and-
       // suspenders so a name that duplicates the body never becomes a title.
       const name = words(e.name)
@@ -97,7 +100,7 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
       // `guid` stays `e.uid ?? e.url ?? fallbackGuid` (unchanged, v1-load-bearing);
       // the raw u-uid is surfaced ADDITIVELY for the v2 acquisition h-feed adapter.
       const uid = words(e.uid) ?? null
-      return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid }
+      return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid, event }
     })
 
   return { feeds, hentries }

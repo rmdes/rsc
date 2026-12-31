@@ -34,6 +34,7 @@ import { createPhotoLoader } from '../cards/photo.ts'
 import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { createPictureStore, mountPictureRoutes, ownPictures } from './picture-routes.ts'
 import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
+import { rsvpOf } from '../domain/event.ts'
 import { DomainError } from '../domain/types.ts'
 import { UNSEEN } from '../domain/profile.ts'
 import { buildFollowingOpml } from '../domain/opml.ts'
@@ -430,15 +431,17 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
 
   // What a post does with another: a post here by its id, or a page as above.
   function readAct(c: Context, v: unknown): Act | Response {
-    const { does, post, ...page } = Object(v) as Record<string, unknown>
-    if (does !== 'like' && does !== 'repost' && does !== 'bookmark' && does !== 'quote') return c.json({ error: 'does invalid' }, 400)
+    const { does, post, answer: said, ...page } = Object(v) as Record<string, unknown>
+    if (does !== 'like' && does !== 'repost' && does !== 'bookmark' && does !== 'quote' && does !== 'rsvp') return c.json({ error: 'does invalid' }, 400)
+    const answer = does === 'rsvp' ? rsvpOf(said) : undefined
+    if (answer === null) return c.json({ error: 'answer invalid' }, 400)
     if (post === undefined && (page.card !== undefined || page.url !== undefined)) {
       const read = readPage(c, page)
-      return read instanceof Response ? read : { does, about: read.url }
+      return read instanceof Response ? read : { does, about: read.url, answer }
     }
     if (!isString(post, 1, 64)) return c.json({ error: 'post invalid' }, 400)
     const about = service.aboutOf(post)
-    return about === null ? c.json({ error: 'unknown post' }, 404) : { does, about }
+    return about === null ? c.json({ error: 'unknown post' }, 404) : { does, about, answer }
   }
 
   // For web only, as /numbers. Without words; with words it is a post like others.
@@ -451,7 +454,10 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (does.does === 'quote') return c.json({ error: 'does invalid' }, 400)
     const result = await service.submitPost(c.get('coreUser'), { content: '', does })
     if (result.kind === 'published') return c.json({ id: result.post.id, ask: copies.acted(c, result.post.id, body?.copies) }, 201)
-    if (result.kind === 'had') return c.json({ id: result.id })
+    if (result.kind === 'had') {
+      if (result.changed) copies.edited(c, result.id)
+      return c.json({ id: result.id })
+    }
     return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
   })
 

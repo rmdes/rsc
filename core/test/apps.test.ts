@@ -188,12 +188,26 @@ test('each type becomes what New makes', async () => {
   expect(await kind({ content: ['Listen'], audio: ['https://far.example/a.mp3'] })).toMatchObject({ content: 'Listen\n\nhttps://far.example/a.mp3' })
 })
 
+test('an RSVP, changed by sending another, and what its app reads back', async () => {
+  const s = await setup(), key = await s.connect(), send = (rsvp: string, more: object = {}) => s.make(key, { rsvp: [rsvp], 'in-reply-to': ['https://far.example/1'], ...more })
+  s.link('site')
+  const { status, id, at } = await send('yes', { name: ['The event'] })
+  expect([status, s.item(id)!.act]).toMatchObject([201, { does: 'rsvp', answer: 'yes', url: 'https://far.example/1', words: false }])
+  expect(await send('No')).toMatchObject({ status: 200, id })
+  expect(s.item(id)!.act).toMatchObject({ answer: 'no' })
+  expect(s.editCopies).toHaveBeenCalledTimes(1)
+  expect(await send('maybe', { content: ['If the train runs'] })).toMatchObject({ id })
+  expect(s.item(id)).toMatchObject({ content: 'If the train runs', act: { answer: 'maybe', words: true } })
+  expect((await s.mp(key, undefined, `/micropub?q=source&url=${encodeURIComponent(at!)}`)).body.properties).toMatchObject({ rsvp: ['maybe'], 'in-reply-to': ['https://far.example/1'] })
+})
+
 test('what would come out as something else is refused, with a sentence', async () => {
   const s = await setup(), key = await s.connect()
   const no = async (body: object) => { const r = await s.mp(key, body); expect(r.status, JSON.stringify(body)).toBe(400); return r.body.error_description as string }
   const p = (properties: object, type = 'h-entry') => ({ type: [type], properties })
-  expect(await no(p({ name: ['Party'], start: ['2027'] }, 'h-event'))).toContain('events')
-  expect(await no(p({ rsvp: ['yes'], 'in-reply-to': ['https://far.example/1'] }))).toContain('RSVP')
+  expect(await no(p({ name: ['Party'], start: ['2027'] }, 'h-event'))).toContain('Events')
+  expect(await no(p({ rsvp: ['perhaps'], 'in-reply-to': ['https://far.example/1'] }))).toContain('yes, no, maybe')
+  expect(await no(p({ rsvp: ['yes'] }))).toContain('address of its event')
   expect(await no(p({ content: ['x'], 'post-status': ['draft'] }))).toContain('no drafts')
   expect(await no(p({ content: ['x'], visibility: ['private'] }))).toContain('public')
   expect(await no(p({ content: ['x'], 'like-of': ['https://a.example/'], 'repost-of': ['https://a.example/'] }))).toContain('one page')

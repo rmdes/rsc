@@ -13,6 +13,6 @@ export const ORDINARY_ITEM_VISIBLE_SQL = `li.hidden_at IS NULL AND li.structural
 // cannot then render (projectRemote drops it), shorting the page.
 export const REMOTE_VISIBLE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND EXISTS (SELECT 1 FROM presentation_entries_v2 pe WHERE pe.delivery_id = d.id) AND EXISTS (SELECT 1 FROM observation_versions_v2 v JOIN reconciliation_jobs_v2 j ON j.observation_version_id = v.id AND j.kind = 'observation' WHERE v.delivery_id = d.id AND j.status IN ('reconciled', 'conflicted')))`
 
-// `id`: of a like or bookmark without words of its own. Only for those who follow, never in
+// `id`: of a like, bookmark or RSVP without words of its own. Only for those who follow, never in
 // public timelines. Its twin in JS is isBareLike in acts.ts.
-export const bareLike = (id: string): string => `EXISTS (SELECT 1 FROM item_acts a WHERE a.logical_item_id = ${id} AND a.words = 0 AND a.does IN ('like', 'bookmark'))`
+export const bareLike = (id: string): string => `EXISTS (SELECT 1 FROM item_acts a WHERE a.logical_item_id = ${id} AND a.words = 0 AND a.does IN ('like', 'bookmark', 'rsvp'))`

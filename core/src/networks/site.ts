@@ -156,14 +156,15 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
   }
 
   // For an edit: what is empty now goes there too.
-  const emptied = ({ site, pictures }: Outgoing): string[] => [...(site!.markdown ? [] : ['content']), ...(site!.pictures === 'new' && !pictures.length ? ['photo'] : [])]
+  const rsvp = (post: Outgoing) => (post.site!.rsvp ? { rsvp: [post.site!.rsvp] } : {})
+const emptied = ({ site, pictures }: Outgoing): string[] => [...(site!.markdown ? [] : ['content']), ...(site!.pictures === 'new' && !pictures.length ? ['photo'] : [])]
   const words = ({ site }: Outgoing) => ({ ...(site!.title && { name: [site!.title] }), ...(site!.markdown && { content: [site!.markdown] }) })
 
   async function send(s: Session, post: Outgoing): Promise<Outcome<Sent>> {
     const photo = await upload(s, post.pictures)
     if (!('ok' in photo)) return photo
     const got = await call(s, String(s.keys.micropub), {
-      json: { type: ['h-entry'], properties: { published: [post.createdAt], ...words(post), ...(post.site!.about && { [post.site!.about.property]: [post.site!.about.url] }), ...(photo.ok.length && { photo: photo.ok }) } },
+      json: { type: ['h-entry'], properties: { published: [post.createdAt], ...words(post), ...(post.site!.about && { [post.site!.about.property]: [post.site!.about.url] }), ...rsvp(post), ...(photo.ok.length && { photo: photo.ok }) } },
     }, true)
     if (!('ok' in got)) return failed(got)
     const url = secure(got.ok.location)
@@ -175,7 +176,7 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     const photo = await upload(s, post.pictures)
     if (!('ok' in photo)) return photo
     const got = await call(s, String(s.keys.micropub), {
-      json: { action: 'update', url: sent.remoteId, replace: { ...words(post), ...(photo.ok.length && { photo: photo.ok }) }, ...(emptied(post).length && { delete: emptied(post) }) },
+      json: { action: 'update', url: sent.remoteId, replace: { ...words(post), ...rsvp(post), ...(photo.ok.length && { photo: photo.ok }) }, ...(emptied(post).length && { delete: emptied(post) }) },
     }, true)
     if (!('ok' in got)) return got.status === 404 || got.status === 410 ? { refused: GONE } : failed(got)
     // A new title can give it a new address.

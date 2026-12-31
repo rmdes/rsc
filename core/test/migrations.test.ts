@@ -16,7 +16,7 @@ test('a fresh database migrates to the current version and works', async () => {
   expect(repo.raw.prepare(`SELECT COUNT(*) AS n FROM posts`).get()).toEqual({ n: 0 })
   expect(u.handle).toBe('alice')
   const raw = new Database(file, { readonly: true })
-  expect(raw.pragma('user_version', { simple: true })).toBe(49)
+  expect(raw.pragma('user_version', { simple: true })).toBe(50)
   raw.close()
 })
 
@@ -77,7 +77,7 @@ test('migration 8: better-auth tables + users.auth_user_id unique link', async (
 // migrated, but with content that was never converted.
 test.each([
   [22, ''],
-  [49, `INSERT INTO users (id, kind, handle, display_name, feed_url, created_at) VALUES ('r', 'remote', 'r', 'r', 'https://r.test/f', '2026-01-01')`],
+  [50, `INSERT INTO users (id, kind, handle, display_name, feed_url, created_at) VALUES ('r', 'remote', 'r', 'r', 'https://r.test/f', '2026-01-01')`],
   [30, `INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('u', 'local', 'u', 'u', '2026-01-01');
         INSERT INTO posts (id, author_id, source, guid, content, published_at, created_at) VALUES ('p', 'u', 'local', 'g', 'kept', '2026-01-01', '2026-01-01')`],
 ])('a database from before August 2026 (version %i) is refused and left as it is', async (version, content) => {

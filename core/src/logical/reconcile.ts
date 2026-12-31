@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { EventDto } from '../domain/event.ts'
 import type { ReadTx, WriteTx } from './database.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
 import type { FanoutClaim, FanoutBatchResult } from './fanout.ts'
@@ -535,13 +536,13 @@ function createRemoteItem(tx: WriteTx, v: VersionRow, normalized: { inReplyTo: s
 // in shape from an acquisition-written one (§4.4 watermark/rollback included).
 // The parameters are narrowed to what the chain actually reads, so callers that
 // hold no full VersionRow/Material (verification) need synthesize neither.
-export function applyPresentation(tx: WriteTx, v: { version_id: string; delivery_id: string }, material: { title: string | null; content: string | null; link: string | null; updated: string | null; inReplyTo: string | null }, normalized: { permalink: string | null; enclosures: unknown[] }, arrival: string, now: string): boolean {
+export function applyPresentation(tx: WriteTx, v: { version_id: string; delivery_id: string }, material: { title: string | null; content: string | null; link: string | null; updated: string | null; inReplyTo: string | null }, normalized: { permalink: string | null; enclosures: unknown[]; event?: EventDto | null }, arrival: string, now: string): boolean {
   const top = tx.prepare(`SELECT sequence, material_fingerprint FROM presentation_entries_v2 WHERE delivery_id = ? ORDER BY sequence DESC LIMIT 1`).get(v.delivery_id) as { sequence: number; material_fingerprint: string } | undefined
   const wm = tx.prepare(`SELECT MAX(effective_updated_at) AS w FROM presentation_entries_v2 WHERE delivery_id = ? AND provenance = 'explicit'`).get(v.delivery_id) as { w: string | null }
   const fingerprint = presentationFingerprint({
     title: material.title, content: material.content, contentMarkdown: null,
     permalink: normalizePermalink(normalized.permalink), sourceLink: material.link,
-    enclosures: (normalized.enclosures ?? []) as never, inReplyTo: material.inReplyTo,
+    enclosures: (normalized.enclosures ?? []) as never, inReplyTo: material.inReplyTo, event: normalized.event,
   })
   const explicit = normalizeUtc(material.updated)
   const explicitUpdate = explicit && explicit <= arrival ? explicit : null

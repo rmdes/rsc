@@ -1,8 +1,9 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
+import type { EventDto } from '../domain/event.ts'
 import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
-import type {
+import type { LinkCardDto,
   ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
@@ -176,6 +177,7 @@ export interface PresentationMaterial {
   sourceLink: string | null
   enclosures: EnclosureDto[]
   inReplyTo: string | null
+  event?: EventDto | null
 }
 
 // Canonical presentation fingerprint: ONLY ordinary rendering material. Excludes
@@ -190,6 +192,7 @@ export function presentationFingerprint(m: PresentationMaterial): string {
     sourceLink: m.sourceLink,
     inReplyTo: m.inReplyTo,
     enclosures: m.enclosures.map((e) => [e.url, e.mimeType, e.title, e.sizeBytes, e.durationSeconds]),
+    ...(m.event && { event: m.event }), // only where there is one, or every post would look edited
   }
   return createHash('sha256').update(JSON.stringify(material)).digest('hex')
 }
@@ -558,11 +561,11 @@ function federatedRemote(tx: ReadTx, itemId: string): boolean {
 interface RemoteMaterial {
   title: string | null; content: string | null; link: string | null; inReplyTo: string | null
 }
-function materialOf(tx: ReadTx, versionId: string): { material: RemoteMaterial; normalized: { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null } } | null {
+function materialOf(tx: ReadTx, versionId: string): { material: RemoteMaterial; normalized: { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null; event?: EventDto | null } } | null {
   const v = tx.prepare(`SELECT canonical_material, normalized_json FROM observation_versions_v2 WHERE id = ?`).get(versionId) as { canonical_material: Buffer; normalized_json: string } | undefined
   if (!v) return null
   const material = JSON.parse(v.canonical_material.toString('utf8')) as RemoteMaterial
-  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null }
+  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null; event?: EventDto | null }
   return { material, normalized }
 }
 
@@ -772,9 +775,9 @@ export function aboutOf(tx: ReadTx, id: string, publicUrl: string | null): { url
 
 // The small card of a post, inside another one. Without its own act, or this could go on for ever.
 function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
-  const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null) => ({
+  const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null, event: EventDto | null = null) => ({
     id, author: (author.kind === 'local' ? null : author.person?.name) ?? author.displayName, person,
-    title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: short(plaintext(html).slice(0, 1000), 300) ?? '', picture,
+    title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: short(plaintext(html).slice(0, 1000), 300) ?? '', picture, event,
   })
   const post = tx.prepare(`SELECT p.title, p.content, p.content_markdown AS contentMarkdown, u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local'`)
     .get(id) as { title: string | null; content: string; contentMarkdown: string | null; name: string } | undefined
@@ -790,13 +793,17 @@ function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
   const content = (mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
   const html = renderPostHtml({ content: content || (mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
   const { photo } = cardText({ title: '', author: '', siteName: '', html, enclosures: projectEnclosures(mat.normalized.enclosures) })
-  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo)
+  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, linkCardOf(tx, li.id, cur.delivery.sourceId)))
 }
+
+// A followed list says it itself; else the post's own page, read for its card.
+const eventOfItem = (mat: { normalized: { event?: EventDto | null } }, card: LinkCardDto | null): EventDto | null =>
+  mat.normalized.event ?? (card?.kind === 'own' ? card.event : null)
 
 function actOf(tx: ReadTx, id: string, act: StoredAct, publicUrl: string | null): ActDto {
   const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id)
   const gone = post.gone || (post.id !== null && !item)
-  return { does: act.does, url: gone ? null : act.about, words: act.words, gone, item: item || null }
+  return { does: act.does, url: gone ? null : act.about, words: act.words, answer: act.answer ?? null, gone, item: item || null }
 }
 
 // A card holds the words of a page, and that page can be a post here that was hidden since.
@@ -841,6 +848,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     linkCard: act?.item || act?.gone ? null : linkCardOf(tx, post.id, null, notGone(tx, post.id, publicUrl)),
     titleIsText: post.title !== null && ((act !== null && !act.words) || titleRepeats(post.title, post.content)),
     act,
+    event: null, // made here: not yet
     sourceLink: null,
     replyContext: null,
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
@@ -878,6 +886,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
   // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage: the stored
   // text is what an edit is told by.
   const title = mat.material.title && decodeEntities(mat.material.title)
+  const linkCard = act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, notGone(tx, item.id, publicUrl))
   return withKind({
     kind: 'logical_item',
     id: item.id,
@@ -912,7 +921,8 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
       : null) ?? mat.material.inReplyTo),
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     pageCard: null,
-    linkCard: act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, notGone(tx, item.id, publicUrl)),
+    linkCard,
+    event: act || isAnswer ? null : eventOfItem(mat, linkCard),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),
@@ -1087,7 +1097,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, postKind: 'note', titleIsText: false, act: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, postKind: 'note', titleIsText: false, event: null, act: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))

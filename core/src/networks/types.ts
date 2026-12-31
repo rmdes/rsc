@@ -25,7 +25,7 @@ export interface Outgoing {
   replyTo: string | null // address there of the post it is to be a real reply to
   pictures: CopyPicture[] // at most 4
   card: CopyCard | null  // only used by Bluesky
-  site?: { title: string | null; markdown: string; about: { property: string; url: string } | null; pictures: 'new' | 'same' } // only for the own website
+  site?: { title: string | null; markdown: string; about: { property: string; url: string } | null; rsvp?: string; pictures: 'new' | 'same' } // only for the own website
 }
 export interface Sent { remoteId: string; url: string } // remoteId: status id, or at:// address
 // refused: for good. later: surely not done, try again. unclear: it may have been done.

@@ -8,6 +8,7 @@ import { dropAct, hasWords, saveAct, storedAct } from '../logical/acts.ts'
 import { sameHost } from '../domain/same-page.ts'
 import type { PageAct } from '../domain/page-card.ts'
 import type { LinkCardDto, LogicalItemDto } from '../logical/types.ts'
+import { readEvent, type EventDto } from '../domain/event.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { SPELLINGS } from '../webmentions/seen-by-feed.ts'
 import type { LinkKind } from './pick.ts'
@@ -15,7 +16,7 @@ import type { LinkKind } from './pick.ts'
 // queuedAt is the claim: whatever queues the post again changes it, and then the result of
 // this job is not written.
 export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null }
-export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string }
+export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string; event?: EventDto | null }
 
 const DAY_MS = 86_400_000
 const DUE_AFTER_MS = 30_000 // for a post from a feed; what is written here is due at once
@@ -101,12 +102,12 @@ export function forgetPagesOf(tx: WriteTx, itemIds: string[], all: boolean): voi
 // the copy it was made for. mayShow: asked for the address that was read and for the one that answered.
 export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null, mayShow = (_url: string): boolean => true): LinkCardDto | null {
   const r = tx.prepare(
-    `SELECT kind, asked, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
-  ).get(itemId, sourceId) as { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
+    `SELECT kind, asked, url, title, summary, picture, has_picture AS form, (SELECT event FROM link_card_events e WHERE e.logical_item_id = link_cards.logical_item_id) AS event FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
+  ).get(itemId, sourceId) as { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number; event: string | null } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
   const picture = typeof r.picture === 'string' ? r.picture : null // until version 37 it was the picture itself
-  if ((!r.title && !r.summary && !picture) || !mayShow(r.asked) || !mayShow(r.url)) return null
-  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2 }
+  if ((!r.title && !r.summary && !picture && !r.event) || !mayShow(r.asked) || !mayShow(r.url)) return null
+  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2, event: readEvent(r.event) }
 }
 
 const STILL_WAITS = `logical_item_id = @itemId AND state = 'waiting' AND queued_at = @queuedAt`
@@ -139,14 +140,15 @@ export class LinkCardStore {
   // with another one; then the card is of that other one.
   recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> & { act: PageAct | null } | undefined {
     const r = this.raw.prepare(
-      `SELECT c.asked, c.url, c.title, c.summary, c.picture, c.has_picture AS form, c.read_at AS readAt, a.does, a.about
+      `SELECT c.asked, c.url, c.title, c.summary, c.picture, c.has_picture AS form, c.read_at AS readAt, e.event, a.does, a.about, n.answer
        FROM link_cards c LEFT JOIN item_acts a ON a.logical_item_id = c.logical_item_id AND a.by_feed = 0
+       LEFT JOIN item_answers n ON n.logical_item_id = a.logical_item_id AND a.does = 'rsvp' LEFT JOIN link_card_events e ON e.logical_item_id = c.logical_item_id
        WHERE c.kind = ? AND c.asked = ? AND c.read_at > ? ORDER BY c.read_at DESC LIMIT 1`,
-    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number; does: PageAct['does'] | null; about: string } | undefined
+    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole' | 'event'> & { form: number; event: string | null; does: PageAct['does'] | null; about: string; answer: PageAct['answer'] } | undefined
     if (!r) return undefined
-    const { form, does, about, ...card } = r
+    const { form, event, does, about, answer, ...card } = r
     // Asked for as the page that a post is about, it says nothing of what it does itself.
-    return { ...card, whole: form === 2, act: does && webUrl(about)?.href !== asked ? { does, url: about } : null }
+    return { ...card, event: readEvent(event), whole: form === 2, act: does && webUrl(about)?.href !== asked ? { does, url: about, answer } : null }
   }
 
   // Whether a page is on the site of the feed. Only then does it speak for the post: a
@@ -164,7 +166,7 @@ export class LinkCardStore {
 
   // What the page says now, null for nothing. Never against what the feed says.
   learnAct(item: LogicalItemDto, act: PageAct | null): void {
-    if (act) saveAct(this.raw, item.id, { does: act.does, about: act.url, words: hasWords(item, act.url) }, false)
+    if (act) saveAct(this.raw, item.id, { does: act.does, about: act.url, words: hasWords(item, act.url), answer: act.answer }, false)
     else if (this.isLearned(item.id)) dropAct(this.raw, item.id)
   }
 
@@ -172,10 +174,17 @@ export class LinkCardStore {
   finish(job: CardJob, result: Result | null): boolean {
     const claim = { itemId: job.itemId, queuedAt: job.queuedAt }
     if (!result) return this.raw.prepare(`DELETE FROM link_cards WHERE ${STILL_WAITS}`).run(claim).changes > 0
-    return this.raw.prepare(
+    const done = this.raw.prepare(
       `UPDATE link_cards SET state = 'shown', source_id = @sourceId, kind = @kind, asked = @asked, url = @url, title = @title, summary = @summary,
          read_at = @readAt, has_picture = @form, picture = @picture WHERE ${STILL_WAITS}`,
-    ).run({ ...result, ...claim, whole: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
+    ).run({ ...result, ...claim, whole: undefined, event: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
+    if (done) this.saveEvent(job.itemId, result.event ?? null)
+    return done
+  }
+
+  private saveEvent(itemId: string, event: EventDto | null): void {
+    this.raw.prepare(`DELETE FROM link_card_events WHERE logical_item_id = ?`).run(itemId)
+    if (event) this.raw.prepare(`INSERT INTO link_card_events (logical_item_id, event) VALUES (?, ?)`).run(itemId, JSON.stringify(event))
   }
 
   putOff(job: CardJob, until: string, attempt: boolean): void {
@@ -185,6 +194,7 @@ export class LinkCardStore {
 
   // For good: the row stays, so that nothing queues the post again.
   remove(itemId: string): boolean {
+    this.saveEvent(itemId, null)
     return this.raw.prepare(
       `UPDATE link_cards SET state = 'removed', title = NULL, summary = NULL, url = NULL, asked = NULL, read_at = NULL, has_picture = 0, picture = NULL WHERE logical_item_id = ?`,
     ).run(itemId).changes > 0
