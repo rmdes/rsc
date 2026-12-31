@@ -58,7 +58,7 @@
 	<div class="done">
 		{#if data.undone}
 			<LeftCopies left={data.left} />
-			{#if !data.left.length}<p>It is gone, here and where it was copied to.</p>{/if}
+			{#if !data.left.length}<p>Your post is deleted.</p>{/if}
 		{:else if !post}
 			<p>An admin has to approve you first. Your post is on <a href="/">the front page</a>, where only you see it.</p>
 		{:else}
