@@ -5,6 +5,7 @@ import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { publishNew, readNew } from '#lib/server/new-post.ts'
+import { takeAfter } from '#lib/server/after.ts'
 import { fetcher } from '#lib/server/session.ts'
 import { leftOf, missedOf, tellMissed } from '#lib/server/networks.ts'
 import { removePost } from '#lib/server/remove-post.ts'
@@ -29,6 +30,9 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	const subscribed = sub === 'added' || sub === 'pending' ? sub : undefined
 	const isFirstPage = !before
 	const { me } = await parent()
+	// Logged in because an app asked: back to its question.
+	const after = me && !me.isAnonymous ? takeAfter(cookies) : null
+	if (after) redirect(303, after)
 	const tab = resolveTab(url.searchParams.get('tab'), me)
 	const authed = fetcher({ fetch, url, cookies })
 	// The personal lens needs the session: core hides someone who is waiting for

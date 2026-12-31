@@ -94,7 +94,12 @@
 	const threads = openThreads()
 </script>
 
-<svelte:head><title>{data.site.name}</title></svelte:head>
+<svelte:head>
+	<title>{data.site.name}</title>
+	<!-- For apps that post here, as on /u/[handle]: some people type only the address of the site. -->
+	<link rel="indieauth-metadata" href="/.well-known/oauth-authorization-server" />
+	<link rel="micropub" href="/micropub" />
+</svelte:head>
 
 <main class="wide">
 	<h1 class="visually-hidden">{data.tabLabels[data.tab]}</h1>

@@ -9,7 +9,7 @@ interface Status {
 	offer: string | null
 }
 
-// Members only; core refuses guests itself (as in settings/api-keys).
+// Members only; core refuses guests itself (as in settings/apps).
 export const load: PageServerLoad = async ({ fetch, cookies, url, parent }) => {
 	const { me } = await parent()
 	if (!hasSession(cookies) || !me || me.isAnonymous) throw redirect(303, '/login')

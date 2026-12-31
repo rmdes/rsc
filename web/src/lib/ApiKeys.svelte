@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms'
 	import type { ApiKeySummary } from './api'
 
-	// The keys of a member (/settings/api-keys) or of an administrator (/admin/api-keys).
+	// The keys of a member (/settings/apps) or of an administrator (/admin/api-keys).
 	let { keys, form, options, placeholder, admin = false }: {
 		keys: ApiKeySummary[]
 		form: { error?: string; createdKey?: string; createdName?: string | null } | null

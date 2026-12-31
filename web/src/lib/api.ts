@@ -1,4 +1,5 @@
 import { base } from '#lib/server/session.ts'
+import type { AllowedApp, AppAsks } from './apps.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { ActName, Numbers } from './acts.ts'
 import type { AuditCategory } from './logical-types.ts'
@@ -408,7 +409,7 @@ export async function createApiKey(f: typeof fetch, input: { name: string; permi
 
 // Body field is `keyId`, not `id` (the plugin's deleteApiKeyBodySchema).
 // Status is attached to the thrown error, same as createApiKey above — the
-// revoke action (settings/api-keys/+page.server.ts) needs it to tell a clean
+// revoke action (settings/apps/+page.server.ts) needs it to tell a clean
 // 4xx core rejection (e.g. an already-revoked/nonexistent key id, a real 404)
 // apart from a genuine server error (final review Finding 4).
 //
@@ -594,6 +595,18 @@ export const getResponseSettings = (f: typeof fetch) => call<MemberResponseSetti
 export const getAdminResponseSettings = (f: typeof fetch) => call<AdminResponseSettings>(f, 'GET', '/admin/webmentions/settings')
 export const saveResponseSettings = (f: typeof fetch, b: ResponsesBase, body: { mode: string } | { on: boolean; defaultMode: string }) =>
 	call(f, 'PUT', `${b}/settings`, body)
+
+// --- apps that post for a member -------------------------------------------------------
+
+export const getApps = async (f: typeof fetch) => (await call<{ apps: AllowedApp[] }>(f, 'GET', '/me/apps')).apps
+export const removeApp = (f: typeof fetch, id: string) => call(f, 'DELETE', `/me/apps/${encodeURIComponent(id)}`)
+// Refused is an answer here: it says why, and where the app may hear of it.
+async function appCall<T>(f: typeof fetch, path: string, body: unknown): Promise<T | { error: string; back?: string }> {
+	const res = await f(`${base()}/me/apps/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+	return (await res.json()) as T | { error: string; back?: string }
+}
+export const askForApp = (f: typeof fetch, asked: Record<string, string>) => appCall<Exclude<AppAsks, { error: string }>>(f, 'ask', asked)
+export const allowApp = (f: typeof fetch, body: { asked: Record<string, string>; rights: string[]; networks: boolean }) => appCall<{ url: string }>(f, 'allow', body)
 
 // --- copies on other networks ----------------------------------------------------------
 // Each needs what lib/server/unlock.ts adds, but for the first step of connecting.

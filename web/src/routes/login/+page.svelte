@@ -11,6 +11,7 @@
 <div class="lens">
 	<h1>Log in</h1>
 
+	{#if data.forApp}<p class="notice">An app wants to post as you. Log in first; you then see what it asks.</p>{/if}
 	{#if data.resetDone}<p class="notice">Password reset — log in with your new password.</p>{/if}
 	{#if form?.magicSent}<p class="notice">Check your inbox for a login link.</p>{/if}
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}

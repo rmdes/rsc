@@ -10,7 +10,7 @@
 		{ href: '/settings/reading', label: 'Reading' },
 		{ href: '/settings/interactions', label: data.me?.waitingResponses ? `Interactions (${data.me.waitingResponses})` : 'Interactions' },
 		{ href: '/settings/networks', label: 'Other networks' },
-		{ href: '/settings/api-keys', label: 'API keys' }
+		{ href: '/settings/apps', label: 'Apps' }
 	])
 </script>
 

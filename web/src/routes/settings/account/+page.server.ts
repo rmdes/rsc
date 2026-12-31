@@ -1,6 +1,7 @@
 import type { PageServerLoad, Actions } from './$types'
 import { redirect } from '@sveltejs/kit'
 import { rename } from '#lib/server/rename.ts'
+import { takeAfter } from '#lib/server/after.ts'
 import { fetcher, relaySetCookies, signOutAll } from '#lib/server/session.ts'
 import { getAccounts, listDeviceSessions, getActiveAuthUserId, setActiveSession, revokeSession } from '#lib/api.ts'
 
@@ -28,6 +29,7 @@ async function tokenForId(f: typeof fetch, id: string): Promise<string | null> {
 function stay(to: string, origin: string): string {
 	const at = URL.parse(to, origin)
 	const everybodys = /^\/($|post\/[^/]+$|u\/|p\/|about$|for-you$|settings(\/|$))/
+	if (at?.origin === origin && at.pathname === '/apps/allow') return at.pathname + at.search
 	return at?.origin === origin && everybodys.test(at.pathname) ? at.pathname + (at.pathname === '/' && at.searchParams.has('tab') ? `?tab=${encodeURIComponent(at.searchParams.get('tab')!)}` : '') : '/'
 }
 
@@ -39,7 +41,8 @@ export const actions = {
 		const f = fetcher({ fetch, url, cookies })
 		const token = await tokenForId(f, id)
 		if (token) relaySetCookies(cookies, await setActiveSession(f, token))
-		throw redirect(303, form.has('to') ? stay(String(form.get('to')), url.origin) : '/settings/account')
+		const after = takeAfter(cookies)
+		throw redirect(303, after ?? (form.has('to') ? stay(String(form.get('to')), url.origin) : '/settings/account'))
 	},
 
 	// M2: switch to another registered account FIRST, then revoke the old active
