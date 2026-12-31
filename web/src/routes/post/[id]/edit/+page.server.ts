@@ -18,7 +18,7 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies
 	})().catch(() => undefined)
 	if (!post) throw error(404, 'no such post')
 	if (post.source !== 'local' || !me || me.user.id !== post.author.id) throw error(403, 'not your post')
-	const [text, copies] = await Promise.all([
+	const [text, sent] = await Promise.all([
 		getPostText(fetcher({ fetch, url, cookies }), post.id).catch(() => post.content),
 		me.isAnonymous ? [] : ownCopies({ fetch, url, cookies }, post.id)
 	])
@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies
 		const id = /\/pictures\/([^/]+)\.jpg$/.exec(e.url)?.[1]
 		return id ? [{ id, src: `/pictures/${id}.jpg`, alt: e.title ?? '' }] : []
 	})
-	return { post, text, had, copies }
+	return { post, text, had, sent } // not `copies`: the layout has that
 }
 
 export const actions = {

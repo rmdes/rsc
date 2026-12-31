@@ -125,6 +125,7 @@ test('the edit page says for each copy what the change will do', async () => {
 	const said = async (...list: object[]) => {
 		const e = event([], thread(() => Response.json({ copies: list.map((c) => ({ ...bad, state: 'sent', why: null, ...c })) })))
 		const data = (await editLoad(e as never)) as object
+		expect(data).not.toHaveProperty('copies') // that is the layout's, for the New window on every page
 		expect(call(e, 'GET', /copies$/).unlock).toBe(KEY)
 		return render(Edit, { props: { data: { ...data, me }, form: null } } as never).body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 	}
