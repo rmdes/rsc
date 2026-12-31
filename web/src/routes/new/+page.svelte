@@ -5,6 +5,7 @@
 	import EventChoice from '#lib/EventChoice.svelte'
 	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
+	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
 	import { isOver, type Rsvp } from '#lib/events.ts'
 	import { loadDraft, moveDraft, restoredText, saveDraft, shareKey } from '#lib/draft.ts'
@@ -193,6 +194,7 @@
 						<label for="to" class="name">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
 						<input id="to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" value={data.to} required aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? 'to-why to-hint' : 'to-hint'} />
 					</div>
+					<PasteAddress input="to" set={(a) => ((document.getElementById('to') as HTMLInputElement).value = a)} />
 					<button>Read the page</button>
 				</div>
 				{#if refused}<p id="to-why" class="error" role="alert">{refused.why}</p>{/if}
@@ -224,7 +226,7 @@
 	.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
 	.address { display: grid; flex: 1 1 20rem; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 	.address input { min-height: 44px; font-size: var(--text-md); }
-	.btn, .row button { min-height: 44px; padding-inline: 18px; font-size: var(--text-sm); }
+	.btn, .row :global(button) { min-height: 44px; padding-inline: 18px; font-size: var(--text-sm); }
 	section { display: grid; justify-items: start; gap: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-md); }
 	section h2 { font-size: var(--text-xl); }
 	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-foreground); font-weight: 700; text-decoration: none; }

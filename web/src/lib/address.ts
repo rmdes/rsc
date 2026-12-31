@@ -21,3 +21,13 @@ export function addressIn(...parts: (string | null | undefined)[]): string | nul
 	}
 	return null
 }
+
+// What the button Paste found. An iPhone asks once more before it gives the clipboard.
+export async function pasted(read: () => Promise<string>): Promise<{ address: string } | { problem: string }> {
+	try {
+		const address = addressIn(await read())
+		return address ? { address } : { problem: 'There is no web address in what you copied.' }
+	} catch {
+		return { problem: 'Your browser did not allow it. Hold your finger on the field and paste there.' }
+	}
+}

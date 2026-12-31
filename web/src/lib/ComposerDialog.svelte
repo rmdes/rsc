@@ -7,6 +7,7 @@
 	import EventChoice from './EventChoice.svelte'
 	import NewFields from './NewFields.svelte'
 	import PageCard from './PageCard.svelte'
+	import PasteAddress from './PasteAddress.svelte'
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
@@ -182,6 +183,7 @@
 						<label for="{uid}-to">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
 						<div class="row">
 							<input id="{uid}-to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" bind:value={to} required aria-invalid={error ? 'true' : undefined} aria-describedby="{error ? `${uid}-why ` : ''}{uid}-hint" />
+							<PasteAddress input="{uid}-to" set={(a) => (to = a)} />
 							<button disabled={busy}>{busy ? 'Reading…' : 'Next'}</button>
 						</div>
 						<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your text is kept.{/if}</p>
@@ -220,8 +222,8 @@
 	.other { justify-self: start; padding: 0; }
 	.ask, .answered { display: grid; gap: var(--space-sm); }
 	.ask label { font-size: var(--text-sm); font-weight: 700; }
-	.row { display: flex; gap: var(--space-sm); }
-	.row input { flex: 1; min-width: 0; min-height: 48px; font-size: var(--text-md); }
+	.row { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+	.row input { flex: 1 1 9rem; min-width: 0; min-height: 48px; font-size: var(--text-md); }
 	.hint { color: var(--color-secondary); font-size: var(--text-sm); }
 	p { margin: 0; }
 </style>
