@@ -5,6 +5,7 @@ import { checkCommand, storeCommand } from '../domain/source-repository.ts'
 import { projectItem } from './projector.ts'
 import { applySelectionHints } from './reconcile.ts'
 import { deleteLogicalNode, convertToStructuralTombstone, hasChildEdge, sweepStructuralTombstones } from './threading.ts'
+import { forgetPagesOf } from '../link-cards/store.ts'
 import type { ProjectionViewer } from './types.ts'
 
 // Removing a source for good, and structural tombstones (spec §5). removeSourceEvidence
@@ -52,7 +53,7 @@ export function writePurgeTombstone(
 // federation/audit cascade). Task 7's last-subscription cleanup reuses this
 // VERBATIM (it writes no tombstone and appends the reset conditionally on the
 // returned `ordinaryAffected`). Writes NO journal effect — the caller owns that.
-export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): { ordinaryAffected: boolean } {
+export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string; byAdmin?: boolean }): { ordinaryAffected: boolean } {
   const { sourceId } = input
 
   // ---- capture the affected set + pre-state BEFORE any deletion -----------
@@ -100,7 +101,7 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): 
   tx.prepare(`DELETE FROM policy_fanout_v2 WHERE source_id = @s`).run(bind)
 
   // ---- per-item effects (spec §5.2 step 4) --------------------------------
-  settleItems(tx, affected)
+  settleItems(tx, affected, input.byAdmin)
 
   // ---- delete fully-unreferenced publishers (spec §5.2 step 4) ------------
   for (const p of candidatePublishers) {
@@ -120,7 +121,7 @@ export function removeSourceEvidence(tx: WriteTx, input: { sourceId: string }): 
 // The items that just lost deliveries (their rows are already gone): choose again among the
 // ones left, or delete the item, or leave a structural tombstone where a reply still hangs on
 // it. Returns the ids that are no longer ordinarily visible.
-function settleItems(tx: WriteTx, itemIds: Set<string>): string[] {
+function settleItems(tx: WriteTx, itemIds: Set<string>, byAdmin = false): string[] {
   const hasDelivery = (id: string): boolean =>
     tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ? LIMIT 1`).get(id) !== undefined
   // A LOCAL item is supported by its own posts row, never by a delivery. It can
@@ -140,6 +141,7 @@ function settleItems(tx: WriteTx, itemIds: Set<string>): string[] {
     else unsupported.add(id)
   }
   const removed = [...unsupported]
+  forgetPagesOf(tx, removed, byAdmin)
   // delete unsupported leaves to a fixpoint; a surviving descendant edge blocks a
   // node (RESTRICT), so it is left for tombstone conversion. Deleting a leaf can
   // free its parent, so iterate until nothing more deletes.

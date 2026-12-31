@@ -16,6 +16,7 @@ import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { SqlitePictures } from './pictures-sqlite.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
+import { hasWords } from '../logical/acts.ts'
 import { sortAt } from '../logical/reconcile.ts'
 import { partOfPage } from '../logical/roots.ts'
 
@@ -1136,6 +1137,24 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS profile_links_verified_idx ON profile_links(url) WHERE verified_at IS NOT NULL`,
     `DELETE FROM source_validators_v2`,
   ],
+  // Migration 45 (2026-12-31): what a post does with another page, kept with the post instead of
+  // with its card. link_card_acts is filled no more; its addresses are as after redirects.
+  [
+    `CREATE TABLE IF NOT EXISTS item_acts (
+      logical_item_id TEXT PRIMARY KEY REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      does TEXT NOT NULL CHECK (does IN ('reply', 'repost', 'like', 'bookmark', 'quote')),
+      about TEXT NOT NULL,
+      words INTEGER NOT NULL,
+      by_feed INTEGER NOT NULL
+    )`,
+    `INSERT OR IGNORE INTO item_acts (logical_item_id, does, about, words, by_feed)
+     SELECT a.logical_item_id, a.does, c.url, act_words(CAST(v.canonical_material AS TEXT), v.normalized_json, c.url), 0
+       FROM link_card_acts a JOIN link_cards c ON c.logical_item_id = a.logical_item_id
+       JOIN logical_items_v2 li ON li.id = a.logical_item_id AND li.origin = 'remote'
+       JOIN presentation_entries_v2 p ON p.delivery_id = li.selected_delivery_id JOIN observation_versions_v2 v ON v.id = p.observation_version_id
+      WHERE c.url LIKE 'http%' AND json_extract(CAST(v.canonical_material AS TEXT), '$.inReplyTo') IS NULL
+      ORDER BY p.sequence DESC`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
@@ -1152,6 +1171,8 @@ function migrate(sqlite: InstanceType<typeof Database>): void {
   sqlite.function('sort_at', { deterministic: true }, (raw, arrival) => sortAt(String(raw), String(arrival))) // for migration 35
   sqlite.function('part_of_page', { deterministic: true }, (link) => partOfPage(typeof link === 'string' ? link : null)) // for migration 37
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
+  sqlite.function('act_words', { deterministic: true }, (material, normalized, about) => // for migration 45
+    Number(hasWords({ contentMarkdown: null, ...JSON.parse(String(normalized)), ...JSON.parse(String(material)) }, String(about))))
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {
     throw new Error(`database is newer than this build (version ${version}, this build knows ${MIGRATIONS.length})`)

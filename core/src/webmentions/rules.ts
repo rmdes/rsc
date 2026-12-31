@@ -2,9 +2,13 @@
 import { isIP } from 'node:net'
 import { hostUnder } from '../domain/bans.ts'
 import { pageKey } from '../domain/same-page.ts'
+import type { Does } from '../logical/types.ts'
 
 export type Mode = 'accept' | 'hold' | 'off'
 export type Kind = 'reply' | 'repost' | 'like' | 'bookmark' | 'mention'
+// The u- classes that say what an entry does with another page. A webmention knows no quote.
+export const KINDS: [string, Exclude<Kind, 'mention'>][] = [['in-reply-to', 'reply'], ['repost-of', 'repost'], ['like-of', 'like'], ['bookmark-of', 'bookmark']]
+export const ACTS: [string, Does][] = [...KINDS, ['quotation-of', 'quote']]
 // authorUrl is an authorKey, '' for a page without an author. A site rule has no
 // author and a person block no site.
 export interface Rule { byAdmin: boolean; action: 'allow' | 'block'; covers: 'person' | 'site'; site: string; authorUrl: string }

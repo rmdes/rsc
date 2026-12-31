@@ -1003,11 +1003,29 @@ img.avatar.square {
 	text-align: left;
 }
 
-/* Shortened. "Show all" is a link to the post, and unfolds it in place with JavaScript. */
+/* Shortened: about four lines, small cards, lower pictures. "Show all" is a link to the post, and
+   unfolds it in place with JavaScript. */
 .timeline.short .post > .body.cut {
-	max-height: 13rem;
+	max-height: 7.5rem;
 	overflow: hidden;
 	mask: linear-gradient(#000 65%, transparent);
+}
+
+/* One that begins with a picture shows some words too. */
+.timeline.short .post > .body.cut:has(> :first-child:is(img, :has(img))) {
+	max-height: 17rem;
+}
+
+.timeline.short .post > .body.cut img {
+	width: 100%;
+	max-height: 10rem;
+	object-fit: cover;
+}
+
+.timeline.short .post > .images img {
+	width: 100%;
+	max-height: 16rem;
+	object-fit: cover;
 }
 
 .show-all {

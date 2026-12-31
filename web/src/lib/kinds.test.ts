@@ -89,3 +89,8 @@ test('likes and bookmarks without words stay out of all tabs but Following, also
 	const state = applyLiveEvent({ live: [], edited: {}, removed: new Set() }, { kind: 'remove', id: 'p1' }, { posts: [post()], pageIds: new Set(['p1']), keep: true })
 	expect(state.removed.has('p1')).toBe(true)
 })
+
+test('what was liked stays small in Rich cards, a repost has the large picture', () => {
+	const large = (does: Act['does']) => /<img class="picture[^>]*og\.jpg/.test(html(post({ postKind: does, act: act({ does }) }), { view: 'rich' }))
+	expect([large('like'), large('bookmark'), large('repost')]).toEqual([false, false, true])
+})

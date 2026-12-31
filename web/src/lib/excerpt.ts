@@ -10,7 +10,7 @@ type Words = Pick<TimelineEntry, 'content' | 'contentHtml'>
 export const excerpt = (post: Words): string => plaintext(post.contentHtml ?? post.content).slice(0, 600)
 
 // Whether a post is probably cut in the shortened view. The browser measures it afterwards.
-export const isLong = (post: Words): boolean => /<(img|pre|table)/.test(post.contentHtml ?? '') || excerpt(post).length > 480
+export const isLong = (post: Words): boolean => /<(img|pre|table)/.test(post.contentHtml ?? '') || excerpt(post).length > 300
 
 // The first picture of a post itself. contentHtml is the sanitizer's, so its quoting is known.
 export function firstPicture(post: Pick<TimelineEntry, 'enclosures' | 'contentHtml'>): string | null {

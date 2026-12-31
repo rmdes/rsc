@@ -215,6 +215,7 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
   The words are a stranger's, as plain text: escape them.
 - `linkCard`, on every item: what RSC read of the page the post points to, or `null`. See
   [Link cards](#link-cards).
+- `postKind`, `titleIsText` and `act`, on every item: see [Kinds of posts](#kinds-of-posts).
 - `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
   the ids of the members' posts that answer it.
@@ -239,26 +240,50 @@ registered, approved members, by handle, at most 5,000. `bio` is cut to 150 char
 `/people/:host/:handle` answers the same fields with `site` and `origin`, or `404`. The text
 from another site is as untrusted as any.
 
+### Kinds of posts
+
+Every item in a timeline, a thread and `/post/:id` has:
+
+| Field | |
+|---|---|
+| `postKind` | the first that fits: `reply`, `repost`, `like`, `bookmark`, `quote`, `video`, `recording`, `photo` (no headline), `article` (a headline), `note` |
+| `titleIsText` | `true` if the title only repeats the text or how it starts: show one of them |
+| `act` | what the post does with another page, or `null`. Always `null` for a post with a parent here or with `inReplyToRef` |
+
+`act` holds:
+
+| Field | |
+|---|---|
+| `does` | `reply`, `repost`, `like`, `bookmark` or `quote` |
+| `url` | the address of the other page, `http` or `https` |
+| `words` | `true` if the post has words of its own |
+| `item` | the other page, if it is a post here that a visitor may see, as it is now: `id`, `author`, `person` (`false`: a feed), `title` (or `null`), `text` (at most 300 characters) and `picture` (an `https` address, a path on this site, or `null`). Else `null` |
+| `gone` | `true` if the other page is a post here that may not be shown, or an address of this site that shows nothing |
+
+The words are a stranger's, as plain text: escape them. A block of the text that says only what `act` says
+("Liked Coast paths") is left out of `content`; `contentMarkdown` is then `null`. Likes and bookmarks without words
+are in the timelines of those who follow and on the page of the feed, not in the public timelines, and they and
+reposts without words take no reply. What RSC learns from a post's own page comes later and sends no event on any stream.
+
 ### Link cards
 
 Every item in a timeline, a thread and `/post/:id` has `linkCard`:
 
 | Field | |
 |---|---|
-| `kind` | `own`: the page of the post itself, for a post with a title. `link`: the first page the text links to, for a post without one |
+| `kind` | `own`: the page of the post itself, for a post with a title. `link`: the page of its `act`, else the first page the text links to |
 | `url` | the address that answered, after redirects |
 | `site` | its host |
 | `title` | the page's title or `null`; always `null` for `own`, since the post has it |
 | `summary` | the page's description, or `null`; also `null` if the post has the same words |
 | `picture` | the `https` address of the page's picture on its own site, or `null` |
-| `does` | `like`, `bookmark`, `repost` or `reply` if the post's own page says that it does that with another page: then the card is of that page. Else `null` |
 | `whole` | `true` if the picture is square or upright, so that a wide frame would cut it |
 
 These are the page's OpenGraph tags, or what stands in for them. Title and summary are a stranger's words,
 as plain text: escape them. RSC does not check that the picture still loads.
 
 `linkCard` is `null` until the page has been read, and stays so if the page says nothing of itself
-or cannot be read; for posts by guests and replies to a web page; once the card was
+or cannot be read; if it is a post here that may not be shown, or that `act` gives as `item`; for posts by guests and replies to a web page; once the card was
 removed; and while cards are off for the site, the feed or its instance. A card that arrives sends no event on any stream, and the firehose and
 the feeds carry none. The key's owner may have cards off for themselves: the API still gives them.
 

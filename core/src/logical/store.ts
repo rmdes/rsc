@@ -29,6 +29,7 @@ import type { WriteTx } from './database.ts'
 import { encodeCursor } from '../domain/cursor.ts'
 import { clampLimit } from '../domain/source-repository.ts'
 import { itemsAt } from '../webmentions/store.ts'
+import { storedAct } from './acts.ts'
 import { approvedInstancePrefixes, prefixUpperBound } from './membership.ts'
 import { rowToItemAuditEvent, hideItem, restoreItem } from './moderation.ts'
 import type { ItemAuditRow } from './moderation.ts'
@@ -64,17 +65,17 @@ type ReadSeam = {
   findPeople(input: Parameters<typeof findPeople>[1]): NamedPerson[] | undefined
 }
 
-function makeReadTx(tx: ReadTx): ReadSeam {
+function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
   return {
     getJournalMetadata: () => getJournalMetadata(tx),
-    projectItem: (id, viewer) => projectItem(tx, id, viewer),
-    projectTimeline: (query) => projectTimeline(tx, query),
+    projectItem: (id, viewer) => projectItem(tx, id, viewer, publicUrl),
+    projectTimeline: (query) => projectTimeline(tx, query, publicUrl),
     // projectThread takes projectItem as an INJECTED dependency (Task 7's clean
     // structure-vs-policy seam); bind it to the real projector here.
-    projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer)),
+    projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer, publicUrl)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts),
-    projectForYou: (input) => projectForYou(tx, input),
+    projectForYou: (input) => projectForYou(tx, input, publicUrl),
     countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
@@ -349,7 +350,7 @@ function schedulableSourceWhere(tx: ReadTx): { sql: string; params: string[] } {
 export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { publicUrl?: string | null } = {}) {
   return {
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
-      return db.read((tx) => fn(makeReadTx(tx)))
+      return db.read((tx) => fn(makeReadTx(tx, publicUrl)))
     },
     createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
       return db.write((tx) => createLocalPost({ tx, ...input }))
@@ -357,9 +358,12 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // The reply-target gate: true iff the id is a local post or an
     // ordinary-visible remote logical item — exactly what a reader can see,
     // so exactly what a reply may target (the v1 posts lookup alone rejects
-    // every remote item under v2).
+    // every remote item under v2). Not a bare like, bookmark or repost: nothing there to answer.
     replyTargetVisible(id: string): boolean {
-      return db.read((tx) => itemOrdinaryVisible(tx, id))
+      return db.read((tx) => {
+        const act = storedAct(tx, id)
+        return itemOrdinaryVisible(tx, id) && !(act && !act.words && ['like', 'bookmark', 'repost'].includes(act.does))
+      })
     },
     itemsAt(page: string): string[] {
       return db.read((tx) => itemsAt(tx, page))
