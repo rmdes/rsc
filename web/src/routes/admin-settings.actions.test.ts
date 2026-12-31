@@ -119,3 +119,18 @@ test('save rejects non-integer and negative values without calling core', async 
 	).toMatchObject({ status: 400 })
 	expect(fetch).not.toHaveBeenCalled()
 })
+
+test('the icon goes to core as bytes; without a file nothing is sent', async () => {
+	const sent: [string, string, number][] = []
+	const ev = (form: FormData, status = 200) => ({
+		url: new URL('http://x/admin/settings'), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] },
+		request: new Request('http://x/', { method: 'POST', body: form }),
+		fetch: async (u: string, i: RequestInit) => { sent.push([i.method!, new URL(u).pathname, (i.body as ArrayBuffer | undefined)?.byteLength ?? 0]); return Response.json(status === 200 ? { icon: 'now' } : { error: 'that is no picture RSC can read' }, { status }) }
+	}) as never
+	const file = () => { const f = new FormData(); f.set('icon', new File(['12345'], 'i.png')); return f }
+	expect(await actions.icon(ev(file()))).toEqual({ iconSaved: true })
+	expect(await actions.icon(ev(new FormData()))).toMatchObject({ status: 400, data: { iconError: 'Choose a picture first.' } })
+	expect(await actions.icon(ev(file(), 400))).toMatchObject({ status: 400, data: { iconError: 'that is no picture RSC can read' } })
+	expect(await actions.removeIcon(ev(new FormData()))).toEqual({ iconSaved: true })
+	expect(sent).toEqual([['PUT', '/admin/site-icon', 5], ['PUT', '/admin/site-icon', 5], ['DELETE', '/admin/site-icon', 0]])
+})

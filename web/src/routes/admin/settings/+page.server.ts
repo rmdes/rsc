@@ -1,7 +1,8 @@
 import { fail } from '@sveltejs/kit'
-import { fetcher } from '#lib/server/session.ts'
+import { base, fetcher } from '#lib/server/session.ts'
 import { TABS } from '#lib/tabs.ts'
-import { getAdminSettings, patchAdminSettings } from '#lib/api.ts'
+import { errorMessage, getAdminSettings, patchAdminSettings } from '#lib/api.ts'
+import type { RequestEvent } from '@sveltejs/kit'
 import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
@@ -34,6 +35,11 @@ function collectTabFields(form: FormData, prefix: string): Record<string, string
 		if (value !== null) out[key] = String(value)
 	}
 	return out
+}
+
+async function sendIcon(event: Pick<RequestEvent, 'fetch' | 'url' | 'cookies'>, init: RequestInit) {
+	const res = await fetcher(event)(`${base()}/admin/site-icon`, init).catch(() => null)
+	return res?.ok ? { iconSaved: true } : fail(res?.status ?? 503, { iconError: res ? await errorMessage(res, 'That did not work.') : 'The server could not be reached. Try again in a moment.' })
 }
 
 export const actions: Actions = {
@@ -80,5 +86,12 @@ export const actions: Actions = {
 			return fail(400, { error: err instanceof Error ? err.message : 'save failed' })
 		}
 		return { saved: true }
-	}
+	},
+	// A form of its own: the one above is one JSON request and takes no file.
+	icon: async (event) => {
+		const file = (await event.request.formData()).get('icon')
+		if (!(file instanceof File) || !file.size) return fail(400, { iconError: 'Choose a picture first.' })
+		return sendIcon(event, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: await file.arrayBuffer() })
+	},
+	removeIcon: (event) => sendIcon(event, { method: 'DELETE' })
 }

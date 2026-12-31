@@ -319,7 +319,7 @@ export interface AdminSettings {
 	linkCards: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
-	site: { name: string | null; description: string | null; imageUrl: string | null }
+	site: { name: string | null; description: string | null; imageUrl: string | null; icon: string | null }
 	palette: string | null
 }
 
