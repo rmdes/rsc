@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state'
-	import { LOOK_COOKIE, MODES, PALETTES, readLook, type Look } from './look'
+	import { barColours, LOOK_COOKIE, MODES, PALETTES, readLook, type Look } from './look'
 	import { recall, remember } from './remember'
 
 	// Light or dark, and the palette. The server puts them on <html> (hooks.server.ts).
@@ -23,6 +23,8 @@
 		dataset.palette = chosen.palette
 		if (chosen.mode === 'auto') delete dataset.theme
 		else dataset.theme = chosen.mode
+		const bar = barColours(chosen)
+		document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => m.setAttribute('content', bar[i]))
 	}
 	const each = <K extends string>(names: Record<K, string>) => Object.entries(names) as [K, string][]
 </script>

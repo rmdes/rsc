@@ -7,7 +7,7 @@ function configResponse(mailEnabled: boolean) {
 	return new Response(JSON.stringify({ ok: true, mailEnabled, tabs: { labels: {}, subtitles: {} } }), { status: 200 })
 }
 
-const DEFAULT_LOOK = { look: { mode: 'auto', palette: 'rsc' }, views: { local: 'full', federated: 'cards', personal: 'short', public: 'list', 'for-you': 'short', pages: 'short' } }
+const DEFAULT_LOOK = { look: { mode: 'auto', palette: 'rsc' }, views: { local: 'full', federated: 'cards', personal: 'short', public: 'list', 'for-you': 'short', pages: 'short' }, appIcon: '/app-icon.png?v=1' }
 const DEFAULT_LABELS = { local: 'Local', federated: 'Federated', personal: 'Following', public: 'Explore' }
 const DEFAULT_SITE = {
 	name: 'RSC',

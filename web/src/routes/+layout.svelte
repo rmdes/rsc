@@ -5,6 +5,7 @@
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
+	import { barColours } from '#lib/look.ts'
 	import Player from '#lib/Player.svelte'
 	import MetaTags from '#lib/MetaTags.svelte'
 	import { page, updated } from '$app/state'
@@ -34,6 +35,11 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<link rel="manifest" href="/manifest.webmanifest" />
+	<!-- An iPhone takes these before what the manifest says. -->
+	<link rel="apple-touch-icon" href={data.appIcon} />
+	<meta name="apple-mobile-web-app-title" content={data.site.name} />
+	{#each barColours(data.look) as colour, i (i)}<meta name="theme-color" content={colour} media="(prefers-color-scheme: {i ? 'dark' : 'light'})" />{/each}
 	<!-- Feed autodiscovery: a reader given ANY page of this site finds the
 	     all-users firehose. Not on an author's page: readers take the first link, this
 	     head comes before the page's own, and the author's feed is the one meant. -->

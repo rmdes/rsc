@@ -14,3 +14,13 @@ export function readLook(cookie: string | undefined, site?: unknown): Look {
 	const [mode, palette] = (cookie ?? '').split('.')
 	return { mode: isMode(mode) ? mode : 'auto', palette: isPalette(palette) ? palette : isPalette(site) ? site : 'rsc' }
 }
+
+// The ground of each palette in light and dark, as in app.css (a test compares them): for the bar of the phone, which knows no CSS.
+export const GROUNDS: Record<Palette, readonly [light: string, dark: string]> = {
+	rsc: ['#ffffff', '#17151b'], solarized: ['#fdf6e3', '#002b36'], nord: ['#eceff4', '#2e3440'], gruvbox: ['#fbf1c7', '#282828'], catppuccin: ['#eff1f5', '#1e1e2e']
+}
+// For a device in light and one in dark. Whoever chose one of the two has it on both.
+export function barColours({ mode, palette }: Look): readonly [string, string] {
+	const [light, dark] = GROUNDS[palette]
+	return mode === 'auto' ? [light, dark] : mode === 'light' ? [light, light] : [dark, dark]
+}

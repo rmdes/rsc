@@ -169,7 +169,7 @@ export async function markForYouSeen(f: typeof fetch, asOf: string): Promise<voi
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `for-you seen ${res.status}`)), { status: res.status })
 }
 
-const NO_SITE = { name: null, description: null, imageUrl: null }
+const NO_SITE = { name: null, description: null, imageUrl: null, icon: null }
 
 // Public instance config (mail capability + tab label/subtitle overrides).
 // Fail-soft: any fetch/parse error falls back to defaults, never crashes the layout.
@@ -179,14 +179,14 @@ export async function getInstanceConfig(f: typeof fetch): Promise<{
 	registrationOpen: boolean
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
-	site: { name: string | null; description: string | null; imageUrl: string | null }
+	site: { name: string | null; description: string | null; imageUrl: string | null; icon: string | null }
 	palette: string | null
 }> {
 	try {
 		const res = await f(`${base()}/instance/config`)
 		if (!res.ok) throw new Error(`instance/config ${res.status}`)
-		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> }; site?: { name: string | null; description: string | null; imageUrl: string | null }; palette?: string | null }
-		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {}, site: body.site ?? NO_SITE, palette: body.palette ?? null }
+		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> }; site?: { name: string | null; description: string | null; imageUrl: string | null; icon?: string | null }; palette?: string | null }
+		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {}, site: { ...NO_SITE, ...body.site }, palette: body.palette ?? null }
 	} catch {
 		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {}, site: NO_SITE, palette: null }
 	}

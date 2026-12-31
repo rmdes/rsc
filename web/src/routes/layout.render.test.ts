@@ -14,7 +14,7 @@ const { default: Layout } = await import('./+layout.svelte');
 
 const layout = (id: string, me: unknown = null, over: object = {}) => {
 	route.id = id;
-	const data = { me, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' }, ...over };
+	const data = { me, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' }, look: { mode: 'auto', palette: 'rsc' }, appIcon: '/app-icon.png?v=1', ...over };
 	return render(Layout, { props: { data, children: createRawSnippet(() => ({ render: () => '<p>page</p>' })) } as never });
 };
 const head = (id: string) => layout(id).head;
@@ -24,6 +24,12 @@ describe('the site-wide feed link', () => {
 		for (const id of ['/', '/post/[id]', '/u/[handle]/following']) expect(head(id)).toContain('href="/users/rss.xml"');
 		expect(head('/u/[handle]')).not.toContain('/users/rss.xml');
 	});
+});
+
+it('a phone finds what it needs to install RSC', () => {
+	const html = head('/');
+	for (const part of ['rel="manifest" href="/manifest.webmanifest"', 'rel="apple-touch-icon"', 'name="apple-mobile-web-app-title" content="web.test"']) expect(html).toContain(part);
+	expect(html.match(/name="theme-color"/g)).toHaveLength(2);
 });
 
 describe('"for you" in the menu', () => {

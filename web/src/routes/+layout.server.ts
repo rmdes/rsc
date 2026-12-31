@@ -1,6 +1,7 @@
 import type { LayoutServerLoad } from './$types'
 import type { Cookies } from '@sveltejs/kit'
 import { getAccounts, getMe, getInstanceConfig } from '#lib/api.ts'
+import { iconPath } from '#lib/server/app-icon.ts'
 import { copyChoice } from '#lib/server/networks.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { LOOK_COOKIE, readLook } from '#lib/look.ts'
@@ -30,7 +31,7 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, loc
 	const mustLogInToPost = (me: { isAnonymous: boolean } | null) => !cfg.guestPosting && (!me || me.isAnonymous)
 	const site: Site = { name: cfg.site.name ?? DEFAULT_SITE_NAME, description: cfg.site.description ?? DEFAULT_SITE_DESCRIPTION, imageUrl: cfg.site.imageUrl }
 	const look = (locals.look = readLook(cookies.get(LOOK_COOKIE), cfg.palette))
-	const commonExtras = { look, views: readViews(cookies.get(VIEWS_COOKIE)), mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site }
+	const commonExtras = { look, views: readViews(cookies.get(VIEWS_COOKIE)), mailEnabled, registrationOpen: cfg.registrationOpen, tabLabels, tabSubtitles, site, appIcon: iconPath(cfg.site.icon) }
 	if (!hasSession(cookies)) return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	try {
 		const f = fetcher({ fetch, url, cookies })
