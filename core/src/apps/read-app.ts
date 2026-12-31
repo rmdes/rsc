@@ -35,6 +35,7 @@ export function readApp(html: string, page: string): AppPage {
   }
   const from = baseOf(base, page)
   const app = itemsIn(doc, from).find((i) => i.type?.some((t) => t === 'h-app' || t === 'h-x-app'))
-  const said = app?.properties?.name?.[0], name = typeof said === 'string' && said.trim() ? said : title
+  const said = app?.properties?.name?.[0], name = typeof said === 'string' && said.trim() ? said
+    : title?.trim().split(/\s+[—–|·-]\s+/)[0] // "Plume — Micropub for browsers"
   return { name: name ? short(name, 60) : null, redirects: links.slice(0, MAX_REDIRECTS).flatMap((v) => whole(v, from) ?? []) }
 }

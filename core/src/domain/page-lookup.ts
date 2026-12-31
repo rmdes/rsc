@@ -138,7 +138,9 @@ export function createPageLookup({ publicUrl, cards, visibleItem, itemsAt, fetch
   }
 
   return async function lookUp(user: { id: string }, typed: string): Promise<Found> {
-    const u = pageAddress(typedAddress(typed))
+    const at = webUrl(typedAddress(typed))
+    if (at && publicUrl !== null && siteOf(at.href) === siteOf(publicUrl)) return known(at.href)! // also where RSC runs without a domain
+    const u = pageAddress(at?.href)
     if (!u) return { kind: 'refused', why: 'That is not a web address.' }
     const asked = u.href
     const here = known(asked)

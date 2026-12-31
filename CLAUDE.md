@@ -157,11 +157,14 @@ Load-bearing invariants — don't break these without understanding why:
   What comes back to the copies is therefore read in public, without any key (`answers.ts`), and is a stranger's plain text.
   Its moderation is separate from webmentions, feeds and bans; what may be seen is decided in `networks/shown.ts` only.
   Never store or log the cookie, an opened key, or an error of the OAuth package, which holds the request with its key.
+- **An app that posts for a member has a key of its own** (`core/src/apps/`), of which only a hash is stored, and becomes the same `Entry` as New (`submitPost`): no rule for posts of its own.
+  If it may post on, it is one of the member's devices (`devices.ts`), sealed with that key. Only a POST from `/apps/allow` allows one; the answer goes to its own site or to an address its own page
+  names, and to nobody RSC could not check. What RSC would show to everybody although the author asked for something else (drafts, private posts) is refused, never ignored.
 - **A post on its author's own site (Micropub, `core/src/networks/site.ts`) is known only by the address the site gave for it** (`own-site.ts`): that alone leaves its feed entry out where the post here
   stands, counts its like once and keeps webmentions single. The entry stays a post of its own in the database. Never a title, text or other link.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
-  following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`). Everything else reaches
+  following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`, and for apps `/micropub`, `/indieauth/*`, `/.well-known/oauth-authorization-server`). Everything else reaches
   core **only through web** — which is a real, internet-facing path, not
   "internal": `web/src/routes/api/v1/[...path]` forwards the whole key-authed
   surface (`/me/*`, `/admin-api/*`) and `web/src/routes/api/auth/[...path]`

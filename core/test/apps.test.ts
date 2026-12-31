@@ -133,6 +133,12 @@ test('an app that says who it is in JSON; a page that leads to another site says
   expect(mayGoBack(appAddress(PLUME)!, { name: null, redirects: ['myapp://back'] }, 'myapp://back')).toBe(true)
 })
 
+test('without an h-app the name is the page\'s title, up to its dash', async () => {
+  const s = await setup()
+  s.pages[PLUME] = '<html><head><title> Plume — Micropub for browsers</title></head></html>'
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ redirect_uri: 'https://plume.example/back' }))).body.name).toBe('Plume')
+})
+
 test('guests and people who wait cannot allow anything', async () => {
   const s = await setup(), eve = await s.member('eve', false), guest = { cookie: await s.guest() }
   for (const who of [eve, guest] as never[]) for (const path of ['/me/apps/ask', '/me/apps/allow']) expect((await s.web('POST', path, { asked: s.ask(), ...s.ask() }, who)).status).toBe(403)

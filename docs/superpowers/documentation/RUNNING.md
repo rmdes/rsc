@@ -111,7 +111,8 @@ See [Install with Docker](../../guide/install-docker.md) and
 
 - core publishes **no** host ports. It's reachable only through Caddy's
   public-path split (per-user feeds, the firehose, comment feeds, federation
-  callbacks, `/webmention`) and internally via web. `/api/auth/*` deliberately routes through
+  callbacks, `/webmention`, and what apps use: `/micropub`, `/indieauth/*` and
+  `/.well-known/oauth-authorization-server`) and internally via web. `/api/auth/*` deliberately routes through
   web: emailed link clicks are native GETs with no `Origin` header, and
   web's proxy supplies the one better-auth requires.
 - `.env.example` documents the settings of this stack.
@@ -383,7 +384,8 @@ page of the post it answers.
 - The page also shows the last 50 decisions of admins and the sites whose webmention address refused or did not answer.
 - **`POST /webmention` is open to everyone.** Both proxies in this repository (`Caddyfile`,
   `cloudron/nginx.conf`) send it straight to core. If you use your own, do the same and pass
-  on `X-Forwarded-For`, or all senders share one limit.
+  on `X-Forwarded-For`, or all senders share one limit. The same goes for the addresses apps use (`/micropub`, `/micropub/media`,
+  `/indieauth/token`, `/indieauth/revoke`, `/.well-known/oauth-authorization-server`); the development stack has no such proxy, so an app cannot post there.
 - Limits for senders, by the hour: 120 notices from one address (an IPv6 /64 counts as one), 600
   about one site from everybody together. 1,000 pages wait to be read. At most 10 interactions from one site and 200 in all wait
   for a member, for 30 days. A page on an IP address instead of a name is refused.

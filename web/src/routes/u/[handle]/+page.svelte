@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
+	import AppLinks from '#lib/AppLinks.svelte'
 	import Post from '#lib/Post.svelte'
 	import ProfileHeader from '#lib/ProfileHeader.svelte'
 	import PostBody from '#lib/PostBody.svelte'
@@ -43,12 +44,8 @@
 	<title>{data.meta?.title ?? `@${data.handle} — ${data.site.name}`}</title>
 	<!-- The only feed link here: the layout leaves out the site's own on this page. -->
 	<link rel="alternate" type="application/rss+xml" title="@{data.handle}" href="/u/{data.handle}/feed.xml" />
-	<!-- For apps that post here (core/src/apps): how to be allowed, and where to post. -->
-	{#if data.stats?.kind === 'local'}
-		<link rel="indieauth-metadata" href="/.well-known/oauth-authorization-server" />
-		<link rel="micropub" href="/micropub" />
-	{/if}
 </svelte:head>
+{#if data.stats?.kind === 'local'}<AppLinks />{/if}
 
 <!-- One h-feed whose author is the header's h-card: feed readers, core's discoverFeed
      among them, look for posts in the page's only top-level item. -->

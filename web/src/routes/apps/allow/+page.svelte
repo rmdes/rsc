@@ -45,7 +45,7 @@
 			</p>
 			<div class="answer">
 				<button>Allow</button>
-				<a class="btn" href={data.asks.no} rel="external">Cancel</a>
+				<a class="btn outline" href={data.asks.no} rel="external">Cancel</a>
 			</div>
 		</form>
 		<p class="field-hint">You then go back to {data.asks.name}. You can remove the app at any time under Settings, Apps.</p>

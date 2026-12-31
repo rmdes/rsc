@@ -258,8 +258,24 @@ Everything is also a feed, for any feed reader:
 | Everyone on the site | `/users/rss.xml` |
 | What a person follows | `/users/<name>/following.opml` |
 
-For scripts there are keys under **Settings > API keys**. See
-[API.md](../superpowers/documentation/API.md).
+## Posting from other apps
+
+Apps that post by [Micropub](https://indieweb.org/Micropub/Clients), such as the browser extension
+[Plume](https://rmdes.github.io/plume/), can post to your account here:
+
+1. In the app, enter the address of your profile, `rsc.example.org/u/<your name>`. You find it under **Settings > Apps**.
+2. RSC shows which app asks, with its web address, and what it wants to do. Untick what you do not want, and press **Allow**.
+   Use only apps you know: one that may post can post anything as you.
+
+A post from an app is a post like any other, with the same types: note, article, photo, reply, quote, repost, like, bookmark.
+RSC takes no drafts, events or private posts from an app and says so, because it would show them to everybody or could not show them.
+
+With **Also post to your networks**, the app can send your posts on to your website, Mastodon and Bluesky, where you tick them in the app. That
+is offered on a device where they are connected.
+
+Under **Settings > Apps** you see each app, what it may do and when it was last used, and you can remove it. It can then do nothing more; what it posted stays.
+
+For scripts there are API keys on the same page. See [API.md](../superpowers/documentation/API.md).
 
 ## Interactions from other websites
 

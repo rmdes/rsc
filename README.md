@@ -7,7 +7,7 @@ threading, and federation all work over open feeds instead of a proprietary
 API.
 
 Inspired by Dave Winer's [Textcasting](https://textcasting.org) and [rss.chat](https://github.com/scripting/rss.chat).
-It uses RSS, OPML, JSON Feed, WebSub, rssCloud, Webmention and IndieAuth. Micropub is on the roadmap.
+It uses RSS, OPML, JSON Feed, WebSub, rssCloud, Webmention, IndieAuth and Micropub.
 
 > **Status: pre-release, but deep.** Not everything below is polished and no
 > release is cut yet — but the timeline, posting and editing, threading, feeds
@@ -226,8 +226,8 @@ account on one, a bot account on another:
 }'
 ```
 
-Get each key from that instance's **Settings → API keys**
-(`/settings/api-keys`). Scope it to `timeline:read` for reading and
+Get each key from that instance's **Settings → Apps**
+(`/settings/apps`). Scope it to `timeline:read` for reading and
 `posts:write` for posting.
 
 Three tools: `rsc_timeline` (needs `timeline:read`), `rsc_thread` (needs no
@@ -261,7 +261,7 @@ for the request shape and its known limitations.
 - [Use an RSC site](docs/guide/using.md): reading, posting, following
 - [`docs/guide/`](docs/guide/): installing and running a site
 - [API.md](docs/superpowers/documentation/API.md): the HTTP API. The public firehose needs no key;
-  keys for your own account are at `/settings/api-keys`
+  keys for your own account are at `/settings/apps`
 - [RUNNING.md](docs/superpowers/documentation/RUNNING.md): development setup, and how the features
   work
 

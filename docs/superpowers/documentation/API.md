@@ -2,7 +2,7 @@
 
 Programmatic access to an RSC instance. Everything here is served by the web
 app under `/api/v1/`, except the public addresses that go straight to core: the feeds,
-the push callbacks and [`/webmention`](#webmentions-no-key). The base URL is just your instance:
+the push callbacks, [`/webmention`](#webmentions-no-key) and [Micropub](#micropub-an-apps-own-key). The base URL is just your instance:
 
 ```
 https://rsc.example.org/api/v1
@@ -18,7 +18,7 @@ personal timeline). If a feed reader can do the job, use a feed.
 
 ## Getting a key
 
-**Settings → API keys**, or go straight to `/settings/api-keys`.
+**Settings → Apps**, or go straight to `/settings/apps`.
 
 Keys are self-serve and available to registered accounts that an admin has
 approved — a guest session, or an account still waiting for approval, can't mint
@@ -519,7 +519,7 @@ A separate key tier for scripted governance/moderation — the concrete driver
 is an admin running the same action across several independent instances
 without logging into each one's `/admin` UI. Not self-serve: keys are minted
 by an existing admin at **`/admin/api-keys`**, a web panel distinct from the
-self-serve `/settings/api-keys` page above. There is no route that lets a
+self-serve `/settings/apps` page above. There is no route that lets a
 regular account request one.
 
 Admin keys look like `rsc_admin_…` — a distinct prefix from a personal key's
@@ -592,6 +592,41 @@ The admin pages can also empty a profile and keep the account. That route is
 
 ---
 
+## Micropub (an app's own key)
+
+For apps that post for a member ([W3C Micropub](https://www.w3.org/TR/micropub/)). The member allows the app; there is no
+key to copy. These addresses are not under `/api/v1`, and an API key does not work on them.
+
+**Being allowed** is [IndieAuth](https://indieauth.spec.indieweb.org/). `/u/<name>` and the front page name
+`indieauth-metadata` and `micropub` in `<link rel>`.
+
+- `client_id` is an `https` page of the app. RSC reads its name from there (JSON metadata, `h-app`, or the page's title).
+- A `redirect_uri` on another host than that page must be named there, as `<link rel="redirect_uri">` in its `<head>` or in the JSON.
+- PKCE with `S256` is needed. Scopes: `create` (also `post`), `update`, `delete`, `media`. The answer carries `iss`.
+- The code works once, for ten minutes. `POST /indieauth/token` answers with the key, `scope` (what was ticked) and `me`, which is always `/u/<name>`.
+- The key does not run out. The member removes it under Settings → Apps; the app gives it back with `POST /indieauth/revoke`.
+
+**Posting:** `POST /micropub`, as JSON or a form, with `Authorization: Bearer …` (in a form also `access_token`).
+
+| Property | |
+|---|---|
+| `content` | Markdown. `{"html": …}` becomes text with its links |
+| `name` | The title of an article |
+| `photo` | An address, or `{"value", "alt"}`. RSC keeps its own copy. In a form also as a file, with the key in the header |
+| `in-reply-to`, `like-of`, `repost-of`, `bookmark-of`, `quotation-of` | A page anywhere, or a post here. One of them for each post; a quote needs `content` |
+| `mp-syndicate-to` | From `q=syndicate-to`, if the member allowed it |
+| `audio`, `video` | Added to the text as links |
+
+`201` with the address in `Location`; `200` for a like, repost or bookmark that was there already. `action` can be `update` (`replace`, `add`, `delete` of `content`, `name`,
+`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `visibility` other than `public`, events and RSVPs are refused: RSC would show them to everybody.
+Errors have `error` and `error_description`. The [limits for posts](#posts) hold.
+
+**Questions:** `GET /micropub?q=` `config`, `source` (own posts; with `url` one of them), `syndicate-to`, `post-types`, `category`.
+
+**Pictures:** `POST /micropub/media` with the picture as `file`, `201` with its address. `GET /micropub/media?q=source` lists those in the member's posts.
+
+---
+
 ## Notes for building against this
 
 - **Feeds first.** Reading a timeline over this API is convenient, but the
@@ -613,7 +648,7 @@ routes above — `mcp/` in the repository, documented in the README.
 It is a thin client over this API and nothing more: three tools (read your
 timeline, read a conversation, post or reply), no privileged access, no
 private endpoints. It authenticates with an ordinary key you mint at
-`/settings/api-keys`, the same one you would use from `curl`.
+`/settings/apps`, the same one you would use from `curl`.
 
 Two things in it are worth copying if you write your own client:
 
@@ -642,7 +677,7 @@ curl -X POST https://rsc.example.org/mcp \
 ```
 
 - **Auth** is `Authorization: Bearer <key>` — the same key from
-  `/settings/api-keys` as everywhere else in this document, not a separate
+  `/settings/apps` as everywhere else in this document, not a separate
   credential. Missing or malformed → `401` before any upstream call.
 - **Both headers on the request are mandatory** for a client that does not
   send `mcp-protocol-version`. `content-type: application/json` or the
