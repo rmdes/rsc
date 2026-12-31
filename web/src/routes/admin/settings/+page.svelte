@@ -132,7 +132,7 @@
 </form>
 
 <h3 id="icon">The icon on a phone</h3>
-<p class="field-hint" id="icon-hint">For people who install this site on their phone. Square, best at 512 pixels or more. Phones cut the corners or make it round, so keep what matters in the middle.</p>
+<p class="field-hint" id="icon-hint">For people who install this site on their phone. Square, best at 512 pixels or more. Phones cut the corners or make it round, so keep what matters in the middle, at most 10 MB.</p>
 {#if form?.iconError}<p class="error" role="alert">{form.iconError}</p>{/if}
 {#if form?.iconSaved}<p class="notice confirm" role="status">Saved. A phone that has the app already may keep the old icon until it is installed again.</p>{/if}
 <p class="icons"><img class="round" src={data.appIcon} alt="The icon, round" width="72" height="72" /><img src={data.appIcon} alt="The icon, with rounded corners" width="72" height="72" /></p>
@@ -141,7 +141,15 @@
 	<input id="icon-file" name="icon" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required aria-describedby="icon-hint" />
 	<button>Save the icon</button>
 </form>
-{#if data.settings.site.icon}<form method="POST" action="?/removeIcon#icon"><button class="danger-link">Remove, and use RSC's own</button></form>{/if}
+{#if data.settings.site.icon}
+	<form method="POST" action="?/removeIcon#icon">
+		<details class="confirm-gate">
+			<summary class="danger-link">Remove, and use RSC's own</summary>
+			<p class="field-hint">Your picture is deleted. This can't be undone.</p>
+			<button>Delete my icon</button>
+		</details>
+	</form>
+{/if}
 
 <nav class="settings-more" aria-label="More admin settings">
 	<h3 class="label">More</h3>
@@ -184,5 +192,10 @@
 	/* .field is a grid, which would stretch the button. */
 	.field > button {
 		justify-self: start;
+		margin-top: var(--space-sm);
+	}
+
+	.field-hint + :is(.notice, .error) {
+		margin-top: var(--space-3);
 	}
 </style>

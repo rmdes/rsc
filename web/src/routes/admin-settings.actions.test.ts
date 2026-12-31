@@ -134,3 +134,8 @@ test('the icon goes to core as bytes; without a file nothing is sent', async () 
 	expect(await actions.removeIcon(ev(new FormData()))).toEqual({ iconSaved: true })
 	expect(sent).toEqual([['PUT', '/admin/site-icon', 5], ['PUT', '/admin/site-icon', 5], ['DELETE', '/admin/site-icon', 0]])
 })
+
+test('an icon upload says so when core cannot be reached', async () => {
+	const ev = { url: new URL('http://x/admin/settings'), cookies: { getAll: () => [] }, request: new Request('http://x/', { method: 'POST' }), fetch: vi.fn(async () => { throw new TypeError('fetch failed') }) } as never
+	expect(await actions.removeIcon(ev)).toMatchObject({ status: 503, data: { iconError: 'The server could not be reached. Try again in a moment.' } })
+})
