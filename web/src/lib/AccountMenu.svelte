@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Avatar from '#lib/Avatar.svelte'
 	import Icon from '#lib/Icon.svelte'
+	import InstallLink from '#lib/InstallLink.svelte'
 	import Look from '#lib/Look.svelte'
 	import { page } from '$app/state'
 
@@ -81,6 +82,7 @@
 					{/if}
 					{#if !me.isWaiting}<a href="/u/{me.user.handle}">Profile</a>{/if}
 					<a href="/settings">Settings</a>
+					{#if !me.isAnonymous}<InstallLink />{/if}
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}
 						{#if accounts.length}

@@ -14,6 +14,11 @@
 					document.documentElement.dataset.theme = t;
 				}
 			}
+			// Chrome offers to install RSC, perhaps before the scripts have started. Kept for lib/InstallLink.svelte.
+			addEventListener('beforeinstallprompt', (e) => {
+				e.preventDefault();
+				window.rscInstall = e;
+			});
 		</script>
 		%sveltekit.head%
 	</head>

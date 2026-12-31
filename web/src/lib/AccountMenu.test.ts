@@ -32,3 +32,7 @@ test('name and @name are one link to the profile; not while its owner waits', ()
 	expect(waiting).toContain('@ann')
 	expect(waiting).not.toContain('href="/u/ann"')
 })
+
+test('"Install RSC" comes only by script, on a phone', () => {
+	expect(whole({})).not.toContain('/settings/install')
+})

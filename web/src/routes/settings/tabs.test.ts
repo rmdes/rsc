@@ -18,7 +18,7 @@ const tabs = (who: object | null) => render(Layout, { props: { data: { me: who }
 test('a tab for each subject, the open one marked, with the number of responses that wait', () => {
 	at.page.url = new URL('http://x/settings/reading')
 	const html = tabs({ ...me, waitingResponses: 2 })
-	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/interactions', '/settings/networks', '/settings/apps'])
+	expect([...html.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/settings', '/settings/account', '/settings/website', '/settings/reading', '/settings/interactions', '/settings/networks', '/settings/apps', '/settings/install'])
 	expect(html.match(/aria-current="page"/g)).toHaveLength(1)
 	expect(html).toMatch(/href="\/settings\/reading" aria-current="page"/)
 	expect(html).toContain('Interactions (2)')
@@ -58,4 +58,13 @@ test('the account tab: the username with its error, then the accounts on this br
 	const refused = show({ error: 'handle already taken', field: 'handle', handle: 'bob' })
 	expect(refused).toMatch(/value="bob" aria-invalid="true"/)
 	expect(refused).toMatch(/id="settings-handle-error"[^>]*>handle already taken/)
+})
+
+test('the steps to install are for members, and name both kinds of phones', async () => {
+	const install = await import('./install/+page.server.ts'), { default: Install } = await import('./install/+page.svelte')
+	const load = (who: object | null) => (install.load as unknown as (e: unknown) => Promise<unknown>)({ parent: async () => ({ me: who }) })
+	await expect(load(null)).rejects.toMatchObject({ location: '/login' })
+	await expect(load({ ...me, isAnonymous: true })).rejects.toMatchObject({ location: '/settings' })
+	const html = render(Install, { props: { data: { me, site: { name: 'Garden' } } } } as never).body
+	for (const part of ['Garden on your phone', 'Android', 'iPhone', 'Add to Home Screen', 'password']) expect(html).toContain(part)
 })

@@ -10,7 +10,8 @@
 		{ href: '/settings/reading', label: 'Reading' },
 		{ href: '/settings/interactions', label: data.me?.waitingResponses ? `Interactions (${data.me.waitingResponses})` : 'Interactions' },
 		{ href: '/settings/networks', label: 'Other networks' },
-		{ href: '/settings/apps', label: 'Apps' }
+		{ href: '/settings/apps', label: 'Apps' },
+		{ href: '/settings/install', label: 'Install' }
 	])
 </script>
 

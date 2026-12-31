@@ -1,6 +1,7 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 declare global {
+	interface Window { rscInstall?: { prompt(): Promise<unknown> } | null }
 	namespace App {
 		// interface Error {}
 		interface Locals {
