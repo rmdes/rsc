@@ -1,30 +1,17 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
-	import Avatar from '#lib/Avatar.svelte'
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
-	import ReplyTree from '#lib/ReplyTree.svelte'
-	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import HeldPictures from '#lib/HeldPictures.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
-	import FeedIcon from '#lib/FeedIcon.svelte'
-	import PersonName from '#lib/PersonName.svelte'
-	import PostBody from '#lib/PostBody.svelte'
-	import EditedMarker from '#lib/EditedMarker.svelte'
-	import ReplyContext from '#lib/ReplyContext.svelte'
-	import LinkCard from '#lib/LinkCard.svelte'
-	import CopiesLine from '#lib/CopiesLine.svelte'
 	import PageCard from '#lib/PageCard.svelte'
-	import RemovePost from '#lib/RemovePost.svelte'
+	import Post from '#lib/Post.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
-	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
-	import { answeredPage, replyTarget } from '#lib/wedge.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
-	import { isWeb } from '#lib/link.ts'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
 	import { keepEvent } from '#lib/lens.ts'
@@ -203,55 +190,7 @@
 		<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
 		<ul class="timeline h-feed">
 			{#each posts as post (post.id)}
-				{@const answers = replyTarget(post)}
-				{@const page = answeredPage(post)}
-				<li class="post h-entry" class:remote={post.source === 'remote'}>
-					<div class="byline">
-						<span class="kind">{post.source}</span>
-						{#if post.source === 'remote' && post.url}<span class="source-host">{URL.parse(post.url)?.hostname}</span>{/if}
-						<a class={['permalink', post.source === 'local' && 'u-url']} href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published /></a>
-						<EditedMarker {post} mf />
-						<FeedIcon author={post.author} />
-					</div>
-					<div class="byline-name p-author h-card">
-						<Avatar author={post.author} />
-						<strong class="p-name">{post.author.displayName}</strong>
-						{#if post.publisherId}
-							<a class="handle u-url" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
-						{:else if post.author.handle}
-							<PersonName class="handle u-url" id="by-{post.id}" handle={post.author.handle} />
-						{/if}
-					</div>
-					{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
-					{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
-					<PostBody {post} mf />
-					<LinkCard {post} />
-					<CopiesLine {post} mf />
-					<div class="actions">
-						{#if post.replyCount}
-							<ReplyToggle
-								count={post.replyCount}
-								href="/post/{post.id}"
-								expanded={!!threads.open[post.id]}
-								busy={!!threads.loading[post.id]}
-								aria-describedby="by-{post.id}"
-								onactivate={() => threads.toggle(post.id)}
-							/>
-						{/if}
-						{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
-							<a class="source" href="/post/{post.id}">Reply</a>
-						{/if}
-						<ReplyContext {post} />
-						{#if post.source === 'remote' && isWeb(post.url)}<a class="source u-url" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
-						{#if post.source === 'local' && data.me?.user.id === post.author.id}
-							<a class="edit" href="/post/{post.id}/edit">Edit</a>
-						{/if}
-						<RemovePost {post} me={data.me} action="?tab={data.tab}&/deletePost" />
-					</div>
-					{#if threads.open[post.id]}
-						<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
-					{/if}
-				</li>
+				<Post {post} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
 			{/each}
 		</ul>
 

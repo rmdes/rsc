@@ -1,14 +1,10 @@
 <script lang="ts">
 	import type { PageData } from './$types'
-	import Avatar from '#lib/Avatar.svelte'
-	import LinkCard from '#lib/LinkCard.svelte'
-	import CopiesLine from '#lib/CopiesLine.svelte'
-	import PostBody from '#lib/PostBody.svelte'
-	import EditedMarker from '#lib/EditedMarker.svelte'
-	import ReplyContext from '#lib/ReplyContext.svelte'
-	import RelativeTime from '#lib/RelativeTime.svelte'
+	import Post from '#lib/Post.svelte'
+	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data }: { data: PageData } = $props()
+	const threads = openThreads()
 	// Publisher activity is snapshot-only (no live stream, no follow, no feed
 	// subscribe — the safe canonical feed URL is a plain external link). The
 	// name is presentation evidence, never identity; Svelte HTML-escapes it.
@@ -26,25 +22,7 @@
 
 	<ul class="timeline">
 		{#each data.timeline as post (post.id)}
-			<li class="post" class:remote={post.source === 'remote'}>
-				<div class="byline">
-					<Avatar author={post.author} />
-					<strong>{post.author.displayName}</strong>
-					<a class="permalink" id="by-{post.id}" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-					<EditedMarker {post} />
-				</div>
-				{#if post.title}<h2 class="title">{post.title}</h2>{/if}
-				<PostBody {post} />
-				<LinkCard {post} />
-				<CopiesLine {post} />
-				{#if post.replyCount}
-					<a class="source" href="/post/{post.id}">{post.replyCount} {post.replyCount === 1 ? 'reply' : 'replies'}</a>
-				{/if}
-				{#if !post.inReplyToPostId && post.replyContextAuthor}
-					<ReplyContext {post} />
-				{/if}
-				{#if post.source === 'remote' && post.url}<a class="source" href={post.url} rel="noreferrer">{URL.parse(post.url)?.hostname ?? 'source'}</a>{/if}
-			</li>
+			<Post {post} at="own" replies={threads.of(post)} />
 		{:else}
 			<li class="timeline-empty">No posts from this publisher yet.</li>
 		{/each}

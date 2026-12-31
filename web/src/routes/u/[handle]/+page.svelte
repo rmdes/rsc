@@ -1,18 +1,12 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
-	import Avatar from '#lib/Avatar.svelte'
-	import ReplyTree from '#lib/ReplyTree.svelte'
-	import ReplyToggle from '#lib/ReplyToggle.svelte'
+	import Post from '#lib/Post.svelte'
 	import ProfileHeader from '#lib/ProfileHeader.svelte'
 	import PostBody from '#lib/PostBody.svelte'
-	import EditedMarker from '#lib/EditedMarker.svelte'
-	import ReplyContext from '#lib/ReplyContext.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import CopiesLine from '#lib/CopiesLine.svelte'
-	import PageCard from '#lib/PageCard.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { answeredPage, replyTarget } from '#lib/wedge.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -82,54 +76,23 @@
 
 	<ul class="timeline">
 		{#each groups as { top: post, others } (post.threadRootId ?? post.id)}
-			{@const answers = replyTarget(post)}
-			{@const page = answeredPage(post)}
-			<li class="post h-entry" class:remote={post.source === 'remote'} class:stacked={others.length > 0}>
-				<!-- the date permalink lives top-right like every byline, not in the action row -->
-				<div class="byline">
-					<Avatar author={post.author} />
-					<!-- the page names the author once, above; readers want it on every post -->
-					<a class="p-author h-card" href="/u/{post.author.handle}" hidden>{post.author.displayName}</a>
-					<a class="permalink u-url" id="by-{post.id}" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} published /></a>
-					<EditedMarker {post} mf />
-				</div>
-				{#if post.title}<h2 class="title p-name">{post.title}</h2>{/if}
-				{#if page}<PageCard url={page} card={post.pageCard} mf />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
-				<PostBody {post} mf />
-				<LinkCard {post} />
-				<CopiesLine {post} mf />
-				{#if post.replyCount}
-					<ReplyToggle
-						count={post.replyCount}
-						href="/post/{post.id}"
-						expanded={!!threads.open[post.id]}
-						busy={!!threads.loading[post.id]}
-						aria-describedby="by-{post.id}"
-						onactivate={() => threads.toggle(post.id)}
-					/>
-				{:else if others.length}
-					<a
-						class="wedge"
-						class:light={!!stackOpen[post.id]}
-						href="/post/{post.id}"
-						role="button"
-						aria-expanded={!!stackOpen[post.id]}
-						onclick={(e) => {
-							e.preventDefault()
-							stackOpen[post.id] = !stackOpen[post.id]
-						}}>{stackOpen[post.id] ? 'Hide' : `${others.length} more in this conversation`}</a>
-				{/if}
-				{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
-					<a class="source" href="/post/{post.id}">Reply</a>
-				{/if}
-				<ReplyContext {post} />
-				{#if post.source === 'remote' && post.url}<a href={post.url} rel="noreferrer">source</a>{/if}
-				{#if post.source === 'local' && data.me?.user.id === post.author.id}
-					<a class="edit" href="/post/{post.id}/edit">Edit</a>
-				{/if}
-				{#if threads.open[post.id]}
-					<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
-				{:else if stackOpen[post.id]}
+			{@const replies = threads.of(post)}
+			<Post {post} at="own" mf="entry" me={data.me} {replies} class={others.length > 0 ? 'stacked' : undefined}>
+				{#snippet more()}
+					{#if !replies && others.length}
+						<a
+							class="wedge"
+							class:light={!!stackOpen[post.id]}
+							href="/post/{post.id}"
+							role="button"
+							aria-expanded={!!stackOpen[post.id]}
+							onclick={(e) => {
+								e.preventDefault()
+								stackOpen[post.id] = !stackOpen[post.id]
+							}}>{stackOpen[post.id] ? 'Hide' : `${others.length} more in this conversation`}</a>
+					{/if}
+				{/snippet}
+				{#if stackOpen[post.id] && !replies?.thread}
 					<ul class="replies">
 						{#each others as p (p.id)}
 							<li>
@@ -147,7 +110,7 @@
 						{/each}
 					</ul>
 				{/if}
-			</li>
+			</Post>
 		{:else}
 			<li class="timeline-empty">Nothing to show — @{data.handle} hasn't posted yet, or the timeline couldn't load.</li>
 		{/each}

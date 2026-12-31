@@ -20,5 +20,8 @@ export function openThreads() {
 			delete loading[id]
 		}
 	}
-	return { open, loading, toggle }
+	// What Post.svelte takes as `replies`; null without any.
+	const of = (post: TimelineEntry) =>
+		post.replyCount ? { count: post.replyCount, expanded: !!open[post.id], busy: !!loading[post.id], toggle: () => toggle(post.id), thread: open[post.id] } : null
+	return { of }
 }

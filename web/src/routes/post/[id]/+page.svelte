@@ -1,28 +1,19 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
-	import Avatar from '#lib/Avatar.svelte'
+	import Post from '#lib/Post.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ResponseLines from '#lib/ResponseLines.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
-	import PersonName from '#lib/PersonName.svelte'
-	import PostBody from '#lib/PostBody.svelte'
 	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
 	import PictureFields from '#lib/PictureFields.svelte'
 	import CopyTicks from '#lib/CopyTicks.svelte'
-	import EditedMarker from '#lib/EditedMarker.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
-	import LinkCard from '#lib/LinkCard.svelte'
-	import CopiesLine from '#lib/CopiesLine.svelte'
-	import PageCard from '#lib/PageCard.svelte'
-	import RemovePost from '#lib/RemovePost.svelte'
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
 	import FromNetworks from '#lib/FromNetworks.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
-	import RelativeTime from '#lib/RelativeTime.svelte'
 	import { isWeb, linkText } from '#lib/link.ts'
-	import { answeredPage, replyTarget } from '#lib/wedge.ts'
 	import { untrack } from 'svelte'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
@@ -131,38 +122,10 @@
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
-			{@const answers = isRoot ? replyTarget(root) : null}
-			{@const page = answeredPage(root)}
-			<li class={['post', isRoot && 'h-entry']} class:remote={root.source === 'remote'} class:highlight={isRoot}>
-				<div class="byline">
-					<span class={['byline-author', isRoot && 'p-author h-card']}>
-						<Avatar author={root.author} />
-						<strong class:p-name={isRoot}>{root.author.displayName}</strong>
-						{#if root.publisherId}
-							<a class="handle" class:u-url={isRoot} href="/p/{encodeURIComponent(root.publisherId)}">{root.author.displayName}</a>
-						{:else if root.author.handle}
-							<PersonName class={['handle', isRoot && 'u-url']} handle={root.author.handle} />
-						{/if}
-					</span>
-					<span class="kind">{root.source}</span>
-					<a class="permalink" class:u-url={isRoot} href="/post/{root.id}"><RelativeTime datetime={root.publishedAt} published={isRoot} /></a>
-					<EditedMarker post={root} mf={isRoot} />
-					{#if isRoot}<span class="here">You are here</span>{/if}
-				</div>
-				{#if root.title}<h2 class="title" class:p-name={isRoot}>{root.title}</h2>{/if}
-				{#if page}<PageCard url={page} card={root.pageCard} mf={isRoot} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
-				<PostBody post={root} mf={isRoot} />
-				<LinkCard post={root} removable={isRoot} />
-				<CopiesLine post={root} mf={isRoot} />
-				{#if isRoot}{@render own()}{/if}
-				{#if root.source === 'remote' && root.url}<a class="source" href={root.url} rel="noreferrer">source</a>{/if}
-				{#if root.source === 'local' && data.me?.user.id === root.author.id}
-					<a class="edit" href="/post/{root.id}/edit">Edit</a>
-				{/if}
-				<RemovePost post={root} me={data.me} action="?/deletePost" />
+			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} reply={false} context={false} notes={isRoot ? own : undefined}>
 				<ResponseLines responses={data.responses} postId={root.id} />
 				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} />
-			</li>
+			</Post>
 		{/if}
 	</ul>
 

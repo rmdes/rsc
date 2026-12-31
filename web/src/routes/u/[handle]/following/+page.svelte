@@ -1,21 +1,11 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
-	import ReplyTree from '#lib/ReplyTree.svelte'
-	import ReplyToggle from '#lib/ReplyToggle.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 	import { reasonText } from '#lib/feed-reasons.ts'
-	import FeedIcon from '#lib/FeedIcon.svelte'
-	import Avatar from '#lib/Avatar.svelte'
+	import Post from '#lib/Post.svelte'
 	import PersonName from '#lib/PersonName.svelte'
-	import PostBody from '#lib/PostBody.svelte'
-	import ReplyContext from '#lib/ReplyContext.svelte'
-	import LinkCard from '#lib/LinkCard.svelte'
-	import CopiesLine from '#lib/CopiesLine.svelte'
-	import PageCard from '#lib/PageCard.svelte'
-	import RelativeTime from '#lib/RelativeTime.svelte'
-	import { answeredPage } from '#lib/wedge.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -144,44 +134,7 @@
 		<h2>Timeline</h2>
 		<ul class="timeline">
 			{#each posts as post (post.id)}
-				{@const page = answeredPage(post)}
-				<li class="post" class:remote={post.source === 'remote'}>
-					<div class="byline">
-						<Avatar author={post.author} />
-						<strong>{post.author.displayName}</strong>
-						{#if post.publisherId}
-							<a class="handle" id="by-{post.id}" href="/p/{encodeURIComponent(post.publisherId)}">{post.author.displayName}</a>
-						{:else if post.author.handle}
-							<PersonName class="handle" id="by-{post.id}" handle={post.author.handle} />
-						{/if}
-						<span class="kind">{post.source}</span>
-						<a class="permalink" href="/post/{post.id}"><RelativeTime datetime={post.publishedAt} /></a>
-						<FeedIcon author={post.author} />
-					</div>
-					{#if post.title}<h3 class="title">{post.title}</h3>{/if}
-					{#if page}<PageCard url={page} card={post.pageCard} />{/if}
-					<PostBody {post} />
-					<LinkCard {post} />
-					<CopiesLine {post} />
-					{#if post.replyCount}
-						<ReplyToggle
-							count={post.replyCount}
-							href="/post/{post.id}"
-							expanded={!!threads.open[post.id]}
-							busy={!!threads.loading[post.id]}
-							aria-describedby="by-{post.id}"
-							onactivate={() => threads.toggle(post.id)}
-						/>
-					{/if}
-					{#if !(post.replyCount || post.threadRootId || post.inReplyToPostId)}
-						<a class="source" href="/post/{post.id}">Reply</a>
-					{/if}
-					<ReplyContext {post} />
-					{#if post.source === 'remote' && post.url}<a href={post.url} rel="noreferrer">source</a>{/if}
-					{#if threads.open[post.id]}
-						<ReplyTree thread={threads.open[post.id]} parentId={post.id} />
-					{/if}
-				</li>
+				<Post {post} me={data.me} replies={threads.of(post)} />
 			{:else}
 				<li class="timeline-empty">Nothing to show — posts from the people you follow will appear as they arrive, or the timeline couldn't load.</li>
 			{/each}
