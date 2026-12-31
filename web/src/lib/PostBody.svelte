@@ -32,7 +32,9 @@
 	let opened = $state(false)
 	const long = $derived(cut !== null && !opened && (measured ?? isLong(post)))
 	// Only the browser knows how high it is; pictures and turning the phone change that.
+	let text: HTMLElement | undefined
 	const measure = (el: HTMLElement) => {
+		text = el
 		if (cut === null) return
 		const look = () => (measured = el.scrollHeight > 17 * parseFloat(getComputedStyle(document.documentElement).fontSize))
 		look()
@@ -60,7 +62,7 @@
 			</div>
 		{/snippet}
 	</PersonCard>
-	{#if long && cut}<a class="show-all" href={cut} onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); opened = true }}>Show all</a>{/if}
+	{#if long && cut}<a class="show-all" href={cut} onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); opened = true; if (text) { text.tabIndex = -1; text.focus() } }}>Show all</a>{/if}
 	{#if images.length > 0}
 		<div class={['images', images.length > 1 && 'several']}>
 			{#each images as e, i (e.url)}

@@ -191,7 +191,7 @@ test.each([
   expect(t.about()).toEqual(several ? [[null, 1]] : [])
 })
 
-test('several authors: forgotten when the feed names one again, and no matter for a member of a connected site', async () => {
+test('several authors: still so when the feed names one again, and no matter for a member of a connected site', async () => {
   const t = await setup()
   t.member('ann', 'https://ann.test/')
   t.source(ALL, { mode: 'aggregate', approved: true })
@@ -202,7 +202,7 @@ test('several authors: forgotten when the feed names one again, and no matter fo
   expect(t.about()).toEqual([[null, 1]])
   await t.poll('https://ann.test/feed', rss(item('1', dc('Ann')) + item('2', dc('Ann'))))
   await t.poll(PAUL, rss(item('3', dc('Paul')) + item('4', dc('Sam'))))
-  expect(t.authors().map((a) => a.person?.site).sort()).toEqual(['ann.test', 'ann.test', 'peer.test', 'peer.test'])
+  expect(t.authors().map((a) => a.person?.site).sort()).toEqual(['peer.test', 'peer.test', undefined, undefined])
 })
 
 // --- the logo of a feed -----------------------------------------------------

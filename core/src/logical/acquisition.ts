@@ -827,10 +827,10 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
 
   if (input.about) {
     const { logo, severalAuthors } = input.about
-    if (logo || severalAuthors) {
-      tx.prepare(`INSERT INTO source_about (source_id, logo, several_authors) VALUES (?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET logo = excluded.logo, several_authors = excluded.several_authors`)
-        .run(sourceId, logo, severalAuthors ? 1 : 0)
-    } else tx.prepare(`DELETE FROM source_about WHERE source_id = ?`).run(sourceId)
+    // Several authors once: for good. Their older posts are still here after they left the feed.
+    tx.prepare(`INSERT INTO source_about (source_id, logo, several_authors) VALUES (?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET logo = excluded.logo, several_authors = MAX(several_authors, excluded.several_authors)`)
+      .run(sourceId, logo, severalAuthors ? 1 : 0)
+    tx.prepare(`DELETE FROM source_about WHERE source_id = ? AND logo IS NULL AND several_authors = 0`).run(sourceId)
   }
 
   // Proven permanent-chain targets become source aliases (spec §1.6); redirecting
@@ -950,7 +950,8 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     // trim cap. Only this, the ONE real commit site, ever sets maxAgeDays.
     const maxAgeDays = Number((await getSetting('max_remote_item_age_days')) ?? '0')
 
-    const about = res ? parsed.about : undefined // a pushed document may hold only the new entries
+    // A pushed document may hold only the new entries, and a cut one has lost its end.
+    const about = res && !(cut && !parsed.about.logo && !parsed.about.severalAuthors) ? parsed.about : undefined
     return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, about, maxAgeDays }))
   }
 

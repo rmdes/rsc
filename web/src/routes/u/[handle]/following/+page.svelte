@@ -137,7 +137,7 @@
 		{#snippet children(view)}
 		<ul class={['timeline', view]}>
 			{#each posts as post (post.id)}
-				<Post {post} {view} me={data.me} replies={threads.of(post)} />
+				<Post {post} {view} sub me={data.me} replies={threads.of(post)} />
 			{:else}
 				<li class="timeline-empty">Nothing to show — posts from the people you follow will appear as they arrive, or the timeline couldn't load.</li>
 			{/each}

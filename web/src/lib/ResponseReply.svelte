@@ -18,7 +18,12 @@
 	const person = $derived({ name: response.authorName, handle: null, site: response.site, picture: null, profile: response.authorUrl })
 	const author = $derived({ id: '', handle: '', displayName: response.authorName, kind: 'remote' as const, person })
 	const original = $derived(isWeb(response.page) ? response.page : null)
+	let broken = $state<string | null>(null)
 	const cards = $derived(view === 'cards' || view === 'rich')
+	const picture = $derived.by(() => {
+		const first = cards ? firstPicture(response) : null
+		return first === broken ? null : first
+	})
 </script>
 
 {#snippet byline()}
@@ -44,7 +49,8 @@
 	datetime={response.publishedAt}
 	{why}
 	words={cards || view === 'list' ? excerpt(response) : ''}
-	picture={cards ? firstPicture(response) : null}
+	{picture}
+	gone={(src) => (broken = src)}
 	{byline}
 	{body}
 	{actions}

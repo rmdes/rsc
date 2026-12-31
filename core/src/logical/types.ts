@@ -422,7 +422,7 @@ export type ClaimAcquisitionResult =
   | { kind: 'claimed'; runId: string; canonicalUrl: string; disposition: 'created' | 'replayed' }
   | { kind: 'unavailable'; reason: 'unknown' | 'paused' | 'blocked' }
 
-// What a feed says of itself. severalAuthors: its entries name two or more.
+// What a feed says of itself. severalAuthors: its entries name two or more, now or once.
 export interface FeedAbout { logo: string | null; severalAuthors: boolean }
 
 export interface CommitAcquisitionInput {

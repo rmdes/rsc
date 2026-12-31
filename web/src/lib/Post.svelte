@@ -35,6 +35,7 @@
 		removable = false,
 		reply,
 		context = true,
+		sub = false,
 		replies = null,
 		why = null,
 		written,
@@ -53,6 +54,7 @@
 		removable?: boolean // its link card, see LinkCard.svelte
 		reply?: boolean // left out: only where the post begins a conversation nobody has joined
 		context?: boolean // what it answers elsewhere
+		sub?: boolean // below a heading of the page, so its title is one deeper
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; thread?: TimelineEntry[] } | null
 		why?: { text: string; isNew: boolean } | null
 		written?: Snippet
@@ -77,10 +79,13 @@
 
 	const cards = $derived(view === 'cards' || view === 'rich')
 	const card = $derived(cards ? linkCard(post, page.data?.me) : null)
-	const own = $derived(cards ? firstPicture(post) : null)
+	let broken = $state<string[]>([])
+	const loads = (src: string | null) => (src !== null && !broken.includes(src) ? src : null)
+	const own = $derived(cards ? loads(firstPicture(post)) : null)
 	// The post's own page says what the post says, so of its card only the picture is of use.
 	const same = $derived(card?.kind === 'own' && !!post.title)
-	const picture = $derived(own ?? (same || view === 'rich' ? cardPicture(card) : null))
+	// A card of only a picture stays a link.
+	const picture = $derived(own ?? (same || (view === 'rich' && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
 	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
@@ -101,7 +106,7 @@
 {/snippet}
 {#snippet line()}<span class={mf === 'entry' ? 'p-name' : undefined}>{post.title}</span>{/snippet}
 {#snippet title()}
-	<svelte:element this={at === 'reply' ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
+	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
 {/snippet}
 {#snippet body()}
 	{@render written?.()}
@@ -113,7 +118,7 @@
 {/snippet}
 {#snippet actions()}
 	{#if replies}
-		<ReplyToggle count={replies.count} {href} expanded={replies.expanded} busy={replies.busy} aria-describedby={id} onactivate={cards ? undefined : replies.toggle} />
+		<ReplyToggle count={replies.count} {href} expanded={!cards && replies.expanded} busy={replies.busy} aria-describedby={id} onactivate={cards ? undefined : replies.toggle} />
 	{/if}
 	{@render more?.()}
 	{#if canReply}<a href="{href}#reply"><Icon name="reply" />Reply</a>{/if}
@@ -137,6 +142,7 @@
 	words={cards || view === 'list' ? excerpt(post) : ''}
 	{href}
 	{picture}
+	gone={(src) => broken.push(src)}
 	line={post.title ? line : undefined}
 	{byline}
 	title={post.title ? title : undefined}

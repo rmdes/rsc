@@ -17,6 +17,7 @@
 		words,
 		href = null,
 		picture = null,
+		gone,
 		line,
 		byline,
 		title,
@@ -32,6 +33,7 @@
 		words: string
 		href?: string | null // the page of the post
 		picture?: string | null
+		gone?: (src: string) => void // the picture did not load
 		line?: Snippet // in the list, for a post with a title
 		byline?: Snippet
 		title?: Snippet
@@ -43,14 +45,12 @@
 
 	const cards = $derived(view === 'cards' || view === 'rich')
 	const feed = $derived(author.kind === 'remote' && !author.person)
-	let failed = $state<string | null>(null)
-	const shown = $derived(picture === failed ? null : picture)
 </script>
 
 {#snippet reason()}
 	{#if why}<p class="why">{#if why.isNew}<span class="new-mark">new</span>{/if}{why.text}</p>{/if}
 {/snippet}
-{#snippet image(src: string)}<img class="picture" {src} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = src))} />{/snippet}
+{#snippet image(src: string)}<img class="picture" {src} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => gone?.(src))} />{/snippet}
 
 <li class={['post', feed ? 'feed' : 'person', cls]}>
 	{#if view === 'list'}
@@ -70,7 +70,7 @@
 			</div>
 		</details>
 	{:else if cards}
-		{#if view === 'rich' && shown}{@render image(shown)}{/if}
+		{#if view === 'rich' && picture}{@render image(picture)}{/if}
 		<div class="in">
 			{@render reason()}
 			{@render byline?.()}
@@ -78,9 +78,9 @@
 				<div class="said">
 					{@render title?.()}
 					<!-- The time leads there too, so the keyboard stops only once. -->
-					{#if words}<svelte:element this={href ? 'a' : 'p'} class={['excerpt', view === 'rich' && !shown && !title && 'loud']} href={href ?? undefined} tabindex={href ? -1 : undefined}>{words}</svelte:element>{/if}
+					{#if words}<svelte:element this={href ? 'a' : 'p'} class={['excerpt', view === 'rich' && !picture && !title && 'loud']} href={href ?? undefined} tabindex={href ? -1 : undefined}>{words}</svelte:element>{/if}
 				</div>
-				{#if view === 'cards' && shown}{@render image(shown)}{/if}
+				{#if view === 'cards' && picture}{@render image(picture)}{/if}
 			</div>
 			{@render body()}
 		</div>
