@@ -23,15 +23,15 @@
 		if (goes) return `You said: ${goes.label}`
 		const words = saidOf(post.postKind ?? 'note', post.act)?.words
 		if (!words || !(post.act || answered)) return 'Posted'
-		return data.fresh || post.postKind === 'reply' ? words[0].toUpperCase() + words.slice(1) : `You had ${words} this already`
+		return data.fresh || post.postKind === 'reply' || post.postKind === 'quote' ? words[0].toUpperCase() + words.slice(1) : `You had ${words} this already`
 	})
 	const onWay = $derived(data.sent.filter((c) => c.state === 'waiting' || c.state === 'sending'))
 	const troubles = $derived(data.sent.filter((c) => c.state === 'refused' || c.state === 'unclear'))
-	const own = $derived(!!(post?.act ? post.act.words : post?.content.trim())) // words of one's own are not thrown away by one tap
 
+	let busy = $state(false)
 	// The card of the page and the copies come a moment later: looked at twice, as in Post.svelte.
 	$effect(() => {
-		if (!data.fresh || !post) return
+		if (busy || !data.fresh || !post) return
 		const age = Date.now() - Date.parse(post.publishedAt)
 		const next = [3000, 10_000].find((at) => at > age)
 		if (next === undefined) return
@@ -39,14 +39,13 @@
 		return () => clearTimeout(timer)
 	})
 	// In place of this page, so that one step back still leaves RSC.
-	let busy = false
 	const undo: SubmitFunction = ({ cancel }) => {
-		if (busy || (own && !confirm('Remove this post, with your words?'))) return cancel()
+		if (busy || (data.asks && !confirm("Remove this post? This can't be undone."))) return cancel()
 		busy = true
 		return async ({ result, update }) => {
-			if (result.type === 'redirect') return goto(result.location, { replace: true })
+			if (result.type === 'redirect') await goto(result.location, { replace: true })
+			else await update()
 			busy = false
-			await update()
 		}
 	}
 </script>
@@ -73,7 +72,7 @@
 				{#if data.fresh}
 					<form method="POST" action="?id={encodeURIComponent(post.id)}&/undo" use:enhance={undo}>
 						<input type="hidden" name="id" value={post.id} />
-						<button class="outline">Undo</button>
+						<button class="outline" disabled={busy}>{busy ? 'One moment…' : 'Undo'}</button>
 					</form>
 				{/if}
 			</div>

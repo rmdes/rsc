@@ -10,7 +10,7 @@ const ME = { user: { id: 'u1', handle: 'ann' }, isAnonymous: false }
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
 const post = (o: object = {}) => ({ id: 'p1', title: null, content: '', url: null, source: 'local', publishedAt: new Date(NOW - 5000).toISOString(), author: { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' }, postKind: 'bookmark', act: { does: 'bookmark', url: 'https://news.example/ice', words: false }, ...o })
-const show = (data: object) => render(Page, { props: { data: { me: ME, site: { name: 'RSC' }, post: null, held: false, undone: false, left: [], sent: [], fresh: false, missedCopies: [], ...data }, form: null } } as never).body.replace(/<!--.*?-->/g, '')
+const show = (data: object, form: object | null = null) => render(Page, { props: { data: { me: ME, site: { name: 'RSC' }, post: null, held: false, undone: false, left: [], sent: [], fresh: false, asks: false, missedCopies: [], ...data }, form } } as never).body.replace(/<!--.*?-->/g, '')
 
 test('a fresh bookmark: what was done, the page, Look at it, Undo without a question', () => {
 	const html = show({ post: post(), fresh: true, sent: [{ network: 'site', state: 'waiting', why: null, url: null, here: true, edit: 'no' }] })
@@ -24,7 +24,13 @@ test('an old one has no Undo: core gives back what was there', () => {
 	const html = show({ post: post({ publishedAt: '2026-01-01T00:00:00.000Z' }) })
 	expect(html).toMatch(/<h1>You had bookmarked this already<\/h1>/)
 	expect(html).not.toContain('Undo')
-	expect(show({ post: post({ postKind: 'reply', act: null, replyAddress: 'https://news.example/ice', publishedAt: '2026-01-01T00:00:00.000Z' }) })).toMatch(/<h1>Replied<\/h1>/)
+	// These are new each time, so there was none before.
+	expect(show({ post: post({ postKind: 'reply', act: null, replyAddress: 'https://news.example/ice' }) })).toMatch(/<h1>Replied<\/h1>/)
+	expect(show({ post: post({ postKind: 'quote', act: { does: 'quote', url: 'https://news.example/ice', words: true } }) })).toMatch(/<h1>Quoted<\/h1>/)
+})
+
+test('after a refused Undo the page says why', () => {
+	expect(show({ post: post(), fresh: true }, { error: 'Too many at once.' })).toMatch(/role="alert">Too many at once\.</)
 })
 
 test('one that waits, and one taken back', () => {
@@ -34,25 +40,85 @@ test('one that waits, and one taken back', () => {
 	expect(html).toContain('garden.example/1')
 })
 
-test('only for its author; Undo removes it and says so', async () => {
-	const entry = post()
+// What core knows: the thread of a post that is there, of a deleted one, none for an unknown or hidden one, or no answer.
+type Found = object | 'deleted' | 'down' | null
+async function server(...found: Found[]) {
+	const next = () => (found.length > 1 ? found.shift()! : found[0])
 	vi.resetModules()
-	vi.doMock('#lib/logical-api.ts', () => ({ getLogicalThread: async (_f: unknown, id: string) => (id === 'p1' ? { entries: [entry] } : null) }))
+	vi.doMock('#lib/logical-api.ts', () => ({ getLogicalThread: async (_f: unknown, id: string) => {
+		const now = next()
+		if (now === 'down') throw new Error('thread 502')
+		// With an answer below it, a deleted post is still in its thread, as a marker.
+		if (now === 'deleted') return { deleted: true, entries: [{ ...post(), id, author: { id: '' }, placeholder: true }] }
+		return now && id === 'p1' ? { deleted: false, entries: [now] } : null
+	} }))
 	vi.doMock('#lib/server/networks.ts', async (orig) => ({ ...(await orig<object>()), ownCopies: async () => [], leftOf: async () => [] }))
 	const { load, actions } = await import('./+page.server.ts')
-	const open = (q: string, me: object | null = ME) => (load as unknown as (e: object) => Promise<any>)({ url: new URL(`http://x/share/done${q}`), parent: async () => ({ me }), fetch: async () => Response.json({}), cookies: { getAll: () => [] } })
+	const asked: string[] = []
+	return {
+		asked,
+		open: (q: string, me: object | null = ME) => (load as unknown as (e: object) => Promise<any>)({ url: new URL(`http://x/share/done${q}`), parent: async () => ({ me }), fetch: async () => Response.json({}), cookies: { getAll: () => [] } }),
+		undo: (status = 200) => (actions.undo as unknown as (e: object) => Promise<any>)({
+			url: new URL('http://x/share/done?id=p1'), params: {}, cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] },
+			request: new Request('http://x/', { method: 'POST', body: new URLSearchParams({ id: 'p1' }) }),
+			fetch: async (u: string, i: RequestInit) => { asked.push(`${i.method} ${new URL(u).pathname}`); return Response.json(status === 200 ? { left: [] } : { error: 'no' }, { status }) }
+		})
+	}
+}
+const minutesOld = (n: number) => post({ publishedAt: new Date(NOW - n * 60_000).toISOString() })
+const DONE = { status: 303, location: '/share/done?undone=p1' }
+
+test('only for its author, and new for ten minutes', async () => {
+	const { open } = await server(post())
 	expect(await open('?id=p1')).toMatchObject({ post: { id: 'p1' }, fresh: true })
 	expect(await open('?id=p1', { ...ME, isAnonymous: true })).toMatchObject({ post: { id: 'p1' } }) // a guest's note
 	for (const [q, me] of [['?id=p1', null], ['?id=p1', { ...ME, user: { id: 'u2' } }], ['?id=p2', ME], ['', ME]] as const) await expect(open(q, me), q).rejects.toMatchObject({ status: 404 })
-	expect(await open('?held=1')).toMatchObject({ held: true })
-	expect(await open('?undone=p1')).toMatchObject({ undone: true, left: [] })
-	const sent: string[] = []
-	const undo = (status = 200) => (actions.undo as unknown as (e: object) => Promise<unknown>)({
-		url: new URL('http://x/share/done?id=p1'), params: {}, cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] },
-		request: new Request('http://x/', { method: 'POST', body: new URLSearchParams({ id: 'p1' }) }),
-		fetch: async (u: string, i: RequestInit) => { sent.push(`${i.method} ${new URL(u).pathname}`); return Response.json(status === 200 ? { left: [] } : { error: 'no' }, { status }) }
-	})
-	await expect(undo()).rejects.toMatchObject({ status: 303, location: '/share/done?undone=p1' })
-	expect(sent).toEqual(['DELETE /posts/p1'])
-	expect(await undo(500)).toMatchObject({ status: 400 })
+	expect((await (await server(minutesOld(6))).open('?id=p1')).fresh).toBe(true)
+	expect((await (await server(minutesOld(11))).open('?id=p1')).fresh).toBe(false)
+	await expect((await server('down')).open('?id=p1')).rejects.toMatchObject({ status: 503 })
+})
+
+test('"waits" only for somebody who waits; else the front page shows what became of it', async () => {
+	const { open } = await server(null)
+	expect(await open('?held=1', { ...ME, isWaiting: true })).toMatchObject({ held: true })
+	expect(await open('?held=1', { ...ME, isAnonymous: true, isWaiting: true })).toMatchObject({ held: true })
+	await expect(open('?held=1', { ...ME, isWaiting: false })).rejects.toMatchObject({ status: 303, location: '/' })
+})
+
+test('"deleted" only of a post that is', async () => {
+	expect(await (await server('deleted')).open('?undone=p1')).toMatchObject({ undone: true, left: [] })
+	const there = await server(post())
+	await expect(there.open('?undone=p1')).rejects.toMatchObject({ status: 303, location: '/share/done?id=p1' })
+	await expect(there.open('?undone=p1', { ...ME, user: { id: 'u2' } })).rejects.toMatchObject({ status: 404 })
+	await expect((await server(null)).open('?undone=p1')).rejects.toMatchObject({ status: 404 })
+	await expect((await server('down')).open('?undone=p1')).rejects.toMatchObject({ status: 503 })
+})
+
+test('Undo asks first where something of one\'s own would be lost', async () => {
+	const asks = async (o: object) => (await (await server(post(o))).open('?id=p1')).asks
+	const note = { postKind: 'note', act: null }, picture = { enclosures: [{ url: '/pictures/a.jpg', mimeType: 'image/jpeg' }] }
+	expect(await asks({})).toBe(false)
+	expect(await asks({ act: { does: 'bookmark', url: 'https://news.example/ice', words: true } })).toBe(true)
+	expect(await asks({ ...note, content: 'hi' })).toBe(true)
+	expect(await asks({ ...note, title: 'Ice' })).toBe(true)
+	expect(await asks({ ...note, ...picture })).toBe(true)
+	expect(await asks(picture)).toBe(true)
+})
+
+test('Undo removes it and says so, also when a second tap finds it gone', async () => {
+	const once = await server(post())
+	await expect(once.undo()).rejects.toMatchObject(DONE)
+	expect(once.asked).toEqual(['DELETE /posts/p1'])
+	await expect((await server(post(), 'deleted')).undo(404)).rejects.toMatchObject(DONE)
+	await expect((await server('deleted')).undo(404)).rejects.toMatchObject(DONE)
+	// Still there, not to be seen, or not known: what core said.
+	for (const now of [post(), null, 'down'] as const) expect(await (await server(post(), now)).undo(500)).toMatchObject({ status: 400, data: { error: 'no' } })
+})
+
+test('Undo leaves an old post, and one it could not look at', async () => {
+	const old = await server(minutesOld(11))
+	expect(await old.undo()).toMatchObject({ status: 409, data: { error: expect.stringContaining('Look at it') } })
+	const down = await server('down')
+	expect(await down.undo()).toMatchObject({ status: 503 })
+	expect([...old.asked, ...down.asked]).toEqual([])
 })
