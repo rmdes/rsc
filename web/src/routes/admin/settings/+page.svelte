@@ -132,7 +132,7 @@
 </form>
 
 <h3 id="icon">The icon on a phone</h3>
-<p class="field-hint" id="icon-hint">For people who install this site on their phone. Square, best at 512 pixels or more. Phones cut the corners or make it round, so keep what matters in the middle, at most 10 MB.</p>
+<p class="field-hint" id="icon-hint">For people who install this site on their phone. Square, best at 512 pixels or more, at most 10 MB. Phones cut the corners or make it round, so keep what matters in the middle.</p>
 {#if form?.iconError}<p class="error" role="alert">{form.iconError}</p>{/if}
 {#if form?.iconSaved}<p class="notice confirm" role="status">Saved. A phone that has the app already may keep the old icon until it is installed again.</p>{/if}
 <p class="icons"><img class="round" src={data.appIcon} alt="The icon, round" width="72" height="72" /><img src={data.appIcon} alt="The icon, with rounded corners" width="72" height="72" /></p>
