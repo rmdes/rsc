@@ -82,7 +82,7 @@
 		<p class="field-hint" id="link-cards-hint">RSC reads the pages that posts link to and shows picture and first words below them. Off: nothing is read, and no card is shown.</p>
 	</div>
 	<h3>Site and link previews</h3>
-	<p class="field-hint">Shown in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
+	<p class="field-hint">The name stands at the top left of every page. All three are used in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
 	<div class="field">
 		<label for="site-name">Site name</label>
 		<input id="site-name" name="siteName" maxlength="40" value={data.settings.site.name ?? ''} placeholder="RSC" />

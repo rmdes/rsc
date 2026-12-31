@@ -684,7 +684,7 @@ the river (Feed | Connected instances), divided by a 1px rule. The tools rail
 stays: subscribing and the source list are actions, the feed and the peer list are
 reference, and actions keep their place longer.
 
-**767 and below — one column.** The header holds three things: brand, the + and `AccountMenu`, with the
+**767 and below — one column.** The header holds three things: brand (the admin's site name, cut with … when it is long), the + and `AccountMenu`, with the
 rivers on a line of their own below. There is no menu besides the `AccountMenu`: the + is for doing, the name
 is for oneself. The tools rail is not shown; what it does is in the window of the +.
 

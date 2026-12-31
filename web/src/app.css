@@ -189,6 +189,11 @@ a {
 	color: var(--color-foreground);
 	text-decoration: none;
 	margin-right: var(--space-xl);
+	/* The admin's site name, up to 40 characters. */
+	max-width: 12rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Wraps the river tabs so they can be pulled onto their own always-visible
@@ -366,6 +371,10 @@ a {
 	.nav-brand {
 		font-size: 1.25rem;
 		margin-right: 0;
+		max-width: 34vw; /* with the + and the name beside it, one line from 360px up */
+	}
+	.nav .account-menu-toggle {
+		max-width: 8rem;
 	}
 	.post {
 		gap: var(--space-3);
