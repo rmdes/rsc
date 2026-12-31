@@ -655,8 +655,7 @@ a.account-self:hover .nav-menu-identity {
 .timeline:not(.list, .cards, .rich) {
 	display: grid;
 	gap: 40px;
-	max-width: var(--column);
-	margin-inline: auto;
+	max-width: var(--column); /* from the left, like the views above it and the other views */
 }
 
 .timeline:is(.cards, .rich) {

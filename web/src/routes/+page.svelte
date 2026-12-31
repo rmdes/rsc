@@ -192,8 +192,8 @@
 
 <style>
 	.compose:not(:target) { display: none; }
-	.compose { display: grid; gap: var(--space-md); max-width: var(--column); margin: 0 auto var(--space-xl); }
-	.held { max-width: var(--column); margin: 0 auto var(--space-xl); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--color-surface); }
+	.compose { display: grid; gap: var(--space-md); max-width: var(--column); margin: 0 0 var(--space-xl); }
+	.held { max-width: var(--column); margin: 0 0 var(--space-xl); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--color-surface); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
 	.held li { display: grid; gap: var(--space-sm); }
 	.held .source { color: var(--color-accent); font-size: var(--text-xs); }
