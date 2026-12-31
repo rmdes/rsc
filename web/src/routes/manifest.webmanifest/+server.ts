@@ -18,6 +18,7 @@ export const GET: RequestHandler = async ({ fetch }) => {
 		name, short_name: name, ...(site?.description && { description: site.description }),
 		display: 'standalone', background_color: ground, theme_color: ground,
 		icons: ['192x192', '512x512'].flatMap((sizes) => ['any', 'maskable'].map((purpose) => ({ src, sizes, type: 'image/png', purpose }))),
-		shortcuts: [{ name: 'New note', url: '/new?type=note' }, { name: 'Bookmark', url: '/new?type=bookmark' }, { name: 'For you', url: '/for-you' }]
+		shortcuts: [{ name: 'New note', url: '/new?type=note' }, { name: 'Bookmark', url: '/new?type=bookmark' }, { name: 'For you', url: '/for-you' }],
+		share_target: { action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } }
 	}), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } })
 }

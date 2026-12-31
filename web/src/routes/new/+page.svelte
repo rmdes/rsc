@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte'
+	import { applyAction, enhance, type SubmitFunction } from '$app/forms'
+	import { goto } from '$app/navigation'
 	import EventChoice from '#lib/EventChoice.svelte'
 	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
@@ -15,7 +17,10 @@
 
 	// Only the answers of `publish` come to this page.
 	const answer = $derived(form && 'content' in form ? form : null)
-	const type = $derived(data.type)
+	// What was shared keeps its page while the type changes: by script in place, so that nothing is read again.
+	let picked = $state<TypeName>()
+	const type = $derived((data.shared && picked) || data.type)
+	const mark = $derived(data.shared ? '&shared=1' : '')
 	const t = $derived(POST_TYPES[type])
 	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
 	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
@@ -28,31 +33,72 @@
 	const types = $derived(typesFor(data.me))
 	const may = $derived(types.includes(type) || (t.about && data.who !== 'member')) // those are told what to do below
 	const shown = $derived(may && (t.about ? data.who === 'member' && !!target : !data.mustLogInToPost))
-	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}`
+	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}${mark}`
 
-	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
+	const next = $derived(!(answer?.again || data.again) || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
 
-	// One draft for this tab, whatever the type and address. A refused text comes back, and goes first.
+	// One draft for this tab, whatever the type and address; what was shared has one of its own, for its address.
+	// A refused text comes back, and goes first.
+	const DRAFT = untrack(() => (data.shared ? `share:${data.to}` : 'reply-page'))
 	const refusedText = untrack(() => answer?.content)
-	let content = $state(refusedText ?? '')
+	let content = $state(refusedText ?? untrack(() => data.text) ?? '')
 	let title = $state(untrack(() => answer?.title) ?? '')
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
-		content = restoredText('reply-page', untrack(() => content), refusedText, 'tab')
-		title ||= loadDraft('reply-page', 'tab').title ?? ''
+		// Once: what is read in here must not run it again with every letter.
+		untrack(() => {
+			// A text that was just shared stands alone. It goes out of the address, or a reload would bring it again.
+			if (data.text) {
+				const url = new URL(location.href)
+				for (const k of ['text', 'cut']) url.searchParams.delete(k)
+				void goto(url, { shallow: true, replace: true })
+			} else {
+				content = restoredText(DRAFT, content, refusedText, 'tab')
+				title ||= loadDraft(DRAFT, 'tab').title ?? ''
+			}
+		})
 		js = true
 	})
 	$effect(() => {
-		if (js) saveDraft('reply-page', { content, title }, 'tab')
+		if (js) saveDraft(DRAFT, { content, title }, 'tab')
 	})
 	// The layout forgets a draft that was sent, once the post is out: this form gives no answer here.
-	let sending = false
+	let sending = $state(false), broke = $state(false)
 	const sent = (event: SubmitEvent) => {
 		if (sending) return event.preventDefault() // a double click would publish twice
 		sending = true
-		saveDraft('reply-page', { content, title, sent: '1' }, 'tab')
+		saveDraft(DRAFT, { content, title, sent: '1' }, 'tab')
 	}
+	// What was refused is no longer true of another type, or while it is sent again.
+	let past = $state(false)
+	const pick = (to: TypeName) => {
+		picked = to
+		past = true
+		broke = false
+	}
+	// After a share the confirmation takes the place of this page: one step back then leads to the app one came from.
+	const publish: SubmitFunction = ({ cancel }) => {
+		if (sending) return cancel()
+		sending = past = true
+		broke = false
+		return async ({ result }) => {
+			if (result.type === 'redirect') {
+				saveDraft(DRAFT, {}, 'tab')
+				js = false // or the effect above keeps the words again
+				return goto(result.location, { replace: true })
+			}
+			sending = false
+			// The page has to be read anew, which only a real load does. The words come back from the draft.
+			if (result.type === 'failure' && result.data?.again) return location.replace(`${here(type)}&again=1`)
+			// applyAction would put the error page here, and chosen pictures would be gone.
+			if (result.type === 'error') return void (broke = true)
+			await applyAction(result)
+			past = false
+		}
+	}
+	// Without a form there is no field to show them in.
+	const kept = $derived((answer ? [answer.title, answer.content] : data.again ? [title, content] : []).filter((s) => s?.trim()).join('\n\n'))
 
 	let told = $state(false)
 </script>
@@ -65,13 +111,16 @@
 	<header class="page-head"><h1>New</h1></header>
 
 	<div class="page">
-		<TypePicker {types} {type} href={here} />
-		{#if answer?.error}<p id="new-error" class="error" role="alert">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
-		{#if (answer?.content || answer?.title) && !shown}
+		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
+		{#if data.again && !answer}<p class="notice" role="status">That page had to be read again. {next}</p>{/if}
+		{#if broke}<p class="error" role="alert">That did not go out. Look at your connection, then try again.</p>{/if}
+		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
+		{#if answer?.error && !past}<p id="new-error" class="error" role="alert">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
+		{#if kept && !shown}
 			<!-- The session or the server went away: no form here, but the text must not be lost. -->
 			<div class="field">
 				<label for="kept">Your text, not published. Copy it before you leave this page.</label>
-				<textarea id="kept" rows="6" readonly>{[answer.title, answer.content].filter(Boolean).join('\n\n')}</textarea>
+				<textarea id="kept" rows="6" readonly>{kept}</textarea>
 			</div>
 		{/if}
 
@@ -107,22 +156,23 @@
 						<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(nowPost)}">Look at it</a></p>
 					{/if}
 					<p class="after">
-						<a href="/new?type={type}">Use another address</a>
+						<a href="/new?type={type}{mark}">Use another address</a>
 						{#if found?.kind === 'card'}<span class="hint">RSC read this page once. The card stays as you see it here.</span>{/if}
 					</p>
 				</div>
 			{/if}
 
-			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
-			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
-				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} describedby={answer?.error ? 'new-error' : undefined} bind:title bind:content />
-				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {goes || type === 'rsvp' ? 'answer' : 'reply'}.</p>{/if}
+			<!-- By script only what was shared (publish, above). Else after a refusal load has to run again, or the page keeps a card that is gone. -->
+			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={data.shared ? undefined : sent} {@attach data.shared ? enhance(publish) : undefined}>
+				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} busy={data.shared && sending} describedby={answer?.error && !past ? 'new-error' : undefined} bind:title bind:content />
+				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 			</form>
 		{:else}
 			{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
 			<!-- Reload: only a real page load reads the page, see load. -->
-			<form method="GET" action="/new" data-sveltekit-reload class="ask">
+			<form method="GET" action="/new" data-sveltekit-reload class="ask" onsubmit={data.shared ? (e) => saveDraft(`share:${String(new FormData(e.currentTarget).get('to')).trim()}`, { content, title }, 'tab') : undefined}>
 				<input type="hidden" name="type" value={type} />
+				{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}
 				<div class="row">
 					<div class="address">
 						<label for="to" class="name">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
@@ -166,5 +216,9 @@
 	.bookmark:hover { background: var(--color-wash); }
 	/* Nothing to drag to there. */
 	@media (hover: none) { section { display: none; } }
-	@media (max-width: 767px) { .lens h1 { font-size: var(--text-2xl); } }
+	@media (max-width: 767px) {
+		.lens h1 { font-size: var(--text-2xl); }
+		.page { gap: var(--space-3); padding-top: 0; }
+		.after .hint { display: none; }
+	}
 </style>

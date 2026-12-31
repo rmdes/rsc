@@ -54,4 +54,11 @@
 	.summary { margin: 0; color: var(--color-secondary); font-size: var(--text-sm); line-height: 1.5; }
 	.picture { flex: none; display: block; border-radius: var(--radius-sm); object-fit: cover; }
 	@media (max-width: 767px) { .picture { width: 80px; height: 80px; } }
+	/* In New on a phone: one row, so that the field for words and the button stay in sight. */
+	@media (max-width: 767px) {
+		:global(.answered) .page-card { align-items: center; }
+		:global(.answered) .picture { order: -1; width: 64px; height: 64px; }
+		:global(.answered) :is(.by, .summary) { display: none; }
+		:global(.answered) .headline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-md); }
+	}
 </style>

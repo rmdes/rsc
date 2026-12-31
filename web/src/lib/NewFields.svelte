@@ -40,7 +40,7 @@
 {/if}
 <!-- One block for all types. What a type does not take stays there, out of sight and not sent: chosen pictures and
      ticks are the same as before when the type changes back. -->
-<div class="fields" class:first={type === 'photo'}>
+<div class="fields" class:first={type === 'photo'} class:about={t.about}>
 	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={rsvp ? 'say something with it, if you like' : t.placeholder} required={t.words && !(type === 'reply' && event)} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
 	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} /></fieldset>{/if}
 </div>
@@ -56,6 +56,11 @@
 	.fields.first { flex-direction: column-reverse; justify-content: flex-end; }
 	.words { display: flex; flex: 1 0 11rem; flex-direction: column; }
 	.first .words { flex: 0 0 11rem; }
+	/* With the card of a page above, the button must still be in sight. */
+	@media (max-width: 767px) {
+		.about .words { flex: 0 0 8rem; }
+		.about .words :global(.carta-input) { min-height: 4rem; } /* app.css gives it 7 */
+	}
 	fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 	button { align-self: start; }
 </style>

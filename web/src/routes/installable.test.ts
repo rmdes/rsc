@@ -24,6 +24,7 @@ test('the description has the name, icon and colours of the site', async () => {
 	for (const i of m.icons) expect(i).toMatchObject({ src: iconPath(AT), type: 'image/png' })
 	expect(m.icons.map((i: { sizes: string; purpose: string }) => `${i.sizes} ${i.purpose}`)).toEqual(['192x192 any', '192x192 maskable', '512x512 any', '512x512 maskable'])
 	expect(m.shortcuts.map((s: { url: string }) => s.url)).toEqual(['/new?type=note', '/new?type=bookmark', '/for-you'])
+	expect(m.share_target).toEqual({ action: '/share', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } })
 	expect(await (await ask(manifest, core(null))).json()).toMatchObject({ name: 'RSC', short_name: 'RSC' })
 })
 

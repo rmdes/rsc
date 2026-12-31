@@ -1,7 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { refusal } from '#lib/acts.ts'
 import { getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
-import { POST_TYPES, typeOf } from '#lib/post-types.ts'
+import { POST_TYPES, SHARED, typeOf } from '#lib/post-types.ts'
+import { COOKIE_AGE } from '#lib/remember.ts'
 import { tellMissed } from '#lib/server/networks.ts'
 import { publishNew, readNew } from '#lib/server/new-post.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
@@ -30,7 +31,12 @@ function sentence(status: number | undefined, message: string, picture = false):
 export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest, request }) => {
 	const type = typeOf(url.searchParams.get('type'))
 	const to = url.searchParams.get('to')?.trim() ?? ''
-	const page = { type, to, origin: url.origin, looked: null as LookedUp | null }
+	// From routes/share. Text only from there: any other link that fills in words would look like one's own draft.
+	const shared = url.searchParams.get('shared') === '1'
+	const page = {
+		type, to, origin: url.origin, looked: null as LookedUp | null, shared, again: shared && url.searchParams.has('again'),
+		text: shared && !POST_TYPES[type].about ? (url.searchParams.get('text') ?? '') : '', cut: shared && url.searchParams.has('cut')
+	}
 	// One's own words need no page and no account: the page says itself who may write.
 	if (!POST_TYPES[type].about) return { ...page, who: 'member' as const }
 	if (!hasSession(cookies)) return { ...page, who: 'out' as const }
@@ -49,8 +55,8 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	if (!to || isDataRequest || dest !== 'document') return { ...page, who: 'member' as const }
 	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
-	// After a refused reply its text is only in the answer to this request.
-	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
+	// After a refused reply its text is only in the answer to this request, or in the draft of the page that was shared.
+	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST' && !page.again) redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
 	return { ...page, who: 'member' as const, looked }
 }
 
@@ -83,6 +89,11 @@ export const actions = {
 			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', ...kept, again: true })
 			if (code === 'had') return fail(409, { error: `You have a ${type} of that already, with words. You can change them there.`, ...kept, had: id })
 			return fail(status && status < 500 ? 400 : 500, { error: code ? refusal(status, code) : sentence(status, message, picture), ...kept })
+		}
+		if (url.searchParams.get('shared') === '1') {
+			// Not an RSVP: the next page is hardly an event too.
+			if (POST_TYPES[type].about && type !== 'rsvp') event.cookies.set(SHARED, type, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: COOKIE_AGE })
+			redirect(303, tellMissed(done.id ? `/share/done?id=${encodeURIComponent(done.id)}` : '/share/done?held=1', done.missed))
 		}
 		// The mark lets the layout forget the draft.
 		redirect(303, tellMissed(done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1', done.missed))
