@@ -33,6 +33,7 @@ import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { createPictureStore, mountPictureRoutes, ownPictures } from './picture-routes.ts'
+import { mountSiteIconRoutes } from './site-icon.ts'
 import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
 import { rsvpOf } from '../domain/event.ts'
 import { DomainError } from '../domain/types.ts'
@@ -204,6 +205,7 @@ export async function readSite(getSetting: (k: string) => Promise<string | undef
       name: (await getSetting('site_name')) || null,
       description: (await getSetting('site_description')) || null,
       imageUrl: (await getSetting('site_image_url')) || null,
+      icon: (await getSetting('site_icon_at')) || null, // when it was put there; the picture is GET /site-icon
     },
     palette: (await getSetting('palette')) || null,
   }
@@ -720,6 +722,8 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     await service.setSetting('about_page', text.trim())
     return c.json({ ok: true })
   })
+
+  mountSiteIconRoutes(app, { service, pictures })
 
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)

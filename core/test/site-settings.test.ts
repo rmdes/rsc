@@ -7,13 +7,13 @@ test('site settings: unset by default, saved, cleared with an empty string', asy
   const t = await makeTestApp()
   const admin = await t.admin()
   const config = async () => ((await (await t.send('GET', '/instance/config')).json()) as { site: unknown }).site
-  expect(await config()).toEqual({ name: null, description: null, imageUrl: null })
+  expect(await config()).toEqual({ name: null, description: null, imageUrl: null, icon: null })
   const site = { siteName: ' Paul’s river ', siteDescription: 'Feeds, slowly.', siteImageUrl: 'https://img.test/card.png' }
   expect((await t.send('PATCH', '/admin/settings', admin, { ...NUM, ...site })).status).toBe(200)
-  expect(await config()).toEqual({ name: 'Paul’s river', description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png' })
+  expect(await config()).toEqual({ name: 'Paul’s river', description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png', icon: null })
   expect(((await (await t.send('GET', '/admin/settings', admin)).json()) as { site: { name: string } }).site.name).toBe('Paul’s river')
   await t.send('PATCH', '/admin/settings', admin, { ...NUM, siteName: '' })
-  expect(await config()).toEqual({ name: null, description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png' })
+  expect(await config()).toEqual({ name: null, description: 'Feeds, slowly.', imageUrl: 'https://img.test/card.png', icon: null })
 })
 
 test.each([

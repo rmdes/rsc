@@ -50,12 +50,12 @@ const picture = (photo: Buffer) => isPng(headOf(photo)) || isGif(headOf(photo))
   ? image({ src: PHOTO, width: 560, height: 630, style: { flexShrink: 0, objectFit: 'contain', padding: 36, backgroundColor: '#ffffff' } })
   : upright(430, 630)
 
-// A profile picture: the middle of the photo, drawn anew, so nothing else in the file
-// (where it was taken, for one) is kept. Photo bytes must have passed isReadable.
-export async function squarePicture(photo: Buffer): Promise<Buffer> {
-  const node = container({ style: { width: 256, height: 256, display: 'flex', backgroundColor: GROUND }, children: [upright(256, 256)] })
+// The middle of a picture as a square, drawn anew, so nothing else in the file (where it was taken, for one)
+// is kept: a profile picture, or the icon of the site. Photo bytes must have passed isReadable.
+export async function squarePicture(photo: Buffer, { size = 256, ground = GROUND, format = 'jpeg' as 'jpeg' | 'png' } = {}): Promise<Buffer> {
+  const node = container({ style: { width: size, height: size, display: 'flex', backgroundColor: ground }, children: [upright(size, size)] })
   return Buffer.from(await onePhoto(() => render(node, {
-    width: 256, height: 256, format: 'jpeg', quality: 82, emoji: false,
+    width: size, height: size, ...(format === 'png' ? { format } : { format, quality: 82 }), emoji: false,
     images: [{ src: PHOTO, data: photo, cache: 'none' as const }],
   })))
 }
