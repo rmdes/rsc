@@ -43,6 +43,7 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
   // As nginx and web answer a stranger.
   const answer = async (url: URL, init?: RequestInit): Promise<Response> => {
     if (url.pathname === '/webmention') return t.app.request('/webmention', init)
+    if (url.pathname.startsWith('/users/')) return t.app.request(url.pathname)
     if (!url.pathname.startsWith('/post/')) return new Response(null, { status: 404 }) // profile pages are not copied here
     const postId = url.pathname.replace('/post/', '')
     const { status, entries, ...page } = await thread(postId)
@@ -56,16 +57,28 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
   const list = async (state: string) => (await ok<{ items: ListedResponse[] }>('GET', `/me/webmentions?state=${state}`)).items
   return {
     ...t, whoami: async () => (await t.me(cookie)).user, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
-    write: async (content: string, to: { inReplyTo?: string; answers?: string; replyPage?: { card: string } } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
+    write: async (content: string, to: { inReplyTo?: string; answers?: string; quote?: string; replyPage?: { card: string } } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
+    act: async (does: string, post: string) => (await ok<{ id: string }>('POST', '/acts', { does, post })).id,
     lookUp: (url: string) => ok<{ kind: string; card: NonNullable<LogicalItemDto['pageCard']> }>('POST', '/me/page-cards', { url }),
     edit: (id: string, content: string) => ok('PATCH', `/posts/${id}`, { content }),
     remove: (id: string) => ok('DELETE', `/posts/${id}`),
-    approve: async () => { for (const r of await list('waiting')) await ok('POST', `/me/webmentions/${r.id}`, { action: 'approve', changedAt: r.changedAt }) },
+    approve: async () => { for (let r; (r = (await list('waiting'))[0]);) await ok('POST', `/me/webmentions/${r.id}`, { action: 'approve', changedAt: r.changedAt }) },
   }
 }
 
 // The item is on a third site's feed. That is how a member of one site can come across a post of
 // the other and reply to it, though neither site follows the other.
+// Follows the other site's member, and reads their feed again on every call.
+async function readFeed(s: Site, of: Site, internet: typeof fetch): Promise<void> {
+  const now = new Date().toISOString(), url = of.author.replace('/u/', '/users/') + '/feed.xml'
+  s.repo.raw.prepare(
+    `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
+     VALUES ('friend', ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?) ON CONFLICT DO NOTHING`,
+  ).run(url, now)
+  await createAcquisition({ db: s.db, fetchFn: internet, lookupFn }).acquireSource('friend', { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: s.store, now: () => new Date().toISOString() })
+}
+
 async function readElsewhere(s: Site, link: string): Promise<string> {
   const now = new Date().toISOString()
   s.repo.raw.prepare(
@@ -97,7 +110,7 @@ async function twoSites() {
     ahead += 31_000
     while (await a.worker.runDue() + await b.worker.runDue()) { /* one's notice is the other's job */ }
   }
-  return { a, b, asked, notices, settle }
+  return { a, b, asked, notices, settle, internet }
 }
 
 test('reply, approve, answer, edit and delete between two sites that do not follow each other', async () => {
@@ -172,4 +185,42 @@ test('a member answers a page of a site this one knows nothing of, by its addres
   // Bob's page names that same address, and says whose words stand there.
   const [entry] = mf2(await (await b.answer(new URL(replyAtB))).text(), { baseUrl: replyAtB }).items
   expect(entry.properties['in-reply-to']).toMatchObject([{ type: ['h-cite'], properties: { url: [post], content: ['Beans, mostly'], author: [{ properties: { url: [a.author] } }] } }])
+})
+
+test.each(['feed', 'webmention'])('likes, reposts, bookmarks and quotes from one site to the other, %s first: seen and counted once there, and taken back', async (first) => {
+  const { a, b, notices, settle, internet } = await twoSites()
+  const post = await a.write('Beans, **mostly**'), postAtA = `https://a.test/post/${post}`
+  await readFeed(b, a, internet)
+  const there = b.repo.raw.prepare(`SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key = ?`).pluck().get(postAtA) as string
+  const numbers = async (s: Site, id: string) => ((await (await s.send('POST', '/numbers', '', { posts: [id] })).json()) as { numbers: Record<string, unknown> }).numbers[id]
+  const timeline = async () => ((await (await a.app.request('/timeline')).json()) as { timeline: LogicalItemDto[] }).timeline
+  const byFeed = () => readFeed(a, b, internet), byMention = async () => { await settle(); await a.approve() }
+  const arrive = async () => { for (const way of first === 'feed' ? [byFeed, byMention] : [byMention, byFeed]) await way() }
+
+  const deeds: Record<string, string> = {}
+  for (const does of ['like', 'repost', 'bookmark']) deeds[does] = await b.act(does, there)
+  deeds.quote = await b.write('Not peas?', { quote: there })
+  await arrive()
+  expect(notices).toEqual(Object.values(deeds).map((id) => ({ source: `https://b.test/post/${id}`, target: postAtA })))
+  for (const s of [a, b]) expect(await numbers(s, s === a ? post : there)).toEqual({ likes: 1, reposts: 1, mine: null })
+  // As posts of Bob's on Ann's site, each of its kind; the bare like and bookmark not for everybody.
+  const seen = await timeline()
+  expect(seen.map((i) => i.postKind).sort()).toEqual(['note', 'quote', 'repost'])
+  for (const i of seen.filter((x) => x.act)) expect(i.act).toMatchObject({ url: postAtA, words: i.postKind === 'quote', item: { id: post, text: 'Beans, mostly' } })
+  const kinds = a.repo.raw.prepare(`SELECT does, words, by_feed AS byFeed FROM item_acts ORDER BY does`).all()
+  expect(kinds).toEqual([['bookmark', 0], ['like', 0], ['quote', 1], ['repost', 0]].map(([does, words]) => ({ does, words, byFeed: 1 })))
+
+  // Without the feed the webmention still says it, and the other way round.
+  a.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'friend'`).run()
+  expect(await numbers(a, post)).toEqual({ likes: 1, reposts: 1, mine: null })
+  a.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'allowed' WHERE id = 'friend'`).run()
+  a.repo.raw.prepare(`UPDATE webmentions SET state = 'hidden' WHERE kind = 'like'`).run()
+  expect(await numbers(a, post)).toEqual({ likes: 1, reposts: 1, mine: null })
+  a.repo.raw.prepare(`UPDATE webmentions SET state = 'shown'`).run()
+
+  for (const id of Object.values(deeds)) await b.remove(id)
+  await arrive()
+  for (const s of [a, b]) expect(await numbers(s, s === a ? post : there)).toEqual({ likes: 0, reposts: 0, mine: null })
+  expect((await timeline()).map((i) => i.id)).toEqual([post])
+  expect(await a.list('shown')).toEqual([])
 })

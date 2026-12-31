@@ -4,7 +4,7 @@ import type { EventBus } from './bus.ts'
 import { DomainError, HandleTakenError } from './types.ts'
 import type { PostWithAuthor, User, Post } from './types.ts'
 import type { LogicalStore } from '../logical/store.ts'
-import { PostRemovedError, type RemovalActor } from '../logical/local.ts'
+import { PostRemovedError, type Act, type RemovalActor } from '../logical/local.ts'
 import type { Cursor } from './source-repository.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import { hasReservedWord } from './reserved-names.ts'
@@ -13,7 +13,7 @@ import { bannableDomain, normalizeEmail, type BanKind } from './bans.ts'
 
 // The local-write commands the service drives — all it calls on the store.
 export type LocalWriteStore = Pick<LogicalStore,
-  'createLocalPost' | 'replyTargetVisible' | 'editLocalPost' | 'deleteLocalPost'
+  'createLocalPost' | 'createAct' | 'aboutOf' | 'bareAct' | 'replyTargetVisible' | 'editLocalPost' | 'deleteLocalPost'
   | 'deleteLocalAccount' | 'addLocalFollow' | 'removeLocalFollow' | 'updateUserProfile'>
 
 export const HANDLE_RE = /^[a-z0-9-]{1,64}$/
@@ -24,7 +24,16 @@ function normalizeHandle(handle: string): string {
   return normalized
 }
 
-export type SubmitResult = { kind: 'published'; post: PostWithAuthor } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
+// What somebody writes. answers: the shown response to `post` it answers; answerThere: the key of the
+// answer from another network. does: for registered, approved members only.
+export interface Entry {
+  content: string
+  pictures?: PictureRef[]
+  inReplyTo?: { post: Post; answers?: { id: string; page: string }; answerThere?: string } | { page: ReplyPage }
+  does?: Act
+}
+// had: the member did it before. unknown: what it is about may not be seen.
+export type SubmitResult = { kind: 'published'; post: PostWithAuthor } | { kind: 'had'; id: string } | { kind: 'unknown' | 'guest' | 'waiting' } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
 
 export function createService(repo: Repository, bus: EventBus, publicUrl: string | null, logical: LocalWriteStore) {
   async function ensureLocalUser(handle: string, displayName: string): Promise<User> {
@@ -57,6 +66,12 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       if (user.authUserId) repo.deleteAuthRows(user.authUserId)
       repo.sources.removeSources(others, user.id, now)
     })
+  }
+
+  async function published(author: User, id: string, bareLike = false): Promise<PostWithAuthor> {
+    const stored = await repo.getPost(id)
+    bus.emitNewPost({ authorId: author.id, handle: author.handle, bareLike })
+    return { ...(stored as Post), author }
   }
 
   const service = {
@@ -92,17 +107,14 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return result
     },
 
-    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, answersPage?: string, replyPage?: ReplyPage, pictures?: PictureRef[]): Promise<PostWithAuthor> {
+    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, more: { answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] } = {}): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // The command atomically commits the post + logical metadata +
       // journal upsert in one write. Read the stored post back (the write API's response shape)
       // (posts stays the content authority), then emit only the after-commit
       // local-feed push hint.
-      const dto = logical.createLocalPost({ author, content, replyToId: replyTo?.id ?? null, now: new Date().toISOString(), publicUrl: publicUrl ?? null, answersPage, replyPage, pictures })
-      const stored = await repo.getPost(dto.id)
-      const entry: PostWithAuthor = { ...(stored as Post), author }
-      bus.emitNewPost({ authorId: author.id, handle: author.handle })
-      return entry
+      const dto = logical.createLocalPost({ author, content, replyToId: replyTo?.id ?? null, now: new Date().toISOString(), publicUrl: publicUrl ?? null, ...more })
+      return published(author, dto.id)
     },
     people: repo.people,
     profiles: repo.profiles,
@@ -111,18 +123,32 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     pictures: repo.pictures,
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
-    // public post is always approved. `answers`: the shown response to replyTo it answers.
-    async submitPost(author: User, content: string, replyTo?: Post, answers?: { id: string; page: string }, replyPage?: ReplyPage, pictures?: PictureRef[], answerThere?: string): Promise<SubmitResult> {
+    // public post is always approved.
+    async submitPost(author: User, { content, pictures, inReplyTo, does }: Entry): Promise<SubmitResult> {
       const now = new Date().toISOString()
+      if (does) {
+        const kind = service.mayNotAct(author.id)
+        if (kind) return { kind }
+        const made = logical.createAct({ author, act: does, content, pictures, now })
+        if (!made) return { kind: 'unknown' }
+        return made.isNew ? { kind: 'published', post: await published(author, made.id, !content && does.does !== 'repost') } : { kind: 'had', id: made.id }
+      }
+      const { post: replyTo, answers, answerThere, page: replyPage } = (inReplyTo ?? {}) as Partial<Extract<Entry['inReplyTo'], { post: Post }> & { page: ReplyPage }>
       if (!repo.people.isVisible(author.id)) {
         return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, answers: answers?.id, answerThere, replyPage, pictures, now }) }
       }
-      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, answers?.page, replyPage, pictures)
+      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, { answersPage: answers?.page, replyPage, pictures })
       repo.people.stampApproved(author.id, now)
       return { kind: 'published', post }
     },
-    // A post deleted between the route's lookup and this write refuses the edit
-    // (editLocalPost's PostRemovedError). Returned as a typed result,
+    // Who may not like, repost, bookmark or quote, and why.
+    mayNotAct(userId: string): 'guest' | 'waiting' | null {
+      return repo.people.isGuest(userId) ? 'guest' : repo.people.isVisible(userId) ? null : 'waiting'
+    },
+    aboutOf(id: string) { return logical.aboutOf(id) },
+    bareAct(id: string) { return logical.bareAct(id) },
+    // A post deleted between the route's lookup and this write refuses the edit, and so does a bare
+    // like, repost or bookmark (editLocalPost's PostRemovedError). Returned as a typed result,
     // matching deletePost's error-union below, so the route picks the status
     // instead of a thrown error falling through to app.onError's generic 500.
     async editLocalPost(post: Post, content: string, author: User, pictures?: PictureRef[]): Promise<PostWithAuthor | { error: 'removed' }> {
@@ -258,8 +284,9 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       if (!post) return { error: 'unknown' }
       if (post.source !== 'local') return { error: 'remote' }
       const author = await repo.getUser(post.authorId)
+      const does = logical.bareAct(id)
       logical.deleteLocalPost({ postId: id, actor, now: new Date().toISOString() })
-      if (author) bus.emitNewPost({ authorId: post.authorId, handle: author.handle })
+      if (author) bus.emitNewPost({ authorId: post.authorId, handle: author.handle, bareLike: does === 'like' || does === 'bookmark' })
       return { ok: true }
     },
     getSetting(key: string) { return repo.getSetting(key) },

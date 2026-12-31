@@ -2,7 +2,8 @@ import { EventEmitter } from 'node:events'
 
 // A committed local post, edit or removal, as its listeners need it: whose feed
 // changed. Carries no content — push and the stream re-read under current policy.
-export interface LocalPostEvent { authorId: string; handle: string }
+// bareLike: a like or bookmark without words, which only its author's own feeds carry.
+export interface LocalPostEvent { authorId: string; handle: string; bareLike?: boolean }
 
 export interface EventBus {
   emitNewPost(e: LocalPostEvent): void

@@ -369,6 +369,17 @@ export class NetworkStore {
     return lines.length || answers.length ? { lines, answers } : null
   }
 
+  // The numbers that fromNetworks says below these posts, added up.
+  totals(postIds: string[]): Map<string, { likes: number; shares: number }> {
+    const read = this.raw.prepare(`SELECT DISTINCT post_id FROM network_reads WHERE post_id IN (SELECT value FROM json_each(?))`)
+      .pluck().all(JSON.stringify(postIds)) as string[]
+    return new Map(read.map((id) => {
+      const lines = this.fromNetworks(id)?.lines ?? []
+      const sum = (kind: 'like' | 'share'): number => lines.filter((l) => l.kind === kind).reduce((n, l) => n + l.count, 0)
+      return [id, { likes: sum('like'), shares: sum('share') }]
+    }))
+  }
+
   // Which of these posts reply to an answer from there, while it is shown.
   answersThere(postIds: string[]): Map<string, { network: Network; name: string; url: string }> {
     const rows = this.raw.prepare(

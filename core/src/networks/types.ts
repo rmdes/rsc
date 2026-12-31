@@ -19,7 +19,8 @@ export interface Outgoing {
   createdAt: string      // of the RSC post
   url: string            // of the RSC post
   html: string           // rendered, safe
-  answers: string | null // address of the page it answers, put first when no real reply is possible
+  answers: string | null // address of the page it answers or quotes, put first when no real reply is possible
+  quotes?: boolean       // it quotes that page: where its card stands, the address need not
   replyTo: string | null // address there of the post it is to be a real reply to
   pictures: CopyPicture[] // at most 4
   card: CopyCard | null  // only used by Bluesky

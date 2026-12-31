@@ -10,7 +10,7 @@ import { createLinkReader } from '../src/link-cards/worker.ts'
 import { browserOf } from '../src/networks/keys.ts'
 import { createOut } from '../src/networks/out.ts'
 import { NetworkStore } from '../src/networks/store.ts'
-import { makeTestApp, PUB } from './approval-helper.ts'
+import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
 import { bigPicture, smallPicture } from './picture-helper.ts'
 
 const T = '2026-12-30T10:00:00.000Z'
@@ -181,6 +181,28 @@ test('what was noted at the start is used, whatever a copy says now', async () =
   const s = await setup()
   const made = await s.out.build(s.publish(), 'mastodon', { replyTo: 'https://m.example/@mia/1', answers: FERNS }, false)
   expect(made!.post).toMatchObject({ replyTo: 'https://m.example/@mia/1', answers: FERNS })
+})
+
+test('a quote tells what it quotes, by the card on Bluesky, and is no reply there; a post here is told by itself', async () => {
+  const s = await setup()
+  s.web['https://garden.example/ferns'] = page()
+  const far = await feedItem(s, 'https://garden.example/feed.xml', FERNS), near = s.publish('Mine, *once*')
+  const quote = (content: string, about: string, pictures?: ReturnType<typeof s.picture>[]) => s.store.createAct({ author: s.ann, act: { does: 'quote', about }, content, pictures, now: T })!.id
+  const id = quote('Yes. See https://other.example/', FERNS)
+  expect(s.itemOf(id)!.act!.item!.id).toBe(far)
+  expect(s.out.answered(id, 'mastodon')).toEqual({ replyTo: null, answers: FERNS })
+  expect(await s.build(id, 'mastodon')).toMatchObject({ quotes: true, replyTo: null, answers: FERNS, card: null })
+  expect(await s.build(id)).toMatchObject({ quotes: true, answers: FERNS, card: { url: FERNS, title: 'On ferns' } })
+  expect(await s.build(quote('Yes', FERNS, [s.picture('a')]))).toMatchObject({ answers: FERNS, card: null, pictures: [{ alt: 'a' }] })
+
+  s.fetchPage.mockClear()
+  const here = `${PUB}/post/${near}`
+  expect(await s.build(quote('Still true', here))).toMatchObject({ answers: here, card: { url: here, title: s.ann.displayName, description: 'Mine, once', picture: expect.any(Buffer) } })
+  expect(s.fetchPage).not.toHaveBeenCalled()
+
+  // Hidden since: neither its words nor its address go out any more.
+  s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = '1' WHERE id = ?`).run(far)
+  expect((await s.out.build(id, 'bluesky', { replyTo: null, answers: FERNS }, false))!.post).toMatchObject({ answers: null, card: null })
 })
 
 test('a version changes with the text and with the pictures', async () => {

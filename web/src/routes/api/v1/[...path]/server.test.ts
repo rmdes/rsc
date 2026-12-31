@@ -1,5 +1,5 @@
 import { test, expect, vi, afterEach } from 'vitest'
-import { GET } from './+server.ts'
+import { GET, POST } from './+server.ts'
 
 const originalFetch = global.fetch
 
@@ -109,4 +109,16 @@ test('a picture keeps its caching and nosniff headers, nothing else is passed on
 	global.fetch = vi.fn(async () => new Response('x', { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff', 'set-cookie': 'a=b', 'x-other': '1' } })) as unknown as typeof fetch
 	const res = await GET({ params: { path: 'users/ann/avatar.jpg' }, url: new URL('http://x/api/v1/users/ann/avatar.jpg'), request: new Request('http://x/') } as never)
 	expect(Object.fromEntries(res.headers)).toEqual({ 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+})
+
+test('what web alone asks core is not here, however it is written', async () => {
+	const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+	global.fetch = fetchMock as unknown as typeof fetch
+	for (const path of ['numbers', 'numbers/', '/numbers', 'x/../numbers', '%6eumbers', 'acts', '%61pi/auth/reference', '%E0%A4%A']) {
+		const res = await POST({ params: { path }, url: new URL('http://x/api/v1/x'), request: new Request('http://x/api/v1/x', { method: 'POST', body: '{"posts":["a"]}' }) } as never)
+		expect(res.status, path).toBe(404)
+	}
+	expect(fetchMock).not.toHaveBeenCalled()
+	await POST({ params: { path: 'me/posts' }, url: new URL('http://x/api/v1/me/posts'), request: new Request('http://x/api/v1/me/posts', { method: 'POST', body: '{}' }) } as never)
+	expect(fetchMock).toHaveBeenCalledOnce()
 })

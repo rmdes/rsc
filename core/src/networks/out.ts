@@ -49,6 +49,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
 
   function answered(postId: string, network: Network): Answered {
     const item = itemOf(postId)
+    if (item?.act) return { answers: item.act.url, replyTo: null } // a quote, which is no reply there
     const answers = item?.replyAddress ?? null
     const parent = item?.parentLogicalItemId
     if (!parent) return { answers, replyTo: answers }
@@ -86,7 +87,16 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     }
   }
 
+  // What a post quotes. A post written here is told by itself: this site does not ask itself for pages.
+  async function quotedCard({ url, item }: NonNullable<LogicalItemDto['act']>): Promise<CopyCard | null> {
+    if (url === null) return null
+    const quoted = item ? itemOf(item.id) : undefined
+    if (quoted?.origin !== 'local') return pageCard(url)
+    return { ...await ownCard(quoted, renderPostHtml({ content: quoted.content ?? '', contentMarkdown: quoted.contentMarkdown, source: 'local' })), url }
+  }
+
   async function card(item: LogicalItemDto, html: string): Promise<CopyCard | null> {
+    if (item.act) return quotedCard(item.act)
     const page = item.parentLogicalItemId ? null : item.replyAddress
     // Below a real reply on Bluesky stands the post it answers: no card of that one.
     const url = page && !/^https:\/\/bsky\.app\/profile\/[^/]+\/post\//.test(page) ? page : firstLink(html, publicUrl)
@@ -103,7 +113,7 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     return {
       version: from,
       post: {
-        key: postId, createdAt: item.publishedAt, url: item.permalink, html, answers, replyTo, pictures: shown,
+        key: postId, createdAt: item.publishedAt, url: item.permalink, html, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
         card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
       },
     }

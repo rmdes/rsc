@@ -659,7 +659,7 @@ test('version 45: what pages said is taken over once, with whether there are wor
   await s.raw.backup(file)
   const again = await createSqliteRepository(file)
   const rows = () => again.raw.prepare(`SELECT * FROM item_acts ORDER BY rowid`).all()
-  const all = got.slice(0, 3).map((id, i) => ({ logical_item_id: id, does: 'like', about: X, words: i === 1 ? 1 : 0, by_feed: 0 }))
+  const all = got.slice(0, 3).map((id, i) => ({ logical_item_id: id, does: 'like', about: X, about_key: 'garden.example/coast', words: i === 1 ? 1 : 0, by_feed: 0 }))
   expect(rows()).toEqual(expect.arrayContaining(all))
   expect(rows()).toHaveLength(3)
   again.raw.exec(`UPDATE item_acts SET does = 'repost', by_feed = 1`)

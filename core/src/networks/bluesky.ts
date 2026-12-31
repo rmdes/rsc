@@ -210,6 +210,10 @@ export function createBluesky({ publicUrl, clientKey, ...deps }: RequestDeps & {
   // Logins on their way, by the package's own state. The keys of a login are only here.
   const logins = new Map<string, { state: string; client: NodeOAuthClient; kept: Map<string, NodeSavedSession> }>()
 
+  // What the text needs besides its words: not what the card or the thread around it shows.
+  const around = (post: Outgoing, cardUrl: unknown, isReply: boolean) =>
+    ({ linkBack: cardUrl !== post.url, answers: isReply || (post.quotes && cardUrl === post.answers) ? null : post.answers })
+
   const client: NetworkClient = {
     send: (s, post) => attempt<Sent>(async () => {
       const reply = post.replyTo ? await threadOf(post.replyTo) : null
@@ -226,7 +230,7 @@ export function createBluesky({ publicUrl, clientKey, ...deps }: RequestDeps & {
         repo: s.link.accountId, collection: POSTS, rkey,
         record: {
           $type: POSTS, createdAt: new Date(post.createdAt).toISOString(),
-          ...wording(post, s.link.limit, { linkBack: card?.url !== post.url, answers: reply ? null : post.answers }),
+          ...wording(post, s.link.limit, around(post, card?.url, reply !== null)),
           ...(reply ? { reply } : {}),
           ...(images.length ? { embed: { $type: 'app.bsky.embed.images', images } } : {}),
           ...(card ? { embed: { $type: 'app.bsky.embed.external', external: { uri: card.url, title: card.title, description: card.description, thumb } } } : {}),
@@ -247,7 +251,7 @@ export function createBluesky({ publicUrl, clientKey, ...deps }: RequestDeps & {
       if (old === undefined) return { later: NO_ANSWER }
       if (old === null) return { refused: 'The copy is no longer on Bluesky.' }
       const cardUrl = Object(Object(old.value.embed).external).uri
-      const words = wording(post, s.link.limit, { linkBack: cardUrl !== post.url, answers: old.value.reply ? null : post.answers })
+      const words = wording(post, s.link.limit, around(post, cardUrl, !!old.value.reply))
       const done = (r: Found) => r.value.text === words.text && isDeepStrictEqual(r.value.facets, words.facets)
       if (done(old)) return { ok: sent }
       if (!(Date.now() - Date.parse(String(old.value.createdAt)) <= EDIT_MS)) return { refused: 'Bluesky allows changes only in the first five minutes.' }

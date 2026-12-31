@@ -7,6 +7,7 @@ import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { isItsText, seen } from '../domain/profile.ts'
+import { pageKey } from '../domain/same-page.ts'
 import { ACTS, siteOf, webUrl } from '../webmentions/rules.ts'
 import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import type { Does, EnclosureDto, LogicalItemDto, PostKind } from './types.ts'
@@ -15,6 +16,7 @@ import type { Does, EnclosureDto, LogicalItemDto, PostKind } from './types.ts'
 const ENOUGH = 50_000
 
 const CLASSES = new Map(ACTS.map(([name, does]) => [`u-${name}`, does]))
+export const ACT_CLASS = Object.fromEntries(ACTS.map(([name, does]) => [does, `u-${name}`])) as Record<Does, string>
 const MARKED = new RegExp(`\\bu-(?:${ACTS.map(([name]) => name).join('|')})\\b`)
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
 const SHOWS = new Set(['audio', 'img', 'video'])
@@ -180,6 +182,15 @@ export function postKindOf(item: Pick<LogicalItemDto, 'parentLogicalItemId' | 'i
 
 export interface StoredAct { does: Does; about: string; words: boolean }
 
+// Acts of one page share it, however they spell the address. With its #: scripting.com has one
+// page a day, and each note on it is a post of its own.
+export const aboutKey = (url: string): string => (pageKey(url) ?? url) + (URL.canParse(url) ? new URL(url).hash : '')
+
+// A like, repost or bookmark without words of its own: nothing to answer or to edit.
+export const isBare = (act: Pick<StoredAct, 'does' | 'words'>): boolean => !act.words && ['like', 'repost', 'bookmark'].includes(act.does)
+// Of those, the ones kept out of public timelines (bareLike in item-visible.ts).
+export const isBareLike = (act: Pick<StoredAct, 'does' | 'words'> | null | undefined): boolean => !!act && isBare(act) && act.does !== 'repost'
+
 export function storedAct(tx: ReadTx, itemId: string): (StoredAct & { byFeed: boolean }) | undefined {
   const r = keptQuery(tx, `SELECT does, about, words, by_feed AS byFeed FROM item_acts WHERE logical_item_id = ?`).get(itemId) as { does: Does; about: string; words: number; byFeed: number } | undefined
   return r && { ...r, words: r.words === 1, byFeed: r.byFeed === 1 }
@@ -188,14 +199,19 @@ export function storedAct(tx: ReadTx, itemId: string): (StoredAct & { byFeed: bo
 // What the feed says goes before what the page says.
 export function saveAct(tx: WriteTx, itemId: string, act: StoredAct, byFeed: boolean): void {
   keptQuery(tx,
-    `INSERT INTO item_acts (logical_item_id, does, about, words, by_feed) VALUES (@itemId, @does, @about, @words, @byFeed)
-     ON CONFLICT (logical_item_id) DO UPDATE SET does = excluded.does, about = excluded.about, words = excluded.words, by_feed = excluded.by_feed
+    `INSERT INTO item_acts (logical_item_id, does, about, about_key, words, by_feed) VALUES (@itemId, @does, @about, @key, @words, @byFeed)
+     ON CONFLICT (logical_item_id) DO UPDATE SET does = excluded.does, about = excluded.about, about_key = excluded.about_key, words = excluded.words, by_feed = excluded.by_feed
      WHERE excluded.by_feed = 1 OR by_feed = 0`,
-  ).run({ itemId, ...act, words: Number(act.words), byFeed: Number(byFeed) })
+  ).run({ itemId, ...act, key: aboutKey(act.about), words: Number(act.words), byFeed: Number(byFeed) })
 }
 
 export function dropAct(tx: WriteTx, itemId: string): void {
   keptQuery(tx, `DELETE FROM item_acts WHERE logical_item_id = ?`).run(itemId)
+}
+
+// Of a post written here that is deleted: its removal notice still needs to know what it was.
+export function forgetAbout(tx: WriteTx, itemId: string): void {
+  tx.prepare(`UPDATE item_acts SET about = '', about_key = '' WHERE logical_item_id = ?`).run(itemId)
 }
 
 // Brings the act in line with the copy that is shown. Returns whether it is about another page now.

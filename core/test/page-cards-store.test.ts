@@ -32,7 +32,7 @@ async function setup() {
   const items = async () => ((await (await t.send('GET', '/timeline')).json()) as { timeline: LogicalItemDto[] }).timeline
   const item = async (id: string) => ((await (await t.send('GET', `/post/${id}`)).json()) as { item: LogicalItemDto }).item
   const publish = async (content: string, cardId: string | null, author: User = ann) => {
-    const r = await t.service.submitPost(author, content, undefined, undefined, { url: PAGE, cardId })
+    const r = await t.service.submitPost(author, { content, inReplyTo: { page: { url: PAGE, cardId } } })
     if (r.kind !== 'published') throw new Error(r.kind)
     return r.post.id
   }
@@ -74,10 +74,10 @@ test('without a card the address is kept; ordinary posts and replies have no car
   const s = await setup()
   const bare = await s.publish('hi', null)
   expect(await s.item(bare)).toMatchObject({ replyAddress: PAGE, inReplyToRef: PAGE, pageCard: null })
-  const plain = await s.service.submitPost(s.ann, 'plain')
+  const plain = await s.service.submitPost(s.ann, { content: 'plain' })
   if (plain.kind !== 'published') throw new Error(plain.kind)
   expect(await s.item(plain.post.id)).toMatchObject({ replyAddress: null, inReplyToRef: null, pageCard: null })
-  const reply = await s.service.submitPost(s.ann, 'reply', plain.post, undefined, { url: PAGE, cardId: s.cards.add(s.ann.id, card(), T).id })
+  const reply = await s.service.submitPost(s.ann, { content: 'reply', inReplyTo: { post: plain.post } })
   if (reply.kind !== 'published') throw new Error(reply.kind)
   expect(await s.item(reply.post.id)).toMatchObject({ parentLogicalItemId: plain.post.id, replyAddress: `${PUB}/post/${plain.post.id}`, pageCard: null })
   expect(s.count('post_page_cards')).toBe(0)
@@ -95,9 +95,9 @@ test('a waiting post keeps the address and the card, and approval publishes them
   const s = await setup()
   const eve = await s.member('eve', false)
   const c = s.cards.add(eve.id, card(), T)
-  expect(await s.service.submitPost(eve, 'hi', undefined, undefined, { url: PAGE, cardId: c.id })).toEqual({ kind: 'held' })
-  expect(await s.service.submitPost(eve, 'bare', undefined, undefined, { url: PAGE, cardId: null })).toEqual({ kind: 'held' })
-  expect(await s.service.submitPost(eve, 'plain')).toEqual({ kind: 'held' })
+  expect(await s.service.submitPost(eve, { content: 'hi', inReplyTo: { page: { url: PAGE, cardId: c.id } } })).toEqual({ kind: 'held' })
+  expect(await s.service.submitPost(eve, { content: 'bare', inReplyTo: { page: { url: PAGE, cardId: null } } })).toEqual({ kind: 'held' })
+  expect(await s.service.submitPost(eve, { content: 'plain' })).toEqual({ kind: 'held' })
   const held = s.repo.people.listHeld(eve.id)
   expect(held.map((h) => h.page)).toEqual([
     { url: PAGE, card: c },
@@ -117,9 +117,9 @@ test('the pictures of a waiting post are read where it is looked at, once a card
   const s = await setup()
   const eve = await s.member('eve', false)
   const c = s.cards.add(eve.id, card(), T)
-  for (const text of ['one', 'two']) await s.service.submitPost(eve, text, undefined, undefined, { url: PAGE, cardId: c.id })
-  await s.service.submitPost(eve, 'bare', undefined, undefined, { url: PAGE, cardId: null })
-  await s.service.submitPost(eve, 'plain')
+  for (const text of ['one', 'two']) await s.service.submitPost(eve, { content: text, inReplyTo: { page: { url: PAGE, cardId: c.id } } })
+  await s.service.submitPost(eve, { content: 'bare', inReplyTo: { page: { url: PAGE, cardId: null } } })
+  await s.service.submitPost(eve, { content: 'plain' })
   const admin = await s.admin()
   const read = vi.spyOn(SqlitePageCards.prototype, 'pictures')
   const withCard = { url: PAGE, card: c, authorPhoto: `data:image/jpeg;base64,${JPEG.toString('base64')}`, picture: null }
@@ -145,7 +145,7 @@ test('a waiting post whose card is gone keeps its address and is published with 
   const s = await setup()
   const eve = await s.member('eve', false)
   const c = s.cards.add(eve.id, card(), T)
-  await s.service.submitPost(eve, 'hi', undefined, undefined, { url: PAGE, cardId: c.id })
+  await s.service.submitPost(eve, { content: 'hi', inReplyTo: { page: { url: PAGE, cardId: c.id } } })
   s.repo.raw.prepare(`DELETE FROM page_cards WHERE id = ?`).run(c.id)
   const [held] = s.repo.people.listHeld(eve.id)
   expect(held!.page).toEqual({ url: PAGE, card: null })
@@ -161,7 +161,7 @@ test('the sweep removes day-old cards that no post and no waiting post uses', as
   const used = s.cards.add(s.ann.id, card(), T)
   const waiting = s.cards.add(eve.id, card(), T)
   const id = await s.publish('hi', used.id)
-  await s.service.submitPost(eve, 'hi', undefined, undefined, { url: PAGE, cardId: waiting.id })
+  await s.service.submitPost(eve, { content: 'hi', inReplyTo: { page: { url: PAGE, cardId: waiting.id } } })
   expect(s.cards.sweep(at(23))).toBe(0)
   expect(s.cards.sweep(at(25))).toBe(1)
   expect(s.cards.ofReader(unused.id, s.ann.id)).toBeUndefined()
@@ -186,7 +186,7 @@ test('deleting the reader\'s account leaves no card and no link to one', async (
   const ofAnn = s.cards.add(s.ann.id, card(), T)
   const ofEve = s.cards.add(eve.id, card(), T)
   await s.publish('hi', ofAnn.id)
-  await s.service.submitPost(eve, 'hi', undefined, undefined, { url: PAGE, cardId: ofEve.id })
+  await s.service.submitPost(eve, { content: 'hi', inReplyTo: { page: { url: PAGE, cardId: ofEve.id } } })
   expect(await s.service.deleteLocalAccount(s.ann.handle)).toEqual({ ok: true })
   expect(await s.service.deleteLocalAccount(eve.handle)).toEqual({ ok: true })
   expect(['page_cards', 'post_page_cards', 'held_page_replies', 'held_posts'].map(s.count)).toEqual([0, 0, 0, 0])

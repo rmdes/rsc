@@ -39,9 +39,14 @@ const HOUR_MS = 60 * 60_000
 
 // ONE set per app, mounted on the cookie routes AND the key routes, so they share a
 // budget. Follows and renames each make every open page reload its timeline.
-export function createWriteLimits(service: Pick<Service, 'getSetting'>) {
+export function createWriteLimits(service: Pick<Service, 'getSetting' | 'bareAct'>) {
   const posts = writeLimit({ windowMs: WINDOW_MS, perGuest: PER_GUEST, allGuests: ALL_GUESTS, perAccount: PER_ACCOUNT, error: 'too many posts; try again in a few minutes' })
+  // Likes, reposts and bookmarks: nobody reaches this by hand. Guests have none.
+  const acts = writeLimit({ windowMs: WINDOW_MS, perGuest: 0, allGuests: 0, perAccount: 300, error: 'too many likes, reposts and bookmarks; try again in a few minutes' })
   return {
+    acts,
+    // On deleting a post: taking one of those back counts as well, or it could be done for ever.
+    takingBack: (async (c, next) => (service.bareAct(c.req.param('id') ?? '') ? acts(c, next) : next())) as MiddlewareHandler,
     posts: (async (c, next) => {
       if (c.get('sessionIsAnonymous') === true && (await service.getSetting('guest_posting')) === 'off') {
         return c.json({ error: 'guest posting is off on this site; log in to post' }, 403)

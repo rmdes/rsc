@@ -10,6 +10,7 @@ import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page, User } from '../domain/types.ts'
 import { createLocalPost } from '../logical/local.ts'
+import { bareLike } from '../logical/item-visible.ts'
 import { itemOrdinaryVisible } from '../logical/projector.ts'
 import { WebmentionStore } from '../webmentions/store.ts'
 import { noteAnswer } from '../networks/shown.ts'
@@ -56,6 +57,10 @@ export class SqlitePeople {
 
   isVisible(userId: string): boolean {
     return this.raw.prepare(`SELECT 1 FROM users u WHERE u.id = ? AND ${personVisibleSql('u')}`).get(userId) !== undefined
+  }
+
+  isGuest(userId: string): boolean {
+    return this.raw.prepare(`SELECT 1 FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous = 1`).get(userId) !== undefined
   }
 
   // Whoever gave this handle up, by the one they have now. Null while somebody has it.
@@ -207,11 +212,15 @@ export class SqlitePeople {
     return this.raw.prepare(`DELETE FROM bans WHERE kind = ? AND value = ?`).run(kind, value).changes > 0
   }
 
+  // Without bare likes and bookmarks, as the number on the member's page. A bare repost says what it
+  // is about, or the admin would see an empty line.
   recentPosts(userId: string): { count: number; posts: { id: string; content: string; createdAt: string }[] } {
+    const from = `FROM posts p WHERE p.author_id = ? AND p.source = 'local' AND NOT ${bareLike('p.id')}`
     return {
-      count: this.raw.prepare(`SELECT count(*) FROM posts WHERE author_id = ? AND source = 'local'`).pluck().get(userId) as number,
+      count: this.raw.prepare(`SELECT count(*) ${from}`).pluck().get(userId) as number,
       posts: this.raw.prepare(
-        `SELECT id, substr(content, 1, 500) AS content, published_at AS createdAt FROM posts WHERE author_id = ? AND source = 'local' ORDER BY published_at DESC, id DESC LIMIT 20`,
+        `SELECT p.id, ifnull(nullif(substr(p.content, 1, 500), ''), 'Reposted ' || (SELECT about FROM item_acts WHERE logical_item_id = p.id)) AS content, p.published_at AS createdAt
+         ${from} ORDER BY p.published_at DESC, p.id DESC LIMIT 20`,
       ).all(userId) as { id: string; content: string; createdAt: string }[],
     }
   }

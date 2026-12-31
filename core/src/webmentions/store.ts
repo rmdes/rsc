@@ -194,6 +194,20 @@ export class WebmentionStore {
     return jobs
   }
 
+  // The first due notice of every author: who is first among them, the worker decides, so that one
+  // member's many hold up nobody's.
+  // ponytail: reads all that are due for each notice that leaves. A column for the author, with an
+  // index, if tens of thousands ever wait.
+  firstSends(now: string, except: ReadonlySet<number>): (Job & { author: string })[] {
+    return this.raw.prepare(
+      `SELECT j.id, j.kind, j.post_id AS postId, j.url, j.attempts, j.next_attempt_at AS claim, j.told, coalesce(p.author_id, d.author_id, '') AS author,
+         MIN(j.next_attempt_at || printf(' %020d', j.id)) AS nth
+       FROM webmention_jobs j LEFT JOIN posts p ON p.id = j.post_id LEFT JOIN logical_deleted_local_v2 d ON d.logical_item_id = j.post_id
+       WHERE j.state = 'pending' AND j.kind = 'send' AND j.next_attempt_at <= ? AND j.id NOT IN (SELECT value FROM json_each(?))
+       GROUP BY author ORDER BY nth`,
+    ).all(now, JSON.stringify([...except])) as (Job & { author: string })[]
+  }
+
   // A send job stays: those with told = 1 are the list of those told.
   finishJob(job: Job): void {
     const sql = job.kind === 'send' ? `UPDATE webmention_jobs SET state = 'done', error = NULL` : `DELETE FROM webmention_jobs`
@@ -220,15 +234,16 @@ export class WebmentionStore {
   // --- sending ---
 
   // The post as others see it now; content null once deleted. Undefined: nothing of it goes out.
-  outgoing(postId: string): { source: string; authorId: string | null; replyAddress: string | null; content: string | null } | undefined {
+  // about: the page it likes, reposts, bookmarks or quotes.
+  outgoing(postId: string): { source: string; authorId: string | null; replyAddress: string | null; about: string | null; content: string | null } | undefined {
     const deleted = this.raw.prepare(
       `SELECT canonical_permalink AS source, author_id AS authorId FROM logical_deleted_local_v2 WHERE logical_item_id = ?`,
     ).get(postId) as { source: string; authorId: string | null } | undefined
-    if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, content: null } : undefined
+    if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, about: null, content: null } : undefined
     const post = this.acceptingPost(postId)
     // The projected item, so that the address told is the one the page shows.
     const item = post && projectItem(this.raw, postId, { localAccountId: null })
-    return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, content: item.content } : undefined
+    return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, about: item.act?.url ?? null, content: item.content } : undefined
   }
 
   // Whether the author or the admin blocks this address: its site, the person whose page it
