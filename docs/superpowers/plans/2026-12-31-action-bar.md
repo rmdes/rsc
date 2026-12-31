@@ -82,7 +82,11 @@ six fit a phone. A post without an address has only Reply and "…".
 - Numbers for a page of posts, one of them with thousands of likes, at the size of the live databases.
 - Chrome: every button in every view, on a phone and a desktop, keyboard only, without JavaScript, as member, guest, visitor and somebody who waits.
 
-## Open: a flood
+## Against a flood
 
-Without any bound one script with a member's login could fill Local with reposts, and the queue of webmentions, which sends two at a time, so that everybody's notices wait. Proposed: the bound that following has already,
-one line in `post-limit.ts`, at 300 in ten minutes, which nobody reaches by hand. Built only if rmdes says so.
+Agreed with rmdes on 31 December. Without any bound one script with a member's login could fill Local with reposts, and the queue of webmentions, which sends two at a time, so that everybody's notices wait.
+
+- `limits.acts` in `post-limit.ts`: 300 in ten minutes for each member, nothing for guests. Nobody reaches it by hand; likes do not use up the limit for posts. Taking back counts as well.
+- A bare like or bookmark pings nobody about the site's feed, and a like taken back within the 30 seconds before a webmention goes out was never told.
+- One member's many webmentions do not hold up the others': the queue takes turns by author.
+- An account that is banned or deleted takes its likes along, from the numbers too.
