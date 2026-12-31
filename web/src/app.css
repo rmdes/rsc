@@ -656,7 +656,6 @@ a.account-self:hover .nav-menu-identity {
 	display: grid;
 	gap: 40px;
 	max-width: var(--column);
-	margin-inline: auto;
 }
 
 .timeline:is(.cards, .rich) {
@@ -1344,6 +1343,7 @@ img.avatar.square {
 
 .talk > .timeline {
 	max-width: 46rem;
+	margin-inline: auto;
 }
 
 .lens .subnav {

@@ -30,8 +30,8 @@
 	const href = $derived(`/post/${encodeURIComponent(target ?? '')}`)
 	const can = $derived(post.numbers !== null && !post.act?.gone)
 
-	let pressed = $state<{ of: Numbers | null | undefined; now: Numbers }>()
-	// What the page brings later is newer.
+	let pressed = $state.raw<{ of: Numbers | null | undefined; now: Numbers }>()
+	// What the page brings later is newer. Raw: a copy would never be the same numbers.
 	const now = $derived<Numbers>(pressed && pressed.of === post.numbers ? pressed.now : (post.numbers ?? { reposts: 0, likes: 0, mine: null }))
 	let busy = $state(false)
 	let said = $state('')

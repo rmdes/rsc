@@ -45,7 +45,7 @@ or a phone zooms in.
   22px buttons and tabs. People are round.
 - Lines are 1px in `--color-border`, and only where whitespace does not do it. Nothing has a thick line as a mark.
 - Shadows only on what floats: menus and windows.
-- One middle column of 72rem holds everything. One column of posts is 41rem, a conversation 46rem. No side columns.
+- One middle column of 72rem holds everything. One column of posts is 41rem and begins at the left edge, as everything does; a conversation is 46rem, in the middle. No side columns.
 - Everything one presses is 44px high and wide, on a computer too.
 
 ## Header, footer

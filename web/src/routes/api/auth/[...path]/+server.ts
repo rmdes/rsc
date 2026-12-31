@@ -27,7 +27,13 @@ const proxy: RequestHandler = async ({ request, params, url, cookies, getClientA
 	// params.path) survive into target.pathname untouched, so the guard
 	// below normalizes its own view of the path before matching. What's
 	// actually fetched (target.href) is untouched.
-	const normalizedPath = target.pathname.replace(/\/{2,}/g, '/')
+	// Decoded as core's router decodes it.
+	let normalizedPath = target.pathname.replace(/\/{2,}/g, '/')
+	try {
+		normalizedPath = decodeURIComponent(normalizedPath)
+	} catch {
+		return new Response(null, { status: 404 })
+	}
 	if (
 		!normalizedPath.startsWith('/api/auth/') ||
 		normalizedPath === '/api/auth/reference' ||
