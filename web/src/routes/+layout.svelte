@@ -5,6 +5,7 @@
 	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
+	import Player from '#lib/Player.svelte'
 	import MetaTags from '#lib/MetaTags.svelte'
 	import { page, updated } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
@@ -75,6 +76,8 @@
 </div>
 
 {@render children()}
+
+<Player />
 
 <footer class="site-footer">
 	<a href="/about">About</a>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { kindOf } from '@rsc/render/src/enclosure.ts'
+	import { enqueue, player, queued, trackOf, unqueue } from './player.svelte.ts'
 	import { plaintext } from '@rsc/render/src/plaintext.ts'
 	import { isLong } from './excerpt'
 	import PersonCard from './PersonCard.svelte'
@@ -73,6 +74,11 @@
 		</div>
 	{/if}
 {/snippet}
+{#snippet later(src: string, video: boolean)}
+	{#if player.now && player.now.src !== src}
+		<button type="button" class="later" aria-pressed={queued(src)} onclick={(ev) => (queued(src) ? unqueue(src) : enqueue(trackOf(ev.currentTarget, src, video)))}>{queued(src) ? '✓ In the queue' : '+ Add to queue'}</button>
+	{/if}
+{/snippet}
 {#snippet media()}
 {#if enclosures.length > images.length}
 	<div class="enclosures">
@@ -81,10 +87,11 @@
 				<figure>
 					<figcaption>{label(e)}</figcaption>
 					<audio controls preload="none" src={e.url}></audio>
+					{@render later(e.url, false)}
 				</figure>
 			{:else if kindOf(e.mimeType, e.url) === 'video'}
 				<!-- svelte-ignore a11y_media_has_caption — remote feed media ships no track -->
-				<video controls preload="none" src={e.url}></video>
+				<figure><video controls preload="none" src={e.url}></video>{@render later(e.url, true)}</figure>
 			{:else}
 				<a href={e.url} rel="noopener nofollow" download>{label(e)}</a>
 			{/if}
@@ -103,6 +110,7 @@
 	.enclosures figcaption { margin-bottom: 4px; color: var(--color-secondary); font-size: var(--text-sm); }
 	.enclosures :is(audio, video) { display: block; width: 100%; max-width: 100%; }
 	.enclosures video { height: auto; border-radius: var(--radius); }
+	.later { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 700; }
 	.images a { display: block; }
 	.images img { display: block; max-width: 100%; max-height: 36rem; border-radius: var(--radius); }
 	.several { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
