@@ -4,8 +4,9 @@
 	import type { TimelineEntry } from './types'
 	import type { View } from './views'
 	import { tick } from 'svelte'
+	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
-	import { cardPicture, excerpt, firstPicture, linkCard } from './excerpt'
+	import { cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
 	import { SAID, isWordless } from './kinds'
@@ -118,6 +119,16 @@
 	let copied = $state('')
 	const copy = () => navigator.clipboard.writeText(original ?? new URL(href, location.href).href).then(() => (copied = 'Copied'), () => (copied = 'Your browser refused'))
 
+	// The page a new post of one's own points to is read just after it was published. Its card comes without a reload.
+	$effect(() => {
+		if (!mine || post.title || post.linkCard || page.data?.me?.linkCards === false || (post.act ? post.act.item : !/<a href="https?:/.test(post.contentHtml ?? ''))) return
+		const age = Date.now() - Date.parse(post.publishedAt)
+		const next = [3000, 10_000].find((at) => at > age)
+		if (next === undefined) return
+		const timer = setTimeout(() => void invalidateAll(), next - age)
+		return () => clearTimeout(timer)
+	})
+
 	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
@@ -199,7 +210,7 @@
 	author={post.author}
 	datetime={post.publishedAt}
 	why={here && at === 'reply' ? { text: 'You are here', isNew: false } : why}
-	words={cards || view === 'list' ? excerpt(post) : ''}
+	words={cards || view === 'list' ? pieces(post) : []}
 	{href}
 	{picture}
 	gone={(src) => broken.push(src)}

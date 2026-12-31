@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte'
 	import type { ThreadReply } from './types'
 	import type { View } from './views'
-	import { excerpt, firstPicture } from './excerpt'
+	import { firstPicture, pieces } from './excerpt'
 	import { isWeb } from './link'
 	import Byline from './Byline.svelte'
 	import Icon from './Icon.svelte'
@@ -50,7 +50,7 @@
 	{author}
 	datetime={response.publishedAt}
 	{why}
-	words={cards || view === 'list' ? excerpt(response) : ''}
+	words={cards || view === 'list' ? pieces(response) : []}
 	{picture}
 	gone={(src) => (broken = src)}
 	{byline}

@@ -9,6 +9,30 @@ type Words = Pick<TimelineEntry, 'content' | 'contentHtml'>
 // The beginning of a post as plain text, for the views that show no more.
 export const excerpt = (post: Words): string => plaintext(post.contentHtml ?? post.content).slice(0, 600)
 
+// The same words with the links that stand in them.
+export interface Piece { text: string; href?: string }
+export function pieces(post: Words): Piece[] {
+	const out: Piece[] = []
+	let href: string | undefined, room = 600, spaced = true
+	for (const part of (post.contentHtml ?? post.content).split(/(<a\s[^<>]*>|<\/a>)/i)) {
+		if (room <= 0) break
+		if (/^<\/?a[\s>]/i.test(part)) {
+			const to = decodeEntities(/\shref="([^"]*)"/i.exec(part)?.[1] ?? '')
+			// Without contentHtml nothing was sanitized, so nothing becomes a link.
+			href = post.contentHtml !== undefined && (isWeb(to) || /^\/(?![/\\])/.test(to)) ? to : undefined
+			continue
+		}
+		let text = plaintext(`x${part}x`).slice(1, -1) // keeps the space at its ends
+		if (spaced) text = text.trimStart()
+		if (!text) continue
+		spaced = text.endsWith(' ')
+		text = text.slice(0, room)
+		room -= text.length
+		out.push(href ? { text, href } : { text })
+	}
+	return out
+}
+
 // Whether a post is probably cut in the shortened view. The browser measures it afterwards.
 export const isLong = (post: Words): boolean => /<(img|pre|table)/.test(post.contentHtml ?? '') || excerpt(post).length > 300
 

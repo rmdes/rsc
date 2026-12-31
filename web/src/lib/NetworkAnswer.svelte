@@ -38,4 +38,4 @@
 	</div>
 {/snippet}
 
-<PostFrame {view} {author} datetime={answer.publishedAt} {why} words={answer.text} {byline} {body} {actions} class={level > 0 ? ['under', `level-${Math.min(level, 4)}`] : undefined} />
+<PostFrame {view} {author} datetime={answer.publishedAt} {why} words={answer.text ? [{ text: answer.text }] : []} {byline} {body} {actions} class={level > 0 ? ['under', `level-${Math.min(level, 4)}`] : undefined} />

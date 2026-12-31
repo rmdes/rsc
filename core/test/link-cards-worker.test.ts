@@ -276,7 +276,7 @@ test('hidden or never approved, a post is left without after a day', async () =>
 // ---- what happens while a page is read ---------------------------------------------
 
 test.each<[string, (s: S, id: string) => unknown, string | undefined]>([
-  ['edited to another page', (s, id) => s.edit(id, 'https://other.example/'), 'waiting'],
+  ['edited to another page', (s, id) => s.edit(id, 'https://other.example/'), undefined], // the other page is asked at once, and is gone
   ['its card is removed', (s, id) => s.cards.remove(id), 'removed'],
   ['deleted', (s, id) => s.store.deleteLocalPost({ postId: id, actor: { kind: 'author' }, now: new Date(s.time.at).toISOString() }), undefined],
   ['the site is switched off', (s) => s.site('off'), 'waiting'],

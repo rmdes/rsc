@@ -99,7 +99,8 @@ The footer has the site's own feed and the connected sites.
 | Full | one column, everything |
 
 - Every place remembers its own (`lib/views.ts`, cookie `rsc.views`). The switch is a form.
-- The whole post is in the page in every view, with the same microformats. Cards keep it `hidden`.
+- The whole post is in the page in every view, with the same microformats. Cards keep it `hidden`. The words
+  a card shows lead to the post, the links in them where they lead.
 - A conversation has no views: always full.
 - A new view is one more branch in `PostFrame.svelte`, which all posts and answers share.
 

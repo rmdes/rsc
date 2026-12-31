@@ -75,7 +75,7 @@ your choice in this browser.
 
 Below a post that points to a web page stands a card with that page's picture, title and first words, as
 the page itself gives them. A post with a title shows its own page, a post without a title the first page
-it links to. The card is there a few minutes after the post, when you next load the timeline. A like, bookmark, repost or reply from
+it links to. Below your own new post it appears after some seconds, if that page answers quickly. For posts from feeds it is there when you load the timeline a little later. A like, bookmark, repost or reply from
 an IndieWeb site shows the card of the page that it is about. Pages that
 describe themselves nowhere, or refuse to be read, give no card, and posts by guests get none.
 

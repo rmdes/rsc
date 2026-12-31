@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte'
 	import type { ClassValue } from 'svelte/elements'
 	import type { TimelineEntry } from './types'
+	import type { Piece } from './excerpt'
 	import type { View } from './views'
 	import { broken } from './broken'
 	import Avatar from './Avatar.svelte'
@@ -30,7 +31,7 @@
 		author: TimelineEntry['author']
 		datetime: string
 		why?: { text: string; isNew: boolean } | null // in For you: why it is there
-		words: string
+		words: Piece[] // in the cards with their links, in the list as one text
 		href?: string | null // the page of the post
 		picture?: string | null
 		gone?: (src: string) => void // the picture did not load
@@ -59,7 +60,7 @@
 			<summary class="row">
 				<Avatar {author} />
 				<span class="name">{author.displayName}</span>
-				<span class="line">{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words || why?.text}{/if}</span>
+				<span class="line">{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words.map((w) => w.text).join('') || why?.text}{/if}</span>
 				<RelativeTime {datetime} />
 			</summary>
 			<div class="open">
@@ -75,12 +76,13 @@
 		<div class="in">
 			{@render reason()}
 			{@render byline?.()}
-			{#if title || words || (view === 'cards' && picture)}
+			{#if title || words.length || (view === 'cards' && picture)}
 				<div class="side">
 					<div class="said">
 						{@render title?.()}
-						<!-- The time leads there too, so the keyboard stops only once. -->
-						{#if words}<svelte:element this={href ? 'a' : 'p'} class={['excerpt', view === 'rich' && !picture && !title && 'loud']} href={href ?? undefined} tabindex={href ? -1 : undefined}>{words}</svelte:element>{/if}
+						<!-- The words lead to the post, the links in them where they lead. The time leads to the post too, so the
+						     keyboard stops only at the links. Nothing is loaded for pointing at one: a stranger chose it. -->
+						{#if words.length}<p class={['excerpt', view === 'rich' && !picture && !title && 'loud']}>{#each words as w, i (i)}{#if w.href}<a href={w.href} rel="noreferrer" data-sveltekit-preload-data="off">{w.text}</a>{:else if href}<a class="whole" {href} tabindex="-1">{w.text}</a>{:else}{w.text}{/if}{/each}</p>{/if}
 					</div>
 					{#if view === 'cards' && picture}{@render image(picture)}{/if}
 				</div>

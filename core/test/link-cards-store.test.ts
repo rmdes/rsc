@@ -79,13 +79,12 @@ const result = (over: Partial<Result> = {}): Result => ({ kind: 'link', asked: P
 
 // ---- what waits ---------------------------------------------------------------
 
-test('a post written here waits, due after thirty seconds', async () => {
+test('a post written here waits, due at once', async () => {
   const s = await setup()
   const now = clock()
   const id = s.write(`look: ${PAGE}`, { now })
-  expect(s.row(id)).toMatchObject({ state: 'waiting', queuedAt: now, dueAt: later(now, 30_000), attempts: 0 })
-  expect(s.cards.next(later(now, 29_999))).toBeUndefined()
-  expect(s.cards.next(later(now, 30_000))).toEqual({ itemId: id, queuedAt: now, attempts: 0, local: true, sourceId: null })
+  expect(s.row(id)).toMatchObject({ state: 'waiting', queuedAt: now, dueAt: now, attempts: 0 })
+  expect(s.cards.next(now)).toEqual({ itemId: id, queuedAt: now, attempts: 0, local: true, sourceId: null })
 })
 
 test('a post that answers a web page does not wait, also after an edit; a reply to a post here does', async () => {

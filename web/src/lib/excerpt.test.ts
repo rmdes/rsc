@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { sanitize } from '@rsc/render/src/render.ts'
-import { cardPicture, excerpt, firstPicture, isLong, linkCard } from './excerpt.ts'
+import { cardPicture, excerpt, firstPicture, isLong, linkCard, pieces } from './excerpt.ts'
 import type { TimelineEntry } from './types.ts'
 
 const enclosure = (url: string, mimeType: string | null = 'image/jpeg') => ({ url, mimeType, title: null, sizeBytes: null, durationSeconds: null })
@@ -14,6 +14,9 @@ test('a megabyte of brackets costs no time and stays short', () => {
 			isLong(post)
 			firstPicture(post)
 			expect(performance.now() - start, evil.slice(0, 20)).toBeLessThan(1000)
+			const again = performance.now()
+			expect(pieces(post).map((w) => w.text).join('').length).toBeLessThanOrEqual(600)
+			expect(performance.now() - again, evil.slice(0, 20)).toBeLessThan(1000)
 		}
 	}
 })
@@ -22,6 +25,20 @@ test('the words are plain text, from the HTML if there is any', () => {
 	expect(excerpt({ content: 'x', contentHtml: '<p>One <b>two</b> &amp; three</p>' })).toBe('One two & three')
 	expect(excerpt({ content: '<p>only this</p>' })).toBe('only this')
 	expect(excerpt({ content: 'x', contentHtml: '' })).toBe('') // everything was sanitized away
+})
+
+test('the words of a card keep their links', () => {
+	const of = (contentHtml: string) => pieces({ content: 'x', contentHtml })
+	expect(of('<p>Get it for <b>Chrome</b> <a href="https://a.example/?x=1&amp;y=2" rel="noreferrer">here</a> and <a href="/u/ann" rel="noreferrer"><em>@ann</em></a>.</p><p>Bye</p>')).toEqual([
+		{ text: 'Get it for Chrome ' }, { text: 'here', href: 'https://a.example/?x=1&y=2' }, { text: ' and ' }, { text: '@ann', href: '/u/ann' }, { text: '. Bye ' }
+	])
+	for (const bad of ['javascript:alert(1)', '//evil.example/', '/\\evil.example/', 'data:text/html,x', '']) expect(of(`<a href="${bad}">x</a>`), bad).toEqual([{ text: 'x' }])
+	expect(of('')).toEqual([])
+	// Without the sanitizer's HTML there is only text.
+	expect(pieces({ content: '<a href="https://a.example/">a</a> b' })).toEqual([{ text: 'a' }, { text: ' b' }])
+	// The same words as the plain ones, and as many.
+	const long = `<p>${'word <a href="https://a.example/">link</a> '.repeat(200)}</p>`
+	expect(pieces({ content: '', contentHtml: long }).map((w) => w.text).join('')).toBe(excerpt({ content: '', contentHtml: long }))
 })
 
 test('a picture in the text only by https, its address as the browser would read it', () => {

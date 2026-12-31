@@ -184,6 +184,8 @@ bus.onNewPost(() => { bus.emitSequenceHint(logicalStore.snapshot((tx) => tx.getJ
 // A local post's after-commit notification drives outbound WebSub/rssCloud
 // publishing. H4 seam: onLocalPost never rejects; void is safe here by contract.
 bus.onNewPost((e) => { void push.onLocalPost(e) })
+// Whoever wrote it is looking at it now. runDue never rejects.
+bus.onNewPost(() => { void linkCardWorker.runDue() })
 
 let sweepTimer: NodeJS.Timeout
 async function sweepLoop() {

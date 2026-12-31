@@ -18,7 +18,7 @@ export interface CardJob { itemId: string; queuedAt: string; attempts: number; l
 export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string }
 
 const DAY_MS = 86_400_000
-const DUE_AFTER_MS = 30_000
+const DUE_AFTER_MS = 30_000 // for a post from a feed; what is written here is due at once
 const RECENT_MS = 2 * DAY_MS
 const plus = (at: string, ms: number): string => new Date(Date.parse(at) + ms).toISOString()
 
@@ -44,7 +44,7 @@ export function forgetCard(tx: WriteTx, itemId: string): void {
 }
 
 // What was read before stays in the row, for the case that it is the same page again.
-export function queueCard(tx: WriteTx, itemId: string, now: string): void {
+export function queueCard(tx: WriteTx, itemId: string, now: string, after = 0): void {
   if (!siteOn(tx)) {
     // Nothing waits, but the card of the text before must not come back later.
     forgetCard(tx, itemId)
@@ -55,7 +55,7 @@ export function queueCard(tx: WriteTx, itemId: string, now: string): void {
      ON CONFLICT (logical_item_id) DO UPDATE SET state = 'waiting', attempts = 0, due_at = excluded.due_at,
        queued_at = CASE queued_at WHEN excluded.queued_at THEN @orElse ELSE excluded.queued_at END
      WHERE state <> 'removed'`,
-  ).run({ itemId, now, due: plus(now, DUE_AFTER_MS), orElse: plus(now, 1) })
+  ).run({ itemId, now, due: plus(now, after), orElse: plus(now, 1) })
 }
 
 // A new feed brings its whole past: only what is dated within two days, and what has no
@@ -76,7 +76,7 @@ export function queueFeedCard(tx: WriteTx, itemId: string, versionId: string, no
     `SELECT 1 FROM acquisition_runs_v2 WHERE source_id = ? AND outcome IN ('parsed', 'completed_truncated', 'not_modified')
        AND started_at < acquisition_committed_at AND acquisition_committed_at < ? LIMIT 1`,
   ).get(v.sourceId, v.readAt) !== undefined
-  if (dated || readBefore()) queueCard(tx, itemId, now)
+  if (dated || readBefore()) queueCard(tx, itemId, now, DUE_AFTER_MS)
 }
 
 export function dropCard(tx: WriteTx, itemId: string): void {

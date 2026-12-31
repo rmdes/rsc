@@ -1106,9 +1106,13 @@ img.avatar.square {
 	-webkit-line-clamp: 4;
 	line-clamp: 4;
 	overflow: hidden;
+	margin: 0;
+	white-space: pre-line;
+}
+
+.excerpt .whole {
 	color: inherit;
 	text-decoration: none;
-	white-space: pre-line;
 }
 
 .feed .title ~ .excerpt {
