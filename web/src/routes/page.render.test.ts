@@ -1,4 +1,3 @@
-/// <reference path="../../../core/src/domain/mf2tojf2.d.ts" />
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
 import type { TimelineEntry } from '#lib/types.ts'
