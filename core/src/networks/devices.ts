@@ -89,10 +89,10 @@ export class Devices {
     ).run(memberId, browserOf(cookie, memberId), browserOf(key, memberId), seal(cookie, { memberId, network: 'device' }, { key }), name, session, at, at)
   }
 
-  // together: it shares the connections of this one.
+  // together: it shares the connections of this one. Apps have a list of their own.
   list(memberId: string, cookie: string | null): Device[] {
     const here = cookie ? browserOf(cookie, memberId) : '', ring = this.row(memberId, here)?.ring
-    const rows = this.raw.prepare(`SELECT browser AS id, ring, name, added_at AS addedAt, used_at AS usedAt FROM network_devices WHERE member_id = ? ORDER BY browser = ? DESC, used_at DESC`)
+    const rows = this.raw.prepare(`SELECT browser AS id, ring, name, added_at AS addedAt, used_at AS usedAt FROM network_devices WHERE member_id = ? AND session NOT LIKE 'app:%' ORDER BY browser = ? DESC, used_at DESC`)
       .all(memberId, here) as (Omit<Device, 'here' | 'together' | 'connected'> & { ring: string })[]
     return rows.map(({ ring: its, ...d }) => ({ ...d, here: d.id === here, together: its !== '' && its === ring, connected: its !== '' }))
   }
@@ -134,6 +134,13 @@ export class Devices {
       this.write(memberId, cookie, key, about, now)
       return left
     }).immediate()
+  }
+
+  // An app that may post on (apps/store.ts): `shared` is the key of the member's devices. False: they have it no more.
+  add(memberId: string, cookie: string, shared: string, about: About, now: Date): boolean {
+    if (!this.with(memberId, browserOf(shared, memberId))) return false
+    this.write(memberId, cookie, shared, about, now)
+    return true
   }
 
   private with(memberId: string, ring: string): number {

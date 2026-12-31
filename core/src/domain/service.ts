@@ -178,6 +178,9 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     getPost(id: string) {
       return repo.getPost(id)
     },
+    getUser(id: string) {
+      return repo.getUser(id)
+    },
     getUserByHandle(handle: string) {
       return repo.getUserByHandle(handle)
     },

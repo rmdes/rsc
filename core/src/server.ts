@@ -25,8 +25,10 @@ import { createLogicalRuntime } from './logical/runtime.ts'
 import { createShutdown } from './shutdown.ts'
 import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
-import { createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
-import { readPageCard, readPageEndpoint, readPageLogin, readPageResponse } from './domain/read-page.ts'
+import { createAppReader } from './apps/client.ts'
+import { Apps } from './apps/store.ts'
+import { APP_PAGE, createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
+import { readPageApp, readPageCard, readPageEndpoint, readPageLogin, readPageResponse } from './domain/read-page.ts'
 import { createCards } from './cards/cards.ts'
 import { createPhotoLoader } from './cards/photo.ts'
 import { createLinkCardWorker, createLinkReader } from './link-cards/worker.ts'
@@ -131,6 +133,7 @@ const app = createApp({
   profiles,
   webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
   networks: { store: networkStore, on: networks && config.publicUrl ? { publicUrl: config.publicUrl, ...networks } : null },
+  apps: { apps: new Apps(repo.raw, networkStore.devices), readApp: createAppReader({ fetchPage: createPageFetcher(outside, APP_PAGE), readPage: readPageApp }) },
   token: config.token,
   adminEmails: config.adminEmails,
   auth,

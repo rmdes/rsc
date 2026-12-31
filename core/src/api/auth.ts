@@ -8,6 +8,7 @@ declare module 'hono' {
   interface ContextVariableMap {
     coreUser: User
     sessionId: string
+    appDevice?: string // an app instead of a browser (apps/micropub.ts)
     sessionIsAnonymous: boolean
     isAdmin: boolean
   }

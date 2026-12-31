@@ -1,3 +1,4 @@
+import type { AppPage } from '../apps/client.ts'
 import type { SiteLinks } from '../webmentions/read.ts'
 import { Worker } from 'node:worker_threads'
 import type { Discovered } from './discovery.ts'
@@ -22,9 +23,10 @@ export const readPageResponse = (html: string, url: string, post: string, { answ
 export const readPageEndpoint = (html: string, url: string, opts?: { limitMs?: number }): Promise<string | null> => inLine('endpoint', html, url, opts)
 export const readPageCard = (html: string, url: string, opts?: { limitMs?: number }): Promise<PageRead> => inLine('card', html, url, opts)
 export const readPageLogin = (html: string, url: string, opts?: { limitMs?: number }): Promise<SiteLinks> => inLine('login', html, url, opts)
+export const readPageApp = (html: string, url: string, opts?: { limitMs?: number }): Promise<AppPage> => inLine('app', html, url, opts)
 
 interface About { post: string; answers: string | null } // as in readResponse
-type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card' | 'login'
+type Job = 'feed' | 'profile' | 'response' | 'endpoint' | 'card' | 'login' | 'app'
 
 // Whether it would end the same way again: too large, too slow, too deep or too much memory.
 export const unreadable = (err: unknown): boolean =>

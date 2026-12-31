@@ -85,6 +85,15 @@ export class SqlitePictures {
     ).pluck().get(id) as Buffer | undefined
   }
 
+  // The newest of a member's own, for an app that shows them. Only those everybody may see.
+  ownPublic(authorId: string, limit: number): { id: string; createdAt: string }[] {
+    return this.raw.prepare(`SELECT id, created_at AS createdAt FROM post_pictures WHERE author_id = ? AND post_id IS NOT NULL ORDER BY created_at DESC, id LIMIT ?`).all(authorId, limit) as { id: string; createdAt: string }[]
+  }
+
+  ofPost(postId: string): PictureRef[] {
+    return this.raw.prepare(`SELECT id, alt FROM post_pictures WHERE post_id = ? ORDER BY position`).all(postId) as PictureRef[]
+  }
+
   ofHeld(heldId: string): PictureRef[] {
     return this.raw.prepare(`SELECT id, alt FROM post_pictures WHERE held_id = ? ORDER BY position`).all(heldId) as PictureRef[]
   }

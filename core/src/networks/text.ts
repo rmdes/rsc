@@ -1,6 +1,7 @@
 // The words of a post as Mastodon and Bluesky take them (spec 2026-12-30-other-networks §3).
 // Pure. It runs in the main thread, so everything here stays linear in the length of the post.
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
+import { sanitize } from '@rsc/render/src/render.ts'
 import { firstLink as firstLinkNotOn, trimEnd } from '../link-cards/pick.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { isMention, linksIn, textOf } from '../webmentions/send.ts'
@@ -129,6 +130,19 @@ function walk(html: string, network: Network): { text: string; links: LinkSpan[]
     for (let i = node.childNodes.length - 1; i >= 0; i--) queue.push(node.childNodes[i])
   }
   return { text, links, code }
+}
+
+// HTML that a member wrote elsewhere, as a post here says it: its words in their paragraphs and lists, with its links.
+export function markdownOf(html: string): string {
+  const { text, links } = walk(sanitize(html), 'bluesky') // 'bluesky': an address stays as it was typed
+  const plain = (words: string): string => words.replace(/<(?=[a-z/!?])/gi, '\\<') // words about HTML are no HTML
+  let out = '', from = 0
+  for (const { start, end, uri, own } of links) {
+    if (own || start === end) continue
+    out += `${plain(text.slice(from, start))}[${plain(text.slice(start, end)).replace(/[[\]]/g, '\\$&')}](${uri.replace(/[()]/g, (p) => (p === '(' ? '%28' : '%29'))})`
+    from = end
+  }
+  return out + plain(text.slice(from))
 }
 
 // Whether a place is inside one of the spans. Ask from left to right.

@@ -1253,6 +1253,21 @@ export const MIGRATIONS: string[][] = [
       acts INTEGER NOT NULL
     )`,
   ],
+  // Migration 49 (2026-12-31): apps that members allowed to post (apps/store.ts).
+  [
+    `CREATE TABLE IF NOT EXISTS apps (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      key_hash TEXT NOT NULL UNIQUE,
+      client_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      rights TEXT NOT NULL,
+      device TEXT,
+      added_at TEXT NOT NULL,
+      used_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS apps_member_idx ON apps(member_id)`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

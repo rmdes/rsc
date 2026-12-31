@@ -11,34 +11,47 @@ const HOUR_MS = 60 * 60_000
 const MAX_OPEN = 3 // uploads in memory at once, for everyone together
 const WAITING_SPACE = 20 * MB // for somebody nobody has approved yet
 
-export function mountPictureRoutes(app: Hono, { service, authed }: { service: Service; authed: MiddlewareHandler }): void {
+export type PictureStored = { id: string } | { error: string; status: 400 | 403 | 409 | 413 | 429 }
+export type StorePicture = (userId: string, bytes: Buffer) => Promise<PictureStored>
+const tooLarge = (mb: number) => ({ error: `that picture is too large: at most ${mb} MB` })
+
+// The one way in for the bytes of a picture, from a form or an app: with the same limits, and drawn anew.
+export function createPictureStore(service: Service): { store: StorePicture; oneOfFew: MiddlewareHandler; upTo: MiddlewareHandler } {
   const uploads = fixedWindow(HOUR_MS, 40)
-  const tooLarge = (mb: number) => ({ error: `that picture is too large: at most ${mb} MB` })
   let open = 0
+  return {
+    oneOfFew: async (c, next) => {
+      if (open >= MAX_OPEN) return c.json({ error: 'RSC is busy with other pictures. Try again in a moment.' }, 503, { 'retry-after': '5' })
+      open++
+      try {
+        await next()
+      } finally {
+        open--
+      }
+    },
+    upTo: bodyLimit({ maxSize: PICTURE_LIMITS.maxMb.max * MB, onError: (c) => c.json(tooLarge(PICTURE_LIMITS.maxMb.max), 413) }),
+    async store(id, bytes) {
+      const limits = await readPictureLimits((k) => service.getSetting(k))
+      if (limits.perPost === 0) return { error: 'pictures are off on this site', status: 403 }
+      // Taken for good, also by what is refused: opening a picture is the work.
+      if (!uploads.take(id)) return { error: 'too many pictures; try again in an hour', status: 429 }
+      const space = service.people.isVisible(id) ? limits.spaceMb * MB : Math.min(limits.spaceMb * MB, WAITING_SPACE)
+      const full = { error: 'there is no more room for your pictures; delete some first', status: 409 } as const
+      if (service.pictures.usedBytes(id) >= space) return full
+      if (bytes.length > limits.maxMb * MB) return { ...tooLarge(limits.maxMb), status: 413 }
+      if (!(await isReadable(bytes))) return { error: 'that is no picture RSC can read (JPEG, PNG, WebP or GIF, at most 16 megapixels)', status: 400 }
+      const picture = service.pictures.add(id, await fitPicture(bytes), space, new Date().toISOString())
+      return picture ? { id: picture } : full
+    },
+  }
+}
+
+export function mountPictureRoutes(app: Hono, { service, authed, pictures }: { service: Service; authed: MiddlewareHandler; pictures: ReturnType<typeof createPictureStore> }): void {
 
   // The bytes of one picture. A post takes it by its id afterwards.
-  app.post('/me/pictures', authed, registeredOnly(), async (c, next) => {
-    if (open >= MAX_OPEN) return c.json({ error: 'RSC is busy with other pictures. Try again in a moment.' }, 503, { 'retry-after': '5' })
-    open++
-    try {
-      await next()
-    } finally {
-      open--
-    }
-  }, bodyLimit({ maxSize: PICTURE_LIMITS.maxMb.max * MB, onError: (c) => c.json(tooLarge(PICTURE_LIMITS.maxMb.max), 413) }), async (c) => {
-    const { id } = c.get('coreUser')
-    const limits = await readPictureLimits((k) => service.getSetting(k))
-    if (limits.perPost === 0) return c.json({ error: 'pictures are off on this site' }, 403)
-    // Taken for good, also by what is refused: opening a picture is the work.
-    if (!uploads.take(id)) return c.json({ error: 'too many pictures; try again in an hour' }, 429)
-    const space = service.people.isVisible(id) ? limits.spaceMb * MB : Math.min(limits.spaceMb * MB, WAITING_SPACE)
-    const full = { error: 'there is no more room for your pictures; delete some first' }
-    if (service.pictures.usedBytes(id) >= space) return c.json(full, 409)
-    const bytes = Buffer.from(await c.req.arrayBuffer())
-    if (bytes.length > limits.maxMb * MB) return c.json(tooLarge(limits.maxMb), 413)
-    if (!(await isReadable(bytes))) return c.json({ error: 'that is no picture RSC can read (JPEG, PNG, WebP or GIF, at most 16 megapixels)' }, 400)
-    const picture = service.pictures.add(id, await fitPicture(bytes), space, new Date().toISOString())
-    return picture ? c.json({ id: picture }, 201) : c.json(full, 409)
+  app.post('/me/pictures', authed, registeredOnly(), pictures.oneOfFew, pictures.upTo, async (c) => {
+    const got = await pictures.store(c.get('coreUser').id, Buffer.from(await c.req.arrayBuffer()))
+    return 'id' in got ? c.json(got, 201) : c.json({ error: got.error }, got.status)
   })
 
   app.get('/me/held-pictures/:id', authed, (c) => {

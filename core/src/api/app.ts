@@ -22,13 +22,17 @@ import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTool
 import { mountPageCardRoutes } from './page-card-routes.ts'
 import { createPageLookup, pageAddress } from '../domain/page-lookup.ts'
 import { readPageCard } from '../domain/read-page.ts'
+import type { AppReader } from '../apps/client.ts'
+import { mountAppLogin } from '../apps/login-routes.ts'
+import { mountMicropub } from '../apps/micropub.ts'
+import type { Apps } from '../apps/store.ts'
 import type { Act } from '../logical/local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import { siteOf } from '../webmentions/rules.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
 import { createPhotoLoader } from '../cards/photo.ts'
 import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
-import { mountPictureRoutes, ownPictures } from './picture-routes.ts'
+import { createPictureStore, mountPictureRoutes, ownPictures } from './picture-routes.ts'
 import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
 import { DomainError } from '../domain/types.ts'
 import { UNSEEN } from '../domain/profile.ts'
@@ -230,10 +234,12 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
   return { ok: pairs }
 }
 
-// One line, as long as a picture's description may be. Null: not usable.
-const titleOf = (v: unknown): string | null => (isString(v, 1, 1000) && v.replace(/\s+/g, ' ').trim()) || null
+export interface AppDeps { apps: Apps; readApp: AppReader }
 
-export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps }): Hono {
+// One line, as long as a picture's description may be. Null: not usable.
+export const titleOf = (v: unknown): string | null => (isString(v, 1, 1000) && v.replace(/\s+/g, ' ').trim()) || null
+
+export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps; apps?: AppDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -520,18 +526,21 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 
-  mountPictureRoutes(app, { service, authed })
+  const pictures = createPictureStore(service)
+  mountPictureRoutes(app, { service, authed, pictures })
   mountProfileRoutes(app, { service, authed, tools: profileTools, publicUrl: feeds.publicUrl })
 
   const visibleItem = (id: string): boolean => deps.logical.store.replyTargetVisible(id)
   const { fetchPage, fetchJson, fetchPicture } = profileTools
-  mountPageCardRoutes(app, {
-    service, authed, visibleItem,
-    lookUp: createPageLookup({
-      publicUrl: feeds.publicUrl, cards: service.pageCards, visibleItem, itemsAt: (page) => deps.logical.store.itemsAt(page),
-      fetchPage, fetchJson, fetchPicture, readCard: readPageCard,
-    }),
+  const lookUp = createPageLookup({
+    publicUrl: feeds.publicUrl, cards: service.pageCards, visibleItem, itemsAt: (page) => deps.logical.store.itemsAt(page),
+    fetchPage, fetchJson, fetchPicture, readCard: readPageCard,
   })
+  mountPageCardRoutes(app, { service, authed, visibleItem, lookUp })
+  if (deps.apps && feeds.publicUrl) {
+    mountAppLogin(app, { service, authed, publicUrl: feeds.publicUrl, sharedKey: copies.sharedKey, ...deps.apps })
+    mountMicropub(app, { service, publicUrl: feeds.publicUrl, apps: deps.apps.apps, limit: limits.posts, copies, pictures, lookUp, fetchPicture, store: deps.logical.store })
+  }
 
   // One gate for the whole admin surface — every /admin/* route is admin-only by
   // construction, so a new one can't ship ungated by forgetting the guard. Must

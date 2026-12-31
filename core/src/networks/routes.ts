@@ -42,8 +42,9 @@ const MAX_WAITING = 200
 const BLUESKY_EDIT_MS = 5 * 60_000
 
 const failed = (what: string): void => console.error(`other networks: ${what} failed`)
+// The cookie, which web hands on. For an app: what stands for it (apps/store.ts).
 const unlockOf = (c: Context): string | null => {
-  const v = c.req.header('x-rsc-unlock')
+  const v = c.get('appDevice') ?? c.req.header('x-rsc-unlock')
   return isUnlock(v) ? v : null
 }
 const aboutOf = (c: Context): About => ({ name: (c.req.header('x-rsc-device') ?? '').replace(/[^\w .-]/g, '').slice(0, 60), session: c.get('sessionId') })
@@ -112,6 +113,23 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
       } catch {
         failed('copying a post')
         return null
+      }
+    },
+
+    // The key that the devices of whoever asks share.
+    sharedKey: (c: Context): string | null => (store ? keyOf(store, c) : null),
+    // For an app: where it can post on to, with the ticks of the last time.
+    targets(c: Context): Link[] {
+      const key = store && on && keyOf(store, c)
+      return key ? store!.mine(c.get('coreUser').id, browserOf(key, c.get('coreUser').id)) : []
+    },
+    // Where the app says. What the member ticked in RSC stays as it is.
+    fromApp(c: Context, postId: string, to: Network[]): void {
+      if (!store || !on || !to.length) return
+      try {
+        on.worker.sendCopies(postId, postId, sessions(c, to))
+      } catch {
+        failed('copying a post')
       }
     },
 

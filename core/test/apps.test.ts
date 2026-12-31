@@ -1,0 +1,306 @@
+// Posting from apps: the login for them and Micropub (plan 2026-12-31-apps).
+import { createHash, randomBytes } from 'node:crypto'
+import { expect, test, vi } from 'vitest'
+import { createApp } from '../src/api/app.ts'
+import { appAddress, createAppReader, mayGoBack } from '../src/apps/client.ts'
+import { Apps } from '../src/apps/store.ts'
+import { APP_PAGE, createPageFetcher } from '../src/domain/fetch-page.ts'
+import { readPageApp } from '../src/domain/read-page.ts'
+import { createSourceService } from '../src/domain/source-service.ts'
+import { createAcquisition } from '../src/logical/acquisition.ts'
+import { NetworkStore } from '../src/networks/store.ts'
+import type { Network } from '../src/networks/types.ts'
+import { feedItem, makeTestApp, PUB } from './approval-helper.ts'
+import { uniqueIp } from './auth-helper.ts'
+import { smallPicture } from './picture-helper.ts'
+
+const PLUME = 'https://plume.example/app/', BACK = 'https://abcdef.ext.example/'
+const HTML = { 'content-type': 'text/html' }
+const lookupFn = async (host: string) => [{ address: host === 'inside.example' ? '10.0.0.1' : '93.184.216.34' }]
+const VERIFIER = 'v'.repeat(50), CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url')
+
+async function setup() {
+  const t = await makeTestApp(), raw = t.repo.raw, net = new NetworkStore(raw), apps = new Apps(raw, net.devices)
+  const pages: Record<string, string | (() => Response)> = {
+    [PLUME]: `<html><head><title>Plume page</title><link rel="redirect_uri" href="${BACK}"><link rel="redirect_uri" href="/back"></head><body><a rel="redirect_uri" href="https://evil.example/">x</a><div class="h-app"><img class="u-logo" src="l.png"><a class="p-name u-url" href="${PLUME}">Plume &lt;b&gt;</a></div></body></html>`,
+    'https://far.example/1': '<html><head><title>Far</title><meta property="og:title" content="Far away"></head><body><p>x</p></body></html>',
+  }
+  const fetchFn = vi.fn(async (u: string | URL | Request) => { const p = pages[String(u)]; return p === undefined ? new Response('no', { status: 404, headers: HTML }) : typeof p === 'string' ? new Response(p, { headers: HTML }) : p() }) as unknown as typeof fetch
+  const sendCopies = vi.fn(), editCopies = vi.fn(), removeCopies = vi.fn(async () => []), none = { begin: vi.fn(), finish: vi.fn(), signOut: vi.fn(), clientMetadata: () => ({}) }
+  const app = createApp({
+    service: t.service, token: 'secret', auth: t.auth, users: t.repo, feeds: { publicUrl: PUB, hubUrl: null, rssCloud: false },
+    sources: { service: createSourceService(t.repo, PUB), repo: t.repo.sources }, logical: { store: t.store, acquisition: createAcquisition({ db: t.db }) },
+    profiles: { fetchPage: createPageFetcher({ fetchFn, lookupFn, isTombstoned: () => false }), fetchJson: async () => ({ kind: 'gone' }), fetchPicture: async (url: string) => (url === 'https://far.example/a.jpg' ? { ok: smallPicture } : { why: 'no answer' }) } as never,
+    networks: { store: net, on: { publicUrl: PUB, mastodon: none, bluesky: none, site: none, worker: { sendCopies, editCopies, removeCopies, disconnect: vi.fn() } } as never },
+    apps: { apps, readApp: createAppReader({ fetchPage: createPageFetcher({ fetchFn, lookupFn, isTombstoned: () => false }, APP_PAGE), readPage: readPageApp }) },
+  })
+  const member = async (name: string, approved = true) => {
+    const cookie = await t.register(`${name}@x.test`), { user } = await t.me(cookie)
+    if (approved) t.repo.people.stampApproved(user.id, new Date().toISOString())
+    return { ...(await t.repo.getUser(user.id))!, cookie, unlock: randomBytes(32).toString('base64url') }
+  }
+  type Who = Awaited<ReturnType<typeof member>>
+  const ann = await member('ann')
+  const web = async (method: string, path: string, body?: unknown, who: Pick<Who, 'cookie'> & { unlock?: string } = ann) => {
+    const res = await app.request(path, { method, headers: { 'content-type': 'application/json', origin: 'http://web.test', 'x-forwarded-for': uniqueIp(), cookie: who.cookie, ...(who.unlock && { 'x-rsc-unlock': who.unlock }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    return { status: res.status, body: await res.json() as any }
+  }
+  const ask = (over: object = {}) => ({ response_type: 'code', client_id: PLUME, redirect_uri: BACK, state: 'st', scope: 'create update delete media', code_challenge: CHALLENGE, code_challenge_method: 'S256', me: `${PUB}/u/ann`, ...over })
+  const allow = (over: object = {}, who?: Who, asked = ask()) => web('POST', '/me/apps/allow', { asked, rights: ['create', 'update', 'delete', 'media'], networks: true, ...over }, who)
+  const token = async (form: Record<string, string>, path = '/indieauth/token') => {
+    const res = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'chrome-extension://abc' }, body: new URLSearchParams(form).toString() })
+    return { status: res.status, body: await res.json() as any, headers: res.headers }
+  }
+  const redeem = (code: string, over: Record<string, string> = {}) => token({ grant_type: 'authorization_code', code, client_id: PLUME, redirect_uri: BACK, code_verifier: VERIFIER, ...over })
+  const codeOf = (url: string) => new URL(url).searchParams.get('code')!
+  const connect = async (over: object = {}, who?: Who) => (await redeem(codeOf((await allow(over, who)).body.url))).body.access_token as string
+  // As an app does it.
+  const mp = async (key: string, body?: unknown, path = '/micropub') => {
+    const isForm = body instanceof FormData || body instanceof URLSearchParams
+    const res = await app.request(path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(key && { authorization: `Bearer ${key}` }), ...(body !== undefined && !isForm && { 'content-type': 'application/json' }), ...(body instanceof URLSearchParams && { 'content-type': 'application/x-www-form-urlencoded' }) }, ...(body === undefined ? {} : { body: body instanceof FormData ? body : isForm ? String(body) : JSON.stringify(body) }) })
+    const text = await res.text(), at = res.headers.get('location')
+    return { status: res.status, at, id: at?.startsWith(`${PUB}/post/`) ? at.slice(`${PUB}/post/`.length) : '', body: text.startsWith('{') ? JSON.parse(text) : text }
+  }
+  const make = (key: string, properties: object) => mp(key, { type: ['h-entry'], properties })
+  const item = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))
+  const link = (network: Network, who: Who = ann) => net.put(net.devices.key(who.id, who.unlock, { name: 'PC', session: 's' }, true)!, { memberId: who.id, network, accountId: '1', address: network === 'site' ? 'ann.example' : 'ann@m.example', server: 'https://m.example', limit: 500 }, { token: `T-${network}` })
+  return { ...t, raw, net, apps, app, pages, fetchFn, sendCopies, editCopies, removeCopies, member, ann, web, ask, allow, token, redeem, codeOf, connect, mp, make, item, link }
+}
+
+// ---- the login ------------------------------------------------------------------------
+
+test('there and back: what the app is told, and whose account it is', async () => {
+  const s = await setup()
+  const meta = await (await s.app.request('/.well-known/oauth-authorization-server')).json() as any
+  expect(meta).toMatchObject({ issuer: `${PUB}/`, authorization_endpoint: `${PUB}/apps/allow`, token_endpoint: `${PUB}/indieauth/token`, code_challenge_methods_supported: ['S256'] })
+  expect((await s.web('POST', '/me/apps/ask', s.ask())).body).toEqual({ name: 'Plume <b>', place: 'plume.example/app', rights: ['create', 'update', 'delete', 'media'], no: `${BACK}?error=access_denied&state=st&iss=${encodeURIComponent(`${PUB}/`)}` })
+  const { url } = (await s.allow({ rights: ['create', 'media', 'other'] })).body, back = new URL(url)
+  expect([back.origin, back.searchParams.get('state'), back.searchParams.get('iss')]).toEqual([new URL(BACK).origin, 'st', `${PUB}/`])
+  const got = await s.redeem(s.codeOf(url))
+  expect(got).toMatchObject({ status: 200, body: { token_type: 'Bearer', scope: 'create media', me: `${PUB}/u/${s.ann.handle}`, access_token: expect.stringMatching(/^rsc_app_/) } })
+  expect(got.headers.get('cache-control')).toBe('no-store')
+  // The page of the app is read once for both.
+  expect(s.fetchFn).toHaveBeenCalledTimes(1)
+  expect((await s.web('GET', '/me/apps')).body.apps).toMatchObject([{ name: 'Plume <b>', place: 'plume.example/app', rights: ['create', 'media'], networks: false }])
+  const stored = JSON.stringify(s.raw.prepare('SELECT * FROM apps').all())
+  expect(stored).not.toContain(got.body.access_token)
+  expect(stored).not.toContain(got.body.access_token.slice(8))
+})
+
+test('a code is for one use, for this app, this way back and this proof', async () => {
+  const s = await setup(), code = async () => s.codeOf((await s.allow()).body.url)
+  const once = await code()
+  expect((await s.redeem(once)).status).toBe(200)
+  for (const [c, over] of [[once, {}], [await code(), { client_id: 'https://other.example/' }], [await code(), { redirect_uri: 'https://plume.example/back' }], [await code(), { code_verifier: 'wrong' }], [await code(), { code_verifier: '' }], ['', {}]] as const) {
+    expect((await s.redeem(c, over)).body.error, JSON.stringify(over)).toBe('invalid_grant')
+  }
+  // A wrong try uses it up.
+  const tried = await code()
+  await s.redeem(tried, { code_verifier: 'wrong' })
+  expect((await s.redeem(tried)).status).toBe(400)
+  const late = await code()
+  vi.useFakeTimers({ now: Date.now() + 11 * 60_000, toFake: ['Date'] })
+  expect((await s.redeem(late)).status).toBe(400)
+  vi.useRealTimers()
+  expect((await s.token({ grant_type: 'password' })).body.error).toBe('unsupported_grant_type')
+})
+
+test('an address nobody vouched for gets nothing, not even an error', async () => {
+  const s = await setup(), no = async (over: object) => (await s.allow({}, undefined, s.ask(over))).body
+  for (const redirect_uri of ['https://evil.example/', `${BACK}more`, 'javascript:alert(1)', 'https://plume.example.evil.example/', `${BACK}#x`, '', 5]) expect(await no({ redirect_uri }), String(redirect_uri)).toEqual({ error: 'back' })
+  for (const client_id of ['http://plume.example/', 'https://127.0.0.1/', 'https://plume.example:8443/', 'https://u:p@plume.example/', 'plume.example', 'https://plume.example', undefined]) expect(await no({ client_id }), String(client_id)).toEqual({ error: 'app' })
+  // Its own site needs no page to say so.
+  expect((await no({ client_id: 'https://gone.example/', redirect_uri: 'https://gone.example/back' })).url).toContain('code=')
+  expect(await no({ client_id: 'https://inside.example/', redirect_uri: 'https://other.example/' })).toEqual({ error: 'back' })
+  // From here on the app is told.
+  for (const [over, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'], [{ scope: 'read' }, 'invalid_scope'], [{ scope: '' }, 'invalid_scope']] as const) {
+    const { error: kind, back } = await no(over)
+    expect([kind, new URL(back).searchParams.get('error'), new URL(back).searchParams.get('state')], JSON.stringify(over)).toEqual(['request', error, 'st'])
+  }
+  expect(new URL((await s.allow({ rights: [] })).body.url).searchParams.get('error')).toBe('access_denied')
+})
+
+test('an app that says who it is in JSON; a page that leads to another site says nothing', async () => {
+  const s = await setup()
+  const app = 'https://json.example/client', said = (body: object) => () => Response.json(body)
+  s.pages[app] = said({ client_id: app, client_name: 'Quill', redirect_uris: ['https://elsewhere.example/cb', 'https://x.example/#no', 5] })
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ client_id: app, redirect_uri: 'https://elsewhere.example/cb' }))).body).toMatchObject({ name: 'Quill', place: 'json.example/client' })
+  const other = 'https://json.example/other'
+  s.pages[other] = said({ client_id: app, client_name: 'Quill', redirect_uris: ['https://elsewhere.example/cb'] })
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ client_id: other, redirect_uri: 'https://elsewhere.example/cb' }))).body).toEqual({ error: 'back' })
+  s.pages['https://json.example/moved'] = () => new Response(null, { status: 302, headers: { location: PLUME } })
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ client_id: 'https://json.example/moved' }))).body).toEqual({ error: 'back' })
+  expect(mayGoBack(appAddress(PLUME)!, { name: null, redirects: ['myapp://back'] }, 'myapp://back')).toBe(true)
+})
+
+test('guests and people who wait cannot allow anything', async () => {
+  const s = await setup(), eve = await s.member('eve', false), guest = { cookie: await s.guest() }
+  for (const who of [eve, guest] as never[]) for (const path of ['/me/apps/ask', '/me/apps/allow']) expect((await s.web('POST', path, { asked: s.ask(), ...s.ask() }, who)).status).toBe(403)
+  expect((await s.web('POST', '/me/apps/allow', {}, { cookie: '' })).status).toBe(401)
+})
+
+test('a removed app, a revoked key and a banned member post no more; another member removes nothing', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.member('bob')
+  const [{ id }] = (await s.web('GET', '/me/apps')).body.apps
+  expect((await s.web('DELETE', `/me/apps/${id}`, undefined, bob)).status).toBe(404)
+  expect((await s.make(key, { content: ['still'] })).status).toBe(201)
+  expect((await s.web('DELETE', `/me/apps/${id}`)).status).toBe(200)
+  expect(await s.make(key, { content: ['no'] })).toMatchObject({ status: 401, body: { error: 'invalid_token' } })
+  for (const path of ['/indieauth/revoke', '/indieauth/token']) {
+    const next = await s.connect()
+    expect((await s.token({ action: 'revoke', token: next }, path)).status).toBe(200)
+    expect((await s.make(next, { content: ['no'] })).status).toBe(401)
+  }
+  expect((await s.token({ token: 'nonsense' }, '/indieauth/revoke')).status).toBe(200)
+  const last = await s.connect()
+  s.raw.prepare('UPDATE users SET approved_at = NULL WHERE id = ?').run(s.ann.id)
+  expect((await s.make(last, { content: ['no'] })).status).toBe(403)
+})
+
+// ---- posting ---------------------------------------------------------------------------
+
+test('each type becomes what New makes', async () => {
+  const s = await setup(), key = await s.connect(), far = await feedItem(s, 'https://bob.example/feed.xml', 'https://bob.example/1')
+  const note = await s.make(key, { content: ['Hello *there*'], category: ['ferns'], 'mp-slug': ['x'] })
+  expect(note).toMatchObject({ status: 201, at: `${PUB}/post/${note.id}` })
+  expect(s.item(note.id)).toMatchObject({ content: 'Hello *there*', title: null, selectedAuthor: { id: s.ann.id } })
+  const kind = async (p: object) => s.item((await s.make(key, p)).id)
+  expect(await kind({ name: ['Maps'], content: ['Forty.'] })).toMatchObject({ postKind: 'article', title: 'Maps', content: 'Forty.' })
+  expect(await kind({ name: ['Only a name'] })).toMatchObject({ title: null, content: 'Only a name' })
+  expect(await kind({ content: [{ html: '<p>Fish &amp; <b>chips</b> <a href="https://far.example/a_(b)">at [the] sea</a>, https://far.example/x</p><script>x</script><ul><li>one</li><li>&lt;b&gt;</li></ul>', value: 'Fish' }] }))
+    .toMatchObject({ content: 'Fish & chips [at \\[the\\] sea](https://far.example/a_%28b%29), https://far.example/x\n\n- one\n- \\<b>' })
+  expect(await kind({ content: ['Yes'], 'in-reply-to': ['https://bob.example/1'] })).toMatchObject({ postKind: 'reply', parentLogicalItemId: far })
+  expect(await kind({ content: ['Yes'], 'in-reply-to': [`${PUB}/post/${note.id}`] })).toMatchObject({ parentLogicalItemId: note.id })
+  expect(await kind({ content: ['Yes'], 'in-reply-to': [{ type: ['h-cite'], properties: { url: ['https://far.example/1'], name: ['x'] } }] })).toMatchObject({ postKind: 'reply', replyAddress: 'https://far.example/1', pageCard: { title: 'Far away' } })
+  for (const [name, does] of [['like-of', 'like'], ['repost-of', 'repost'], ['bookmark-of', 'bookmark']]) {
+    // Plume sends the title of the page as the name.
+    const { id } = await s.make(key, { [name]: ['https://bob.example/1'], name: ['The page'] })
+    expect(s.item(id)).toMatchObject({ postKind: does, content: '', title: null, act: { does, words: false, item: { id: far } } })
+    expect(await s.make(key, { [name]: ['https://bob.example/1'] })).toMatchObject({ status: 200, id })
+  }
+  expect(await kind({ content: ['Look'], 'quotation-of': ['https://far.example/1'], 'in-reply-to': ['https://far.example/1'] })).toMatchObject({ postKind: 'quote', act: { url: 'https://far.example/1' } })
+  expect(await kind({ content: ['Listen'], audio: ['https://far.example/a.mp3'] })).toMatchObject({ content: 'Listen\n\nhttps://far.example/a.mp3' })
+})
+
+test('what would come out as something else is refused, with a sentence', async () => {
+  const s = await setup(), key = await s.connect()
+  const no = async (body: object) => { const r = await s.mp(key, body); expect(r.status, JSON.stringify(body)).toBe(400); return r.body.error_description as string }
+  const p = (properties: object, type = 'h-entry') => ({ type: [type], properties })
+  expect(await no(p({ name: ['Party'], start: ['2027'] }, 'h-event'))).toContain('events')
+  expect(await no(p({ rsvp: ['yes'], 'in-reply-to': ['https://far.example/1'] }))).toContain('RSVP')
+  expect(await no(p({ content: ['x'], 'post-status': ['draft'] }))).toContain('no drafts')
+  expect(await no(p({ content: ['x'], visibility: ['private'] }))).toContain('public')
+  expect(await no(p({ content: ['x'], 'like-of': ['https://a.example/'], 'repost-of': ['https://a.example/'] }))).toContain('one page')
+  for (const body of [p({}), p({ content: ['  '] }), p({ 'in-reply-to': ['https://far.example/1'] }), p({ 'like-of': ['javascript:x'] }), p({ content: 'no list' }), p({ 'quotation-of': ['https://far.example/1'] }), { type: ['h-entry'] }, { action: 'dance' }, { action: 'undelete', url: 'x' }, []]) await no(body)
+  expect(s.raw.prepare('SELECT count(*) FROM posts').pluck().get()).toBe(0)
+  // Refused ones use up nothing of the limit for posts.
+  for (let i = 0; i < 30; i++) expect((await s.make(key, { content: [`n${i}`] })).status).toBe(201)
+  expect((await s.make(key, { content: ['too many'] })).status).toBe(429)
+})
+
+test('forms, with the key in the header or in the form, and pictures in them', async () => {
+  const s = await setup(), key = await s.connect()
+  const a = await s.mp(key, new URLSearchParams([['h', 'entry'], ['content', 'By form'], ['category[]', 'a'], ['category[]', 'b']]))
+  expect(s.item(a.id)).toMatchObject({ content: 'By form' })
+  const b = await s.mp('', new URLSearchParams({ access_token: key, 'like-of': `${PUB}/post/${a.id}` }))
+  expect(s.item(b.id)).toMatchObject({ postKind: 'like', act: { item: { id: a.id } } })
+  expect((await s.mp(key, new URLSearchParams({ access_token: key, content: 'x' }))).status).toBe(400)
+  expect(await s.mp('', new URLSearchParams({ content: 'x' }))).toMatchObject({ status: 401, body: { error: 'unauthorized' } })
+  const form = new FormData()
+  form.set('photo', new Blob([new Uint8Array(smallPicture)], { type: 'image/jpeg' }), 'a.jpg')
+  form.set('mp-photo-alt', 'A square')
+  const c = await s.mp(key, form)
+  expect(s.item(c.id)).toMatchObject({ postKind: 'photo', content: '', enclosures: [{ title: 'A square' }] })
+  expect((await s.mp(key, new URLSearchParams({ action: 'delete', url: `${PUB}/post/${a.id}` }))).status).toBe(204)
+  expect(s.item(a.id)?.postKind).not.toBe('note')
+})
+
+test('pictures: uploaded first, from elsewhere, and only one\'s own', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.connect({}, await s.member('bob'))
+  const upload = async (k: string, bytes: Buffer = smallPicture) => { const f = new FormData(); f.set('file', new Blob([new Uint8Array(bytes)]), 'x.jpg'); return s.mp(k, f, '/micropub/media') }
+  const up = await upload(key)
+  expect(up).toMatchObject({ status: 201, at: expect.stringMatching(/^https:\/\/rsc\.test\/pictures\/[\w-]+\.jpg$/) })
+  const { id } = await s.make(key, { content: ['two'], photo: [{ value: up.at, alt: 'mine' }, 'https://far.example/a.jpg'] })
+  expect(s.item(id)!.enclosures).toMatchObject([{ url: up.at, title: 'mine' }, { url: expect.stringContaining(`${PUB}/pictures/`) }])
+  expect((await s.make(bob, { content: ['x'], photo: [(await upload(key)).at] })).status).toBe(400)
+  expect((await s.make(key, { content: ['x'], photo: ['https://far.example/none.jpg'] })).body.error_description).toContain('could not be fetched')
+  expect((await upload(key, Buffer.from('no picture'))).status).toBe(400)
+  expect((await s.mp(key, undefined, '/micropub/media?q=source')).body.items.map((i: any) => i.url)).toContain(up.at)
+  expect((await s.mp(bob, undefined, '/micropub/media?q=source')).body.items).toEqual([])
+  // Without a good key nothing large is read; with one it is.
+  const large = Buffer.concat([smallPicture, Buffer.alloc(1024 * 1024 + 1)])
+  expect((await upload('', large)).status).toBe(413)
+  expect((await upload('rsc_app_no', large)).status).toBe(401)
+  expect((await upload(key, large)).status).toBe(201)
+  expect((await s.mp(key, { type: ['h-entry'], properties: { content: ['x'.repeat(1024 * 1024)] } })).status).toBe(413)
+})
+
+test('what was not allowed is refused', async () => {
+  const s = await setup(), full = await s.connect(), key = await s.connect({ rights: ['create'] }), { id, at } = await s.make(full, { content: ['mine'] })
+  for (const body of [{ action: 'update', url: at, replace: { content: ['x'] } }, { action: 'delete', url: at }]) expect(await s.mp(key, body)).toMatchObject({ status: 403, body: { error: 'insufficient_scope' } })
+  expect((await s.mp(key, new FormData(), '/micropub/media')).status).toBe(403)
+  expect((await s.make(await s.connect({ rights: ['media'] }), { content: ['x'] })).status).toBe(403)
+  expect(s.item(id)).toMatchObject({ content: 'mine' })
+})
+
+test('changing: replace, add and delete; only one\'s own posts, and an article keeps its title', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.connect({}, await s.member('bob'))
+  const { id, at } = await s.make(key, { name: ['Maps'], content: ['one'], photo: [{ value: 'https://far.example/a.jpg', alt: 'A map' }] })
+  const change = (body: object, k = key) => s.mp(k, { action: 'update', url: at, ...body })
+  expect((await change({ replace: { content: ['two'], name: ['New maps'] } })).status).toBe(204)
+  expect(s.item(id)).toMatchObject({ title: 'New maps', content: 'two', enclosures: [{ title: 'A map' }] })
+  await change({ add: { photo: ['https://far.example/a.jpg'] } })
+  expect(s.item(id)!.enclosures.map((e) => e.title)).toEqual(['A map', null])
+  const [first] = s.item(id)!.enclosures
+  await change({ delete: { photo: [first.url] } })
+  expect(s.item(id)!.enclosures).toHaveLength(1)
+  await change({ delete: ['photo'] })
+  expect(s.item(id)).toMatchObject({ content: 'two', enclosures: [] })
+  expect((await change({ replace: { category: ['x'] } })).status).toBe(204)
+  for (const [body, k] of [[{ replace: { content: ['x'] } }, bob], [{ delete: ['name'] }, key], [{ replace: { content: 'x' } }, key], [{ replace: { 'post-status': ['draft'] } }, key], [{ delete: ['content'] }, key], [{ url: 'https://far.example/1', replace: { content: ['x'] } }, key]] as const) expect((await change(body, k)).status, JSON.stringify(body)).toBe(400)
+  expect((await s.mp(bob, { action: 'delete', url: at })).status).toBe(400)
+  const like = await s.make(key, { 'like-of': ['https://far.example/1'] })
+  expect((await s.mp(key, { action: 'update', url: like.at, replace: { content: ['x'] } })).status).toBe(400)
+  expect((await s.mp(key, { action: 'delete', url: like.at })).status).toBe(204)
+})
+
+test('questions: what RSC takes, and one\'s own posts', async () => {
+  const s = await setup(), key = await s.connect(), q = async (query: string) => (await s.mp(key, undefined, `/micropub?${query}`))
+  const { at } = await s.make(key, { name: ['Maps'], content: ['one'] })
+  await s.make(key, { 'bookmark-of': ['https://far.example/1'] })
+  expect((await q('q=config')).body).toMatchObject({ 'media-endpoint': `${PUB}/micropub/media`, 'syndicate-to': [], 'post-types': expect.arrayContaining([{ type: 'quote', name: 'Quote', properties: expect.arrayContaining(['quotation-of']) }]) })
+  expect((await q('q=category')).body).toEqual({ categories: [] })
+  expect((await q(`q=source&url=${encodeURIComponent(at!)}`)).body).toMatchObject({ type: ['h-entry'], properties: { name: ['Maps'], content: ['one'], url: [at] } })
+  expect((await q(`q=source&url=${encodeURIComponent(at!)}&properties[]=name&properties[]=category`)).body).toEqual({ properties: { name: ['Maps'] } })
+  expect((await q('q=source')).body.items.map((i: any) => i.properties['bookmark-of']?.[0] ?? i.properties.name[0])).toEqual(['https://far.example/1', 'Maps'])
+  expect((await q('q=other')).status).toBe(400)
+  expect((await s.mp('', undefined, '/micropub?q=config')).status).toBe(401)
+  expect((await s.mp('', undefined, `/micropub?q=config&access_token=${key}`)).status).toBe(401) // never in an address
+})
+
+// ---- posting on --------------------------------------------------------------------------
+
+test('an app that may post on is a device: it opens the connections, RSC alone does not, and removing it ends that', async () => {
+  const s = await setup()
+  s.link('site'); s.link('mastodon')
+  const key = await s.connect(), without = await s.connect({ networks: false })
+  expect((await s.mp(key, undefined, '/micropub?q=syndicate-to')).body).toEqual({ 'syndicate-to': [{ uid: 'site', name: 'ann.example' }, { uid: 'mastodon', name: 'Mastodon' }] })
+  expect((await s.mp(without, undefined, '/micropub?q=syndicate-to')).body).toEqual({ 'syndicate-to': [] })
+  const { id } = await s.make(key, { content: ['x'], 'mp-syndicate-to': ['site', 'bluesky', 'nonsense'] })
+  expect(s.sendCopies.mock.calls.map(([post, , open]) => [post, open.map((o: any) => [o.link.network, o.keys.token])])).toEqual([[id, [['site', 'T-site']]]])
+  s.sendCopies.mockClear()
+  await s.make(key, { 'like-of': ['https://far.example/1'], 'mp-syndicate-to': ['site', 'mastodon'] })
+  expect(s.sendCopies.mock.calls[0][2].map((o: any) => o.link.network)).toEqual(['site'])
+  s.sendCopies.mockClear()
+  await s.make(without, { content: ['x'], 'mp-syndicate-to': ['site'] })
+  await s.make(key, { content: ['nowhere else'] })
+  expect(s.sendCopies).not.toHaveBeenCalled()
+  // The member's own ticks stay as they were, and the list of devices has no apps.
+  expect(s.net.mine(s.ann.id, s.raw.prepare('SELECT browser FROM network_links LIMIT 1').pluck().get() as string).every((l) => !l.ticked)).toBe(true)
+  expect((await s.web('GET', '/me/networks')).body.devices.map((d: any) => d.name)).toEqual(['PC'])
+  const stored = JSON.stringify(s.raw.prepare('SELECT * FROM network_devices').all(), (_k, v) => (v?.type === 'Buffer' ? Buffer.from(v.data).toString('latin1') : v))
+  expect(stored).not.toContain(key.slice(8))
+  await s.web('DELETE', `/me/apps/${s.raw.prepare('SELECT id FROM apps WHERE device IS NOT NULL').pluck().get()}`)
+  expect(s.raw.prepare('SELECT count(*) FROM network_devices').pluck().get()).toBe(1)
+  expect((await s.web('GET', '/me/networks')).body.networks[0].here).not.toBeNull()
+})
