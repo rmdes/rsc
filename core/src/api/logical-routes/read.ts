@@ -1,6 +1,6 @@
 import type { Hono, Context } from 'hono'
 import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, injectReplyCounts, feedChannel, feedLimit } from '../../domain/feed.ts'
-import type { LogicalReader } from '../../logical/store.ts'
+import type { LogicalReader, LogicalStore } from '../../logical/store.ts'
 import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
@@ -8,7 +8,9 @@ import type { FeedContext } from '../../domain/feed.ts'
 import type { TimelineLens, ProjectionViewer, LogicalItemDto, LogicalThreadEnvelope } from '../../logical/types.ts'
 import type { NetworkStore } from '../../networks/store.ts'
 import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
-import { clampLimit, decodeBeforeCursor } from './shared.ts'
+import { jsonWrite } from '../app.ts'
+import type { Numbers } from '../../logical/numbers.ts'
+import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared.ts'
 
 // =============================================================================
 // v2 ordinary read + feed surface (spec §3.4-3.6, §4.3, §4.5, §4.6) — Task 8
@@ -18,13 +20,13 @@ import { clampLimit, decodeBeforeCursor } from './shared.ts'
 // /post/:id/comments.xml) plus GET /post/:id (the v2-only single-item route).
 
 export interface LogicalReadDeps {
-  store: LogicalReader
+  store: LogicalReader & Pick<LogicalStore, 'numbersOf'>
   auth: Auth
   users: UserDirectory
   service: Service
   feeds: FeedContext
   webmentions?: WebmentionRouteDeps
-  networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'fromNetworks'>
+  networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'fromNetworks' | 'totals'>
 }
 
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
@@ -70,9 +72,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
 
   // Optional viewer: the authenticated account when a session is present, else
   // anonymous. A read NEVER mints a guest (no ensureCoreUser) and NEVER writes.
-  async function viewerAccount(c: Context): Promise<string | null> {
+  async function viewerAccount(c: Context, guests = true): Promise<string | null> {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
-    if (!session) return null
+    if (!session || (!guests && (session.user as { isAnonymous?: boolean | null }).isAnonymous === true)) return null
     const u = await users.getUserByAuthUserId(session.user.id)
     return u ? u.id : null
   }
@@ -166,6 +168,20 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
     const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
     return c.json({ ...env, nodes, ...responsesTo(env), fromNetworks: fromNetworks(env) }, env.deleted ? 410 : 200)
+  })
+
+  // --- POST /numbers: likes and reposts, for a page of posts ------------------
+  // A read; POST because of the many ids. mine: only of the session's own member.
+  app.post('/numbers', jsonWrite, async (c) => {
+    const posts = (await readJsonBody(c))?.posts
+    if (!Array.isArray(posts) || posts.length < 1 || posts.length > 500 || !posts.every((id) => isString(id, 1, 64))) return c.json({ error: 'posts invalid' }, 400)
+    const found = store.numbersOf(posts, await viewerAccount(c, false))
+    const there = networks?.totals([...found.values()].flatMap((n) => n.post ?? []))
+    const said = ({ post, reposts, likes, mine }: Numbers) => {
+      const more = post ? there?.get(post) : undefined
+      return { reposts: reposts + (more?.shares ?? 0), likes: likes + (more?.likes ?? 0), mine }
+    }
+    return c.json({ numbers: Object.fromEntries([...found].map(([id, n]) => [id, said(n)])) })
   })
 
   // --- GET /posts/:id/revisions — history (spec §4.5) ----------------------

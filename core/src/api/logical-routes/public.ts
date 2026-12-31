@@ -8,6 +8,8 @@ import type { ReadTx } from '../../logical/database.ts'
 import type { ProjectionViewer, LogicalItemDto } from '../../logical/types.ts'
 import type { FeedContext } from '../../domain/feed.ts'
 import { itemContentFields } from '../../domain/feed.ts'
+import { isBareLike } from '../../logical/acts.ts'
+import { saysNothing } from '../../logical/projector.ts'
 import { MODEL, NEUTRAL_404 } from './shared.ts'
 
 // =============================================================================
@@ -245,7 +247,7 @@ export function mountPublicFirehoseRoute(app: Hono, deps: PublicFirehoseDeps): v
             // through unfiltered is safe — one for an id whose upsert was filtered out
             // is a harmless no-op for any consumer that never saw that id.
             if (event.kind === 'remove') return { event: 'remove', data: JSON.stringify({ model: 'firehose-v1', kind: 'remove', id: event.logicalItemId }) }
-            return event.kind === 'upsert' && event.item.origin === 'local' ? { event: 'upsert', data: JSON.stringify(firehoseEntry(event.item, feeds)) } : null
+            return event.kind === 'upsert' && event.item.origin === 'local' && !isBareLike(event.item.act) && !saysNothing(event.item) ? { event: 'upsert', data: JSON.stringify(firehoseEntry(event.item, feeds)) } : null
           },
         })
       } finally {

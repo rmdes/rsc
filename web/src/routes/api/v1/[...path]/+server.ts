@@ -24,8 +24,16 @@ const proxy: RequestHandler = async ({ request, params, url }) => {
 	// params.path) survive into target.pathname untouched, so the guard
 	// below normalizes its own view of the path before matching. What's
 	// actually fetched (target.href) is untouched.
-	const normalizedPath = target.pathname.replace(/\/{2,}/g, '/')
+	// Decoded as core's router decodes it.
+	let normalizedPath = target.pathname.replace(/\/{2,}/g, '/')
+	try {
+		normalizedPath = decodeURIComponent(normalizedPath)
+	} catch {
+		return new Response(null, { status: 404 })
+	}
 	if (normalizedPath.startsWith('/api/')) return new Response(null, { status: 404 })
+	// For web's own pages only. Counting costs time, and here anybody could ask, all day long.
+	if (/^\/(?:numbers|acts)\/?$/.test(normalizedPath)) return new Response(null, { status: 404 })
 	const headers: Record<string, string> = {}
 	const apiKey = request.headers.get('x-api-key')
 	if (apiKey) headers['x-api-key'] = apiKey

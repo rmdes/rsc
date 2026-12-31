@@ -1,15 +1,16 @@
 import { setPictures, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { randomUUID } from 'node:crypto'
 import type { WriteTx } from './database.ts'
-import type { LogicalItemDto } from './types.ts'
-import type { User, AuditCategory } from '../domain/types.ts'
+import type { Does, LogicalItemDto } from './types.ts'
+import { DomainError, type User, type AuditCategory } from '../domain/types.ts'
 import { appendJournal } from './journal.ts'
 import { wouldCycle, sweepStructuralTombstones, scheduleOrphanWork } from './threading.ts'
 import { reapSourceIfOrphaned } from '../domain/source-repository.ts'
 import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
 // already reaches projector.ts through threading.ts, so this adds no cycle.
-import { parentReplyRef } from './projector.ts'
+import { parentReplyRef, postAt } from './projector.ts'
+import { aboutKey, forgetAbout, isBare, saveAct, storedAct } from './acts.ts'
 import { queueExpand } from '../webmentions/store.ts'
 import { siteOf } from '../webmentions/rules.ts'
 import { firstLink } from '../link-cards/pick.ts'
@@ -122,7 +123,8 @@ function buildDto(
 
 // answersPage: the page of the webmention response this post answers.
 // replyPage: the web page a post with no parent here answers.
-export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
+// act: what the post does with another page. Through createAct only, which looks at that page first.
+export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -160,6 +162,8 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
+  // As said by the entry: no page is asked what this post does.
+  if (input.act) saveAct(tx, id, { ...input.act, words: input.act.does === 'quote' }, true)
   if (!isGuest && !page) safely(tx, `queueing a card for ${id}`, undefined, () => queueCard(tx, id, now))
   safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
@@ -173,14 +177,38 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   )
 }
 
-// Thrown by editLocalPost when the post is gone: a delete can land between the
-// route's lookup and this write. A distinct class so service.ts can answer it.
+export interface Act { does: Exclude<Does, 'reply'>; about: string }
+
+// A like, repost, bookmark or quote. The first three have no words, and a member has one of each
+// for an address: the second press gives the first one's id. Null: what it is about may not be
+// seen (any more).
+export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean } | null {
+  const { tx, author, act: { does, about } } = input
+  if (postAt(tx, about, '', input.publicUrl).gone) return null
+  if (does === 'quote') {
+    if (!input.content.trim()) throw new DomainError(NEEDS_WORDS)
+  } else {
+    if (input.content || input.pictures?.length) throw new DomainError('a like, repost or bookmark has no words')
+    const had = tx.prepare(
+      `SELECT p.id FROM item_acts a JOIN posts p ON p.id = a.logical_item_id WHERE a.about_key = ? AND a.does = ? AND p.author_id = ? AND p.source = 'local'`,
+    ).pluck().get(aboutKey(about), does, author.id) as string | undefined
+    if (had) return { id: had, isNew: false }
+  }
+  return { id: createLocalPost({ ...input, replyToId: null }).id, isNew: true }
+}
+const NEEDS_WORDS = 'a quote needs words'
+
+// Thrown by editLocalPost when the post is gone, or is a bare like, repost or bookmark: a delete can
+// land between the route's lookup and this write. A distinct class so service.ts can answer it.
 export class PostRemovedError extends Error {}
 
 export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[] }): LogicalItemDto & { unchanged?: true } {
   const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
+  const act = storedAct(tx, postId)
+  if (act && isBare(act)) throw new PostRemovedError(`editLocalPost: ${postId} has no words`)
+  if (act && !input.content.trim()) throw new DomainError(NEEDS_WORDS)
   const publicUrl = input.publicUrl ?? null
   // Sent back as the form showed it: nothing changes, also when a plain name in it has got
   // a meaning since.
@@ -206,8 +234,8 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
-  // A guest's post gets no card, and one that answers a page has the card of that page.
-  if (!cur.local_only && !(cur.in_reply_to && !cur.in_reply_to_post_id)) safely(tx, `queueing a card for ${postId}`, undefined, () => {
+  // A guest's post gets no card, and one that answers or quotes a page has the card of that page.
+  if (!act && !cur.local_only && !(cur.in_reply_to && !cur.in_reply_to_post_id)) safely(tx, `queueing a card for ${postId}`, undefined, () => {
     const pointsTo = (text: string): string | null => firstLink(renderPostHtml({ content: text, source: 'local' }), [publicUrl && siteOf(publicUrl)])
     if (pointsTo(cur.content) !== pointsTo(content)) queueCard(tx, postId, now)
   })
@@ -266,6 +294,7 @@ function terminallyDelete(tx: WriteTx, postId: string, actor: RemovalActor, now:
   tx.prepare(`DELETE FROM posts WHERE id = ?`).run(postId)
   tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(postId)
   dropCard(tx, postId)
+  forgetAbout(tx, postId)
   tx.prepare(
     `INSERT OR IGNORE INTO logical_deleted_local_v2 (logical_item_id, canonical_permalink, deleted_at, author_id, notice) VALUES (?, ?, ?, ?, ?)`,
   ).run(postId, permalink, now, cur.author_id, cur.local_only ? null : removalNotice(actor))

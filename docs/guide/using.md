@@ -148,6 +148,16 @@ often, for 30 days.
 These people are not told that you removed or blocked them here. *Interactions* in the settings are something else: they
 come from websites.
 
+## Repost, quote, like and bookmark
+
+Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark**, on people's posts and on those from feeds. You need a registered account that is approved.
+
+- **Repost, like and bookmark** happen at once. Press again to take them back.
+- **Quote** opens an editor below the post: your words, with the other post below them. You can send a quote to Mastodon and Bluesky too.
+- Each of these is a post of your own. It is public, also a bookmark: it stands on your page, and in **Following** for the people who follow you. Reposts and quotes also stand in **Local** and
+  **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
+- The numbers count members here, other websites, connected sites, and what came back from Mastodon and Bluesky. One like counts once.
+
 ## Follow
 
 - **A person here:** open the menu under your picture, then *Profile* and *Following & followers*.

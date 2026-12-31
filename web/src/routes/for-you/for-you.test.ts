@@ -60,7 +60,8 @@ describe('load', () => {
 	test('reads the page with the session, and never posts', async () => {
 		const fetch = core(answer())
 		const data = (await load(event(fetch, '?before=a~b%26'))) as Data
-		expect(fetch).toHaveBeenCalledTimes(1)
+		// Once more for the numbers below the posts, which are asked for in a body and change nothing.
+		expect(fetch.mock.calls.map(([u]) => new URL(String(u)).pathname)).toEqual(['/me/for-you', '/numbers'])
 		const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
 		expect(String(url)).toMatch(/\/me\/for-you\?before=a~b%26$/)
 		expect(init.method ?? 'GET').toBe('GET')
@@ -103,7 +104,7 @@ describe('the page', () => {
 		expect(page).toContain('Mentioned you')
 		expect(page).toContain('Replied to you')
 		expect(page).toMatch(/You wrote: <a[^>]* href="\/post\/p1"[^>]*>How my post starts<\/a>/)
-		expect(page.match(/>Reply<\/a>/g)).toHaveLength(2) // also under a reply
+		expect(page.match(/aria-label="Reply(, \d+ repl(y|ies))?"/g)).toHaveLength(2) // also under a reply
 	})
 
 	test('a post without words still has a link that can be read', async () => {

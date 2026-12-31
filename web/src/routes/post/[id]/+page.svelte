@@ -123,7 +123,7 @@
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
-			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} reply={false} context={false} notes={isRoot ? own : undefined}>
+			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} context={false} notes={isRoot ? own : undefined}>
 				<ResponseLines responses={data.responses} postId={root.id} />
 				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} />
 			</Post>

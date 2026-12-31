@@ -191,16 +191,17 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     const { content, inReplyTo } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
-    let replyTarget
+    let post
     if (typeof inReplyTo === 'string') {
-      replyTarget = await service.resolveReplyTarget(inReplyTo)
-      if (!replyTarget) return c.json({ error: 'unknown post' }, 404)
+      post = await service.resolveReplyTarget(inReplyTo)
+      if (!post) return c.json({ error: 'unknown post' }, 404)
     }
     const me = c.get('coreUser')
-    const result = await service.submitPost(me, content, replyTarget)
+    const result = await service.submitPost(me, { content, ...(post && { inReplyTo: { post } }) })
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
+    if (result.kind !== 'published') return c.json({ error: 'unknown post' }, 404) // only an act ends otherwise
     return c.json({ post: result.post }, 201)
   })
 
@@ -220,7 +221,7 @@ export function mountPersonalApiRoutes(app: Hono, deps: PersonalApiDeps): void {
     return c.json({ post: entry }, 200)
   })
 
-  app.delete('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), jsonWrite, deleteOwnPost(service))
+  app.delete('/me/posts/:id', apiKeyAuth(auth, users, { posts: ['write'] }), limits.takingBack, jsonWrite, deleteOwnPost(service))
 
   // --- key-authed follow/unfollow (follows:write, phase 3 task 2a) --------
   // The `api-` in these paths: Hono matches method and path, and app.ts has the bare ones for a

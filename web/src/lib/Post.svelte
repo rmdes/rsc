@@ -3,6 +3,7 @@
 	import type { ClassValue } from 'svelte/elements'
 	import type { TimelineEntry } from './types'
 	import type { View } from './views'
+	import { tick } from 'svelte'
 	import { page } from '$app/state'
 	import { cardPicture, excerpt, firstPicture, linkCard } from './excerpt'
 	import { isWeb, linkText } from './link'
@@ -10,9 +11,11 @@
 	import { SAID, isWordless } from './kinds'
 	import AboutCard from './AboutCard.svelte'
 	import Byline from './Byline.svelte'
+	import ActionBar from './ActionBar.svelte'
 	import CopiesLine from './CopiesLine.svelte'
 	import EditedMarker from './EditedMarker.svelte'
 	import Icon from './Icon.svelte'
+	import InlineEditor from './InlineEditor.svelte'
 	import KindLine from './KindLine.svelte'
 	import LinkCard from './LinkCard.svelte'
 	import PageCard from './PageCard.svelte'
@@ -21,7 +24,6 @@
 	import RelativeTime from './RelativeTime.svelte'
 	import RemovePost from './RemovePost.svelte'
 	import ReplyContext from './ReplyContext.svelte'
-	import ReplyToggle from './ReplyToggle.svelte'
 	import ReplyTree from './ReplyTree.svelte'
 
 	// One post, wherever it stands. `at`: in a list; the first of a conversation; below another
@@ -36,14 +38,13 @@
 		me = null,
 		remove = null,
 		removable = false,
-		reply,
 		context = true,
 		sub = false,
 		replies = null,
 		why = null,
 		written,
 		notes,
-		more,
+		more: extra,
 		children,
 		class: cls
 	}: {
@@ -55,10 +56,9 @@
 		me?: { user: { id: string }; isAdmin?: boolean } | null
 		remove?: string | null // the action of a page that can remove posts
 		removable?: boolean // its link card, see LinkCard.svelte
-		reply?: boolean // left out: only where the post begins a conversation nobody has joined
 		context?: boolean // what it answers elsewhere
 		sub?: boolean // below a heading of the page, so its title is one deeper
-		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; thread?: TimelineEntry[] } | null
+		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
 		why?: { text: string; isNew: boolean } | null
 		written?: Snippet
 		notes?: Snippet
@@ -77,7 +77,6 @@
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
-	const canReply = $derived(!isWordless(post) && (reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId)))
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
 	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || linkCard(post, page.data?.me)?.title || linkText(post.act.url ?? '') : null)
@@ -92,6 +91,33 @@
 	const same = $derived(card?.kind === 'own' && !!post.title)
 	// A card of only a picture stays a link. What was liked or bookmarked stays small.
 	const picture = $derived(own ?? (same || (view === 'rich' && (!post.act || post.act.does === 'repost') && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
+	// The editor opens below the post, together with its replies. In cards there is no room for either.
+	let writing = $state<'reply' | 'quote' | null>(null)
+	let sent = $state<{ kind: 'reply' | 'quote'; to: string }>()
+	let opener: Element | null = null
+	let js = $state(false)
+	$effect(() => void (js = true))
+	// The post of a conversation page has the page's own form for replies, with the same draft.
+	const inPlace = $derived(!cards && at !== 'page' && !page.data?.mustLogInToPost)
+	function write(what: typeof writing) {
+		const was = writing
+		writing = was === what ? null : what
+		sent = undefined
+		if (writing) opener = document.activeElement
+		else back()
+		if (at !== 'reply' && replies && (was === 'reply' || writing === 'reply') && replies.expanded !== (writing === 'reply')) replies.toggle()
+	}
+	// The button that had the focus is gone with the editor.
+	const back = () => tick().then(() => opener instanceof HTMLElement && opener.focus())
+	function done(kind: 'reply' | 'quote', to: string) {
+		sent = { kind, to }
+		writing = null
+		if (kind === 'reply') replies?.reload?.()
+		back()
+	}
+	let copied = $state('')
+	const copy = () => navigator.clipboard.writeText(original ?? new URL(href, location.href).href).then(() => (copied = 'Copied'), () => (copied = 'Your browser refused'))
+
 	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
@@ -126,6 +152,7 @@
 {#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
+	{#if context}<ReplyContext {post} />{/if}
 	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
@@ -135,20 +162,34 @@
 	{@render notes?.()}
 {/snippet}
 {#snippet actions()}
-	{#if replies}
-		<ReplyToggle count={replies.count} {href} expanded={!cards && replies.expanded} busy={replies.busy} aria-describedby={id} onactivate={cards ? undefined : replies.toggle} />
-	{/if}
-	{@render more?.()}
-	{#if canReply}<a href="{href}#reply"><Icon name="reply" />Reply</a>{/if}
-	{#if context}<ReplyContext {post} />{/if}
-	{#if original || feed || mine || remove}
-		<button type="button" class="more" popovertarget="more-{key}" aria-label="More" aria-describedby={id}><Icon name="more" /></button>
-		<div class="post-menu" id="more-{key}" popover>
-			{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer">Open on {new URL(original).hostname}</a>{/if}
-			{#if mine}<a href="{href}/edit">Edit</a>{/if}
-			{#if feed}<a href={feed}>Feed of {post.author.displayName}</a>{/if}
-			{#if remove}<RemovePost {post} {me} action={remove} />{/if}
-		</div>
+	<ActionBar
+		{post}
+		named={id}
+		{replies}
+		folds={at === 'reply'}
+		reply={inPlace && !here ? () => write('reply') : undefined}
+		quote={inPlace ? () => write('quote') : undefined}
+		{writing}
+	>
+		{#snippet more()}
+			{@render extra?.()}
+			{#if original || feed || mine || remove || js}
+				<button type="button" class="more" popovertarget="more-{key}" aria-label="More" aria-describedby={id}><Icon name="more" /></button>
+				<div class="post-menu" id="more-{key}" popover>
+					{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer">Open on {new URL(original).hostname}</a>{/if}
+					{#if js}<button type="button" onclick={copy}>{copied || 'Copy the link'}</button>{/if}
+					{#if mine && !isWordless(post)}<a href="{href}/edit">Edit</a>{/if}
+					{#if feed}<a href={feed}>Feed of {post.author.displayName}</a>{/if}
+					{#if remove}<RemovePost {post} {me} action={remove} />{/if}
+					{#if remote && me?.isAdmin}<a href="/admin/items/{encodeURIComponent(post.id)}">Hide for everybody</a>{/if}
+				</div>
+			{/if}
+		{/snippet}
+	</ActionBar>
+	{#if writing}
+		<InlineEditor id={writing === 'quote' && isWordless(post) ? (post.act?.item?.id ?? post.id) : post.id} kind={writing} sent={(to) => done(writing!, to)} close={() => write(null)} />
+	{:else if sent}
+		<p class="sent" role="status">Sent. {#if sent.kind === 'quote'}<a href={sent.to}>Look at it</a>{/if}</p>
 	{/if}
 {/snippet}
 

@@ -11,7 +11,7 @@ import { getJournalMetadata, snapshotJournalCursor, appendJournal } from './jour
 import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
-import { createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
+import { createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import type { RemovalActor } from './local.ts'
 import { answeredAt } from './acquisition.ts'
@@ -19,9 +19,9 @@ import { claimReconciliation, reconcileClaim, recordReconciliationFailure, defer
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
-import { projectItem, projectTimeline, projectHistory, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
+import { projectItem, projectTimeline, projectHistory, aboutOf, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
 import type { EvidenceLevel, ForYou } from './projector.ts'
-import type { ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
+import type { Does, ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
 import type { OrphanClaim, AdoptOrphansInput, AdoptOrphansResult } from './types.ts'
@@ -29,7 +29,8 @@ import type { WriteTx } from './database.ts'
 import { encodeCursor } from '../domain/cursor.ts'
 import { clampLimit } from '../domain/source-repository.ts'
 import { itemsAt } from '../webmentions/store.ts'
-import { storedAct } from './acts.ts'
+import { isBare, storedAct } from './acts.ts'
+import { numbersOf, type Numbers } from './numbers.ts'
 import { approvedInstancePrefixes, prefixUpperBound } from './membership.ts'
 import { rowToItemAuditEvent, hideItem, restoreItem } from './moderation.ts'
 import type { ItemAuditRow } from './moderation.ts'
@@ -74,7 +75,7 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     // structure-vs-policy seam); bind it to the real projector here.
     projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer, publicUrl)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
-    projectLocalActivity: (opts) => projectLocalActivity(tx, opts),
+    projectLocalActivity: (opts) => projectLocalActivity(tx, opts, publicUrl),
     projectForYou: (input) => projectForYou(tx, input, publicUrl),
     countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
@@ -362,8 +363,25 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     replyTargetVisible(id: string): boolean {
       return db.read((tx) => {
         const act = storedAct(tx, id)
-        return itemOrdinaryVisible(tx, id) && !(act && !act.words && ['like', 'bookmark', 'repost'].includes(act.does))
+        return itemOrdinaryVisible(tx, id) && !(act && isBare(act))
       })
+    },
+    // Null when the post it is about is hidden or gone by now.
+    createAct(input: Omit<Parameters<typeof createAct>[0], 'tx' | 'publicUrl'>): ReturnType<typeof createAct> {
+      return db.write((tx) => createAct({ tx, publicUrl, ...input }))
+    },
+    aboutOf(id: string): string | null {
+      return db.read((tx) => aboutOf(tx, id, publicUrl)?.url ?? null)
+    },
+    // What a like, repost or bookmark without words does; null for any other post.
+    bareAct(id: string): Does | null {
+      return db.read((tx) => {
+        const act = storedAct(tx, id)
+        return act && isBare(act) ? act.does : null
+      })
+    },
+    numbersOf(ids: string[], viewerId: string | null): Map<string, Numbers> {
+      return db.read((tx) => numbersOf(tx, ids, viewerId, publicUrl))
     },
     itemsAt(page: string): string[] {
       return db.read((tx) => itemsAt(tx, page))

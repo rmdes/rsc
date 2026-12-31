@@ -281,6 +281,22 @@ test('a card is sent along; the text has the link to RSC unless the card is the 
   expect(JSON.stringify(recordOf(w).facets)).not.toContain(`${WEB}/post/post-1`)
 })
 
+test('a quote: the card says what is quoted, or its address does; an edit keeps that', async () => {
+  const { w, bluesky, connected } = world()
+  const { session } = await connected()
+  const answers = 'https://garden.example/ferns', html = '<p>Yes</p>'
+  const card = { url: answers, title: 'On ferns', description: '', picture: null }
+  const textAfter = async (over: Partial<Outgoing>, changed: Partial<Outgoing>) => {
+    w.records.clear()
+    const { ok: sent } = await bluesky.send(session(), post({ html, answers, quotes: true, ...over })) as { ok: { remoteId: string; url: string } }
+    const first = recordOf(w).text
+    expect(await bluesky.edit(session(), sent, post({ html: '<p>No</p>', answers, quotes: true, ...changed }))).toHaveProperty('ok')
+    return [first, recordOf(w).text, recordOf(w).embed?.external?.uri]
+  }
+  expect(await textAfter({ card }, {})).toEqual([expect.stringMatching(/^Yes\n\n/), expect.stringMatching(/^No\n\n/), answers])
+  expect(await textAfter({}, {})).toEqual([expect.stringMatching(/^garden\.example\/ferns\n\nYes\n\n/), expect.stringMatching(/^garden\.example\/ferns\n\nNo\n\n/), undefined])
+})
+
 test('a card whose picture is too big or refused goes without it', async () => {
   const { w, bluesky, connected } = world()
   const { session } = await connected()

@@ -3,6 +3,7 @@ import { fail, isRedirect } from '@sveltejs/kit'
 import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain } from '#lib/api.ts'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
+import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
@@ -50,7 +51,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		return {
 			handle,
 			isOwner,
-			timeline: enrichEntries(timeline),
+			timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)),
 			nextCursor,
 			rows: await rowsP,
 			commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }

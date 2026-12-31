@@ -140,6 +140,11 @@ Load-bearing invariants — don't break these without understanding why:
   (`core/src/website-login-plugin.ts`; the protocol is in `domain/website-login.ts`). The address
   counts only if its own page names the server that vouched for it, and only the browser that
   started may finish (the signed `website_state` cookie). A `rel="me"` mark is an offer, not a login.
+- **A like, repost, bookmark or quote is a post** (`item_acts` says what it does and with which address), never a tick. Its
+  address is found by core from the id of the post; the browser sends no address. Without words it stands only in Following, on its
+  author's page and in their feed (a repost everywhere).
+- **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
+  own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
 - **Webmention moderation is separate from feed governance and from bans**
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
   exception: a post that came by feed from the page's own site keeps its webmention away while

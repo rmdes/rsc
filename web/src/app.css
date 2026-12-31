@@ -655,7 +655,7 @@ a.account-self:hover .nav-menu-identity {
 .timeline:not(.list, .cards, .rich) {
 	display: grid;
 	gap: 40px;
-	max-width: var(--column); /* from the left, like the views above it and the other views */
+	max-width: var(--column);
 }
 
 .timeline:is(.cards, .rich) {
@@ -812,7 +812,7 @@ img.avatar.square {
 	margin-top: var(--space-xs);
 }
 
-.actions > :is(a, button) {
+:is(.actions, .actions > form) > :is(a, button) {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -827,18 +827,15 @@ img.avatar.square {
 	text-decoration: none;
 }
 
-.actions > :is(a, button):hover,
-.actions > [aria-expanded='true'] {
+:is(.actions, .actions > form) > :is(a, button):hover,
+.actions > [aria-expanded='true'],
+.actions > form > [aria-expanded='true'] {
 	background: var(--color-wash);
 	color: var(--color-foreground);
 }
 
-.actions > .reply-context {
-	padding-inline: 11px;
-}
-
 /* Loading the thread: the link does nothing until it is here. */
-.reply-toggle[aria-busy='true'] {
+.actions > [aria-busy='true'] {
 	opacity: 0.45;
 	cursor: progress;
 }
@@ -874,7 +871,7 @@ img.avatar.square {
 	}
 }
 
-.post-menu > a,
+.post-menu > :is(a, button),
 .post-menu .danger-link {
 	display: flex;
 	align-items: center;
@@ -882,6 +879,9 @@ img.avatar.square {
 	min-height: 44px;
 	padding: 0 10px;
 	border-radius: var(--radius-sm);
+	background: none;
+	font-weight: 400;
+	justify-content: flex-start;
 	color: inherit;
 	text-decoration: none;
 	overflow-wrap: anywhere;
@@ -891,7 +891,7 @@ img.avatar.square {
 	color: var(--color-destructive);
 }
 
-.post-menu > a:hover,
+.post-menu > :is(a, button):hover,
 .post-menu .danger-link:hover {
 	background: var(--color-surface);
 	text-decoration: none;
@@ -1343,6 +1343,7 @@ img.avatar.square {
 
 .talk > .timeline {
 	max-width: 46rem;
+	margin-inline: auto;
 }
 
 .lens .subnav {

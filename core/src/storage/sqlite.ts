@@ -16,7 +16,8 @@ import { personVisibleSql } from './person-visible.ts'
 import { bannableDomain } from '../domain/bans.ts'
 import { SqlitePictures } from './pictures-sqlite.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
-import { storedWords } from '../logical/acts.ts'
+import { aboutKey, storedWords } from '../logical/acts.ts'
+import { bareLike } from '../logical/item-visible.ts'
 import { sortAt } from '../logical/reconcile.ts'
 import { partOfPage } from '../logical/roots.ts'
 
@@ -115,10 +116,9 @@ export class SqliteRepository {
   // Root posts only (in_reply_to_post_id IS NULL), matching the river's own
   // `river` filter (projector.ts: `AND p.in_reply_to_post_id IS NULL`) — the
   // author-lens stat must count what the river above it actually displays,
-  // not replies folded under their thread's top card.
+  // not replies folded under their thread's top card. Nor bare likes: they are no posts to count.
   async countPostsByAuthor(authorId: string) {
-    const r = await this.db.selectFrom('posts').select(({ fn }) => fn.countAll().as('n')).where('author_id', '=', authorId).where('in_reply_to_post_id', 'is', null).executeTakeFirst()
-    return Number(r?.n ?? 0)
+    return this.raw.prepare(`SELECT count(*) FROM posts p WHERE p.author_id = ? AND p.in_reply_to_post_id IS NULL AND NOT ${bareLike('p.id')}`).pluck().get(authorId) as number
   }
   async getSetting(key: string) {
     const r = await this.db.selectFrom('instance_settings').select('value').where('key', '=', key).executeTakeFirst()
@@ -1144,12 +1144,14 @@ export const MIGRATIONS: string[][] = [
       logical_item_id TEXT PRIMARY KEY REFERENCES logical_items_v2(id) ON DELETE CASCADE,
       does TEXT NOT NULL CHECK (does IN ('reply', 'repost', 'like', 'bookmark', 'quote')),
       about TEXT NOT NULL,
+      about_key TEXT NOT NULL,
       words INTEGER NOT NULL,
       by_feed INTEGER NOT NULL
     )`,
+    `CREATE INDEX IF NOT EXISTS item_acts_about_idx ON item_acts(about_key, does)`,
     // Only if the page that said it is on the site of the feed, as link-cards/worker.ts asks.
-    `INSERT OR IGNORE INTO item_acts (logical_item_id, does, about, words, by_feed)
-     SELECT id, does, url, words, 0 FROM (
+    `INSERT OR IGNORE INTO item_acts (logical_item_id, does, about, about_key, words, by_feed)
+     SELECT id, does, url, about_key(url), words, 0 FROM (
        SELECT li.id, a.does, c.url, p.sequence, act_words(CAST(v.canonical_material AS TEXT), v.normalized_json, c.url) AS words
        FROM link_card_acts a JOIN link_cards c ON c.logical_item_id = a.logical_item_id
        JOIN logical_items_v2 li ON li.id = a.logical_item_id AND li.origin = 'remote'
@@ -1174,6 +1176,7 @@ function migrate(sqlite: InstanceType<typeof Database>): void {
   sqlite.function('part_of_page', { deterministic: true }, (link) => partOfPage(typeof link === 'string' ? link : null)) // for migration 37
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   sqlite.function('act_words', { deterministic: true }, (material, normalized, about) => storedWords(String(material), String(normalized), String(about))) // for migration 45
+  sqlite.function('about_key', { deterministic: true }, (url) => aboutKey(String(url))) // for migration 45
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {
     throw new Error(`database is newer than this build (version ${version}, this build knows ${MIGRATIONS.length})`)

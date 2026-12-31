@@ -204,9 +204,10 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
         if (!pushEnabled) return
         const { xml, json } = feedUrls(config.publicUrl, e.handle)
         const firehose = firehoseUrl(config.publicUrl)
+        const everybodys = e.bareLike ? [] : [firehose]
 
         if (config.websub.mode === 'external') {
-          for (const topic of [xml, json, firehose]) {
+          for (const topic of [xml, json, ...everybodys]) {
             try {
               await publishPing(config.websub.hubUrl, topic, fetchFn)
             } catch (err) {
@@ -233,6 +234,7 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
             }],
           ]
           for (const [topic, contentType, render] of feeds) {
+            if (e.bareLike && topic === firehose) continue
             const subs = await subscribers('websub', topic)
             if (subs.length === 0) continue
             // Rendered ONCE per topic per event; same body (and HMAC input) for every subscriber.
@@ -249,7 +251,7 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
         }
 
         if (config.rssCloud) {
-          for (const topic of [xml, firehose]) {
+          for (const topic of [xml, ...everybodys]) {
             for (const sub of await subscribers('rsscloud', topic)) {
               // Thin ping: subscriber re-fetches the feed itself.
               await deliverOnce(fetchFn, sub.callback, new URLSearchParams({ url: topic }).toString(), { 'content-type': 'application/x-www-form-urlencoded' })

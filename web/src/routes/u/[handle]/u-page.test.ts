@@ -48,7 +48,7 @@ const river = () =>
 	)
 
 const call = (load: unknown, fetch: unknown) =>
-	(load as (e: never) => Promise<unknown>)({ fetch, params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) } as never)
+	(load as (e: never) => Promise<unknown>)({ fetch, cookies: { getAll: () => [] }, params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) } as never)
 
 test('a reserved handle 308-redirects to its publisher page', async () => {
 	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? reserved('pub1') : isStats(u) ? stats() : river()))
@@ -75,7 +75,7 @@ test('a live local handle renders as today — no redirect', async () => {
 
 test('an uppercase address names the account by its own handle', async () => {
 	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? notReserved() : isStats(u) ? stats() : river()))
-	const event = { fetch, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }
+	const event = { fetch, cookies: { getAll: () => [] }, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }
 	const { meta } = (await load(event as never)) as { meta: { image: string } }
 	expect(meta).toMatchObject({ title: '@alice — RSC', canonical: 'http://x/u/alice' })
 	expect(meta.image).toMatch(/^\/u\/alice\/card\.jpg\?v=/)

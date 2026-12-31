@@ -69,6 +69,8 @@ Two more are counted per account and shared the same way: **5 name changes an ho
 and **60 follows an hour** (subscribing to a feed counts as a follow, an OPML import as
 one). Over either you get a `429` without a `code`; retry in an hour.
 
+Deleting a like, repost or bookmark without words counts with making them: **300 per account per 10 minutes**.
+
 ---
 
 ## Errors
@@ -96,8 +98,9 @@ don't parse the message to tell them apart.
 GET /api/v1/firehose/stream
 ```
 
-Server-Sent Events. Every publicly visible item on the instance as it appears —
-anonymous, so it shows exactly what a logged-out visitor would see. Hidden,
+Server-Sent Events. Every publicly visible post written on the instance as it appears —
+anonymous, so it shows exactly what a logged-out visitor would see. Likes and bookmarks
+without words are left out. Hidden,
 tombstoned and quarantined items are excluded, and re-evaluated on replay:
 something removed after you saw it arrives again as a removal frame.
 
@@ -262,8 +265,47 @@ Every item in a timeline, a thread and `/post/:id` has:
 
 The words are a stranger's, as plain text: escape them. A block of the text that says only what `act` says
 ("Liked Coast paths") is left out of `content`; `contentMarkdown` is then `null`. Likes and bookmarks without words
-are in the timelines of those who follow and on the page of the feed, not in the public timelines, and they and
-reposts without words take no reply. What RSC learns from a post's own page comes later and sends no event on any stream.
+are in the timelines of those who follow and on the page of the feed or member, not in the public timelines, and they and
+reposts without words take no reply. In a post written here `content` is only the words: `""` for a like, repost or
+bookmark. What RSC learns from a post's own page comes later and sends no event on any stream.
+
+### Likes, reposts, bookmarks and quotes
+
+Each is a post of the member's own. The web app makes them with these routes in core. They need a signed-in
+session, not a key, of a registered member an admin has approved:
+
+```
+POST   /acts          # {does: "like"|"repost"|"bookmark", post: ID}
+POST   /posts         # {content, quote: ID}, a quote; not with inReplyTo, answers, replyPage or answerThere
+DELETE /posts/:id     # takes it back
+```
+
+`post` and `quote` are ids of posts here; core finds the address. A like, repost or bookmark without words stands for
+what it is about.
+
+| Status | Meaning |
+|---|---|
+| `201` / `200` | `{id}`: a new one / the one the member had already. A quote answers as any post |
+| `400` | A field is wrong, or a quote has no words |
+| `401` | No session |
+| `403` | `{error, code}`: `code` is `guest` or `waiting` (for approval) |
+| `404` | The post is unknown, hidden or gone, or has no address |
+| `429` | More than 300 likes, reposts and bookmarks, made or taken back, in 10 minutes. Quotes count as posts |
+
+A like, repost or bookmark cannot be edited, by session or key: `403`. An edit of a quote changes its words.
+
+```
+POST /numbers         # {posts: [ID, …]}, 1 to 500
+```
+
+answers `{numbers: {ID: {reposts, likes, mine}}}`, with or without a session. The numbers add up members here, feeds,
+webmentions and what came back from Mastodon and Bluesky, only of what may be seen; one like counts once, whatever ways
+it came. `mine` holds the ids of the reader's own `repost`, `like` and `bookmark`, each or `null`; it is `null` without a
+registered member's session. How many bookmarked a post is not told. A post nobody can like is left out.
+
+In a member's feed such a post begins with `<p>Liked <a class="u-like-of" href="…">…</a></p>` (`Reposted`, `u-repost-of`;
+`Bookmarked`, `u-bookmark-of`; `Quoted`, `u-quotation-of`), then its words. Likes and bookmarks without words come besides
+the newest posts, as many again at the most, and are not in the feed of all posts.
 
 ### Link cards
 
@@ -353,7 +395,8 @@ have at most 10,000 characters (`400` above that), and an 11th waiting post gets
 
 **Edit** — send the new `content`. Editing to the identical text is a no-op
 that returns `200` without creating a revision. Editing is only possible on
-your own local posts; anything else returns `403`.
+your own local posts, and not on a like, repost or bookmark without words;
+anything else returns `403`.
 
 **Delete** — hard removal, `200` on success. This is not recoverable.
 

@@ -6,7 +6,7 @@ import { VIEWS } from './views.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
-vi.mock('$app/state', () => ({ page: { data: {} } }))
+vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
 const { default: Post } = await import('./Post.svelte')
 
 const ann = { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' as const }
@@ -34,15 +34,12 @@ test('the page of a member or feed names them, so its posts do not', () => {
 	expect(html({ post: remote })).toContain('<strong>Far</strong>')
 })
 
-test('Edit is for the author, Remove only where the page can do it, Reply where nobody has joined', () => {
+test('Edit is for the author, Remove only where the page can do it', () => {
 	const me = { user: { id: 'u1' } }
 	expect(html({ post: local, me })).toContain('/post/p1/edit')
 	expect(html({ post: local, me })).not.toContain('>Remove<')
 	expect(html({ post: local, me, remove: '?/x' })).toContain('>Remove<')
 	for (const other of [{ user: { id: 'u2' } }, null]) expect(html({ post: local, me: other, remove: '?/x' })).not.toMatch(/\/edit|>Remove</)
-	expect(html({ post: local })).toContain('>Reply<')
-	expect(html({ post: { ...local, replyCount: 2 } })).not.toContain('>Reply<')
-	expect(html({ post: { ...local, replyCount: 2 }, reply: true })).toContain('>Reply<')
 })
 
 test('a feed that has an address on the web is one link in the menu, else none', () => {
@@ -52,7 +49,7 @@ test('a feed that has an address on the web is one link in the menu, else none',
 })
 
 test('the replies are a direct part of the row of actions, which gives them their size', () => {
-	expect(html({ post: local, replies: { count: 2, expanded: false, busy: false, toggle: () => {} } })).toMatch(/<div class="actions[^"]*">\s*<a [^>]*class="reply-toggle/)
+	expect(html({ post: local, replies: { count: 2, expanded: false, busy: false, toggle: () => {} } })).toMatch(/<div class="actions[^"]*">\s*<a [^>]*href="\/post\/p1#reply"[^>]*aria-label="Reply, 2 replies"/)
 })
 
 const long = `<p>${'many words '.repeat(100)}</p><p>the very end</p>`

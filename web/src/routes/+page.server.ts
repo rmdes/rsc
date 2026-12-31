@@ -2,6 +2,7 @@ import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
 import { getPeers, createPost, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
 import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
+import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { withUnlock } from '#lib/server/unlock.ts'
@@ -55,7 +56,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 		// Widget data, never load-bearing: a peers failure must not down the page.
 		const peers = await getPeers(fetch).catch(() => [])
 		return {
-			timeline: enrichEntries(timeline),
+			timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)),
 			nextCursor,
 			isFirstPage,
 			peers,

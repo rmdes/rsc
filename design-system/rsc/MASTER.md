@@ -45,7 +45,7 @@ or a phone zooms in.
   22px buttons and tabs. People are round.
 - Lines are 1px in `--color-border`, and only where whitespace does not do it. Nothing has a thick line as a mark.
 - Shadows only on what floats: menus and windows.
-- One middle column of 72rem holds everything. One column of posts is 41rem, a conversation 46rem. No side columns.
+- One middle column of 72rem holds everything. One column of posts is 41rem and begins at the left edge, as everything does; a conversation is 46rem, in the middle. No side columns.
 - Everything one presses is 44px high and wide, on a computer too.
 
 ## Header, footer
@@ -75,9 +75,12 @@ The footer has the site's own feed and the connected sites.
   conversation.
 - What kind it is stands below the name, a mark with words: "liked", "reposted", "bookmarked", "replied", "quoted", "posted a photo", "posted a video",
   "new recording" (`lib/kinds.ts`). Never the mark alone, except in a list, where the words follow. A note has none, an article has its headline.
-- What it is about: a small card; large for a repost (`AboutCard.svelte`). A photo or video stands above its words. A like, bookmark or repost
-  without words has no Reply.
-- Below: replies, Reply, and "…" at the right. Behind "…": the original, the feed, Edit, Remove. It is a native popover.
+- What it is about: a small card; large for a repost (`AboutCard.svelte`). A photo or video stands above its words. Below a like, bookmark or repost
+  without words the row acts on what it is about.
+- Below stands the same row everywhere (`ActionBar.svelte`): Reply, Repost, Quote, Like, Bookmark, and "…" at the right. Marks without words, each with a name for
+  screen readers and on pointing; numbers at Reply, Repost and Like. What the reader has pressed is filled, in the accent. A press shows at once and goes back with a sentence if it was refused.
+- Reply and Quote open the editor right below the post, Reply together with the replies there are. In cards they lead to a page.
+- Behind "…": the original, copy the link, Edit, the feed, Remove. It is a native popover.
 - A reply is a post in small. The post one asked for stands on the surface colour in its conversation and says "You are here".
 - Text first, then what comes with it. Pictures in their own colours. Sound and video are the browser's own players.
 - **What plays goes on** (`Player.svelte`, `player.svelte.ts`). Out of view of its post it moves, the element itself, to a bar at the bottom of every page: 60px high, at most

@@ -52,7 +52,6 @@
 			mf={viewed ? 'entry' : below ? 'cite' : null}
 			here={viewed}
 			removable={viewed}
-			reply
 			notes={viewed ? own : undefined}
 			replies={hanging ? { count: hanging, expanded: isOpen(reply.id), busy: false, toggle: () => (open[reply.id] = !isOpen(reply.id)) } : null}
 		>

@@ -338,11 +338,16 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { content, inReplyTo, answers, replyPage } = body
+    const { content, inReplyTo, answers, replyPage, quote, answerThere } = body
     if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
     // The id of a webmention response to that post.
     if (answers !== undefined && (!isString(answers, 1, 64) || inReplyTo === undefined)) return c.json({ error: 'answers invalid' }, 400)
+    if (quote !== undefined && (!isString(quote, 1, 64) || !content.trim() || [inReplyTo, answers, replyPage, answerThere].some((v) => v !== undefined))) return c.json({ error: 'quote invalid' }, 400)
+    const no = quote !== undefined && refusal(c)
+    if (no) return no
+    const about = quote === undefined ? undefined : service.aboutOf(quote)
+    if (about === null) return c.json({ error: 'unknown post' }, 404)
     let replyTarget
     if (typeof inReplyTo === 'string') {
       // Under v2 the target may be a remote logical item with no posts row —
@@ -375,13 +380,36 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     }
     const pictures = await readPictures(c, body.pictures)
     if (pictures instanceof Response) return pictures
-    const result = await service.submitPost(me, content, replyTarget, answered, page, pictures, isString(body.answerThere, 1, 64) ? body.answerThere : undefined)
+    const result = await service.submitPost(me, {
+      content, pictures,
+      ...(replyTarget ? { inReplyTo: { post: replyTarget, answers: answered, answerThere: isString(answerThere, 1, 64) ? answerThere : undefined } } : page && { inReplyTo: { page } }),
+      ...(about !== undefined && { does: { does: 'quote' as const, about } }),
+    })
     if (result.kind === 'held') return c.json({ held: true }, 202)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
-    const missed = copies.published(c, result.post.id, body.copies, body.answerThere)
+    if (result.kind !== 'published') return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
+    const missed = copies.published(c, result.post.id, body.copies, answerThere)
     // local post — never carries reply-context (h-feed ingest only); no gate needed
     return c.json({ post: result.post, missed }, 201)
+  })
+
+  // Likes, reposts, bookmarks and quotes are for registered, approved members.
+  function refusal(c: Context): Response | null {
+    const code = service.mayNotAct(c.get('coreUser').id)
+    return code && c.json({ error: code === 'guest' ? 'registration required' : NOT_YET.error, code }, 403)
+  }
+
+  // For web only, as /numbers. The address comes from the post, never from the browser.
+  app.post('/acts', authed, async (c, next) => refusal(c) ?? next(), limits.acts, jsonWrite, async (c) => {
+    const { does, post } = await readJsonBody(c) ?? {}
+    if (does !== 'like' && does !== 'repost' && does !== 'bookmark') return c.json({ error: 'does invalid' }, 400)
+    if (!isString(post, 1, 64)) return c.json({ error: 'post invalid' }, 400)
+    const about = service.aboutOf(post)
+    const result = about === null ? null : await service.submitPost(c.get('coreUser'), { content: '', does: { does, about } })
+    if (result?.kind === 'published') return c.json({ id: result.post.id }, 201)
+    if (result?.kind === 'had') return c.json({ id: result.id })
+    return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
   })
 
   app.patch('/posts/:id', authed, limits.posts, jsonWrite, async (c) => {
@@ -408,7 +436,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   // this route is only ever the author acting on their own post.
   // Its copies on other networks go first: this browser is the only one that can delete them.
   const deleteOwn = deleteOwnPost(service)
-  app.delete('/posts/:id', authed, async (c) => {
+  app.delete('/posts/:id', authed, limits.takingBack, async (c) => {
     const post = await service.getPost(c.req.param('id'))
     const left = post?.source === 'local' && post.authorId === c.get('coreUser').id ? await copies.removed(c, post.id) : []
     const res = await deleteOwn(c)

@@ -145,7 +145,7 @@ test('someone waiting appears once approved, as new', async () => {
   person(t.repo.raw, 'newbie', false)
   const mine = await write(t, 'paul', 'x', 1)
   const newbie = (await t.repo.getUser('newbie'))!
-  expect((await t.service.submitPost(newbie, 'hello @paul', { id: mine } as never)).kind).toBe('held')
+  expect((await t.service.submitPost(newbie, { content: 'hello @paul', inReplyTo: { post: { id: mine } as never } })).kind).toBe('held')
   expect(list(t)).toEqual([])
   t.store.markForYouSeen({ userId: 'paul', asOf: new Date().toISOString(), now: new Date().toISOString() })
   await new Promise((r) => setTimeout(r, 2))

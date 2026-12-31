@@ -87,11 +87,11 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     const post = store.outgoing(job.postId)
     if (post) {
       const { authorId, content } = post
-      const reply = webUrl(post.replyAddress)?.href
-      const links = content === null ? [] : linksIn(renderMarkdown(content)).filter((t) => webUrl(t)?.href !== reply)
+      const about = post.replyAddress ?? post.about, page = webUrl(about)?.href
+      const links = content === null ? [] : linksIn(renderMarkdown(content)).filter((t) => webUrl(t)?.href !== page)
       const targets: string[] = []
-      // With its #, exactly as the page of the post names it in u-in-reply-to.
-      for (const t of [...(reply ? [post.replyAddress!] : []), ...links]) {
+      // With its #, exactly as the page of the post names it in u-in-reply-to or u-like-of.
+      for (const t of [...(page ? [about!] : []), ...links]) {
         if (targets.length < MAX_TARGETS && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)) targets.push(t)
       }
       store.expand(job.postId, targets, at())
@@ -134,6 +134,18 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     else store.retryJob(job, result.later, at())
   }
 
+  // Authors take turns. Forgotten once nothing is due.
+  const turns = new Map<string, number>()
+  let turn = 0
+  function nextSend(running: ReadonlySet<number>): Job | undefined {
+    const [first, ...others] = store.firstSends(at(), running)
+    if (!first) return void (running.size || turns.clear())
+    const last = (j: typeof first): number => turns.get(j.author) ?? 0
+    const next = others.reduce((a, b) => (last(b) < last(a) ? b : a), first)
+    turns.set(next.author, ++turn)
+    return next
+  }
+
   const work = { read, expand, send }
 
   // Never rejects. False when the job could not even be put off: asking again at once
@@ -161,7 +173,9 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       const free = AT_ONCE - busy.size
       const sending = [...busy.values()].filter((j) => j.kind !== 'read').length
       // While the site is off, what is to be sent stays due.
-      due = store.siteOn() ? store.dueJobs(at(), Math.min(free, SENDING_AT_ONCE - sending), running, ['expand', 'send']) : []
+      const room = store.siteOn() ? Math.min(free, SENDING_AT_ONCE - sending) : 0
+      due = store.dueJobs(at(), room, running, ['expand'])
+      for (let job; due.length < room && (job = nextSend(new Set([...running, ...due.map((j) => j.id)])));) due.push(job)
       due.push(...store.dueJobs(at(), free - due.length, running, ['read']))
     } catch (err) {
       console.error('webmention jobs not read:', message(err))

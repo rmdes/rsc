@@ -3,7 +3,7 @@ import { load, actions } from './+page.server.ts'
 import { load as editLoad } from './edit/+page.server.ts'
 import { GET as threadJson } from './thread.json/+server.ts'
 
-const event = (fetch: unknown, query = '', locals: App.Locals = {}) => ({ fetch, locals, params: { id: 'p1' }, url: new URL(`http://x/post/p1${query}`), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }) as never
+const event = (fetch: unknown, query = '', locals: App.Locals = {}) => ({ fetch, locals, cookies: { getAll: () => [] }, params: { id: 'p1' }, url: new URL(`http://x/post/p1${query}`), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) }) as never
 
 test('a missing post is a 404, a backend failure is a 503', async () => {
 	await expect(load(event(vi.fn(async () => new Response('{}', { status: 404 }))))).rejects.toMatchObject({ status: 404 })

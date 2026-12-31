@@ -2,6 +2,7 @@
 // tests cannot render Svelte. web's thread.render.test.ts reads this and the real page with
 // the same parser, so the two cannot drift apart.
 import { renderPostHtml } from '@rsc/render/src/render.ts'
+import { ACT_CLASS } from '../src/logical/acts.ts'
 import type { ThreadReply, TimelineEntry } from '../../web/src/lib/types.ts'
 
 export interface PostPage { postId: string; rootId: string; thread: TimelineEntry[]; replies: ThreadReply[]; webmentionEndpoint: string | null }
@@ -43,6 +44,7 @@ export function postPage({ postId, rootId, thread, replies, webmentionEndpoint }
       </div>
       ${e.title ? `<h2 class="title ${mf('p-name', viewed)}">${esc(e.title)}</h2>` : ''}
       ${answers}
+      ${viewed && e.act?.url ? `<div class="${ACT_CLASS[e.act.does]} h-cite"><a class="u-url p-name" href="${esc(e.act.url)}" hidden>${esc(e.act.item?.text ?? e.act.url)}</a></div>` : ''}
       <div class="body ${mf('e-content')}">${e.contentHtml ?? renderPostHtml(e)}</div>
       ${under(e.id, viewed || below)}
     </li>`

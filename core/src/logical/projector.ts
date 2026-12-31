@@ -13,7 +13,7 @@ import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { BARE_LIKE, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
+import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { shownSql } from '../networks/shown.ts'
@@ -27,7 +27,7 @@ import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { short } from '../domain/profile.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
-import { postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
+import { isBare, postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -743,7 +743,7 @@ const pictureUrl = (id: string, postUrl: string | null): string => {
 // The post here that an address means, as a visitor may see it. gone: RSC has one but may not show
 // it, or it is an address of this site that shows nothing. Never the post `self` itself.
 // ponytail: found by the address on its own site, as itemsAt. A blog whose feed is on another host is not found.
-function postAt(tx: ReadTx, url: string, self: string, publicUrl: string | null): { id: string | null; gone: boolean } {
+export function postAt(tx: ReadTx, url: string, self: string, publicUrl: string | null): { id: string | null; gone: boolean } {
   const here = publicUrl !== null && siteOf(url) === siteOf(publicUrl) ? /^\/post\/([^/]+)\/?$/.exec(new URL(url).pathname)?.[1] : undefined
   if (here === self) return { id: null, gone: false }
   // With its # first, for a part of a page.
@@ -751,6 +751,17 @@ function postAt(tx: ReadTx, url: string, self: string, publicUrl: string | null)
   const ids = here !== undefined ? [here] : (part.length ? part : itemsAt(tx, webUrl(url)?.href ?? url)).filter((id) => id !== self)
   const id = ids.find((i) => itemOrdinaryVisible(tx, i)) ?? null
   return { id, gone: id === null && ids.length > 0 }
+}
+
+// The address a like, repost, bookmark or quote of this post is about: its own, or that of the page
+// a bare one is about. Null: nobody may see it, or it has none. post: the post here with that address.
+export function aboutOf(tx: ReadTx, id: string, publicUrl: string | null): { url: string; post: string | null } | null {
+  if (!itemOrdinaryVisible(tx, id)) return null
+  const act = storedAct(tx, id)
+  const url = act && isBare(act) ? act.about : permalinkOf(tx, id)
+  if (!webUrl(url)) return null
+  const at = postAt(tx, url!, '', publicUrl)
+  return at.gone ? null : { url: url!, post: at.id }
 }
 
 // The small card of a post, inside another one. Without its own act, or this could go on for ever.
@@ -796,6 +807,8 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
   ).get(post.author_id) as { handle: string; display_name: string; avatar: string | null } | undefined
   const state: LogicalItemDto['parentResolutionState'] = post.in_reply_to_post_id ? 'resolved' : 'none'
   const counts = replyCounts(tx, post.id)
+  const does = post.in_reply_to ? undefined : storedAct(tx, post.id)
+  const act = does ? actOf(tx, post.id, does, publicUrl) : null
   return withKind({
     kind: 'logical_item',
     id: post.id,
@@ -819,9 +832,9 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
     replyAddress: replyAddressOf(tx, post),
     pageCard: post.in_reply_to && !post.in_reply_to_post_id ? pageCardOf(tx, post.id, notGone(tx, post.id, publicUrl)) : null,
-    linkCard: linkCardOf(tx, post.id, null, notGone(tx, post.id, publicUrl)),
-    titleIsText: post.title !== null && titleRepeats(post.title, post.content),
-    act: null,
+    linkCard: act?.item || act?.gone ? null : linkCardOf(tx, post.id, null, notGone(tx, post.id, publicUrl)),
+    titleIsText: post.title !== null && ((act !== null && !act.words) || titleRepeats(post.title, post.content)),
+    act,
     sourceLink: null,
     replyContext: null,
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
@@ -980,6 +993,7 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
   if (wantsLocal) {
     let w = `p.source = 'local'`
     if (river) w += ` AND p.in_reply_to_post_id IS NULL`
+    if (lens.kind === 'public' || lens.kind === 'local') w += ` AND NOT ${bareLike('p.id')}`
     if (lens.kind === 'personal') { w += ` AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?))`; params.push(lens.account.id, lens.account.id) }
     if (lens.kind === 'local_author') { w += ` AND p.author_id = ?`; params.push(lens.account.id) }
     parts.push(`SELECT p.id AS id, p.published_at AS sort_at FROM posts p WHERE ${w}`)
@@ -989,7 +1003,7 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
     if (river) w += ` AND li.parent_state IN ('none','missing','ambiguous')`
     if (lens.kind === 'personal') { w += ` AND ${REMOTE_SUBSCRIBED}`; params.push(lens.account.id) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
-    if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${BARE_LIKE}`
+    if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${bareLike('li.id')}`
     if (lens.kind === 'publisher') { w += ` AND EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = li.id AND pc.publisher_id = ? AND s2.governance = 'allowed')`; params.push(lens.publisher.id) }
     w += ` AND ${REMOTE_VISIBLE}` // last: it costs the most, and the lens leaves few rows
     parts.push(`SELECT li.id AS id, li.timeline_sort_at AS sort_at FROM logical_items_v2 li WHERE ${w}`)
@@ -1015,18 +1029,27 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
 // Local activity population for the central-projector feeds (spec §4.6): the
 // firehose (`origin=local` WITHOUT the river predicate) and local-account feeds
 // (local_author activity). Both transport local replies, so no river filter here.
-export function projectLocalActivity(tx: ReadTx, opts: { authorId: string | null; limit: number }): LogicalItemDto[] {
+// Bare likes and bookmarks are only in their author's feed, and take no other post's place there.
+export function projectLocalActivity(tx: ReadTx, opts: { authorId: string | null; limit: number }, publicUrl: string | null = null): LogicalItemDto[] {
   // local_only excludes guest posts (migration 24). Safe to filter here: this
   // backs ONLY the firehose and the two per-user feeds; what readers see on
   // this instance comes from projectTimeline/projectItem.
-  const rows = (opts.authorId
-    ? tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND local_only = 0 AND author_id = ? ORDER BY published_at DESC, id DESC LIMIT ?`).all(opts.authorId, opts.limit)
-    : tx.prepare(`SELECT id FROM posts WHERE source = 'local' AND local_only = 0 ORDER BY published_at DESC, id DESC LIMIT ?`).all(opts.limit)) as { id: string }[]
+  const newest = (which: string) => tx.prepare(
+    `SELECT p.id, p.published_at AS at FROM posts p WHERE p.source = 'local' AND p.local_only = 0 AND ${which} ${opts.authorId ? 'AND p.author_id = @authorId' : ''}
+     ORDER BY p.published_at DESC, p.id DESC LIMIT @limit`,
+  ).all(opts) as { id: string; at: string }[]
+  const rows = newest(`NOT ${bareLike('p.id')}`)
+  if (opts.authorId) {
+    rows.push(...newest(bareLike('p.id')))
+    rows.sort((a, b) => (a.at !== b.at ? (a.at < b.at ? 1 : -1) : a.id < b.id ? 1 : -1))
+  }
   const anon: ProjectionViewer = { localAccountId: null }
-  const out: LogicalItemDto[] = []
-  for (const r of rows) { const d = projectItem(tx, r.id, anon); if (d) out.push(d) }
-  return [...out, ...localRemovals(tx, opts.authorId)]
+  const items = rows.map((r) => projectItem(tx, r.id, anon, publicUrl)).filter((d) => d !== undefined)
+  // What such a post was about may not be shown any more, and it says nothing else.
+  return [...items.filter((d) => !saysNothing(d)), ...localRemovals(tx, opts.authorId)]
 }
+
+export const saysNothing = (item: LogicalItemDto): boolean => !!item.act?.gone && isBare(item.act)
 
 // Deletions still being announced to peers, newest first. RSS has no delete and
 // peers never read absence as one, so for a while each feed re-emits a deleted
@@ -1037,14 +1060,18 @@ export function projectLocalActivity(tx: ReadTx, opts: { authorId: string | null
 // past the cap announces only its newest part (ingest reads 1000 items per feed).
 const REMOVAL_WINDOW_MS = 7 * 86400_000
 const REMOVAL_CAP = 800
+const LIKE_REMOVAL_CAP = 100 // apart, or they would push out the notices of real posts
 function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
   const since = new Date(Date.now() - REMOVAL_WINDOW_MS).toISOString()
-  const rows = tx.prepare(
+  const newest = (which: string, cap: number) => tx.prepare(
     `SELECT m.logical_item_id AS id, m.canonical_permalink AS permalink, m.deleted_at, m.notice, li.timeline_sort_at, m.author_id, u.handle, u.display_name
      FROM logical_deleted_local_v2 m JOIN logical_items_v2 li ON li.id = m.logical_item_id LEFT JOIN users u ON u.id = m.author_id AND ${personVisibleSql('u')}
-     WHERE m.notice IS NOT NULL AND m.deleted_at >= ? AND (? IS NULL OR m.author_id = ?)
+     WHERE m.notice IS NOT NULL AND m.deleted_at >= ? AND (? IS NULL OR m.author_id = ?) AND ${which}
      ORDER BY m.deleted_at DESC, m.logical_item_id DESC LIMIT ?`,
-  ).all(since, authorId, authorId, REMOVAL_CAP) as { id: string; permalink: string; deleted_at: string; notice: string; timeline_sort_at: string; author_id: string; handle: string | null; display_name: string | null }[]
+  ).all(since, authorId, authorId, cap) as { id: string; permalink: string; deleted_at: string; notice: string; timeline_sort_at: string; author_id: string; handle: string | null; display_name: string | null }[]
+  const rows = newest(`NOT ${bareLike('m.logical_item_id')}`, REMOVAL_CAP)
+  // Those of an account that is gone are in the site's feed: its own answers no more.
+  rows.push(...newest(`${bareLike('m.logical_item_id')} AND ${authorId ? '1' : 'u.id IS NULL'}`, LIKE_REMOVAL_CAP))
   return rows.map((r) => ({
     kind: 'logical_item', id: r.id, origin: 'local',
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,

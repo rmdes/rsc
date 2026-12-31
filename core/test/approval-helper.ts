@@ -12,6 +12,7 @@ import { createVerificationRunner } from '../src/logical/verification.ts'
 import { createApp } from '../src/api/app.ts'
 import { WebmentionStore } from '../src/webmentions/store.ts'
 import type { WebmentionRouteDeps } from '../src/webmentions/routes.ts'
+import type { NetworkRouteDeps } from '../src/networks/routes.ts'
 import type { Cards } from '../src/cards/cards.ts'
 import type { WebsiteClient } from '../src/domain/website-login.ts'
 import type { ProfileTools } from '../src/api/profile-routes.ts'
@@ -21,7 +22,7 @@ export const PUB = 'https://rsc.test'
 // The web outside: an address that is not in it answers 404; a function may throw or never answer.
 export type FakeWeb = Record<string, string | (() => Response | Promise<Response>)>
 // With `web`, an address is read before anybody subscribes to it, as on a real site.
-export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: FakeWeb; cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps>; website?: WebsiteClient } = {}) {
+export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: FakeWeb; cards?: Cards; profiles?: ProfileTools; publicUrl?: string | null; webmentions?: Partial<WebmentionRouteDeps>; networks?: NetworkRouteDeps; website?: WebsiteClient } = {}) {
   const repo = await createSqliteRepository(':memory:')
   const bus = createEventBus()
   const db = createDatabaseContext(repo.raw)
