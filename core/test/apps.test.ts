@@ -194,7 +194,7 @@ test('each type becomes what New makes', async () => {
   expect(await kind({ name: ['Maps'], content: ['Forty.'] })).toMatchObject({ postKind: 'article', title: 'Maps', content: 'Forty.' })
   expect(await kind({ name: ['Only a name'] })).toMatchObject({ title: null, content: 'Only a name' })
   expect(await kind({ content: [{ html: '<p>Fish &amp; <b>chips</b> <a href="https://far.example/a_(b)">at [the] sea</a>, https://far.example/x</p><script>x</script><ul><li>one</li><li>&lt;b&gt;</li></ul>', value: 'Fish' }] }))
-    .toMatchObject({ content: 'Fish & chips [at \\[the\\] sea](https://far.example/a_%28b%29), https://far.example/x\n\n- one\n- \\<b>' })
+    .toMatchObject({ content: 'Fish & **chips** [at \\[the\\] sea](https://far.example/a_%28b%29), https://far.example/x\n\n- one\n- \\<b>' })
   expect(await kind({ content: ['Yes'], 'in-reply-to': ['https://bob.example/1'] })).toMatchObject({ postKind: 'reply', parentLogicalItemId: far })
   expect(await kind({ content: ['Yes'], 'in-reply-to': [`${PUB}/post/${note.id}`] })).toMatchObject({ parentLogicalItemId: note.id })
   expect(await kind({ content: ['Yes'], 'in-reply-to': [{ type: ['h-cite'], properties: { url: ['https://far.example/1'], name: ['x'] } }] })).toMatchObject({ postKind: 'reply', replyAddress: 'https://far.example/1', pageCard: { title: 'Far away' } })
@@ -297,9 +297,9 @@ test('pictures: uploaded first, from elsewhere, and only one\'s own', async () =
 
 test('what was not allowed is refused', async () => {
   const s = await setup(), full = await s.connect(), key = await s.connect({ rights: ['create'] }), { id, at } = await s.make(full, { content: ['mine'] })
-  for (const body of [{ action: 'update', url: at, replace: { content: ['x'] } }, { action: 'delete', url: at }]) expect(await s.mp(key, body)).toMatchObject({ status: 403, body: { error: 'insufficient_scope' } })
-  expect((await s.mp(key, new FormData(), '/micropub/media')).status).toBe(403)
-  expect((await s.make(await s.connect({ rights: ['media'] }), { content: ['x'] })).status).toBe(403)
+  for (const body of [{ action: 'update', url: at, replace: { content: ['x'] } }, { action: 'delete', url: at }]) expect(await s.mp(key, body)).toMatchObject({ status: 401, body: { error: 'insufficient_scope' } })
+  expect((await s.mp(key, new FormData(), '/micropub/media')).status).toBe(401)
+  expect((await s.make(await s.connect({ rights: ['media'] }), { content: ['x'] })).status).toBe(401)
   expect(s.item(id)).toMatchObject({ content: 'mine' })
 })
 

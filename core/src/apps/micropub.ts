@@ -147,7 +147,8 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return (await pictures.oneOfFew(c, async () => { res = await pictures.upTo(c, next) })) ?? res
   }
   const need = (a: App, right: Right): void => {
-    if (!a.rights.includes(right)) throw new Refused(403, 'insufficient_scope', `You did not allow this app to ${{ create: 'post', update: 'change posts', delete: 'delete posts', media: 'add pictures' }[right]}.`)
+    if (!a.rights.includes(right)) throw new Refused(401, 'insufficient_scope', // not 403, says the standard: the app can ask for more
+      `You did not allow this app to ${{ create: 'post', update: 'change posts', delete: 'delete posts', media: 'add pictures' }[right]}.`)
   }
 
   const ownId = (url: unknown): string | null => {

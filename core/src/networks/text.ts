@@ -132,9 +132,18 @@ function walk(html: string, network: Network): { text: string; links: LinkSpan[]
   return { text, links, code }
 }
 
-// HTML that a member wrote elsewhere, as a post here says it: its words in their paragraphs and lists, with its links.
+// Bold and italic as markdown writes them: the signs right at the words, and nothing around whole blocks, where they would be
+// read as signs. The HTML is the sanitizer's, so every tag has its end.
+const BLOCKS = /<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|br|hr)\b/i
+const marked = (html: string): string => ([[/<(strong|b)>([^]*?)<\/\1>/gi, '**'], [/<(em|i)>([^]*?)<\/\1>/gi, '*']] as const).reduce((all, [tag, sign]) =>
+  all.replace(tag, (whole, _, inner: string) => {
+    const words = inner.trim(), at = inner.indexOf(words)
+    return words && !BLOCKS.test(words) ? `${inner.slice(0, at)}${sign}${words}${sign}${inner.slice(at + words.length)}` : whole
+  }), html)
+
+// HTML that a member wrote elsewhere, as a post here says it: its words in their paragraphs and lists, with its links, bold and italic.
 export function markdownOf(html: string): string {
-  const { text, links } = walk(sanitize(html), 'bluesky') // 'bluesky': an address stays as it was typed
+  const { text, links } = walk(marked(sanitize(html)), 'bluesky') // 'bluesky': an address stays as it was typed
   const plain = (words: string): string => words.replace(/<(?=[a-z/!?])/gi, '\\<') // words about HTML are no HTML
   let out = '', from = 0
   for (const { start, end, uri, own } of links) {

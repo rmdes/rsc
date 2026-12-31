@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
-import { copyText, firstLink } from '../src/networks/text.ts'
+import { copyText, firstLink, markdownOf } from '../src/networks/text.ts'
 
 const RSC = 'https://rsc.test/post/0123456789abcdef'
 const SHORT = 'rsc.test/post/01234567…'
@@ -233,4 +233,17 @@ test.each([
   copyText(input, 'mastodon', options())
   copyText(input, 'bluesky', options({ limit: 300 }))
   expect(performance.now() - started).toBeLessThan(2_000)
+})
+
+test('HTML from an app keeps its bold and italic words', () => {
+  const said = (html: string) => markdownOf(html)
+  expect(said('<p>This post has <b>bold</b> and <i>italic</i> text.</p>')).toBe('This post has **bold** and *italic* text.')
+  expect(said('<p><strong>Both <em>of them</em></strong>, <b> spaces </b>and <b><a href="https://a.example/">a link</a></b></p>')).toBe('**Both *of them***, **spaces** and **[a link](https://a.example/)**')
+  // Around whole blocks the signs would stand there as signs.
+  expect(said('<b><p>One</p><p>Two</p></b><b></b>')).toBe('One\n\nTwo')
+  const start = performance.now()
+  said('<b>'.repeat(20_000) + 'x')
+  said('<b>x</b>'.repeat(12_000))
+  said(`<b>x${' '.repeat(90_000)}y</b>`)
+  expect(performance.now() - start).toBeLessThan(3000)
 })
