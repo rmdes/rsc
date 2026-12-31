@@ -227,10 +227,24 @@ export class NetworkStore {
     } else if ('refused' in outcome) Object.assign(end, { state: 'refused', why: outcome.refused })
     else if ('later' in outcome) Object.assign(end, { state: 'waiting', why: outcome.later })
     else Object.assign(end, { state: 'unclear', why: outcome.unclear })
-    return this.raw.prepare(
+    const settled = this.raw.prepare(
       `UPDATE post_copies SET state = @state, why = @why, remote_id = @remoteId, url = @url, sent_at = @sentAt
        WHERE post_id = @postId AND network = @network AND state = 'sending'`,
     ).run({ ...end, postId, network }).changes === 1
+    if (settled && network === 'site' && end.url) this.addAddress(postId, end.url)
+    return settled
+  }
+
+  // The first post to have an address keeps it: a site cannot give it to another one's.
+  private addAddress(postId: string, url: string): void {
+    this.raw.prepare(`INSERT INTO site_addresses (url, post_id) VALUES (?, ?) ON CONFLICT DO NOTHING`).run(url, postId)
+  }
+
+  // An edit gave it another address there.
+  moved(postId: string, network: Network, { remoteId, url }: Sent): void {
+    const to = webUrl(url)?.href
+    if (!to || this.raw.prepare(`UPDATE post_copies SET remote_id = ?, url = ? WHERE post_id = ? AND network = ? AND state = 'sent' AND url <> ?`).run(remoteId, to, postId, network, to).changes === 0) return
+    if (network === 'site') this.addAddress(postId, to)
   }
 
   // No further attempt by itself.

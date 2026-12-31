@@ -14,7 +14,7 @@ export type Mine = Record<Counted | 'bookmark', string | null>
 export interface Numbers { likes: number; reposts: number; mine: Mine | null; written: (keyof Mine)[]; post: string | null }
 
 // Everybody's bookmarks are read as well, for the reader's own; their number is told to nobody.
-const HERE = `SELECT a.does, a.words, p.id, ifnull(p.url, p.id) AS address, p.author_id AS authorId, (SELECT c.url FROM post_copies c WHERE c.post_id = p.id AND c.network = 'site' AND c.state = 'sent') AS onSite, ${personVisibleSql('u')} AS visible
+const HERE = `SELECT a.does, a.words, p.id, ifnull(p.url, p.id) AS address, p.author_id AS authorId, (SELECT json_group_array(s.url) FROM site_addresses s WHERE s.post_id = p.id) AS onSite, ${personVisibleSql('u')} AS visible
   FROM item_acts a CROSS JOIN posts p ON p.id = a.logical_item_id AND p.source = 'local' JOIN users u ON u.id = p.author_id
   WHERE a.about_key = ? AND a.does IN ('like', 'repost', 'bookmark')`
 const BY_FEED = `SELECT a.does, ifnull((SELECT k.key FROM logical_identity_keys_v2 k WHERE k.logical_item_id = li.id AND k.kind LIKE 'permalink%' LIMIT 1), li.id) AS address
@@ -45,14 +45,14 @@ function count(tx: ReadTx, key: string, post: string | null, viewerId: string | 
   const same = new Map<string, string>()
   const written: (keyof Mine)[] = []
   const mine: Mine = { repost: null, like: null, bookmark: null }
-  for (const a of keptQuery(tx, HERE).all(key) as { does: keyof Mine; words: number; id: string; address: string; authorId: string; onSite: string | null; visible: number }[]) {
+  for (const a of keptQuery(tx, HERE).all(key) as { does: keyof Mine; words: number; id: string; address: string; authorId: string; onSite: string; visible: number }[]) {
     if (a.authorId === viewerId) {
       mine[a.does] = a.id
       if (a.words) written.push(a.does)
     }
     if (!a.visible || a.does === 'bookmark') continue
     seen[a.does].add(aboutKey(a.address))
-    if (a.onSite) same.set(aboutKey(a.onSite), aboutKey(a.address))
+    for (const url of JSON.parse(a.onSite) as string[]) same.set(aboutKey(url), aboutKey(a.address))
   }
   const elsewhere = [...keptQuery(tx, BY_FEED).all(key), ...(post ? keptQuery(tx, BY_WEBMENTION).all(post) : [])] as { does: Counted; address: string }[]
   for (const a of elsewhere) seen[a.does].add(same.get(aboutKey(a.address)) ?? aboutKey(a.address))

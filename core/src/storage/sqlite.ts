@@ -1229,7 +1229,14 @@ export const MIGRATIONS: string[][] = [
     `DROP TABLE copies_48`,
     `CREATE INDEX IF NOT EXISTS post_copies_member_idx ON post_copies(member_id)`,
     `CREATE INDEX IF NOT EXISTS post_copies_sent_idx ON post_copies(sent_at)`,
-    `CREATE INDEX IF NOT EXISTS post_copies_site_idx ON post_copies(url) WHERE network = 'site'`,
+    // Below: every address a post has had on its author's own site.
+    `CREATE TABLE IF NOT EXISTS site_addresses (
+      url TEXT PRIMARY KEY,
+      post_id TEXT NOT NULL,
+      network TEXT NOT NULL DEFAULT 'site',
+      FOREIGN KEY (post_id, network) REFERENCES post_copies(post_id, network) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS site_addresses_post_idx ON site_addresses(post_id)`,
     `CREATE TABLE network_reads (
       post_id TEXT NOT NULL,
       network TEXT NOT NULL,

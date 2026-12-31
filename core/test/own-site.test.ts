@@ -27,7 +27,7 @@ function website() {
   const w = {
     asked: [] as { url: string; body: any; key: string | null }[], posts: new Map<string, any>(), n: 0,
     head: `<link rel="indieauth-metadata" href="/meta"><link rel="micropub" href="/micropub">`, meta: {} as object, scope: 'create update delete media' as string | undefined, me: ME as unknown,
-    media: true, status: 202, location: undefined as string | undefined, token: 'KEY-1', refresh: undefined as string | undefined, valid: 'KEY-1', challenge: '', down: false,
+    media: true, status: 202, location: undefined as string | undefined, token: 'KEY-1', refresh: undefined as string | undefined, valid: 'KEY-1', challenge: '', down: false, renames: false, files: [] as string[],
   }
   const fetchFn = vi.fn(async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input)), at = `${init.method ?? 'GET'} ${url.pathname}`, headers = new Headers(init.headers), type = headers.get('content-type') ?? ''
@@ -46,11 +46,18 @@ function website() {
     }
     if (headers.get('authorization') !== `Bearer ${w.valid}`) return new Response('', { status: 401 })
     if (at === 'GET /micropub') return Response.json(w.media ? { 'media-endpoint': 'https://ann.example/media' } : {})
+    if (at === 'POST /media') w.files.push(body.file.name)
     if (at === 'POST /media') return new Response('', { status: 201, headers: { location: `/pictures/${++w.n}.jpg` } })
     if (at !== 'POST /micropub') return new Response('', { status: 404 })
     if (w.status >= 300) return new Response('', { status: w.status })
     if (body.action === 'delete') return new Response('', { status: w.posts.delete(body.url) ? 200 : 404 })
-    if (body.action === 'update') return new Response('', { status: 204 })
+    if (body.action === 'update') {
+      if (!w.renames) return new Response('', { status: 204 })
+      const to = `https://ann.example/posts/${++w.n}`
+      w.posts.set(to, w.posts.get(body.url))
+      w.posts.delete(body.url)
+      return new Response('', { status: 201, headers: { location: to } })
+    }
     const location = w.location ?? `https://ann.example/posts/${++w.n}`
     w.posts.set(location, body.properties)
     return new Response('', { status: w.status, headers: { location } })
@@ -179,6 +186,7 @@ test('pictures go to the media address first; a site without one gets no post wi
   const picture = async () => (await (await s.app.request('/me/pictures', { method: 'POST', headers: { cookie: s.ann.cookie, origin: 'http://web.test', 'content-type': 'application/octet-stream' }, body: new Uint8Array(smallPicture) })).json() as { id: string }).id
   const { id } = await s.publish({ content: '', pictures: [{ id: await picture(), alt: 'A fern' }] })
   expect(s.sent().at(-1).properties).toMatchObject({ photo: [{ value: 'https://ann.example/pictures/1.jpg', alt: 'A fern' }] })
+  expect(s.w.files[0]).toMatch(/^[0-9a-f]{20}\.jpg$/) // of its own, or one would replace the other
   // Taking the picture out takes it out there as well.
   expect((await s.call('PATCH', `/posts/${id}`, { content: 'words', pictures: [] })).status).toBe(200)
   await s.settled()
@@ -200,6 +208,22 @@ test('a change and a removal reach the site', async () => {
   expect((await s.call('DELETE', `/posts/${id}`)).body).toEqual({ ok: true, left: [] })
   expect(s.sent().at(-1)).toEqual({ action: 'delete', url })
   expect(s.w.posts.size).toBe(0)
+})
+
+test('a new title gives it a new address there; neither the old nor the new one is shown twice', async () => {
+  const s = await setup()
+  await s.connect()
+  const { id } = await s.publish({ title: 'Maps', content: 'one' }), [old] = await s.read(OWN, { link: copy(s, id).url! })
+  s.w.renames = true
+  await s.call('PATCH', `/posts/${id}`, { title: 'Two maps', content: 'one' })
+  await s.settled()
+  expect(copy(s, id)).toMatchObject({ url: 'https://ann.example/posts/2', remoteId: 'https://ann.example/posts/2' })
+  const [renamed] = await s.read(OWN, { link: 'https://ann.example/posts/2' })
+  const seen = await s.timeline('personal')
+  expect([seen.includes(id), seen.includes(old), seen.includes(renamed)]).toEqual([true, false, false])
+  await s.call('DELETE', `/posts/${id}`)
+  expect(s.sent().at(-1)).toEqual({ action: 'delete', url: 'https://ann.example/posts/2' })
+  expect(s.raw.prepare('SELECT count(*) FROM site_addresses').pluck().get()).toBe(0)
 })
 
 test('like, repost and bookmark: the first asks, then the answer holds; taken back, it goes there too', async () => {
@@ -237,7 +261,7 @@ test('what goes wrong there: said, and never sent twice by itself', async () => 
   await s.connect()
   for (const [set, state, why] of [
     [{ status: 403 }, 'refused', /does not allow/], [{ status: 413 }, 'refused', /refused it \(413\)/], [{ status: 429 }, 'waiting', /asks to wait/],
-    [{ status: 500 }, 'unclear', /did not answer/], [{ status: 201, location: 'https://evil.example/x' }, 'unclear', /where the post is/], [{ status: 202, location: undefined, down: true }, 'unclear', /did not answer/],
+    [{ status: 500 }, 'unclear', /did not answer/], [{ status: 501 }, 'refused', /this type of post/], [{ status: 201, location: 'https://evil.example/x' }, 'unclear', /where the post is/], [{ status: 202, location: undefined, down: true }, 'unclear', /did not answer/],
   ] as const) {
     Object.assign(s.w, set)
     const { id } = await s.publish({ content: 'x' })

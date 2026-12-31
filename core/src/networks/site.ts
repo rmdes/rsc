@@ -1,6 +1,6 @@
 // A member's own website, by Micropub (https://www.w3.org/TR/micropub/). It names its login server and its
 // Micropub address itself, and everything it says is a stranger's. Posts go there as what they are.
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { pkce, websiteAddress, WebsiteLoginError, type LoginServer, type WebsiteClient } from '../domain/website-login.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { webUrl } from '../webmentions/rules.ts'
@@ -114,6 +114,7 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
         return { refused: OVER, status }
       }
       if (status === 429) return { later: 'Your website asks to wait.', status }
+      if (status === 501) return { refused: 'Your website does not take this type of post.', status }
       if (status >= 500) return publishes ? { unclear: NO_ANSWER, status } : { later: NO_ANSWER, status }
       return { refused: status === 403 ? 'Your website does not allow RSC to do this.' : `Your website refused it (${status}).`, status }
     }
@@ -126,7 +127,7 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     if (pictures.length && media === null) return { refused: 'Your website takes no pictures from RSC.' }
     for (const p of pictures) {
       const form = new FormData()
-      form.set('file', new Blob([new Uint8Array(p.jpeg)], { type: 'image/jpeg' }), 'picture.jpg')
+      form.set('file', new Blob([new Uint8Array(p.jpeg)], { type: 'image/jpeg' }), `${createHash('sha256').update(p.jpeg).digest('hex').slice(0, 20)}.jpg`) // some sites keep the name
       const got = await call(s, media!, { form })
       if (!('ok' in got)) return failed(got)
       const value = secure(got.ok.location)
@@ -157,7 +158,9 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
       json: { action: 'update', url: sent.remoteId, replace: { ...words(post), ...(photo.ok.length && { photo: photo.ok }) }, ...(!photo.ok.length && post.site!.hadPictures && { delete: ['photo'] }) },
     }, true)
     if (!('ok' in got)) return got.status === 404 || got.status === 410 ? { refused: GONE } : failed(got)
-    return { ok: sent }
+    // A new title can give it a new address.
+    const url = secure(got.ok.location)
+    return { ok: url && sameHost(url, s.link.accountId) ? { remoteId: url, url } : sent }
   }
 
   async function remove(s: Session, sent: Sent): Promise<Outcome<null>> {

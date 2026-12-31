@@ -174,7 +174,10 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
       // Whoever deletes the post has seen this copy and deals with it.
       if (!made || run.removed || run.stop !== null) return
       end = await ask(network, () => clients[network]!.edit(session, at, made.post))
-      if ('ok' in end) store.notePictures(postId, network, made.post.pictures.length)
+      if ('ok' in end) {
+        store.notePictures(postId, network, made.post.pictures.length)
+        store.moved(postId, network, end.ok)
+      }
     } catch {
       failed(network)
       end = { later: OURS }
