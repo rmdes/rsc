@@ -10,7 +10,7 @@
 
 **Reviewed** in a clean context, which built it in a copy; its 19 findings are in here. Nothing is deployed before Task 9.
 
-**Spec:** `docs/superpowers/specs/2026-12-31-installable-design.md` rev 2 (approved by rmdes). **Branch:** `installable`, on main `f8b39df5`.
+**Spec:** `docs/superpowers/specs/2026-12-31-installable-design.md` rev 2 (approved by rmdes). **Branch:** `installable`, on main `f4508542` (events, and RSVP as a type of its own in New: nine types, three rows on a phone).
 
 ## Global Constraints
 
@@ -1177,6 +1177,7 @@ async function publish(q: string, form: Record<string, string>, answer: object =
 
 test('after a share the way leads to the confirmation, and the type is remembered', async () => {
 	expect(await publish('type=bookmark&shared=1', { type: 'like', url: ICE })).toEqual({ at: '/share/done?id=p1', set: [['rsc.shared', 'like']] })
+	expect((await publish('type=rsvp&shared=1', { type: 'rsvp', url: ICE, answer: 'yes' })).set).toEqual([]) // the next page is hardly an event too
 	expect(await publish('type=note&shared=1', { type: 'note', content: 'hi' })).toEqual({ at: '/share/done?id=p1', set: [] }) // a text says nothing of pages
 	expect((await publish('type=reply&shared=1', { type: 'reply', url: ICE, content: 'hi' }, { held: true }, 202)).at).toBe('/share/done?held=1')
 	expect(await publish('type=bookmark', { type: 'like', url: ICE })).toEqual({ at: '/post/p1?replied=1', set: [] })
@@ -1207,7 +1208,8 @@ At the end of `publish`, in place of the present `redirect`:
 
 ```ts
 		if (url.searchParams.get('shared') === '1') {
-			if (POST_TYPES[type].about) event.cookies.set(SHARED, type, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: COOKIE_AGE })
+			// Not an RSVP: the next page is hardly an event too.
+			if (POST_TYPES[type].about && type !== 'rsvp') event.cookies.set(SHARED, type, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: COOKIE_AGE })
 			redirect(303, tellMissed(done.id ? `/share/done?id=${encodeURIComponent(done.id)}` : '/share/done?held=1', done.missed))
 		}
 		// The mark lets the layout forget the draft.
@@ -1349,7 +1351,7 @@ Expected: pass, `0 ERRORS`. The present tests of `/new` build `data` without `sh
 
 - [ ] **Step 8: Measure it in Chrome**
 
-At 390 × 760 and 360 × 740, logged in, open `/share?text=` with an article that has a picture, a long title and an author (aaronparecki.com/2026/10/17/5/rebuilding-my-indieweb-projects). The bottom of the button must be above the height of the window in both; also for a Reply to an event with its four answers (any page of events.indieweb.org). Change the type three times: no request for `/new` goes out, the card stays. Write words, press twice fast: one post. `history.length` is the same before posting and on the confirmation.
+At 390 × 760 and 360 × 740, logged in, open `/share?text=` with an article that has a picture, a long title and an author (aaronparecki.com/2026/10/17/5/rebuilding-my-indieweb-projects). The bottom of the button must be above the height of the window in both; also for RSVP and for a Reply to an event, with the four answers (any page of events.indieweb.org). Change the type three times: no request for `/new` goes out, the card stays. Write words, press twice fast: one post. `history.length` is the same before posting and on the confirmation.
 
 - [ ] **Step 9: Commit**
 
@@ -1500,7 +1502,7 @@ Expected: everything passes, `0 ERRORS`.
 2. `/share?text=<article>` → Like → words → post → "Liked" → back: the page before RSC.
 3. The same page again as a wordless bookmark twice: "You had bookmarked this already", no Undo.
 4. Undo without words (no question) and with words (a question); "Taken back"; back once leaves RSC.
-5. An event page → Reply → Going → "You said: Going".
+5. An event page → RSVP → Going → "You said: Going". The next page that is shared opens as the type before that.
 6. Logged out → log in → New with the page. An `<img src="/share?url=…">` in a post sets no cookie.
 7. A long text → the notice, reload → the text is there once.
 8. Someone who waits for approval replies → "Waiting".
