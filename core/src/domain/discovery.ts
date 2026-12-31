@@ -1,5 +1,5 @@
 import { mf2 } from 'microformats-parser'
-import { mf2tojf2, type Jf2 } from '@paulrobertlloyd/mf2tojf2'
+import { mf2tojf2, type Jf2, type Jf2Value } from '@paulrobertlloyd/mf2tojf2'
 import { toParsedItem } from './ingest.ts'
 import type { ParsedItem } from './ingest.ts'
 
@@ -50,13 +50,16 @@ export function parseInReplyTo(irt: unknown): {
   return { ref: null, contextAuthor: null, contextSnippet: null }
 }
 
+// A page may say a thing more than once; the first counts.
+const first = (v: Jf2Value): Jf2Value => (Array.isArray(v) ? v[0] : v)
+const words = (v: Jf2Value): string | undefined => {
+  const s = first(v)
+  return typeof s === 'string' && s ? s : undefined
+}
+
 function jf2Content(e: Jf2): string {
-  if (typeof e.content === 'string' && e.content) return e.content
-  if (e.content && typeof e.content === 'object') {
-    const c = e.content.text || e.content.html
-    if (c) return c
-  }
-  return e.summary || e.name || ''
+  const c = first(e.content)
+  return (c && typeof c === 'object' && !Array.isArray(c) ? words(c.text) ?? words(c.html) : words(c)) ?? words(e.summary) ?? words(e.name) ?? ''
 }
 
 export function discoverFeed(html: string, pageUrl: string): Discovered {
@@ -85,14 +88,16 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
       const content = jf2Content(e)
       // mf2tojf2 already drops implied names; the !== content guard is belt-and-
       // suspenders so a name that duplicates the body never becomes a title.
-      const title = e.name && e.name !== content ? e.name : null
-      const rawDate = typeof e.published === 'string' ? e.published : ''
+      const name = words(e.name)
+      const title = name && name !== content ? name : null
+      const rawDate = words(e.published) ?? ''
+      const url = words(e.url)
       const irt = e['in-reply-to']
       const { ref, contextAuthor, contextSnippet } = parseInReplyTo(irt)
       // `guid` stays `e.uid ?? e.url ?? fallbackGuid` (unchanged, v1-load-bearing);
       // the raw u-uid is surfaced ADDITIVELY for the v2 acquisition h-feed adapter.
-      const uid = typeof e.uid === 'string' ? e.uid : null
-      return { ...toParsedItem(e.uid ?? e.url, title, content, e.url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid }
+      const uid = words(e.uid) ?? null
+      return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid }
     })
 
   return { feeds, hentries }

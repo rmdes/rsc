@@ -36,7 +36,7 @@ Four npm workspaces in one repo:
 - **`core/`** — headless Hono/Node service, SQLite (better-sqlite3 + Kysely),
   `better-auth` for identity. Owns feeds, federation (WebSub/rssCloud),
   ingest/threading, the timeline API. **Never browser-facing.** Runs on Node
-  22+ **native type stripping** — no build step, and therefore **no TypeScript
+  24+ **native type stripping** — no build step, and therefore **no TypeScript
   parameter properties** in `core/src` (constructors assign fields plainly).
 - **`web/`** — SvelteKit (Svelte 5 runes, `adapter-node`). The whole UI and
   the only thing browsers talk to; proxies auth + the SSE stream to core

@@ -14,7 +14,7 @@ command is visible in `make help` and in the `Makefile` itself.
 |                | Docker (Option A)                         | Local Node (Option B)                                |
 | -------------- | ----------------------------------------- | ---------------------------------------------------- |
 | **Best for**   | trying it, self-hosting, one-command start | hacking on core/web with host tooling (tests, LSP)   |
-| **Needs**      | Docker + Compose v2                       | Node.js 22.18+ and npm                               |
+| **Needs**      | Docker + Compose v2                       | Node.js 24+ and npm                                  |
 | **Start**      | `make up`                                 | `make install`, then `make dev-core` + `make dev-web` |
 | **Mailpit**    | bundled                                   | separate `docker run` (or real SMTP)                 |
 
@@ -121,7 +121,7 @@ See [Install with Docker](../../guide/install-docker.md) and
 Run core and web directly with your own Node — best when iterating with host
 tooling (test runner, typechecker, editor LSP).
 
-**Prerequisites:** Node.js 22.18+ (or 24+) — core's dev script runs the
+**Prerequisites:** Node.js 24+ — core's dev script runs the
 TypeScript sources directly via Node's native type stripping (default from
 22.18 / 23.6) and loads `.env` via `--env-file-if-exists`. npm is used with
 workspaces, so run all commands from the repo root.

@@ -107,3 +107,12 @@ test('truncate: >n code points → n + …, code-point-safe at an astral boundar
   expect(out.endsWith('…')).toBe(true)
   expect(out).not.toContain('�') // no split surrogate
 })
+
+test('a post that says a thing more than once: the first counts', () => {
+  const read = (inside: string) => discoverFeed(`<div class="h-feed"><div class="h-entry">${inside}</div></div>`, 'https://a.test/').hentries[0]
+  expect(read('<a class="u-url" href="/1">x</a><a class="u-url" href="/2">y</a><div class="e-content">one</div>')).toMatchObject({ guid: 'https://a.test/1', url: 'https://a.test/1', content: 'one', uid: null })
+  expect(read('<a class="u-uid" href="/1">x</a><a class="u-uid" href="/2">y</a><div class="e-content">one</div>')).toMatchObject({ guid: 'https://a.test/1', uid: 'https://a.test/1' })
+  expect(read('<b class="p-name">A</b><b class="p-name">B</b><div class="e-content">one</div>').title).toBe('A')
+  expect(read('<div class="e-content"><p>one</p></div><div class="e-content"><p>two</p></div>').content).toBe('one')
+  expect(read('<time class="dt-published" datetime="2026-01-02T00:00:00Z"></time><time class="dt-published" datetime="2026-01-03T00:00:00Z"></time><div class="e-content">one</div>').publishedAt).toBe('2026-01-02T00:00:00.000Z')
+})
