@@ -13,8 +13,8 @@
 	// route through the same one chokepoint.
 	// `mf` marks the text as the microformats content of the post around it.
 	// `brief`: words and pictures stay in the page, unseen; sound and video are shown. `cut`: cut after some lines
-	// if it is long, and the address of the whole.
-	let { post, mf = false, brief = false, cut = null }: { mf?: boolean; brief?: boolean; cut?: string | null; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
+	// if it is long, and the address of the whole. `first`: a photo or video post, so those stand above the words.
+	let { post, mf = false, brief = false, cut = null, first = false }: { mf?: boolean; first?: boolean; brief?: boolean; cut?: string | null; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
 
 	// MASTER.md "text first, enclosures second": native elements only, an
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
@@ -63,6 +63,8 @@
 		{/snippet}
 	</PersonCard>
 	{#if long && cut}<a class="show-all" href={cut} onclick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); opened = true; if (text) { text.tabIndex = -1; text.focus() } }}>Show all</a>{/if}
+{/snippet}
+{#snippet pictures()}
 	{#if images.length > 0}
 		<div class={['images', images.length > 1 && 'several']}>
 			{#each images as e, i (e.url)}
@@ -71,8 +73,7 @@
 		</div>
 	{/if}
 {/snippet}
-
-{#if brief}<div hidden>{@render words()}</div>{:else}{@render words()}{/if}
+{#snippet media()}
 {#if enclosures.length > images.length}
 	<div class="enclosures">
 		{#each enclosures.filter((e) => !isImage(e)) as e (e.url)}
@@ -90,6 +91,11 @@
 		{/each}
 	</div>
 {/if}
+{/snippet}
+
+{#if brief}<div hidden>{@render words()}{@render pictures()}</div>{@render media()}
+{:else if first}{@render pictures()}{@render media()}{@render words()}
+{:else}{@render words()}{@render pictures()}{@render media()}{/if}
 
 <style>
 	.enclosures { display: grid; gap: var(--space-sm); }

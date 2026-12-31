@@ -44,11 +44,6 @@ test('one link around the picture and the words of the page, wherever it stands'
 	expect(card({ linkCard: { ...link, whole: true } })).toMatch(/class="[^"]*whole/)
 })
 
-test('what the post does with the page stands above the card', () => {
-	for (const [does, word] of [['like', 'Liked'], ['bookmark', 'Bookmarked'], ['repost', 'Reposted'], ['reply', 'In reply to']] as const) expect(words(card({ linkCard: { ...link, does } }))).toMatch(new RegExp(`^${word} fern\\.example How ferns uncurl`))
-	expect(words(card({ linkCard: { ...link, does: null } }))).toMatch(/^fern/)
-})
-
 test('only a picture: the link says where it leads; without one, nothing is left', () => {
 	const bare = { ...own, summary: null }
 	expect(card({ linkCard: bare })).toMatch(/<a [^>]*aria-label="Open the page at port\.example"[^>]*>\s*(?:<!--.*?-->)*<img/)

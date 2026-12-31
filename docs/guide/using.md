@@ -34,6 +34,14 @@ the site itself was updated, a line at the top offers to reload.
 A round picture is a person: somebody here, on a connected site, or a member's own website. A square one is a
 feed. The headline of a feed's post leads to the original, the time to the conversation here. The rest is behind **…**.
 
+### Likes, reposts and bookmarks
+
+People with their own website often like, repost or bookmark pages there. Such a post says so below the name ("liked") and shows what it is about. If
+that is a post on this site, you see it as it is now; if it was deleted, only that it is no longer here. Likes and bookmarks without words of their own stand
+only under **Following** and on that person's page.
+
+RSC learns this from the feed, or by opening the post's own page, as for link cards. A post it cannot tell is shown as an ordinary one.
+
 ### Views
 
 Above each timeline you choose how it shows posts. Every tab remembers its own.
@@ -56,7 +64,7 @@ your choice in this browser.
 Below a post that points to a web page stands a card with that page's picture, title and first words, as
 the page itself gives them. A post with a title shows its own page, a post without a title the first page
 it links to. The card is there a few minutes after the post, when you next load the timeline. A like, bookmark, repost or reply from
-an IndieWeb site shows the page that it is about. Pages that
+an IndieWeb site shows the card of the page that it is about. Pages that
 describe themselves nowhere, or refuse to be read, give no card, and posts by guests get none.
 
 - **You do not want to see them:** turn off **Show link cards** under **Settings > Reading**.

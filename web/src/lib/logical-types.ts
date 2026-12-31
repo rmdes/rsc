@@ -5,7 +5,7 @@
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
 import { isNetwork, type FromThere, type ThereAnswer, type ThereLine } from './networks.ts'
-import { LINE_KINDS, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
+import { LINE_KINDS, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -42,6 +42,9 @@ export type LogicalItemDto = {
 	replyAddress?: string | null
 	pageCard?: PageCardInfo | null
 	linkCard?: LinkCardInfo | null
+	postKind?: PostKind
+	titleIsText?: boolean
+	act?: Act | null
 	copies?: TimelineEntry['copies']
 	answersThere?: TimelineEntry['answersThere']
 	sourceLink: string | null
@@ -258,7 +261,10 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 			: { id: a.id, handle: '', displayName: a.person?.name ?? a.displayName, kind: 'remote', feedUrl: a.canonicalFeedUrl, person: a.person ?? null, logo: a.logo ?? null }
 	return {
 		id: dto.id,
-		title: dto.title,
+		// Many sites make a title of the first words: they would stand there twice.
+		title: dto.titleIsText ? null : dto.title,
+		postKind: dto.postKind,
+		act: dto.act ?? null,
 		// render.ts derives HTML: markdown → local content → remote content, then
 		// ALWAYS sanitizes. No second sanitizer path is introduced.
 		content: dto.content ?? dto.contentMarkdown ?? '',

@@ -15,7 +15,6 @@
 
 	const me = $derived(page.data?.me)
 	const card = $derived(linkCard(post, me))
-	const DOES = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked' }
 	const wordless = $derived(card !== null && !card.title && !card.summary)
 	let failed = $state<string | null>(null) // the address of a picture that did not load
 	const named = $derived(cardPicture(card))
@@ -23,7 +22,6 @@
 </script>
 
 {#if card && (picture || !wordless)}
-	{#if card.does}<p class="does">{DOES[card.does]}</p>{/if}
 	<a class={['link-card', card.whole && 'whole', wordless && 'wordless', brief && 'brief']} href={card.url} rel="nofollow noopener" aria-label={wordless ? `Open the page at ${card.site}` : undefined}>
 		{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = picture))} />{/if}
 		{#if !wordless}
@@ -45,7 +43,6 @@
 {/if}
 
 <style>
-	.does { color: var(--color-secondary); font-size: var(--text-sm); }
 	.link-card { display: block; overflow: hidden; border-radius: var(--radius); background: var(--color-surface); color: var(--color-foreground); text-decoration: none; overflow-wrap: anywhere; }
 	.link-card:hover strong, .link-card:hover .alone { color: var(--color-accent); }
 	/* The form nearly every site draws its picture for; its place is kept while it loads. */

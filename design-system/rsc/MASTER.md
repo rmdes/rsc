@@ -73,6 +73,10 @@ The footer has the site's own feed and the connected sites.
 - Core says which it is. The page never guesses.
 - No LOCAL, no REMOTE, no coloured line, no second name. The headline of a feed's post leads to the original, the time to the
   conversation.
+- What kind it is stands below the name, a mark with words: "liked", "reposted", "bookmarked", "replied", "quoted", "posted a photo", "posted a video",
+  "new recording" (`lib/kinds.ts`). Never the mark alone, except in a list, where the words follow. A note has none, an article has its headline.
+- What it is about: a small card; large for a repost (`AboutCard.svelte`). A photo or video stands above its words. A like, bookmark or repost
+  without words has no Reply.
 - Below: replies, Reply, and "…" at the right. Behind "…": the original, the feed, Edit, Remove. It is a native popover.
 - A reply is a post in small. The post one asked for stands on the surface colour in its conversation and says "You are here".
 - Text first, then what comes with it. Pictures in their own colours. Sound and video are the browser's own players.

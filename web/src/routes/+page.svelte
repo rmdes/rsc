@@ -16,7 +16,7 @@
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { enhance } from '$app/forms'
 	import { invalidateAll } from '$app/navigation'
-	import { keepEvent } from '#lib/lens.ts'
+	import { isQuiet, keepEvent } from '#lib/lens.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -54,7 +54,7 @@
 			try {
 				const d = JSON.parse(msg.data)
 				const ev: LiveEvent =
-					kind === 'upsert'
+					kind === 'upsert' && !isQuiet(d as TimelineEntry, data.tab)
 						? { kind: 'upsert', entry: d as TimelineEntry, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 						: { kind: 'remove', id: d.id as string, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 				// The stream carries everything, so each tab keeps only its own.

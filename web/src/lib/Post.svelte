@@ -5,12 +5,15 @@
 	import type { View } from './views'
 	import { page } from '$app/state'
 	import { cardPicture, excerpt, firstPicture, linkCard } from './excerpt'
-	import { isWeb } from './link'
+	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
+	import { SAID, isWordless } from './kinds'
+	import AboutCard from './AboutCard.svelte'
 	import Byline from './Byline.svelte'
 	import CopiesLine from './CopiesLine.svelte'
 	import EditedMarker from './EditedMarker.svelte'
 	import Icon from './Icon.svelte'
+	import KindLine from './KindLine.svelte'
 	import LinkCard from './LinkCard.svelte'
 	import PageCard from './PageCard.svelte'
 	import PostBody from './PostBody.svelte'
@@ -74,7 +77,10 @@
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
-	const canReply = $derived(reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId))
+	const canReply = $derived(!isWordless(post) && (reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId)))
+	// In a conversation everything answers something, and For you says why itself.
+	const kind = $derived(at === 'page' || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
+	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || post.linkCard?.title || linkText(post.act.url) : 'a post that is no longer here')
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 
 	const cards = $derived(view === 'cards' || view === 'rich')
@@ -98,21 +104,32 @@
 		<div class="byline">
 			<!-- The page names the author once, above; readers want it on every post. -->
 			{#if mf}<a class="p-author h-card" href="/u/{post.author.handle}" hidden>{post.author.displayName}</a>{/if}
+			{#if SAID[kind]}<KindLine {kind} />{/if}
 			<span class="when">{@render when()}</span>
 		</div>
 	{:else}
-		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id}>{@render when()}</Byline>
+		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id} did={SAID[kind] ? did : undefined}>{@render when()}</Byline>
 	{/if}
 {/snippet}
-{#snippet line()}<span class={mf === 'entry' ? 'p-name' : undefined}>{post.title}</span>{/snippet}
+{#snippet did()}<KindLine {kind} />{/snippet}
+{#snippet line()}
+	{@const said = SAID[kind]}
+	{#if said}<span class="mark"><Icon name={said.icon} /></span>{/if}
+	{#if post.title}<span class={['headline', mf === 'entry' && 'p-name']}>{post.title}</span>
+	{:else if said && post.act && !post.act.words}{said.words} “{about}”
+	{:else}{excerpt(post) || said?.words}{/if}
+{/snippet}
 {#snippet title()}
 	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
 {/snippet}
+{#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
 	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
-	<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} />
-	{#if !same}<LinkCard {post} {removable} brief={cards} bare={!own && picture !== null} />{/if}
+	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
+	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
+	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
+	{:else if !same}<LinkCard {post} {removable} brief={cards} bare={!own && picture !== null} />{/if}
 	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
 	{@render notes?.()}
 {/snippet}
@@ -143,7 +160,7 @@
 	{href}
 	{picture}
 	gone={(src) => broken.push(src)}
-	line={post.title ? line : undefined}
+	{line}
 	{byline}
 	title={post.title ? title : undefined}
 	{body}

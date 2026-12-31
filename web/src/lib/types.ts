@@ -10,6 +10,8 @@ export interface TimelineEntry {
 	publishedAt: string
 	source: 'local' | 'remote'
 	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; avatar?: string | null; person?: Person | null; logo?: string | null } // avatar: the picture's version, null without one. person: somebody of another site, null for a feed. logo: a feed's
+	postKind?: PostKind // core decides it, in one place
+	act?: Act | null
 	inReplyTo?: string | null
 	inReplyToPostId?: string | null
 	// The parent's own address or guid, also when the parent is known here.
@@ -48,6 +50,16 @@ export interface TimelineEntry {
 // Somebody of another site (core's person-of.ts). picture: an https address.
 export interface Person { name: string; handle: string | null; site: string; picture: string | null; profile: string | null }
 
+export type PostKind = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'video' | 'recording' | 'photo' | 'article' | 'note'
+// What a post does with another post or page. item: that post, if RSC has it and shows it; gone: it may not be shown.
+export interface Act {
+	does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
+	url: string
+	words: boolean // has words of its own
+	gone: boolean
+	item: { id: string; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
+}
+
 // The page a post answers, as RSC read it (core's PageCardDto). Every word is a stranger's.
 export interface PageCardInfo {
 	id: string | null // null: its pictures are not at /page-card
@@ -70,7 +82,6 @@ export interface LinkCardInfo {
 	summary: string | null
 	picture: string | null
 	whole?: boolean // the picture is no wide one
-	does?: 'reply' | 'repost' | 'like' | 'bookmark' | null // what the post does with that page
 }
 
 // Webmention responses beside a thread (core/src/webmentions/store.ts). Every word and

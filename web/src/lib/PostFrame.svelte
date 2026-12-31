@@ -34,7 +34,7 @@
 		href?: string | null // the page of the post
 		picture?: string | null
 		gone?: (src: string) => void // the picture did not load
-		line?: Snippet // in the list, for a post with a title
+		line?: Snippet // in the list, instead of the first words
 		byline?: Snippet
 		title?: Snippet
 		body: Snippet
@@ -59,7 +59,7 @@
 			<summary class="row">
 				<Avatar {author} />
 				<span class="name">{author.displayName}</span>
-				<span class={['line', line && 'headline']}>{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words || why?.text}{/if}</span>
+				<span class="line">{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words || why?.text}{/if}</span>
 				<RelativeTime {datetime} />
 			</summary>
 			<div class="open">
