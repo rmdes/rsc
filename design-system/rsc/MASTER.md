@@ -80,6 +80,10 @@ The footer has the site's own feed and the connected sites.
 - Below: replies, Reply, and "…" at the right. Behind "…": the original, the feed, Edit, Remove. It is a native popover.
 - A reply is a post in small. The post one asked for stands on the surface colour in its conversation and says "You are here".
 - Text first, then what comes with it. Pictures in their own colours. Sound and video are the browser's own players.
+- **What plays goes on** (`Player.svelte`, `player.svelte.ts`). Out of view of its post it moves, the element itself, to a bar at the bottom of every page: 60px high, at most
+  one column wide, play in the accent colour, title and name as a link to the post, the position as a 4px line on its lower edge. Small, it is a 56px round button at the right with
+  the position as its rim. A video stands above the bar at the right, 20rem or 56% of the screen; small, it is only heard. "Up next" unfolds above the bar. Nothing else is fixed to
+  the bottom of the screen.
 
 ## The five views
 

@@ -54,6 +54,18 @@ Above each timeline you choose how it shows posts. Every tab remembers its own.
 | **Shortened** | Long posts are cut. **Show all** unfolds them |
 | **Full** | Everything |
 
+### Listen while you read
+
+Press play on a podcast or a video in a post. When you scroll on or open another page of the site, it goes on in a bar at the bottom.
+
+- The title leads back to the post. Drag along the lower edge of the bar to jump. **×** ends it.
+- The arrow makes the bar a small round button; press that to open it again. Of a video you then only hear the sound.
+- While something plays, the other sounds and videos have **Add to queue**. The number in the bar opens the list: press one to play it now, or take it
+  out. Otherwise they follow one after the other.
+- Links to other sites open in a new tab meanwhile, so the sound does not stop.
+
+Reloading the page ends it and empties the queue. Videos on YouTube play there, not here.
+
 ### Colours
 
 Your picture at the top right opens a menu with light, dark or auto (as your device), and five palettes. RSC remembers

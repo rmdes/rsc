@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { kindOf } from '@rsc/render/src/enclosure.ts'
-	import { enqueue, player, queued, trackOf, unqueue } from './player.svelte.ts'
 	import { plaintext } from '@rsc/render/src/plaintext.ts'
-	import { isLong } from './excerpt'
+	import { excerpt, isLong } from './excerpt'
+	import { enqueue, playable, player, queued, unqueue, type Track } from './player.svelte.ts'
 	import PersonCard from './PersonCard.svelte'
+
+	type Enclosure = { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }
 
 	// THE {@html} chokepoint — the only one in the codebase. contentHtml is
 	// produced exclusively by lib/server/render.ts (sanitized server-side at
@@ -15,7 +17,7 @@
 	// `mf` marks the text as the microformats content of the post around it.
 	// `brief`: words and pictures stay in the page, unseen; sound and video are shown. `cut`: cut after some lines
 	// if it is long, and the address of the whole. `first`: a photo or video post, so those stand above the words.
-	let { post, mf = false, brief = false, cut = null, first = false }: { mf?: boolean; first?: boolean; brief?: boolean; cut?: string | null; post: { content: string; contentHtml?: string; enclosures?: { url: string; mimeType: string | null; title: string | null; sizeBytes: number | null; durationSeconds: number | null }[] } } = $props()
+	let { post, mf = false, brief = false, cut = null, first = false }: { mf?: boolean; first?: boolean; brief?: boolean; cut?: string | null; post: { id?: string; title?: string | null; author?: { displayName: string }; content: string; contentHtml?: string; enclosures?: Enclosure[] } } = $props()
 
 	// MASTER.md "text first, enclosures second": native elements only, an
 	// attachment block BELOW the text, never a hero. Only http(s) URLs render
@@ -28,6 +30,14 @@
 	const enclosures = $derived((post.enclosures ?? []).filter((e) => httpUrl(e.url)))
 	const isImage = (e: { url: string; mimeType: string | null }): boolean => kindOf(e.mimeType, e.url) === 'image'
 	const images = $derived(enclosures.filter(isImage))
+	// What the player says of it once this post is out of view.
+	const track = (e: Enclosure): Track => ({
+		src: e.url,
+		video: kindOf(e.mimeType, e.url) === 'video',
+		title: post.title || excerpt(post) || label(e),
+		who: post.author?.displayName ?? '',
+		href: post.id ? `/post/${post.id}` : location.pathname
+	})
 
 	let measured = $state<boolean>()
 	let opened = $state(false)
@@ -74,9 +84,10 @@
 		</div>
 	{/if}
 {/snippet}
-{#snippet later(src: string, video: boolean)}
-	{#if player.now && player.now.src !== src}
-		<button type="button" class="later" aria-pressed={queued(src)} onclick={(ev) => (queued(src) ? unqueue(src) : enqueue(trackOf(ev.currentTarget, src, video)))}>{queued(src) ? '✓ In the queue' : '+ Add to queue'}</button>
+{#snippet later(e: Enclosure)}
+	<!-- Only while something else plays: until then there is nothing to wait for. -->
+	{#if player.now && player.now.src !== e.url}
+		<button type="button" class="later" onclick={() => (queued(e.url) ? unqueue(e.url) : enqueue(track(e)))}>{queued(e.url) ? 'Remove from queue' : 'Add to queue'}</button>
 	{/if}
 {/snippet}
 {#snippet media()}
@@ -86,12 +97,14 @@
 			{#if kindOf(e.mimeType, e.url) === 'audio'}
 				<figure>
 					<figcaption>{label(e)}</figcaption>
-					<audio controls preload="none" src={e.url}></audio>
-					{@render later(e.url, false)}
+					<audio controls preload="none" src={e.url} {@attach playable(() => track(e))}></audio>
+					{@render later(e)}
 				</figure>
 			{:else if kindOf(e.mimeType, e.url) === 'video'}
 				<!-- svelte-ignore a11y_media_has_caption — remote feed media ships no track -->
-				<figure><video controls preload="none" src={e.url}></video>{@render later(e.url, true)}</figure>
+				<figure><video controls preload="none" src={e.url} {@attach playable(() => track(e))}></video>
+					{@render later(e)}
+				</figure>
 			{:else}
 				<a href={e.url} rel="noopener nofollow" download>{label(e)}</a>
 			{/if}
