@@ -5,7 +5,7 @@
 
 <svelte:head><title>Edit history — RSC</title></svelte:head>
 
-<div class="lens">
+<div class="lens talk">
 	<h1>Edit history</h1>
 	<p><a href="/post/{data.postId}">← back to the post</a></p>
 	<ol class="history">

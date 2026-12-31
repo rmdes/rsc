@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest'
 import { render } from 'svelte/server'
-import type { TimelineEntry } from './types.ts'
+import { mf2 } from 'microformats-parser'
+import type { LinkCardInfo, TimelineEntry } from './types.ts'
+import { VIEWS } from './views.ts'
 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
@@ -17,8 +19,8 @@ const PLACES = ['river', 'page', 'reply', 'own'] as const
 test('only what is asked for carries microformats', () => {
 	for (const at of PLACES) {
 		expect(html({ post: remote, at })).not.toMatch(/\b(h-|p-|u-|e-|dt-)[a-z]/)
-		expect(html({ post: local, at, mf: 'entry' })).toMatch(/<li class="post h-entry/)
-		expect(html({ post: local, at, mf: 'cite' })).toMatch(/<li class="post u-comment h-cite/)
+		expect(html({ post: local, at, mf: 'entry' })).toMatch(/<li class="post person h-entry/)
+		expect(html({ post: local, at, mf: 'cite' })).toMatch(/<li class="post person u-comment h-cite/)
 	}
 })
 
@@ -41,4 +43,117 @@ test('Edit is for the author, Remove only where the page can do it, Reply where 
 	expect(html({ post: local })).toContain('>Reply<')
 	expect(html({ post: { ...local, replyCount: 2 } })).not.toContain('>Reply<')
 	expect(html({ post: { ...local, replyCount: 2 }, reply: true })).toContain('>Reply<')
+})
+
+test('a feed that has an address on the web is one link in the menu, else none', () => {
+	expect(html({ post: local })).toContain('href="/u/ann/feed.xml"')
+	expect(html({ post: remote })).toContain('href="https://far.example/feed"')
+	for (const feedUrl of [null, undefined, 'javascript:alert(1)']) expect(html({ post: { ...remote, author: { ...far, feedUrl } } })).not.toMatch(/Feed of|feed\.xml/)
+})
+
+test('the replies are a direct part of the row of actions, which gives them their size', () => {
+	expect(html({ post: local, replies: { count: 2, expanded: false, busy: false, toggle: () => {} } })).toMatch(/<div class="actions[^"]*">\s*<a [^>]*class="reply-toggle/)
+})
+
+const long = `<p>${'many words '.repeat(100)}</p><p>the very end</p>`
+const picture = { url: 'https://pics.example/own.jpg', mimeType: 'image/jpeg', title: 'Mine', sizeBytes: null, durationSeconds: null }
+const sound = { url: 'https://pics.example/s.mp3', mimeType: 'audio/mpeg', title: 'Song', sizeBytes: null, durationSeconds: null }
+const pageCard = { id: 'c1', url: 'https://jane.example/1', site: 'jane.example', title: 'Moving day', summary: null, author: null, authorPhoto: false, picture: false }
+const link: LinkCardInfo = { kind: 'link', url: 'https://fern.example/a', site: 'fern.example', title: 'Ferns', summary: null, picture: 'https://fern.example/og.jpg' }
+
+test('the whole post is in the page in every view', () => {
+	for (const view of VIEWS) for (const post of [local, remote]) {
+		const page = html({ post: { ...post, contentHtml: long, enclosures: [picture, sound] }, view, mf: 'entry' })
+		for (const part of [long, picture.url, sound.url, 'Monday']) expect(page, view).toContain(part)
+	}
+})
+
+test('other sites read the same post in every view', () => {
+	const read = (props: object) => mf2(`<html><body><ul class="h-feed">${html({ mf: 'entry', ...props })}</ul></body></html>`, { baseUrl: 'https://rsc.test/' }).items[0].children!
+	const base = { contentHtml: long, enclosures: [picture, sound], linkCard: link, editedAt: '2026-07-21T00:00:00.000Z' }
+	const posts = [
+		{ ...local, ...base, replyAddress: 'https://jane.example/1', pageCard, copies: [{ network: 'bluesky', url: 'https://bsky.app/a' }] },
+		{ ...local, ...base, title: null, inReplyToPostId: 'x', replyAddress: 'https://rsc.test/post/x' },
+		{ ...remote, ...base }, { ...remote, ...base, title: null }, { ...remote, ...base, author: { ...far, person } }
+	]
+	for (const post of posts) for (const at of ['river', 'own'] as const) {
+		const full = read({ post, at, view: 'full' })
+		expect(full).toHaveLength(1)
+		expect(full[0].type).toEqual(['h-entry'])
+		for (const name of ['author', 'content', 'published', 'url', 'photo', 'updated']) expect(full[0].properties[name], name).toHaveLength(1)
+		expect(full[0].properties.name).toEqual(post.title ? ['Monday'] : undefined)
+		expect(full[0].properties['in-reply-to']?.length).toBe('replyAddress' in post ? 1 : undefined)
+		for (const view of VIEWS) expect(read({ post, at, view }), `${view} ${at}`).toEqual(full)
+	}
+})
+
+const person = { name: 'Far', handle: 'far', site: 'rsc.far.example', picture: 'https://rsc.far.example/u/far/avatar.jpg?v=1', profile: 'https://rsc.far.example/u/far' }
+const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+
+test('a person is round, with @handle or the site; a feed is square, with only its name', () => {
+	const from = (author: object, view = 'full') => html({ post: { ...remote, author: { ...far, ...author } }, view })
+	for (const view of VIEWS) {
+		const member = html({ post: local, view })
+		expect(member).toMatch(/<li class="post person/)
+		expect(text(member)).toContain('@ann')
+		expect(member).not.toMatch(/class="avatar square/)
+		// Of a connected site, and a website that a member here has proven to be theirs.
+		for (const who of [person, { ...person, handle: 'ann', site: 'ann.example', profile: '/u/ann', picture: '/u/ann/avatar.jpg?v=2' }]) {
+			const page = from({ person: who }, view)
+			expect(page).toMatch(/<li class="post person/)
+			expect(page).toMatch(new RegExp(`<img src="${RegExp.escape(who.picture)}"[^>]*class="avatar[ "]`))
+			expect(page).not.toMatch(/class="avatar square/)
+			expect(text(page)).toContain(`on ${who.site}`)
+		}
+		const feed = from({ logo: 'https://far.example/logo.png' }, view)
+		expect(feed).toMatch(/<li class="post feed/)
+		expect(feed).toMatch(/<img src="https:\/\/far\.example\/logo\.png"[^>]*class="avatar square/)
+		expect(feed).not.toMatch(/@|class="[^"]*\b(place|handle)\b/)
+		for (const logo of ['http://far.example/logo.png', 'javascript:alert(1)', 'data:image/svg+xml,x', '//far.example/x.png', null]) {
+			expect(from({ logo }, view), String(logo)).toMatch(/<span class="avatar square[^>]*>F</)
+			expect(from({ logo }, view)).not.toContain('<img')
+		}
+	}
+})
+
+test('a look-alike site shows, and a name of markup stays text, in every view', () => {
+	for (const view of VIEWS) {
+		const page = html({ post: { ...remote, title: '<img src=x onerror=1>', author: { ...far, displayName: '<b>Far</b>', person: { ...person, site: 'b\u00fccher.example', picture: null } } }, view })
+		expect(text(page)).toContain('on xn--bcher-kva.example')
+		expect(page).not.toMatch(/<b>|<img/)
+	}
+})
+
+test('a title leads to the original, or to the page of the post; there it is no link', () => {
+	const title = (props: object) => /<h[23][^>]*>([\s\S]*?)<\/h[23]>/.exec(html(props))![1]
+	expect(title({ post: remote })).toBe('<a href="https://far.example/1" rel="noreferrer">Monday</a>')
+	expect(title({ post: local })).toBe('<a href="/post/p1">Monday</a>')
+	expect(title({ post: { ...remote, url: 'javascript:alert(1)' } })).toBe('<a href="/post/p1">Monday</a>')
+	expect(title({ post: local, at: 'page' })).toBe('Monday')
+	expect(title({ post: local, at: 'reply', here: true })).toBe('Monday')
+	expect(html({ post: { ...local, title: null } })).not.toMatch(/<h[23]/)
+})
+
+test('the picture of a card: its own first, then that of a page', () => {
+	const shown = (view: string, over: object) => /<img class="picture[^"]*" src="([^"]*)"/.exec(html({ post: { ...local, ...over }, view }))?.[1]
+	const own = { ...link, kind: 'own' as const }
+	for (const view of ['cards', 'rich']) {
+		expect(shown(view, { enclosures: [picture], linkCard: own })).toBe(picture.url)
+		expect(shown(view, { contentHtml: '<p>x</p><img src="https://pics.example/in.jpg">', linkCard: own })).toBe('https://pics.example/in.jpg')
+		expect(shown(view, { linkCard: own })).toBe(link.picture) // the post's own page
+		expect(shown(view, {})).toBeUndefined()
+		for (const bad of ['http://fern.example/og.jpg', 'javascript:alert(1)']) expect(shown(view, { linkCard: { ...own, picture: bad } })).toBeUndefined()
+	}
+	// Another page's picture stands for the post only where pictures are large; else it stays on that page's card.
+	expect(shown('rich', { linkCard: link })).toBe(link.picture)
+	expect(shown('cards', { linkCard: link })).toBeUndefined()
+	for (const view of ['cards', 'rich']) expect(html({ post: { ...local, linkCard: link }, view }).split(link.picture!)).toHaveLength(2)
+	for (const view of ['list', 'short', 'full']) expect(shown(view, { enclosures: [picture], linkCard: own })).toBeUndefined()
+})
+
+test('"Show all" is a link to the post, only under a long one, only in the shortened view', () => {
+	for (const view of VIEWS) {
+		expect(html({ post: { ...local, contentHtml: long }, view }).match(/<a class="show-all" href="\/post\/p1">Show all<\/a>/g)?.length, view).toBe(view === 'short' ? 1 : undefined)
+		expect(html({ post: local, view }), view).not.toContain('Show all')
+	}
 })

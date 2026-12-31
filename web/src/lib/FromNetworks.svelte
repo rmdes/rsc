@@ -36,7 +36,7 @@
 {/if}
 
 <style>
-	section { max-width: var(--column); margin: var(--space-xl) auto; }
+	section { margin-block: var(--space-xl); }
 	h2 { margin-bottom: var(--space-md); font-size: var(--text-xl); }
 	p { margin: 0; }
 	ul { display: grid; gap: var(--space-lg); margin: var(--space-md) 0 0; padding: 0; list-style: none; }

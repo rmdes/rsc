@@ -221,7 +221,8 @@
 			overflow: auto;
 			margin: 0;
 			padding: var(--space-md);
-			border: 2px solid var(--color-foreground);
+			border: 0;
+			border-radius: var(--radius-lg);
 			border-radius: var(--radius);
 			background: var(--color-background);
 			color: var(--color-foreground);

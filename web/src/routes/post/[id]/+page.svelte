@@ -92,7 +92,7 @@
 	{#each data.troubles ?? [] as copy (copy.network)}<CopyTrouble {copy} action="?/copy" />{/each}
 {/snippet}
 
-<div class="lens">
+<div class="lens talk">
 	<h1>Conversation</h1>
 	{#if data.answering && isWeb(data.answering.page)}
 		<p class="subnav">Replying to <a href={data.answering.page} rel="nofollow noopener">{named(data.answering)}</a></p>

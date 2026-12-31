@@ -88,7 +88,7 @@
 	</form>
 {:else}
 	<form method="POST" action="/reply?/look" class="ask" use:enhance={look}>
-		<label for="{uid}-to">Address of the page</label>
+		<label for="{uid}-to">Address of the page you reply to</label>
 		<input id="{uid}-to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" bind:value={to} required aria-invalid={error ? 'true' : undefined} aria-describedby="{error ? `${uid}-why ` : ''}{uid}-hint" />
 		<button disabled={busy}>{busy ? 'Reading…' : 'Read the page'}</button>
 		<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your unfinished reply is kept.{/if}</p>

@@ -89,3 +89,13 @@ test('link cards have a mark of their own: a form from before the box existed le
 	expect(await sent({ linkCardsSwitch: '1' })).toBe(false)
 	expect(await sent({ switches: '1' })).toBeUndefined()
 })
+
+test('the palette for everybody is sent when the form has it, and only then', async () => {
+	const sent = async (fields: Record<string, string>) => {
+		const fetch = okFetch()
+		await actions.save(saveEvent({ ...numeric, ...fields }, fetch) as never)
+		return patchBody(fetch)
+	}
+	expect(await sent({ palette: 'nord' })).toMatchObject({ palette: 'nord' })
+	expect(await sent({})).not.toHaveProperty('palette')
+})

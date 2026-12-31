@@ -264,10 +264,12 @@ a {
 	white-space: nowrap;
 }
 
-.draft-badge {
-	padding-left: 8px;
-	border-left: 1px solid currentColor;
-	font-weight: 400;
+/* A draft waits. */
+.draft-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
 }
 
 @media (max-width: 767px) {
@@ -277,10 +279,20 @@ a {
 	.nav-brand {
 		flex: 1;
 	}
+	.new-post {
+		padding-inline: 12px;
+	}
+	.new-post .words {
+		display: none;
+	}
 	.nav-tabs {
 		order: 1;
 		flex-basis: 100%;
-		margin-inline: -13px;
+		margin-inline: -8px;
+	}
+	.nav-tabs a {
+		padding: 0 8px;
+		font-size: var(--text-sm);
 	}
 }
 
@@ -373,6 +385,7 @@ a {
 .nav-menu-list button {
 	display: flex;
 	align-items: center;
+	justify-content: flex-start;
 	gap: var(--space-3);
 	width: calc(100% + 20px);
 	min-height: 44px;
@@ -569,7 +582,7 @@ a.account-self:hover .nav-menu-identity {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 6px 14px;
-	padding-block: 2px var(--space-md);
+	padding-block: 2px var(--space-lg);
 }
 
 .bar .segments {
@@ -615,8 +628,9 @@ a.account-self:hover .nav-menu-identity {
 }
 
 @media (max-width: 767px) {
-	/* The words of the chosen view only: five do not fit. */
-	.bar .segments button:not([aria-pressed='true']) span {
+	/* The words of the chosen view only: all do not fit. */
+	.bar .segments button:not([aria-pressed='true']) span,
+	.add-feed > summary span {
 		position: absolute;
 		width: 1px;
 		height: 1px;
@@ -633,7 +647,7 @@ a.account-self:hover .nav-menu-identity {
 	padding: 0;
 }
 
-.timeline:is(.full, .short) {
+.timeline:not(.list, .cards, .rich) {
 	display: grid;
 	gap: 40px;
 	max-width: var(--column);
@@ -656,7 +670,7 @@ a.account-self:hover .nav-menu-identity {
 	margin-top: var(--space-3);
 }
 
-.post p {
+:where(.post) p {
 	margin-block: 0;
 	text-wrap: pretty;
 }
@@ -705,6 +719,10 @@ img.avatar.square {
 	overflow-wrap: anywhere;
 }
 
+.byline .names a {
+	padding-block: 11px; /* 44px to hit */
+}
+
 .byline .names > a:not(.handle) {
 	color: inherit;
 	text-decoration: none;
@@ -746,12 +764,6 @@ img.avatar.square {
 .permalink:hover {
 	color: var(--color-accent);
 	text-decoration: underline;
-}
-
-.here {
-	color: var(--color-accent);
-	font-size: var(--text-sm);
-	font-weight: 700;
 }
 
 .post .title {
@@ -825,6 +837,10 @@ img.avatar.square {
 .reply-toggle[aria-busy='true'] {
 	opacity: 0.45;
 	cursor: progress;
+}
+
+.actions > .more .icon {
+	stroke-width: 3.5;
 }
 
 .actions > .more {
@@ -917,11 +933,11 @@ img.avatar.square {
 
 /* The words of a post */
 
-.body > * {
+.post .body > * {
 	margin-block: 0;
 }
 
-.body > * + * {
+.post .body > * + * {
 	margin-top: 0.7em;
 }
 
@@ -1084,7 +1100,7 @@ img.avatar.square {
 
 /* Words without a picture are the picture. */
 .rich .excerpt.loud {
-	padding-block: 10px;
+	margin-block: 10px;
 	font-size: var(--text-xl);
 	line-height: 1.4;
 	-webkit-line-clamp: 9;
@@ -1158,7 +1174,7 @@ img.avatar.square {
 	font-weight: 700;
 }
 
-.feed .row .line {
+.row .headline {
 	font: 600 var(--text-lg)/1.3 var(--font-serif);
 }
 
@@ -1258,6 +1274,29 @@ img.avatar.square {
 	overflow-wrap: anywhere;
 }
 
+/* The rhythm of the form pages. Any rule of a page's own is stronger. */
+:where(.lens) h1 {
+	margin-bottom: var(--space-sm);
+}
+
+:where(.lens) :is(h2, h3):where(:not(.post *, .admin-split *, .page-card *, dialog *)) {
+	margin-block: var(--space-xl) var(--space-sm);
+}
+
+:where(.lens .admin-nav) + h2 {
+	margin-top: var(--space-md);
+}
+
+/* A conversation, or one post: the width of reading, a little more for replies in replies. */
+.talk > * {
+	max-width: 46rem;
+	margin-inline: auto;
+}
+
+.talk > .timeline {
+	max-width: 46rem;
+}
+
 .lens .subnav {
 	color: var(--color-secondary);
 	font-size: var(--text-sm);
@@ -1302,7 +1341,7 @@ form.auth-form {
 	max-width: 24rem;
 }
 
-form:is(.composer, .auth-form, .follow-form, .import-form) > button {
+form:is(.composer, .add-remote, .auth-form, .follow-form, .import-form) > button {
 	align-self: flex-start;
 }
 
@@ -1387,7 +1426,6 @@ button {
 	font-weight: 700;
 	line-height: 1.2;
 	cursor: pointer;
-	transition: background-color 150ms ease;
 }
 
 .btn {
@@ -1462,6 +1500,11 @@ summary.danger-link {
 	margin: 0 0 var(--space-md);
 	padding: var(--space-3) var(--space-md);
 	border-radius: var(--radius);
+	background: var(--color-surface);
+}
+
+.error,
+.notice[role='alert'] {
 	background: color-mix(in srgb, var(--color-destructive) 12%, var(--color-background));
 }
 
@@ -1950,9 +1993,10 @@ body .carta-theme__default.carta-editor {
    buttons are 24×24 border-boxes, so inherited padding leaves a 0-width
    content box and the toolbar SVGs vanish entirely. */
 body .carta-theme__default button {
+	min-height: 0;
 	padding: 0;
 	background: none;
-	border: 0;
+	border-radius: var(--radius-sm);
 	justify-content: center;
 }
 
@@ -1973,8 +2017,8 @@ body .carta-theme__default .carta-toolbar-left button {
 }
 
 body .carta-theme__default .carta-toolbar-left button.carta-active {
-	background: var(--color-accent);
-	color: var(--color-on-accent);
+	color: var(--color-foreground);
+	background: var(--color-surface);
 	border-bottom-color: transparent;
 }
 

@@ -59,11 +59,10 @@
 			{/if}
 		{/if}
 	</div>
-	{#if data.mustLogInToPost}
-		<a class="btn new-post" href="/login">New post</a>
-	{:else}
-		<!-- Without JavaScript the link leads to the plain form of the timeline page. -->
-		<ComposerDialog link="/?tab={data.tab}#compose" action="/?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
+	{#if !data.mustLogInToPost}
+		<!-- Write, reply to a web page, subscribe. Without JavaScript the link leads to the plain forms of the
+		     timeline page. -->
+		<ComposerDialog link="/#compose" action="/?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>

@@ -178,7 +178,8 @@
 		align-self: flex-start;
 	}
 	.import {
-		border: 2px solid var(--color-accent);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
 		padding: var(--space-md);
 	}
 	.import .notice {

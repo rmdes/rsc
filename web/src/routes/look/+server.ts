@@ -17,5 +17,6 @@ export const POST: RequestHandler = async ({ request, cookies, url }) => {
 		cookies.set(LOOK_COOKIE, `${isMode(mode) ? mode : readLook(oldMode).mode}.${isPalette(palette) ? palette : isPalette(oldPalette) ? oldPalette : ''}`, options)
 	}
 	const to = URL.parse(String(form.get('to') ?? ''), url)
-	redirect(303, to?.origin === url.origin ? to.pathname + to.search : '/')
+	// One slash: "//evil.example" is another site.
+	redirect(303, to?.origin === url.origin && /^\/(?!\/)/.test(to.pathname) ? to.pathname + to.search : '/')
 }

@@ -74,7 +74,7 @@ export const actions: Actions = {
 				...(form.has('linkCardsSwitch') ? { linkCards: form.has('linkCards') } : {}),
 				...(Object.keys(tabLabels).length ? { tabLabels } : {}),
 				...(Object.keys(tabSubtitles).length ? { tabSubtitles } : {}),
-				...Object.fromEntries(['siteName', 'siteDescription', 'siteImageUrl'].filter((k) => form.has(k)).map((k) => [k, String(form.get(k))])),
+				...Object.fromEntries(['siteName', 'siteDescription', 'siteImageUrl', 'palette'].filter((k) => form.has(k)).map((k) => [k, String(form.get(k))])),
 			})
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'save failed' })

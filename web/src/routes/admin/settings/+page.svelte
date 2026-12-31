@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import { PALETTES } from '#lib/look.ts'
 	import { TABS, TAB_LABELS, TAB_SUBTITLES } from '#lib/tabs.ts'
 	import type { PageData, ActionData } from './$types'
 
@@ -81,8 +82,8 @@
 		<label class="switch"><input name="linkCards" type="checkbox" checked={data.settings.linkCards} aria-describedby="link-cards-hint" /> Show link cards</label>
 		<p class="field-hint" id="link-cards-hint">RSC reads the pages that posts link to and shows picture and first words below them. Off: nothing is read, and no card is shown.</p>
 	</div>
-	<h3>Site and link previews</h3>
-	<p class="field-hint">Shown in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
+	<h3>The site</h3>
+	<p class="field-hint">Name, description and image show in page titles and when a link to this site is shared. Leave a field blank to use the default.</p>
 	<div class="field">
 		<label for="site-name">Site name</label>
 		<input id="site-name" name="siteName" maxlength="40" value={data.settings.site.name ?? ''} placeholder="RSC" />
@@ -96,11 +97,18 @@
 		<input id="site-image" name="siteImageUrl" type="url" maxlength="2048" value={data.settings.site.imageUrl ?? ''} placeholder="https://…" aria-describedby="site-image-hint" />
 		<p class="field-hint" id="site-image-hint">For pages that have no card of their own. Best at 1200 × 630 pixels.</p>
 	</div>
+	<div class="field">
+		<label for="palette">Colours</label>
+		<select id="palette" name="palette" value={data.settings.palette ?? 'rsc'} aria-describedby="palette-hint">
+			{#each Object.entries(PALETTES) as [key, name] (key)}<option value={key}>{name}</option>{/each}
+		</select>
+		<p class="field-hint" id="palette-hint">For everybody who has not chosen their own in the menu.</p>
+	</div>
 	<h3>Timeline tabs</h3>
-	<p class="field-hint">Override the label and subtitle shown on each home-timeline tab. Leave a field blank to use the default (shown as placeholder).</p>
+	<p class="field-hint">The name of each timeline tab, and the description that shows when pointing at it. Leave a field blank to use the default (shown as placeholder).</p>
 	{#each TABS as key (key)}
 		<div class="field">
-			<label for="tab-label-{key}">{key} tab — label</label>
+			<label for="tab-label-{key}">{key} tab: name</label>
 			<input
 				id="tab-label-{key}"
 				name="tab_label_{key}"
@@ -110,7 +118,7 @@
 			/>
 		</div>
 		<div class="field">
-			<label for="tab-subtitle-{key}">{key} tab — subtitle</label>
+			<label for="tab-subtitle-{key}">{key} tab: description</label>
 			<input
 				id="tab-subtitle-{key}"
 				name="tab_subtitle_{key}"
@@ -123,8 +131,6 @@
 	<button>Save</button>
 </form>
 
-<!-- Same "labelled section under a 2px rule" convention settings/+page.svelte
-     uses for its own "More" section (API keys, manage accounts). -->
 <nav class="settings-more" aria-label="More admin settings">
 	<h3 class="label">More</h3>
 	<ul>
@@ -138,6 +144,10 @@
 <style>
 	form {
 		max-width: 24rem;
+	}
+
+	* + .field {
+		margin-top: var(--space-md);
 	}
 
 	.switch {

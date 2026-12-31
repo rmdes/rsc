@@ -8,7 +8,7 @@ import { actions as reply } from './reply/+page.server.ts'
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
-vi.mock('$app/state', () => ({ page: { data: { copies: { form: 'f', member: 'u1', networks: [{ network: 'bluesky', ticked: false }] } } } }))
+vi.mock('$app/state', () => ({ page: { data: { copies: { form: 'f', member: 'u1', networks: [{ network: 'bluesky', ticked: false }] } }, url: new URL('http://x/') } }))
 const { default: Home } = await import('./+page.svelte')
 const { default: Post } = await import('./post/[id]/+page.svelte')
 const { default: Edit } = await import('./post/[id]/edit/+page.svelte')

@@ -165,7 +165,7 @@
 	<Views place={data.tab}>
 		{#snippet beside()}
 			<details class="add-feed" open={!!form?.url}>
-				<summary><Icon name="plus" />Add a feed</summary>
+				<summary><Icon name="feed" /><span>Add a feed</span></summary>
 				<div>
 					{#if data.me && !data.me.isAnonymous}
 						<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} />

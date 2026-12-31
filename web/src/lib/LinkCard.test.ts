@@ -4,7 +4,7 @@ import { mf2 } from 'microformats-parser'
 import type { LinkCardInfo, TimelineEntry } from './types.ts'
 import { logicalToEntry, type LogicalItemDto } from './logical-types.ts'
 
-const at = vi.hoisted(() => ({ page: { data: {} as Record<string, unknown> } }))
+const at = vi.hoisted(() => ({ page: { data: {} as Record<string, unknown>, url: new URL('http://x/') } }))
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, afterNavigate: () => {}, goto: () => {}, invalidate: () => {}, invalidateAll: () => {} }))

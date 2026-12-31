@@ -7,7 +7,7 @@
 	let { author, site = '' }: { author: TimelineEntry['author']; site?: string } = $props()
 	const feed = $derived(author.kind === 'remote' && !author.person)
 	const initial = $derived((Array.from(author.displayName.trim())[0] ?? '?').toUpperCase())
-	const hue = $derived(Array.from(author.displayName).reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) % 360, 0))
+	const hue = $derived(Array.from(author.displayName).reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) % 997, 7) * 47 % 360)
 	const far = $derived(author.person?.picture ?? author.logo)
 	const src = $derived(author.avatar ? `${site}/u/${encodeURIComponent(author.handle)}/avatar.jpg?v=${encodeURIComponent(author.avatar)}` : far && /^(https:\/\/|\/u\/)/.test(far) ? far : null)
 	let failed = $state<string | null>(null)

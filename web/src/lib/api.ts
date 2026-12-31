@@ -289,6 +289,7 @@ export interface AdminSettings {
 	tabLabels: Record<string, string | null>
 	tabSubtitles: Record<string, string | null>
 	site: { name: string | null; description: string | null; imageUrl: string | null }
+	palette: string | null
 }
 
 export async function getAdminSettings(f: typeof fetch): Promise<AdminSettings> {

@@ -152,12 +152,12 @@
 	li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--space-3); align-items: start; border-top: 1px solid var(--color-border); padding-top: var(--space-sm); }
 	li > div, .row { display: grid; gap: var(--space-xs); min-width: 0; }
 	.row { border-top: 1px solid var(--color-border); padding: var(--space-sm) 0; }
-	img { width: 92px; height: 72px; object-fit: cover; }
+	img { width: 92px; height: 72px; border-radius: var(--radius-sm); object-fit: cover; }
 	label { font-size: var(--text-xs); }
 	.check { display: flex; gap: var(--space-sm); align-items: center; min-height: 44px; }
 	summary { min-height: 44px; align-content: center; cursor: pointer; font-size: var(--text-sm); }
-	.add { position: relative; display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-border); font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
-	.add:hover { background: var(--color-surface); }
+	.add { position: relative; display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-pill); background: var(--color-surface); font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
+	.add:hover { background: var(--color-wash); }
 	.add:focus-within { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 	.out { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-destructive); font-size: var(--text-xs); font-weight: 700; }
 	.field-hint:empty { display: none; }

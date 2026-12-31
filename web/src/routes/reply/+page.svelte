@@ -44,7 +44,7 @@
 <svelte:window onpageshow={() => (sending = false)} />
 <svelte:head><title>Reply to a web page — {data.site.name}</title></svelte:head>
 
-<div class="lens">
+<div class="lens talk">
 	<header class="page-head">
 		<span class="kicker">Reply</span>
 		<h1>Reply to a web page</h1>
@@ -144,8 +144,8 @@
 	.send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) 20px; margin-top: var(--space-sm); }
 	section { display: grid; justify-items: start; gap: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-md); }
 	section h2 { font-size: var(--text-xl); }
-	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border: 1px solid var(--color-foreground); color: var(--color-foreground); font-weight: 700; text-decoration: none; }
-	.bookmark:hover { background: var(--color-surface); }
+	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-foreground); font-weight: 700; text-decoration: none; }
+	.bookmark:hover { background: var(--color-wash); }
 	/* Nothing to drag to there. */
 	@media (hover: none) { section { display: none; } }
 	@media (max-width: 767px) { .lens h1 { font-size: var(--text-2xl); } }

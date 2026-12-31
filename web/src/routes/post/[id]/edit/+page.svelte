@@ -12,7 +12,7 @@
 
 <svelte:head><title>Edit — RSC</title></svelte:head>
 
-<div class="lens">
+<div class="lens talk">
 	<h1>Edit post</h1>
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 	<form method="POST" action="?/edit" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance>

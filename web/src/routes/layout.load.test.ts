@@ -7,7 +7,7 @@ function configResponse(mailEnabled: boolean) {
 	return new Response(JSON.stringify({ ok: true, mailEnabled, tabs: { labels: {}, subtitles: {} } }), { status: 200 })
 }
 
-const DEFAULT_LABELS = { local: 'local', federated: 'federated', personal: 'following', public: 'explore' }
+const DEFAULT_LABELS = { local: 'Local', federated: 'Federated', personal: 'Following', public: 'Explore' }
 const DEFAULT_SITE = {
 	name: 'RSC',
 	description: 'A social timeline built on open feeds, where people who post here and people who post from their own site are equal citizens.',
@@ -22,7 +22,7 @@ const DEFAULT_SUBTITLES = {
 
 test('load returns me: null and the mail flag, without calling /me, when there is no session cookie', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => configResponse(true))
-	const result = await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	const result = await load({ depends, locals: {}, fetch, cookies: { get: () => undefined, getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect(result).toEqual({ me: null, mailEnabled: true, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 	expect(fetch).toHaveBeenCalledTimes(1)
 	expect(String(fetch.mock.calls[0][0])).toContain('/instance/config')
@@ -34,8 +34,8 @@ test('load forwards the session cookie and returns getMe() alongside the mail fl
 		if (String(input).includes('/instance/config')) return configResponse(false)
 		return new Response(JSON.stringify({ user: { id: 'u1', handle: 'a' }, isAnonymous: true }), { status: 200 })
 	})
-	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
-	const result = await load({ depends, fetch, cookies, url: new URL('http://x/') } as never)
+	const cookies = { get: () => undefined, getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
+	const result = await load({ depends, locals: {}, fetch, cookies, url: new URL('http://x/') } as never)
 	expect(result).toEqual({
 		me: { user: { id: 'u1', handle: 'a' }, isAnonymous: true },
 		mailEnabled: false,
@@ -54,27 +54,27 @@ test('load degrades to me: null, mailEnabled: false when the core is unreachable
 	const fetch = vi.fn(async () => {
 		throw new Error('fetch failed')
 	})
-	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
-	const result = await load({ depends, fetch, cookies, url: new URL('http://x/') } as never)
+	const cookies = { get: () => undefined, getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
+	const result = await load({ depends, locals: {}, fetch, cookies, url: new URL('http://x/') } as never)
 	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE })
 })
 
 test('subscribeCommandId mints a UUID only on / for a non-anonymous session, and is absent everywhere else', async () => {
 	const fetch = vi.fn(async (..._args: unknown[]) => configResponse(true))
-	const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
+	const cookies = { get: () => undefined, getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
 	// registered session, home page: minted
 	const registeredFetch = vi.fn(async (..._args: unknown[]) => {
 		const input = _args[0]
 		if (String(input).includes('/instance/config')) return configResponse(true)
 		return new Response(JSON.stringify({ user: { id: 'u1', handle: 'a' }, isAnonymous: false }), { status: 200 })
 	})
-	const onHome = await load({ depends, fetch: registeredFetch, cookies, url: new URL('http://x/') } as never)
+	const onHome = await load({ depends, locals: {}, fetch: registeredFetch, cookies, url: new URL('http://x/') } as never)
 	expect((onHome as { subscribeCommandId?: string }).subscribeCommandId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
 	// same session, a different route: not minted
-	const elsewhere = await load({ depends, fetch: registeredFetch, cookies, url: new URL('http://x/admin') } as never)
+	const elsewhere = await load({ depends, locals: {}, fetch: registeredFetch, cookies, url: new URL('http://x/admin') } as never)
 	expect((elsewhere as { subscribeCommandId?: string }).subscribeCommandId).toBeUndefined()
 	// no session at all, home page: not minted
-	const guest = await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	const guest = await load({ depends, locals: {}, fetch, cookies: { get: () => undefined, getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect((guest as { subscribeCommandId?: string }).subscribeCommandId).toBeUndefined()
 })
 
@@ -89,9 +89,10 @@ test('guest posting off: visitors and guests must log in to post, registered acc
 	const run = (me: { isAnonymous: boolean } | null) =>
 		load({
 			depends,
+			locals: {},
 			fetch: async (input: unknown) =>
 				new Response(JSON.stringify(String(input).includes('/instance/config') ? { mailEnabled: true, guestPosting: false, registrationOpen: false } : { user: { id: 'u1', handle: 'a' }, ...me })),
-			cookies: { getAll: () => (me ? [{ name: 'rsc.session_token', value: 's1' }] : []) },
+			cookies: { get: () => undefined, getAll: () => (me ? [{ name: 'rsc.session_token', value: 's1' }] : []) },
 			url: new URL('http://x/')
 		} as never)
 	expect(await run(null)).toMatchObject({ mustLogInToPost: true, registrationOpen: false })
@@ -102,23 +103,23 @@ test('guest posting off: visitors and guests must log in to post, registered acc
 test("the site's own name, description and image are passed on", async () => {
 	const site = { name: 'River', description: 'Feeds, slowly.', imageUrl: 'https://img.test/a.png' }
 	const fetch = async () => new Response(JSON.stringify({ mailEnabled: true, site }))
-	expect(await load({ depends, fetch, cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)).toMatchObject({ site })
+	expect(await load({ depends, locals: {}, fetch, cookies: { get: () => undefined, getAll: () => [] }, url: new URL('http://x/') } as never)).toMatchObject({ site })
 })
 
 test('the menu can be asked for again on its own', async () => {
-	await load({ depends, fetch: vi.fn(async () => configResponse(true)), cookies: { getAll: () => [] }, url: new URL('http://x/') } as never)
+	await load({ depends, locals: {}, fetch: vi.fn(async () => configResponse(true)), cookies: { get: () => undefined, getAll: () => [] }, url: new URL('http://x/') } as never)
 	expect(depends).toHaveBeenCalledWith('app:me')
 })
 
 test('the other accounts are asked for only when the browser holds more than one, without their addresses', async () => {
 	const accounts = [{ id: 'u1', email: 'a@x', handle: 'a', displayName: 'A', avatar: null, active: true }, { id: 'u2', email: 'b@x', handle: 'b', displayName: 'B', avatar: null, active: false }]
 	const fetch = vi.fn(async (u: unknown) => (String(u).includes('/instance/config') ? configResponse(true) : String(u).endsWith('/me/accounts') ? Response.json({ accounts }) : Response.json({ user: { id: 'u1', handle: 'a' }, isAnonymous: false })))
-	const at = async (names: string[]) => (await load({ depends, fetch, cookies: { getAll: () => names.map((name) => ({ name, value: 's' })) }, url: new URL('http://x/') } as never)) as { accounts?: unknown[] }
+	const at = async (names: string[]) => (await load({ depends, locals: {}, fetch, cookies: { get: () => undefined, getAll: () => names.map((name) => ({ name, value: 's' })) }, url: new URL('http://x/') } as never)) as { accounts?: unknown[] }
 	expect((await at(['rsc.session_token', 'rsc.session_token_multi-1'])).accounts).toBeUndefined()
 	expect((await at(['rsc.session_token', 'rsc.session_token_multi-1', 'rsc.session_token_multi-2'])).accounts).toEqual([{ id: 'u2', handle: 'b', displayName: 'B', avatar: null }])
 })
 
-test('the connections of this browser: asked for only with the unlock cookie, a session, and where one can write', async () => {
+test('the connections of this browser: asked for only with the unlock cookie, and a session, on every page', async () => {
 	const here = (mastodon: object | null, bluesky: object | null) => ({ available: true, open: [], networks: [{ network: 'mastodon', here: mastodon, elsewhere: null }, { network: 'bluesky', here: bluesky, elsewhere: null }] })
 	const at = async (path: string, o: { names?: string[]; me?: object; networks?: () => Response } = {}) => {
 		const fetch = vi.fn(async (u: unknown, _init?: RequestInit) => {
@@ -127,18 +128,17 @@ test('the connections of this browser: asked for only with the unlock cookie, a 
 			return Response.json({ user: { id: 'u1', handle: 'a' }, isAnonymous: false, ...o.me })
 		})
 		const names = o.names ?? ['rsc.session_token', 'rsc.unlock']
-		const cookies = { getAll: () => names.map((name) => ({ name, value: 'k'.repeat(43) })), set: vi.fn() }
-		const out = (await load({ depends, fetch, cookies, url: new URL(`http://x${path}`) } as never)) as { copies?: { form: string; member: string; networks: unknown[] } }
+		const cookies = { get: () => undefined, getAll: () => names.map((name) => ({ name, value: 'k'.repeat(43) })), set: vi.fn() }
+		const out = (await load({ depends, locals: {}, fetch, cookies, url: new URL(`http://x${path}`) } as never)) as { copies?: { form: string; member: string; networks: unknown[] } }
 		return { copies: out.copies, asked: fetch.mock.calls.find(([u]) => String(u).endsWith('/me/networks')), me: (out as { me?: unknown }).me }
 	}
-	for (const path of ['/', '/?tab=local', '/reply?to=x', '/post/p1']) {
+	for (const path of ['/', '/?tab=local', '/reply?to=x', '/post/p1', '/settings', '/u/ann']) {
 		const { copies, asked } = await at(path)
 		expect(copies, path).toEqual({ form: expect.stringMatching(/^[0-9a-f-]{36}$/), member: 'u1', networks: [{ network: 'mastodon', ticked: true }, { network: 'bluesky', ticked: false }] })
 		expect(new Headers(asked![1]!.headers).get('x-rsc-unlock')).toBe('k'.repeat(43))
 	}
 	// a new id each time: the page asks again after a form went out
 	expect((await at('/')).copies!.form).not.toBe((await at('/')).copies!.form)
-	for (const path of ['/settings', '/post/p1/edit', '/u/ann']) expect((await at(path)).asked, path).toBeUndefined()
 	expect((await at('/', { names: ['rsc.session_token'] })).asked).toBeUndefined()
 	expect((await at('/', { names: ['rsc.unlock'] })).asked).toBeUndefined()
 	expect((await at('/', { networks: () => Response.json(here(null, null)) })).copies).toBeUndefined()

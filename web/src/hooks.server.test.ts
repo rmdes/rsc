@@ -1,4 +1,5 @@
 import { describe, test, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { handle, handleFetch } from './hooks.server.ts'
 
 // Matches the raw-fetch-mock convention this codebase's *.server.test.ts
@@ -106,6 +107,34 @@ describe('hooks.server handle — large requests', () => {
 		expect(await send('multipart/form-data; boundary=x', false)).toBe(413)
 		expect(await send('application/json', true)).toBe(413)
 		expect(await send('application/json', false, 900_000)).toBe(200)
+	})
+})
+
+describe('hooks.server handle — colours', () => {
+	const template = readFileSync(new URL('./app.html', import.meta.url), 'utf8')
+	// The <html> tag of a page. `look`: what the layout's load found; an error page may come without it.
+	const tag = async (cookie?: string, look?: App.Locals['look']) => {
+		const { event } = makeEvent({ pathname: '/', method: 'GET' })
+		const cookies = { getAll: () => [], get: (name: string) => (name === 'rsc.look' ? cookie : undefined) }
+		const resolve = async (_: unknown, o: { transformPageChunk: (chunk: { html: string; done: boolean }) => string }) => {
+			event.locals.look = look
+			return new Response(o.transformPageChunk({ html: template, done: true }))
+		}
+		const html = await (await handle({ event: { ...event, cookies }, resolve } as never)).text()
+		expect(html).not.toContain('%rsc.look%')
+		return /<html[^>]*>/.exec(html)![0]
+	}
+	test('palette and mode come from the cookie, light or dark only where chosen', async () => {
+		expect(await tag('dark.nord')).toBe('<html lang="en" data-palette="nord" data-theme="dark">')
+		expect(await tag('auto.gruvbox')).toBe('<html lang="en" data-palette="gruvbox">')
+		expect(await tag('light.')).toBe('<html lang="en" data-palette="rsc" data-theme="light">')
+	})
+	test('only known values reach the attribute', async () => {
+		for (const cookie of [undefined, '', 'evil.evil', '"><script>alert(1)</script>."><script>', '__proto__.constructor', 'toString.valueOf', '$&.$&']) expect(await tag(cookie), cookie).toBe('<html lang="en" data-palette="rsc">')
+	})
+	test('what the layout found counts: without a cookie the colours of the site', async () => {
+		expect(await tag(undefined, { mode: 'auto', palette: 'solarized' })).toBe('<html lang="en" data-palette="solarized">')
+		expect(await tag('dark.', { mode: 'dark', palette: 'solarized' })).toBe('<html lang="en" data-palette="solarized" data-theme="dark">')
 	})
 })
 

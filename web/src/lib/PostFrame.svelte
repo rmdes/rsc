@@ -58,7 +58,7 @@
 			<summary class="row">
 				<Avatar {author} />
 				<span class="name">{author.displayName}</span>
-				<span class="line">{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words || why?.text}{/if}</span>
+				<span class={['line', line && 'headline']}>{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words || why?.text}{/if}</span>
 				<RelativeTime {datetime} />
 			</summary>
 			<div class="open">

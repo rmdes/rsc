@@ -87,7 +87,6 @@
 {#snippet when()}
 	<a class={['permalink', ours && 'u-url']} id={at === 'own' ? id : undefined} {href}><RelativeTime datetime={post.publishedAt} published={mf !== null} /></a>
 	<EditedMarker {post} mf={mf === 'entry'} />
-	{#if here && at === 'reply'}<span class="here">You are here</span>{/if}
 {/snippet}
 {#snippet byline()}
 	{#if at === 'own'}
@@ -134,7 +133,7 @@
 	{view}
 	author={post.author}
 	datetime={post.publishedAt}
-	{why}
+	why={here && at === 'reply' ? { text: 'You are here', isNew: false } : why}
 	words={cards || view === 'list' ? excerpt(post) : ''}
 	{href}
 	{picture}

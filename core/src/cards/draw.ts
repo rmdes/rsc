@@ -9,7 +9,7 @@ const font = (name: string, weight: number, file: string) =>
   ({ name, weight, style: 'normal' as const, data: readFileSync(new URL(`../../assets/fonts/${file}.ttf`, import.meta.url)) })
 export const FONTS = [font('Archivo', 800, 'Archivo-800'), font('Noto Emoji', 700, 'NotoEmoji-700')]
 
-const GROUND = '#f3f2f2', INK = '#201e1d', ACCENT = '#c2410c' // MASTER.md, light palette
+const GROUND = '#f3f2f2', INK = '#201e1d', ACCENT = '#c2410c'
 const svg = (w: number, h: number, body: string): string =>
   `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`).toString('base64')}`
 const arc = (x: number, y: number, r: number): string =>

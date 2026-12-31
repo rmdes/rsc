@@ -81,6 +81,10 @@ Load-bearing invariants — don't break these without understanding why:
   **absolute** string (never `new URL(params.path, base)` — that permits
   `//evil.host`), match on `target.pathname`, and keep the auth proxy confined
   to `/api/auth/`.
+- **Core says whether a post is from a person or a feed** (`core/src/logical/person-of.ts`); web never guesses.
+  A feed that names several authors is a feed, whoever has proven the site.
+- **The whole post is in the page in every view, with the same microformats** (`web/src/lib/PostFrame.svelte`):
+  other sites read our timelines, and a first visitor gets a list.
 - **Pages from strangers are parsed only in the page thread.** `mf2` blocks for seconds on
   a hostile page, so nothing outside that thread may load it; use
   `core/src/domain/read-page.ts`.
@@ -233,11 +237,8 @@ below: `docs/superpowers/reviews/YYYY-MM-DD-<topic>.md`.
 ## UI and design system
 
 `design-system/rsc/MASTER.md` is the source of truth for all UI:
-color tokens (light + dark via `light-dark()`), typography (**Archivo**
-throughout — the Libre Bodoni / Public Sans pairing was REPLACED by the
-Modernist revision; MASTER.md records the old one only as history), spacing, component specs, and RSC-specific constraints
-(no-JS first-class, jank-free live prepends, local/remote legibility, text
-first / enclosures second, theme toggle as enhancement only).
+five palettes in light and dark, typography, spacing, the five views, component rules, and what must hold on
+every page (no-JS first-class, live posts that move nothing, person or feed at a glance).
 
 - Any task that touches UI — pages, components, styles, layout, colors,
   typography, accessibility — MUST invoke the `ui-ux-pro-max:ui-ux-pro-max`

@@ -16,7 +16,7 @@ export const isLong = (post: Words): boolean => /<(img|pre|table)/.test(post.con
 export function firstPicture(post: Pick<TimelineEntry, 'enclosures' | 'contentHtml'>): string | null {
 	const attached = post.enclosures?.find((e) => kindOf(e.mimeType, e.url) === 'image' && (e.url.startsWith('https://') || e.url.startsWith('/pictures/')))
 	if (attached) return attached.url
-	const inText = /<img [^>]*?src="(https:\/\/[^"]+)"/.exec(post.contentHtml ?? '')
+	const inText = /<img [^<>]*?src="(https:\/\/[^"]+)"/.exec(post.contentHtml ?? '')
 	return inText ? decodeEntities(inText[1]) : null
 }
 

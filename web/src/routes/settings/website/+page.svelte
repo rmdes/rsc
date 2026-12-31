@@ -59,7 +59,8 @@
 
 <style>
 	.offer {
-		border: 2px solid var(--color-accent);
+		border-radius: var(--radius-lg);
+		background: var(--color-surface);
 		padding: var(--space-md);
 		margin-bottom: var(--space-lg);
 	}

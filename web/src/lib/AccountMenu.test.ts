@@ -1,7 +1,7 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
 
-vi.mock('$app/state', () => ({ page: { url: new URL('http://x/') } }))
+vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
 vi.mock('$app/env', () => ({ browser: false }))
 const { default: AccountMenu } = await import('./AccountMenu.svelte')
 

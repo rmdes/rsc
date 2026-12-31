@@ -7,7 +7,7 @@ const invalidate = vi.fn()
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, afterNavigate: (f: () => void) => void (arrived = f), invalidate }))
-vi.mock('$app/state', () => ({ page: {} }))
+vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
 
 const { load, actions } = await import('./+page.server.ts')
 const { default: Page } = await import('./+page.svelte')

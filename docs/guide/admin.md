@@ -1,7 +1,7 @@
 # Look after an RSC site
 
 For admins. You are admin if your account's confirmed email address is in the site's
-[admin setting](configuration.md). **Admin** is then in the menu under your name.
+[admin setting](configuration.md). **Admin** is then in the menu under your picture.
 
 ## Approve new people
 
@@ -58,7 +58,7 @@ yours too, members of both can mention each other.
 
 ## Remove a post
 
-- **A member's post:** press **Remove** below it. This cannot be undone. Its copies on Mastodon and Bluesky
+- **A member's post:** press **…** below it, then **Remove**. This cannot be undone. Its copies on Mastodon and Bluesky
   stay: only the member can delete them, and sees them listed in the settings.
 - **A post from a feed:** open the feed under **Admin > Feeds**, choose the post under
   *Recent posts*, then **Hide**. *Restore* brings it back.
@@ -139,8 +139,8 @@ from **Admin > Settings**. *Go back to RSC's text* deletes yours.
 
 ## Site settings
 
-Under **Admin > Settings** you also set the site's name, description and preview image, the names
-of the tabs, how many feeds a member may have (500 by default), and how long posts from feeds are
+Under **Admin > Settings** you also set the site's name, description and preview image, its
+colours for everybody who has not chosen their own, the names of the tabs, how many feeds a member may have (500 by default), and how long posts from feeds are
 kept (forever by default).
 
 *API keys*, at the bottom, are for scripts that manage the site. See

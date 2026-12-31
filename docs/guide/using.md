@@ -23,13 +23,33 @@ cannot add feeds.
 
 | Tab | Shows |
 |---|---|
-| **local** | Posts written on this site |
-| **federated** | Posts from connected RSC sites |
-| **following** | You, and the people and feeds you follow |
-| **explore** | Everything |
+| **Local** | Posts written on this site |
+| **Federated** | Posts from connected RSC sites |
+| **Following** | You, and the people and feeds you follow |
+| **Explore** | Everything |
 
 The site may have renamed them. New posts appear without reloading. When
 the site itself was updated, a line at the top offers to reload.
+
+A round picture is a person: somebody here, on a connected site, or a member's own website. A square one is a
+feed. The headline of a feed's post leads to the original, the time to the conversation here. The rest is behind **…**.
+
+### Views
+
+Above each timeline you choose how it shows posts. Every tab remembers its own.
+
+| View | Shows |
+|---|---|
+| **List** | One line for each post. Press it to unfold the post |
+| **Cards** | The beginning, with a small picture |
+| **Rich cards** | A large picture and the first lines |
+| **Shortened** | Long posts are cut. **Show all** unfolds them |
+| **Full** | Everything |
+
+### Colours
+
+Your picture at the top right opens a menu with light, dark or auto (as your device), and five palettes. RSC remembers
+your choice in this browser.
 
 ### Link cards
 
@@ -45,17 +65,17 @@ describe themselves nowhere, or refuse to be read, give no card, and posts by gu
 
 ## Several accounts
 
-Click your name at the top right. **Add another account** logs in a second or third account in the same browser.
+Click your picture at the top right. **Add another account** logs in a second or third account in the same browser.
 From then on they stand in that menu: one click switches, and you stay on the page you are reading. **Log out
 @name** logs out only the account in use.
 
 ## Post
 
-Press **New post**. Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
+Press **New** at the top (**+** on a phone). Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
 to mention someone. An unfinished post stays in your browser as a
 draft.
 
-Under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
+Behind **…** under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
 post, so remove a post if something in it should not be seen.
 
 ### Pictures
@@ -110,9 +130,9 @@ come from websites.
 
 ## Follow
 
-- **A person here:** open the menu under your name, then *Profile* and *Following & followers*.
+- **A person here:** open the menu under your picture, then *Profile* and *Following & followers*.
   Enter their name under *Follow someone*.
-- **A website or a feed:** open *Subscribe to a feed* next to the timeline and enter an address, such
+- **A website or a feed:** press **Add a feed** above a timeline and enter an address, such
   as `example.com` or `https://example.com/feed.xml`. If it is a feed, you are subscribed at once.
   If it is a website, RSC lists its feeds: tick the ones you want. If RSC cannot read the address,
   it says why. First posts arrive within a few minutes.
@@ -136,7 +156,7 @@ mention 10 people.
 
 You can also answer a page that is not on RSC, such as a blog post. You need a registered account.
 
-1. Press **New post** and choose the tab **Reply to a web page**.
+1. Press **New** and choose the tab **Reply**.
 2. Enter the address of the page and press **Read the page**.
 3. RSC shows a card: the title or first words of the page, its author and a picture, as far as the
    page gives them. Write your reply and press **Publish reply**.

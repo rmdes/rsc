@@ -12,9 +12,9 @@ vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afte
 import { loadDraft, saveDraft } from '#lib/draft.ts';
 const { default: Layout } = await import('./+layout.svelte');
 
-const layout = (id: string, me: unknown = null) => {
+const layout = (id: string, me: unknown = null, over: object = {}) => {
 	route.id = id;
-	const data = { me, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' } };
+	const data = { me, accounts: [], tab: 'all', tabLabels: { local: '', all: '', following: '', federated: '' }, tabSubtitles: {}, site: { origin: 'http://web.test', name: 'web.test' }, ...over };
 	return render(Layout, { props: { data, children: createRawSnippet(() => ({ render: () => '<p>page</p>' })) } as never });
 };
 const head = (id: string) => layout(id).head;
@@ -61,12 +61,6 @@ describe('"responses" in the menu', () => {
 	});
 });
 
-it('the mobile menu leads registered members to "Reply to a web page"', () => {
-	const user = { id: 'u1', handle: 'ann', displayName: 'Ann' };
-	expect(layout('/', { user, isAnonymous: false }).body).toContain('href="/reply"');
-	expect(layout('/', { user, isAnonymous: true }).body).not.toContain('href="/reply"');
-});
-
 it('the draft of a reply to a web page goes only when it was sent and has arrived', () => {
 	const store = new Map<string, string>();
 	vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
@@ -99,13 +93,23 @@ describe('the notice of a new version', () => {
 	});
 });
 
-describe('"New post" on a phone', () => {
+describe('the + of the phone', () => {
 	const member = { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false };
+	const plus = (id: string, me: unknown = member, over: object = {}) => layout(id, me, over).body.match(/<a[^>]*href="\/#compose"[^>]*>/g) ?? [];
 
-	it('is one link, which without JavaScript leads to the plain form in the menu', () => {
+	it('is on every page, and without JavaScript leads to the rail of the front page', () => {
+		for (const id of ['/', '/for-you', '/post/[id]', '/u/[handle]', '/settings']) expect(plus(id), id).toHaveLength(1);
+		expect(plus('/')[0]).toContain('aria-label="New"');
+	});
+
+	it('is not there for a visitor who would have to log in first', () => {
+		expect(plus('/', null)).toHaveLength(1);
+		expect(plus('/', null, { mustLogInToPost: true })).toHaveLength(0);
+	});
+
+	it('leaves one menu in the header: the one under the name', () => {
 		const html = layout('/', member).body;
-		expect(html.match(/<a[^>]*class="[^"]*new-post-mobile[^"]*"[^>]*href="#compose"|<a[^>]*href="#compose"[^>]*new-post-mobile/g)).toHaveLength(1);
-		expect(html).toMatch(/id="compose"[\s\S]*<form[^>]*action="\?tab=all&(amp;)?\/compose"/);
-		expect(html.match(/<form[^>]*\/compose"/g)).toHaveLength(1);
+		expect(html.match(/<summary/g)).toHaveLength(1);
+		expect(html).not.toContain('Subscribe to a feed');
 	});
 });
