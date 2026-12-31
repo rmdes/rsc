@@ -26,13 +26,14 @@ export const POST: RequestHandler = async ({ request, url, cookies, fetch }) => 
 		else if (post && does === 'rsvp' && isRsvp(answer)) ({ id, ask } = await act(f, does, { post }, undefined, answer))
 		else throw Object.assign(new Error('body invalid'), { status: 400 })
 	} catch (err) {
-		const { status = 503, code } = err as { status?: number; code?: string }
+		const { status = 503, code, message } = err as { status?: number; code?: string; message: string }
+		const why = message === 'This event is cancelled.' ? message : refusal(status, code) // the one sentence of core's that is for people
 		// Taken back already, in another tab.
 		if (!(undo && status === 404)) {
-			if (script) return json({ error: refusal(status, code), code }, { status })
+			if (script) return json({ error: why, code }, { status })
 			if (status === 401) redirect(303, '/login')
 			if (code === 'guest') redirect(303, '/register')
-			error(status, refusal(status, code))
+			error(status, why)
 		}
 	}
 	if (script) return json({ id, ask })

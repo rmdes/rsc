@@ -28,7 +28,7 @@ const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'br', 'dd', 
 // before the verb, may be the author's own: "I really liked", "Never liked".
 const LABEL = /^(?:liked|likes|favou?rited|bookmark(?:ed|s)?|saved|repost(?:ed|s)?|boosted|shared|rt|re|quot(?:ed|es|ing)|repl(?:ied|ies) to|in (?:reply|response) to)(?![\p{L}\p{N}])(?:\s+(?:a|the|this|post|page|note|article|by|from|on)(?![\p{L}\p{N}])){0,4}/iu
 // Before the link of an RSVP: "Going to", "RSVPs yes to".
-export const RSVP_LABEL = /^(?:\S+\s+)?(?:(?:not |might |is |am )?go(?:ing)?|interested(?: in (?:going|attending))?|attending|rsvp(?:s|’d|'d)?(?::?\s+(?:yes|no|maybe|interested))?|yes|no|maybe)(?:\s+(?:to|in|for|at))?$/iu
+const RSVP_LABEL = /^(?:\S+\s+)?(?:(?:not |might |is |am )?go(?:ing)?|interested(?: in (?:going|attending))?|attending|rsvp(?:s|’d|'d)?(?::?\s+(?:yes|no|maybe|interested))?|yes|no|maybe)(?:\s+(?:to|in|for|at))?$/iu
 const NO_WORDS = /^[\p{P}\p{Cf}\s]*$/u // an emoji is one
 
 // text: words between tags. end: which token closes this start tag, undefined if none does.

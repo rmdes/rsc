@@ -11,6 +11,8 @@
 	const had = $derived(was && was.start.length > 10 ? was.start.slice(16) : null)
 	const keeps = $derived(had !== null && (!js || zoneAt(was!.start.slice(0, 10), was!.start.slice(11, 16)) !== had))
 	const zone = (day: string, time: string) => (keeps ? had! : js ? zoneAt(day, time) : '')
+	// Summer time can begin while it lasts: an end that is left as it was keeps its own.
+	const sameEnd = $derived(!!was?.end && was.end.slice(0, 16) === `${when.endDay}T${when.endTime}`)
 	const place = $derived.by(() => {
 		const name = js ? Intl.DateTimeFormat().resolvedOptions().timeZone : ''
 		return name.includes('/') ? name.split('/').at(-1)!.replaceAll('_', ' ') : name
@@ -30,7 +32,7 @@
 	</fieldset>
 </div>
 <input type="hidden" name="zone" value={zone(when.day, when.time)} />
-<input type="hidden" name="endZone" value={zone(when.endDay || when.day, when.endTime)} />
+<input type="hidden" name="endZone" value={keeps && sameEnd ? was!.end!.slice(16) : zone(when.endDay || when.day, when.endTime)} />
 <p class="hint">
 	{#if keeps}Time as before{had ? ` (${had === 'Z' ? 'UTC' : `UTC${had}`})` : ', at the place'}.
 	{:else if js}Time in {place}, as on this device. Other people also see their own.

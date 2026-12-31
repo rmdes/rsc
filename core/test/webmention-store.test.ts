@@ -55,7 +55,7 @@ test('the site switch, the setting for members and a member\'s own choice give t
 
 test('only a federating post of a visible member accepts webmentions', async () => {
   const s = await setup()
-  expect(s.wm.acceptingPost(s.post)).toEqual({ ownerId: s.ann.id, mode: 'accept' })
+  expect(s.wm.acceptingPost(s.post)).toMatchObject({ ownerId: s.ann.id, mode: 'accept' })
   expect(s.wm.acceptingPost('nothing')).toBeUndefined()
   const guestOnly = s.publish()
   s.raw.prepare(`UPDATE posts SET local_only = 1 WHERE id = ?`).run(guestOnly)

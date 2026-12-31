@@ -234,7 +234,7 @@ Press **New**, then **Event**. Only the name and the day it starts are needed. T
 
 - **The page of your event shows who is going**, with their names, from RSC and from other websites. Each person counts once, with the latest answer. Answers from other websites come as replies do: at once, after your yes, or not at all, as you chose under **Settings > Interactions**.
 - **Another date or place:** press **…**, then **Edit**. Members who answered see it under **For you**, and the websites of the others are told.
-- **It does not take place:** press **…**, then **Cancel the event**. The page stays and says so, and nobody can answer any more. You cannot take that back. **Remove** deletes the event as any post.
+- **It does not take place:** press **…**, then **Cancel the event**. The page stays and says so, and members cannot answer any more. You cannot take that back. **Remove** deletes the event as any post.
 - **Mastodon and Bluesky** get the name, the date and the place as text, with the link to the event. Your own website gets an event if it takes events; if not, RSC says so.
 
 **Add to calendar**, on the page of every event, gives a file that Apple's, Google's and other calendars read. It does not follow later changes: add the event again after one.

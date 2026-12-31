@@ -10,7 +10,8 @@ import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
 import type { Rsvp } from '../domain/event.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
-import { RSVP_LABEL } from '../logical/acts.ts'
+import { readAgain } from '../link-cards/store.ts'
+import { aboutKey, storedAct } from '../logical/acts.ts'
 import type { WriteTx } from '../logical/database.ts'
 import { projectItem } from '../logical/projector.ts'
 
@@ -30,6 +31,8 @@ type StoredRule = Rule & { id: number; createdAt: string }
 interface Sender { site: string; authorUrl: string }
 type NewRule = Omit<Rule, 'byAdmin'>
 
+// What an RSVP says without a word of its own, besides the address of the event.
+const ONLY_SAYS = /^(?:rsvp(?:s|’d|'d)?:? ?)?(?:(?:(?:not |might )?go(?:ing)?|interested|attending|yes|no|maybe)(?: (?:to|in|for|at))?)?[.!]?$/i
 const HOUR = 3_600_000
 const RETRY_AFTER = [HOUR / 4, HOUR, 4 * HOUR, 12 * HOUR, 24 * HOUR]
 const MAX_READS = 1000
@@ -123,12 +126,12 @@ export class WebmentionStore {
   }
 
   // A post that federates, by a person others may see.
-  acceptingPost(postId: string): { ownerId: string; mode: Mode } | undefined {
-    const ownerId = this.raw.prepare(
-      `SELECT p.author_id FROM posts p JOIN users u ON u.id = p.author_id
+  acceptingPost(postId: string): { ownerId: string; mode: Mode; url: string | null } | undefined {
+    const post = this.raw.prepare(
+      `SELECT p.author_id AS ownerId, p.url FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND ${personVisibleSql('u')}`,
-    ).pluck().get(postId) as string | undefined
-    return ownerId === undefined ? undefined : { ownerId, mode: this.modeFor(ownerId) }
+    ).get(postId) as { ownerId: string; url: string | null } | undefined
+    return post && { ...post, mode: this.modeFor(post.ownerId) }
   }
 
   hasResponse(postId: string, address: string): boolean {
@@ -295,7 +298,7 @@ export class WebmentionStore {
       if (!post) return
       // Only an event has people who go. Elsewhere it is a reply as it stands there.
       const answer = (read.answer && this.isEvent(postId) && read.answer) || null
-      const content = answer && (read.wordless || RSVP_LABEL.test(plaintext(read.content).replace(/https?:\/\/\S+/g, '').trim())) ? '' : read.content
+      const content = answer && (read.wordless || ONLY_SAYS.test(plaintext(read.content).replaceAll(post.url ?? '\0', '').trim())) ? '' : read.content
       const decision = decide({ site: read.site, authorUrl: authorKey(read.authorUrl) }, post.mode, this.rulesFor(post.ownerId))
       // The address of a response now leads to another page: nothing moves with it.
       if (source !== read.page) this.drop(postId, source)
@@ -336,6 +339,15 @@ export class WebmentionStore {
   private saveAnswer(id: string, answer: Rsvp | null, at: string): void {
     this.raw.prepare(`DELETE FROM webmention_answers WHERE webmention_id = ?`).run(id)
     if (answer) this.raw.prepare(`INSERT INTO webmention_answers (webmention_id, answer, said_at) VALUES (?, ?, ?)`).run(id, answer, at)
+  }
+
+  // The event that this post answers tells of another date, or that it is cancelled. That is no word about the
+  // post: what is shown of the event is read again.
+  tellsOfItself(postId: string, page: string, now: string): boolean {
+    const act = storedAct(this.raw, postId)
+    if (act?.does !== 'rsvp' || aboutKey(act.about) !== aboutKey(page)) return false
+    this.raw.transaction(() => readAgain(this.raw, webUrl(act.about)!.href, now)).immediate()
+    return true
   }
 
   // Whom a new date or place of this event concerns: the pages that answered it. Its own page links to them.

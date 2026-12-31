@@ -1140,7 +1140,8 @@ const FOR_YOU_SQL = `
     SELECT p.id, -1 AS kind, e.changed_at AS arrived, p.published_at AS sort_at
       FROM post_events e JOIN posts p ON p.id = e.post_id JOIN users u ON u.id = p.author_id
       WHERE e.changed_at IS NOT NULL AND p.author_id <> @me AND ${personVisibleSql('u')}
-        AND EXISTS (SELECT 1 FROM item_acts a CROSS JOIN posts mine ON mine.id = a.logical_item_id WHERE a.about_key = about_key(p.url) AND a.does = 'rsvp' AND mine.author_id = @me AND mine.source = 'local')
+        AND EXISTS (SELECT 1 FROM item_acts a CROSS JOIN posts mine ON mine.id = a.logical_item_id WHERE a.about_key = about_key(p.url) AND a.does = 'rsvp' AND mine.author_id = @me AND mine.source = 'local'
+          AND ifnull(mine.edited_at, mine.published_at) < e.changed_at) -- who answered later has seen it
     UNION ALL
     SELECT p.id, 0 AS kind, COALESCE(li.created_at, p.published_at) AS arrived, p.published_at AS sort_at
       FROM posts mine CROSS JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id

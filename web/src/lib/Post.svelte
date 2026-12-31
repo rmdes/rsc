@@ -173,8 +173,6 @@
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
 	{:else if post.event}
-		<!-- The name of the event is that of the post, too. -->
-		{#if mf === 'entry'}<data class="p-name" value={post.title ?? post.linkCard?.title ?? 'Event'} hidden></data>{/if}
 		<EventCard event={post.event} title={post.title ?? post.linkCard?.title ?? 'Event'} href={original ?? href} site={original ? new URL(original).hostname.replace(/^www\./, '') : ''} mf={mf === 'entry'}>
 			{#if takesAnswers(post.event)}
 				<EventAnswers {post} list={here} />
@@ -233,7 +231,7 @@
 	title={post.title && !post.event ? title : undefined}
 	{body}
 	{actions}
-	class={[mf === 'entry' && 'h-entry', mf === 'cite' && 'u-comment h-cite', here && 'highlight', cls]}
+	class={[mf === 'entry' && (post.event && !post.act ? (here ? 'h-event' : 'h-entry h-event') : 'h-entry'), mf === 'cite' && 'u-comment h-cite', here && 'highlight', cls]}
 >
 	{#if replies?.thread && !cards}<ReplyTree thread={replies.thread} parentId={post.id} />{/if}
 	{@render children?.()}

@@ -35,8 +35,9 @@ const TOP = 0, IN_FEED = 1, DEEPER = 2 // where an element is: in no item, direc
 // is the first h-entry at the top or directly in the h-feed. Every other one there is emptied
 // afterwards, so the parser cannot take a different one. A list of its own, not recursion.
 // Template content is not among the child nodes. alone: there is no other entry. cardAddresses:
-// inside an h-card the old adr and geo stay, for takeOutPrivate to see.
-export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void, cardAddresses = false): { base: string | null; entry: boolean; alone: boolean } {
+// inside an h-card the old adr and geo stay, for takeOutPrivate to see. isEvent: the page has no entry, and its
+// h-event stands for one.
+export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) => void, cardAddresses = false, isEvent = false): { base: string | null; entry: boolean; alone: boolean } {
   let base: string | null = null
   let entry = false
   const others: Tree.Element[] = []
@@ -50,7 +51,7 @@ export function walk(doc: Tree.Document, visit: (e: Tree.Element, own: boolean) 
       if (inEntry) received ||= classes.some((c) => RECEIVED.test(c))
       // Both a feed and an entry is a feed.
       if (isKind(classes, 'h-feed', 'hfeed')) classes = classes.filter((c) => c !== 'h-entry' && c !== 'hentry')
-      if (where !== DEEPER && isKind(classes, 'h-entry', 'hentry')) {
+      if (where !== DEEPER && (isEvent ? classes.includes('h-event') : isKind(classes, 'h-entry', 'hentry'))) {
         if (entry) others.push(e)
         else {
           entry = inEntry = true
@@ -108,8 +109,8 @@ function contentOf(said: NonNullable<Item['properties']>): string {
 }
 
 // The entry the walk left, and the feed it is in.
-export function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
-  const isEntry = (i: Item): boolean => i.type?.includes('h-entry') ?? false
+export function entryIn(items: Item[], type = 'h-entry'): { entry?: Item; feed?: Item } {
+  const isEntry = (i: Item): boolean => i.type?.includes(type) ?? false
   for (const item of items) {
     if (isEntry(item)) return { entry: item }
     if (!item.type?.includes('h-feed')) continue
@@ -122,12 +123,12 @@ export function entryIn(items: Item[]): { entry?: Item; feed?: Item } {
 // Null: the page has no link to the post. `post` is its plain address, `answers` the page that
 // the post itself replies to.
 export function readResponse(html: string, page: string, post: string, answers: string | null = null): Omit<ReadResponse, 'site'> | null {
-  const doc = parse(html)
+  const doc = parse(html), isEvent = !/\bh-?entry\b/.test(html)
   const links: [string, boolean][] = []
   const { base: found, entry } = walk(doc, (e, own) => {
     for (const a of e.attrs) if (LINK_ATTRS.has(a.name)) links.push([a.value, own])
     e.attrs = e.attrs.filter((a) => a.name !== 'rel') // the parser's own list of rels is slow
-  })
+  }, false, isEvent)
   const base = baseOf(found, page)
   const target = plain(new URL(post))
   const isPost = (v: string): boolean => { const u = resolve(v, base); return u !== null && plain(u) === target }
@@ -139,7 +140,7 @@ export function readResponse(html: string, page: string, post: string, answers: 
   }
   if (!linked) return null
 
-  const read = entry ? entryIn(itemsIn(doc, base)) : {}
+  const read = entry ? entryIn(itemsIn(doc, base), isEvent ? 'h-event' : undefined) : {}
   const first = read.entry?.properties
   // A property is an address, or an item (h-cite) with its own.
   const holds = (name: string, is = isPost): boolean => (first?.[name] ?? []).some((v) => [text(v), ...(props(v)?.url ?? []).map(text)].some((s) => s !== null && is(s)))

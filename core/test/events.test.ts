@@ -47,6 +47,8 @@ test('a list of events is a feed of them, each with its name, date and place', (
   expect(more).toEqual([])
   expect(a).toMatchObject({ title: 'Web club', content: '', url: AT, event: CLUB })
   expect(b).toMatchObject({ title: 'Web club', content: 'We write together.', event: CLUB })
+  // As RSC marks its own lists: a post that is an event.
+  expect(list(EVENT.replace('class="h-event"', 'class="h-entry h-event"'))).toMatchObject([{ title: 'Web club', event: CLUB }])
 })
 
 async function setup() {

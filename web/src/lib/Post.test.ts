@@ -162,11 +162,13 @@ test('an event is one card, whose name is the post\'s, with the four answers whi
 	const post = { ...remote, postKind: 'event', title: 'Low tide', event, numbers }
 	const out = html({ post, mf: 'entry' })
 	expect(out).toContain('posted an event')
-	expect(out.replace(/<data .*?<\/data>/g, '').match(/Low tide/g)).toHaveLength(1)
+	expect(out.match(/Low tide/g)).toHaveLength(1)
 	expect(out.replace(/<[^>]*>/g, '')).toContain('Old steps · far.example')
-	// Other sites read a post, and in it an event.
+	// For other sites the post is the event, not something in it: XRay looks no deeper. On its own page only that, or XRay reads an article.
 	const [item] = mf2(`<ul>${out}</ul>`, { baseUrl: 'https://rsc.test/' }).items
-	expect([item.type, item.properties.name, item.children?.[0]]).toMatchObject([['h-entry'], ['Low tide'], { type: ['h-event'], properties: { name: ['Low tide'], start: [event.start], location: ['Old steps'], url: ['https://far.example/1'] } }])
+	expect(item).toMatchObject({ type: ['h-entry', 'h-event'], properties: { name: ['Low tide'], start: [event.start], location: ['Old steps'] } })
+	expect(item.children).toBeUndefined()
+	expect(mf2(`<ul>${html({ post, mf: 'entry', here: true })}</ul>`, { baseUrl: 'https://rsc.test/' }).items[0].type).toEqual(['h-event'])
 	const cancelled = html({ post: { ...post, event: { ...event, cancelled: true } }, here: true })
 	expect(cancelled).toContain('This event is cancelled.')
 	expect(cancelled).not.toMatch(/Can’t go|event\.ics/)

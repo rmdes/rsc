@@ -59,6 +59,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       throw err
     }
     if (!read) return removed(job)
+    if (read.kind === 'mention' && store.tellsOfItself(job.postId, page.href, at())) return true
     store.apply({ postId: job.postId, source: job.url, read: { ...read, site }, now: at() })
     return true
   }
@@ -94,6 +95,7 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       for (const t of [...(page ? [about!] : []), ...links]) {
         if (targets.length < MAX_TARGETS && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)) targets.push(t)
       }
+      // ponytail: all of them, however many; each was let in by the author, and one site gets at most PER_HOST in an hour.
       targets.push(...store.answersTo(job.postId).filter((t) => !targets.includes(t) && siteOf(t) !== ownSite && !store.blocksTarget(authorId, t)))
       store.expand(job.postId, targets, at())
     }
@@ -115,8 +117,9 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
       return breathe()
     }
 
-    // Whoever was told already is told of changes from here too.
-    const there = post.content === null || job.told ? null : store.onOwnSite(job.postId)
+    // Whoever was told already is told of changes from here too, and so is who answered this event here: that
+    // site knows nothing of it.
+    const there = post.content === null || job.told || store.answersTo(job.postId).includes(job.url) ? null : store.onOwnSite(job.postId)
     if (there === 'sent') store.finishJob(job)
     if (there === 'waiting') store.postpone(job, new Date(now().getTime() + 60_000).toISOString())
     if (there) return breathe()

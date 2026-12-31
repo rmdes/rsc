@@ -39,9 +39,8 @@ export function eventMarkdown(event: EventDto): string {
 // ---- reading ----
 
 const MARKED = /\bh-event\b/
-const REST = /^(?:to|until|till|at|in|utc[+\-:\d]*|[\p{P}\p{S}\s])*$/iu
 
-function found(content: string): { list: Tok[]; at: number; end: number; event: EventDto } | null {
+function found(content: string): { from: number; to: number; name: string; event: EventDto } | null {
   if (!MARKED.test(content)) return null
   const list = tokensOf(content.slice(0, ENOUGH))
   const events: number[] = []
@@ -61,12 +60,13 @@ function found(content: string): { list: Tok[]; at: number; end: number; event: 
     const words = (): string => textIn(list, i).trim()
     for (const c of t.classes) {
       if (c === 'dt-start' || c === 'dt-end') props[c.slice(3)] ??= t.datetime ?? t.value ?? words()
+      else if (c === 'p-name') props.name ??= t.value ?? words()
       else if (c === 'p-status') props.status ??= t.value ?? words()
       else if (c === 'p-location') props.location ??= placeIn(list, i) ?? words()
     }
   }
   const event = eventOf(props)
-  return event && { list, at, end, event }
+  return event && { from: list[at].from, to: list[end].to, name: String(props.name ?? ''), event }
 }
 
 // Of an address in parts: which part is which, so that the street can stay out.
@@ -78,19 +78,12 @@ function placeIn(list: Tok[], at: number): Record<string, string> | null {
   return Object.keys(parts).length ? parts : null
 }
 
-// The one event an entry tells of, and its text without the part that only says when and where: that stands in
-// the event's own box. A text inside the marks stays, with all that is around it.
+// The one event an entry tells of, and its text. The part that RSC itself writes there goes, for it stands in the
+// event's own box. Anything else stays whole, though the date is then there twice: between the marks of others can be
+// words, links and pictures that would be lost.
 export function eventInText(content: string | null): { event: EventDto; content: string } | null {
   const f = content === null ? null : found(content)
   if (!f) return null
-  const { list, at, end, event } = f
-  let rest = '', more = false
-  for (let i = at + 1; i < end; i++) {
-    const t = list[i]
-    if (t.start && t.classes.some((c) => ['dt-start', 'dt-end', 'p-location', 'p-status', 'p-name'].includes(c))) { i = t.end ?? i; continue }
-    more ||= t.start && ['img', 'video', 'audio', 'a'].includes(t.tag!)
-    rest += t.text
-  }
-  if (more || !REST.test(rest)) return { event, content: content! }
-  return { event, content: content!.slice(0, list[at].from) + content!.slice(list[end].to) }
+  const ours = content!.slice(f.from, f.to) === eventHtml(f.event, f.name)
+  return { event: f.event, content: ours ? content!.slice(0, f.from) + content!.slice(f.to) : content! }
 }

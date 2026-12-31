@@ -187,7 +187,9 @@ export interface Act { does: Exclude<Does, 'reply'>; about: string; answer?: Rsv
 // for an address: the second one gives the first one's id. Null: what it is about may not be seen (any more).
 export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean; gotWords?: true; changed?: true } | null {
   const { tx, author, act: { does, about, answer } } = input
-  if (postAt(tx, about, '', input.publicUrl).gone) return null
+  const at = postAt(tx, about, '', input.publicUrl)
+  if (at.gone) return null
+  if (does === 'rsvp' && at.id && ownEvent(tx, at.id)?.cancelled) throw new DomainError('This event is cancelled.')
   if (does === 'quote') {
     if (!input.content.trim()) throw new DomainError(NEEDS_WORDS)
   } else {

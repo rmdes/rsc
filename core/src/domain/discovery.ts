@@ -87,7 +87,8 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
   const now = new Date().toISOString()
   const hentries = entries
     .flatMap((e) => {
-      const event = e.type === 'event' ? eventOf(e as Record<string, unknown>) : null
+      // RSC's own lists have posts that are events, both in one: of two types JF2 keeps the first.
+      const event = e.type === 'event' || (e.type === 'entry' && e.start) ? eventOf(e as Record<string, unknown>) : null
       if (e.type !== 'entry' && !event) return []
       // Without a date of its own it would come in as of now, before all that is new.
       if (event && !e.published && isPast(event)) return []

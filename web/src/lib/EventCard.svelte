@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte'
 	import { forReader, tile, whenText, type EventInfo } from './events'
 
-	// An event: what, when and where. Every word may be a stranger's: text only. `mf`: with the marks of an h-event, for other sites.
+	// An event: what, when and where. Every word may be a stranger's: text only. `mf`: with the marks of the h-event that is the post around it, for other sites.
 	let { event, title, href, site, mf = false, children }: { event: EventInfo; title: string; href: string; site: string; mf?: boolean; children?: Snippet } = $props()
 	const on = $derived(tile(event.start))
 	// Only the browser knows the reader's clock.
@@ -11,10 +11,10 @@
 </script>
 
 {#if event.cancelled}<p class="cancelled">This event is cancelled.</p>{/if}
-<div class={['event', event.cancelled && 'off', mf && 'h-event']}>
+<div class={['event', event.cancelled && 'off']}>
 	{#if mf && event.cancelled}<data class="p-status" value="CANCELLED" hidden></data>{/if}
 	{#if mf && event.end}<data class="dt-end" value={event.end} hidden></data>{/if}
-	<a class={mf ? 'u-url' : undefined} {href} rel={href.startsWith('/') ? undefined : 'nofollow noopener'}>
+	<a {href} rel={href.startsWith('/') ? undefined : 'nofollow noopener'}>
 		<span class="day" aria-hidden="true"><span>{on.month}</span><b>{on.day}</b></span>
 		<span class="said">
 			<strong class={mf ? 'p-name' : undefined}>{title}</strong>

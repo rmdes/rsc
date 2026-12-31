@@ -40,6 +40,7 @@ test('the calendar file', () => {
 	expect(whole).toContain('DTSTART;VALUE=DATE:20990130')
 	expect(whole).toContain('DTEND;VALUE=DATE:20990201')
 	expect(of({ cancelled: true })).toContain('STATUS:CANCELLED')
+	expect(of({ start: '2099-01-23T10:00' }).some((l) => l.startsWith('DTEND'))).toBe(false)
 	// A stranger's name cannot add a line.
 	expect(of({}, 'A\r\nATTACH:x;y')).toContain('SUMMARY:A ATTACH:x\\;y')
 	const long = of({}, 'Écoute '.repeat(40))
@@ -68,11 +69,10 @@ test('who goes, with the site of those from elsewhere', () => {
 
 test('a cancelled event says so; other sites can read the marks', () => {
 	const card = (event: object, mf = true) => render(EventCard, { props: { event: { ...WALK, ...event }, title: 'Walk', href: '/post/1', site: 'RSC', mf } }).body.replace(/<!--.*?-->/g, '')
-	expect(card({})).toMatch(/class="event h-event/)
 	expect(card({})).toMatch(/dt-start[^>]*datetime="2099-01-23T10:00\+01:00"/)
 	expect(card({})).toMatch(/class="dt-end" value="2099-01-23T12:30\+01:00"/)
 	expect(card({})).toMatch(/p-location[^>]*>The old steps, North Quay</)
-	expect(card({}, false)).not.toMatch(/h-event|p-name|dt-start|p-location|dt-end/)
+	expect(card({}, false)).not.toMatch(/p-name|dt-start|p-location|dt-end/)
 	expect(card({ cancelled: true })).toContain('This event is cancelled.')
 	expect(card({ cancelled: true })).toContain('value="CANCELLED"')
 })
@@ -82,5 +82,6 @@ test('without scripts the time is that of the place, and a change keeps the zone
 	expect(fields(null)).toContain('The time is that of the place.')
 	expect(fields(null)).toMatch(/name="zone" value=""/)
 	expect(fields(WALK)).toMatch(/name="zone" value="\+01:00"/)
+	expect(fields({ ...WALK, start: '2027-03-27T20:00+01:00', end: '2027-03-28T10:00+02:00' })).toMatch(/name="endZone" value="\+02:00"/)
 	expect(fields(WALK)).toContain('Time as before (UTC+01:00)')
 })

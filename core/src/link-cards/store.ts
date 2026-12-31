@@ -59,6 +59,14 @@ export function queueCard(tx: WriteTx, itemId: string, now: string, after = 0): 
   ).run({ itemId, now, due: plus(now, after), orElse: plus(now, 1) })
 }
 
+// The page says that it has changed: every card made of it is read again, and none is taken over from another post.
+export function readAgain(tx: WriteTx, page: string, now: string): void {
+  tx.prepare(
+    `UPDATE link_cards SET state = 'waiting', attempts = 0, read_at = NULL, due_at = @now, queued_at = CASE queued_at WHEN @now THEN @orElse ELSE @now END
+     WHERE asked = @page AND state = 'shown'`,
+  ).run({ page, now, orElse: plus(now, 1) })
+}
+
 // A new feed brings its whole past: only what is dated within two days, and what has no
 // date once the feed has been read before.
 export function queueFeedCard(tx: WriteTx, itemId: string, versionId: string, now: string): void {

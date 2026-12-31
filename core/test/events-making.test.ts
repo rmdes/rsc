@@ -114,8 +114,12 @@ test('an answer from elsewhere waits as a reply does; its words stay a reply', a
   expect(await s.names(id)).toEqual(['Rosa no'])
   expect(s.webmentions.forThread([id]).replies).toMatchObject([{ content: '<p>My knee!</p>', answer: 'no' }])
   // The page is changed again, and says "Going" in words only.
-  s.mention(id, 'https://rosa.example/1', 'yes', { wordless: false, content: 'RSVP yes to https://rsc.test/post/1' })
+  s.mention(id, 'https://rosa.example/1', 'yes', { wordless: false, content: `RSVP yes to ${PUB}/post/${id}` })
   expect(s.webmentions.forThread([id]).replies).toEqual([])
+  for (const content of ['Unfortunately no', 'Yes https://list.example/what-i-bring']) {
+    s.mention(id, 'https://rosa.example/1', 'yes', { wordless: false, content })
+    expect(s.webmentions.forThread([id]).replies).toMatchObject([{ content }])
+  }
   // Below a post that is no event it is a reply, as it was.
   const note = (await ann.go('POST', '/posts', { content: 'Hello' })).body.post.id
   s.mention(note, 'https://rosa.example/9', 'yes', { content: 'Yes to all' })
@@ -143,6 +147,7 @@ test('another date: who answered sees it, and the sites of the others are told',
   expect((await edit({ ...WALK, start: '2099-01-24T10:00+01:00', end: null }, 'Bring big boots.')).status).toBe(200)
   expect(s.item(id)).toMatchObject({ event: { start: '2099-01-24T10:00+01:00', end: null }, updatedAt: expect.any(String) })
   expect(await bob.news()).toEqual([['event', id]])
+  await eve.answer(id, 'yes') // having seen the new date
   expect([await ann.news(), await eve.news()]).toEqual([[], []])
   expect(s.webmentions.answersTo(id)).toEqual(['https://rosa.example/1'])
   expect(s.repo.raw.prepare(`SELECT count(*) FROM webmention_jobs WHERE kind = 'expand' AND post_id = ?`).pluck().get(id)).toBe(1)
@@ -159,6 +164,8 @@ test('cancelled: the page stays; for good; only by who made it', async () => {
   expect((await ann.go('POST', `/posts/${id}/cancel`)).status).toBe(200)
   expect(s.item(id)).toMatchObject({ postKind: 'event', content: 'Bring boots.', event: { ...WALK, cancelled: true } })
   expect(await bob.news()).toEqual([['event', id]])
+  expect((await ann.go('POST', '/acts', { does: 'rsvp', answer: 'yes', post: id })).body).toEqual({ error: 'This event is cancelled.' })
+  expect(await s.names(id)).toEqual(['bob yes'])
   await ann.go('PATCH', `/posts/${id}`, { content: 'Sorry.', title: 'Low-tide walk', event: WALK })
   expect(s.item(id)).toMatchObject({ content: 'Sorry.', event: { cancelled: true } })
   const note = (await ann.go('POST', '/posts', { content: 'Hello' })).body.post.id
@@ -205,14 +212,36 @@ test('the marks in a feed: ours, and those of others', () => {
   }
   expect(eventMarkdown({ ...WALK, place: 'a_b' })).toBe('Friday 23 January 2099, 10:00 to 12:30 (UTC+01:00)  \na\\_b')
   const other = (inner: string) => `<p>Hello</p><div class="h-event"><h2 class="p-name">Gig</h2><time class="dt-start" datetime="2099-01-23 20:00">tonight</time>${inner}</div>`
-  // Words of its own stay, with everything around them.
-  expect(eventInText(other(' at <span class="p-location">Bar</span>'))).toEqual({ event: { start: '2099-01-23T20:00', end: null, place: 'Bar' }, content: '<p>Hello</p>' })
+  // Between the marks of others there can be more than the card shows, so all of it stays.
+  const bar = other(' at <span class="p-location"><a href="https://meet.example/1">Bar</a></span>')
+  expect(eventInText(bar)).toEqual({ event: { start: '2099-01-23T20:00', end: null, place: 'Bar' }, content: bar })
   const words = other('<p class="p-summary">Loud.</p>'), link = other('<a href="https://tickets.example">,</a>')
   expect([eventInText(words)!.content, eventInText(link)!.content]).toEqual([words, link])
   expect(eventInText(other('<div class="p-location h-adr"><span class="p-street-address">1 Main St</span> <span class="p-locality">Ghent</span></div>'))!.event.place).toBe('Ghent')
   expect(eventInText(other('') + other(''))).toBeNull() // a list
   expect(eventInText(`<blockquote class="h-cite">${other('')}</blockquote>`)).toBeNull()
   expect(eventInText('<div class="h-event">No date</div>')).toBeNull()
+  // A pattern with two ways to read the same sign would take for ever here.
+  const start = performance.now()
+  eventInText(other(`utc${'----utc'.repeat(2000)}x`))
+  expect(performance.now() - start).toBeLessThan(500)
   // Never closed, and nested without end.
   expect(eventInText('<div class="h-event">'.repeat(5000))).toBeNull()
+})
+
+test('a blog that RSC reads answers twice: one person, with the latest answer, also when it sends a webmention', async () => {
+  const s = await setup(), ann = await s.member('ann'), id = await ann.event()
+  const entry = (n: number, answer: string) => `<item><guid>https://rosa.example/${n}</guid><link>https://rosa.example/${n}</link><pubDate>${new Date(Date.UTC(2026, 0, n)).toUTCString()}</pubDate><description>&lt;p>&lt;data class="p-rsvp" value="${answer}">x&lt;/data> &lt;a class="u-in-reply-to" href="${PUB}/post/${id}">e&lt;/a>&lt;/p></description></item>`
+  await s.read('https://rosa.example/feed.xml', `<?xml version="1.0"?><rss version="2.0"><channel><title>Rosa</title>${entry(1, 'yes')}${entry(2, 'no')}</channel></rss>`)
+  expect(await s.names(id)).toEqual(['Rosa no'])
+  s.mention(id, 'https://rosa.example/3', 'maybe', { publishedAt: '2026-01-03T00:00:00.000Z' })
+  s.letIn(ann)
+  expect(await s.names(id)).toEqual(['Rosa maybe'])
+})
+
+test('the page of an event is one to other sites, and tells whose words link to a post', async () => {
+  const page = `<ul><li class="post h-event"><a class="u-url" href="https://b.example/1">x</a><span class="p-author h-card"><a class="u-url p-name" href="https://b.example/">Bea</a></span><time class="dt-start" datetime="2099-01-01">x</time><div class="e-content">As <a href="${PUB}/post/1">Ann</a> said</div></li></ul>`
+  expect(await readPageResponse(page, 'https://b.example/1', `${PUB}/post/1`)).toMatchObject({ kind: 'mention', authorName: 'Bea', content: expect.stringContaining('said') })
+  // Beside an entry it is somebody's next gig, not the page.
+  expect(await readPageResponse(`<div class="h-entry"><p class="e-content">Hi</p></div>${page}`, 'https://b.example/1', `${PUB}/post/1`)).toMatchObject({ kind: 'mention', content: '' })
 })

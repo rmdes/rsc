@@ -24,7 +24,8 @@ const HERE = `SELECT p.id, ifnull(p.url, p.id) AS address, p.content, a.words, n
     JOIN users u ON u.id = p.author_id LEFT JOIN profiles f ON f.user_id = u.id
   WHERE a.about_key = ? AND a.does = 'rsvp' AND ${personVisibleSql('u')}`
 const BY_FEED = `SELECT li.id FROM item_acts a CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
-  WHERE a.about_key = ? AND a.does = 'rsvp' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}`
+  WHERE a.about_key = ? AND a.does = 'rsvp' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+  ORDER BY li.timeline_sort_at DESC LIMIT 200` // each is read whole, on every visit; as many as replies (webmentions/store.ts)
 const BY_WEBMENTION = `SELECT w.page, w.site, w.author_name AS name, w.author_url AS authorUrl, n.answer, n.said_at AS at FROM webmentions w JOIN webmention_answers n ON n.webmention_id = w.id
   WHERE w.post_id = ? AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${HIDDEN_BY_ADMIN}`
 
@@ -33,7 +34,10 @@ const wordsOf = (id: string, content: string | null, source: 'local' | 'remote')
   return text === null ? null : { id, text }
 }
 // A page can say that anybody wrote it. Only for its own site is that a proof that two answers are one person's.
-const personKey = (url: string | null, site: string): string[] => (url && siteOf(url) === site ? [authorKey(url)] : [])
+// The same name on the same site is the same person to whoever reads the list.
+const personKeys = (name: string, url: string | null, site: string): string[] => [`${site} ${name}`, ...(url && siteOf(url) === site ? [authorKey(url)] : [])]
+// As in webmentions/store.ts: only the front page of a site says whose the whole site is.
+const isFront = (url: string): boolean => { const u = new URL(url); return u.pathname === '/' && !u.search }
 
 // First come first. Of one person the latest answer.
 export function goersOf(tx: ReadTx, id: string, publicUrl: string | null): Goer[] {
@@ -47,7 +51,7 @@ export function goersOf(tx: ReadTx, id: string, publicUrl: string | null): Goer[
     const url = `/u/${p.handle}`
     said.push({
       answer: p.answer, name: p.name, site: null, url, picture: null, member: { handle: p.handle, avatar: p.avatar }, words: p.words ? wordsOf(p.id, p.content, 'local') : null,
-      at: p.at, keys: [aboutKey(p.address), url, ...(JSON.parse(p.links) as string[]).map(authorKey)],
+      at: p.at, keys: [aboutKey(p.address), url, ...(JSON.parse(p.links) as string[]).filter(isFront).map(authorKey)],
     })
   }
   for (const itemId of tx.prepare(BY_FEED).pluck().all(key) as string[]) {
@@ -56,12 +60,12 @@ export function goersOf(tx: ReadTx, id: string, publicUrl: string | null): Goer[
     const site = siteOf(item.permalink), profile = by.person?.profile ?? null
     said.push({
       answer: item.act.answer, name: by.person?.name ?? by.displayName, site, url: item.permalink, picture: by.person?.picture ?? null, member: null, words: item.act.words ? wordsOf(itemId, item.content, 'remote') : null,
-      at: item.updatedAt ?? item.publishedAt, keys: [aboutKey(item.permalink), ...(profile?.startsWith('/') ? [profile] : personKey(profile, site))],
+      at: item.updatedAt ?? item.publishedAt, keys: [aboutKey(item.permalink), ...(profile?.startsWith('/') ? [profile] : personKeys(by.person?.name ?? by.displayName, profile, site))],
     })
   }
   if (about.post) {
     for (const w of tx.prepare(BY_WEBMENTION).all(about.post) as { page: string; site: string; name: string; authorUrl: string; answer: Rsvp; at: string }[]) {
-      said.push({ answer: w.answer, name: w.name, site: w.site, url: w.page, picture: null, member: null, words: null, at: w.at, keys: [aboutKey(w.page), ...personKey(w.authorUrl, w.site)] })
+      said.push({ answer: w.answer, name: w.name, site: w.site, url: w.page, picture: null, member: null, words: null, at: w.at, keys: [aboutKey(w.page), ...personKeys(w.name, w.authorUrl, w.site)] })
     }
   }
   const seen = new Set<string>(), latest: Said[] = []

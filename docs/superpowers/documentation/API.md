@@ -255,7 +255,7 @@ Every item in a timeline, a thread and `/post/:id` has:
 | `titleIsText` | `true` if the title only repeats the text or how it starts: show one of them |
 | `act` | what the post does with another page, or `null`. Always `null` for a post with a parent here or with `inReplyToRef` |
 
-`event` is `{start, end, place}` if the post is an event, else `null`; the same field is in `act.item`, `linkCard` and `pageCard`. `start` and `end` are as the organiser wrote them, by the clock at the place:
+`event` is `{start, end, place}` (and `cancelled: true`, if it is) if the post is an event, else `null`; the same field is in `act.item`, `linkCard` and `pageCard`. `start` and `end` are as the organiser wrote them, by the clock at the place:
 `2027-01-23` or `2027-01-23T10:00`, with `+01:00` or `Z` behind the time if a zone was given. `end` and `place` can be `null`.
 
 `act` holds:

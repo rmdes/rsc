@@ -127,7 +127,7 @@ Load-bearing invariants — don't break these without understanding why:
   import of Takumi, which must keep `emoji: false` and get images as bytes, or it
   fetches from the network. A photo reaches it only through `cards/photo.ts`:
   strangers choose the address.
-- **A post page has one main `h-entry`: the post that was asked for.** Posts and responses
+- **A post page has one main `h-entry` (`h-event` for an event): the post that was asked for.** Posts and responses
   below it are its `u-comment h-cite`; what stands above or beside it carries no
   microformats, or another site would read the wrong post. The home page is one `h-feed`. A member's page is an `h-card` with their `h-feed` beside it, not around it: a site that logs somebody in looks for a person there.
   `replyAddress` (core) is the only source of `u-in-reply-to` and of the address a webmention
@@ -150,8 +150,8 @@ Load-bearing invariants — don't break these without understanding why:
   author's page and in their feed (a repost everywhere).
 - **An event's time is kept as it was written** (`core/src/domain/event.ts`): the clock at the place, with its zone only if one was given; never turned into UTC. It is known from a followed list of `h-event`s or from the post's own page. An RSVP is an act
   (`item_acts` with `item_answers`): one for each member and event, public like a like.
-- **An event made here is a post with a title and a row in `post_events`.** In our feed its date and place stand in the HTML as an `h-event` (`core/src/logical/event-text.ts`), which another RSC reads when it shows the post; `source:markdown` has them too, for
-  older sites. Cancelling is for good. Who goes (`core/src/logical/going.ts`) joins two answers to one person only by the address of the answer, a proven link, or an author address on the answer's own site: any page can claim any author.
+- **An event made here is a post with a title and a row in `post_events`.** On its own page the post is an `h-event` and no `h-entry`, in lists both: XRay, which many sites use, sees no event where there is an entry. In our feed its date and place stand in the HTML as an `h-event` (`core/src/logical/event-text.ts`), which another RSC reads when it shows the post; `source:markdown` has them too, for
+  older sites. Cancelling is for good. Who goes (`core/src/logical/going.ts`) joins two answers to one person only by the address of the answer, a proven front page, or an author's address or name on the answer's own site: any page can claim any author.
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
   own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
 - **Webmention moderation is separate from feed governance and from bans**

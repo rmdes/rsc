@@ -47,7 +47,8 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
     if (!url.pathname.startsWith('/post/')) return new Response(null, { status: 404 }) // profile pages are not copied here
     const postId = url.pathname.replace('/post/', '')
     const { status, entries, ...page } = await thread(postId)
-    return new Response(postPage({ ...page, postId, thread: entries }), { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
+    const { goes = [] } = await (await t.app.request(`/post/${postId}/thread`)).json() as { goes?: { url: string }[] }
+    return new Response(postPage({ ...page, postId, thread: entries, goes }), { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
   }
   const ok = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const res = await t.send(method, path, cookie, body)
@@ -56,7 +57,7 @@ async function site(publicUrl: string, internet: typeof fetch, clock: () => Date
   }
   const list = async (state: string) => (await ok<{ items: ListedResponse[] }>('GET', `/me/webmentions?state=${state}`)).items
   return {
-    ...t, whoami: async () => (await t.me(cookie)).user, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
+    ...t, call: ok, whoami: async () => (await t.me(cookie)).user, worker, answer, thread, list, author: `${publicUrl}/u/${user.handle}`,
     write: async (content: string, to: { inReplyTo?: string; answers?: string; quote?: string; replyPage?: { card: string } } = {}) => (await ok<{ post: { id: string } }>('POST', '/posts', { content, ...to })).post.id,
     act: async (does: string, post: string) => (await ok<{ id: string }>('POST', '/acts', { does, post })).id,
     lookUp: (url: string) => ok<{ kind: string; card: NonNullable<LogicalItemDto['pageCard']> }>('POST', '/me/page-cards', { url }),
@@ -223,4 +224,36 @@ test.each(['feed', 'webmention'])('likes, reposts, bookmarks and quotes from one
   for (const s of [a, b]) expect(await numbers(s, s === a ? post : there)).toEqual({ likes: 0, reposts: 0, mine: null })
   expect((await timeline()).map((i) => i.id)).toEqual([post])
   expect(await a.list('shown')).toEqual([])
+})
+
+test('an answer to an event of the other site; a new date and a cancelling are told to it', async () => {
+  const { a, b, asked, settle } = await twoSites(), event = { start: '2099-01-23T10:00+01:00', end: null, place: 'Quay' }
+  const id = (await b.call<{ post: { id: string } }>('POST', '/posts', { title: 'Walk', event })).post.id, at = `https://b.test/post/${id}`
+  const answer = (await a.call<{ id: string }>('POST', '/acts', { does: 'rsvp', answer: 'yes', url: at })).id, answerAt = `https://a.test/post/${answer}`
+  await settle()
+  await b.approve()
+  const goes = async () => (await (await b.app.request(`/post/${id}/thread`)).json() as { goes: { name: string; answer: string; url: string }[] }).goes
+  expect(await goes()).toMatchObject([{ answer: 'yes', url: answerAt, site: 'a.test' }])
+  // What A has read of the event, for this answer and for somebody else's.
+  const card = (state = 'shown') => a.repo.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at, kind, asked, url, title, read_at) VALUES (?, ?, '1', '1', 'link', ?, ?, 'Walk', '2098-01-01') ON CONFLICT (logical_item_id) DO UPDATE SET state = excluded.state, read_at = excluded.read_at, kind = excluded.kind, asked = excluded.asked, url = excluded.url, title = excluded.title`).run(answer, state, at, at)
+  const state = () => a.repo.raw.prepare(`SELECT state, read_at AS readAt FROM link_cards WHERE logical_item_id = ?`).get(answer)
+  for (const change of [() => b.call('PATCH', `/posts/${id}`, { content: '', title: 'Walk', event: { ...event, start: '2099-01-24' } }), () => b.call('POST', `/posts/${id}/cancel`)]) {
+    card()
+    asked.length = 0
+    await change()
+    await settle()
+    expect(asked).toContain('POST https://a.test/webmention')
+    expect(state()).toEqual({ state: 'waiting', readAt: null })
+    // It is no mention that waits for a yes.
+    expect([await a.list('waiting'), await a.list('shown')]).toEqual([[], []])
+  }
+  // Also when the event stands on Bob's own website, which knows nothing of this answer.
+  b.repo.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state) VALUES (?, 'site', ?, 'f', 'https://bob.example/', 'https://bob.example', 'sent')`).run(id, (await b.whoami()).id)
+  b.repo.raw.prepare(`UPDATE webmention_jobs SET told = 0 WHERE kind = 'send'`).run()
+  asked.length = 0
+  await b.call('PATCH', `/posts/${id}`, { content: 'Sorry', title: 'Walk' })
+  await settle()
+  expect(asked).toContain('POST https://a.test/webmention')
+  // Another page that links to the answer is a mention, as ever.
+  expect(a.webmentions.tellsOfItself(answer, 'https://b.test/post/other', new Date().toISOString())).toBe(false)
 })

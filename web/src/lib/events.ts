@@ -90,7 +90,7 @@ export function calendarOf({ start, end, place, cancelled }: EventInfo, { title,
 	const at = (v: string) => (v.length === 16 ? `:${v.replace(/[-:]/g, '')}00` : `:${utc(v)}`)
 	const day = (v: string, more = 0) => `;VALUE=DATE:${new Date(+dayOf(v) + more * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '')}`
 	const whole = start.length === 10 // its end is the day after the last one
-	const last = whole ? day(end ?? start, 1) : end && end.length > 10 ? at(end) : null
+	const last = whole ? day(end ?? start, 1) : end && end.length > 10 && end.length > 16 === start.length > 16 ? at(end) : null // two clocks that nobody can compare: no end
 	const text = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\s+/g, ' ')
 	const lines = [
 		'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//RSC//Events//EN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
