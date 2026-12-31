@@ -75,14 +75,16 @@
 		<div class="in">
 			{@render reason()}
 			{@render byline?.()}
-			<div class="side">
-				<div class="said">
-					{@render title?.()}
-					<!-- The time leads there too, so the keyboard stops only once. -->
-					{#if words}<svelte:element this={href ? 'a' : 'p'} class={['excerpt', view === 'rich' && !picture && !title && 'loud']} href={href ?? undefined} tabindex={href ? -1 : undefined}>{words}</svelte:element>{/if}
+			{#if title || words || (view === 'cards' && picture)}
+				<div class="side">
+					<div class="said">
+						{@render title?.()}
+						<!-- The time leads there too, so the keyboard stops only once. -->
+						{#if words}<svelte:element this={href ? 'a' : 'p'} class={['excerpt', view === 'rich' && !picture && !title && 'loud']} href={href ?? undefined} tabindex={href ? -1 : undefined}>{words}</svelte:element>{/if}
+					</div>
+					{#if view === 'cards' && picture}{@render image(picture)}{/if}
 				</div>
-				{#if view === 'cards' && picture}{@render image(picture)}{/if}
-			</div>
+			{/if}
 			{@render body()}
 		</div>
 		<div class="actions">{@render actions()}</div>

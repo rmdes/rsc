@@ -1010,6 +1010,13 @@ img.avatar.square {
 	mask: linear-gradient(#000 65%, transparent);
 }
 
+/* So that a post that begins with a picture shows some words too. */
+.timeline.short .post > .body.cut img {
+	width: 100%;
+	max-height: 7.5rem;
+	object-fit: cover;
+}
+
 .show-all {
 	display: inline-flex;
 	align-items: center;

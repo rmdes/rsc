@@ -80,7 +80,7 @@
 	const canReply = $derived(!isWordless(post) && (reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId)))
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived(at === 'page' || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
-	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || post.linkCard?.title || linkText(post.act.url) : 'a post that is no longer here')
+	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || post.linkCard?.title || linkText(post.act.url) : null)
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 
 	const cards = $derived(view === 'cards' || view === 'rich')
@@ -90,8 +90,8 @@
 	const own = $derived(cards ? loads(firstPicture(post)) : null)
 	// The post's own page says what the post says, so of its card only the picture is of use.
 	const same = $derived(card?.kind === 'own' && !!post.title)
-	// A card of only a picture stays a link.
-	const picture = $derived(own ?? (same || (view === 'rich' && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
+	// A card of only a picture stays a link. What was liked or bookmarked stays small.
+	const picture = $derived(own ?? (same || (view === 'rich' && (!post.act || post.act.does === 'repost') && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
 	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
@@ -116,7 +116,7 @@
 	{@const said = SAID[kind]}
 	{#if said}<span class="mark"><Icon name={said.icon} /></span>{/if}
 	{#if post.title}<span class={['headline', mf === 'entry' && 'p-name']}>{post.title}</span>
-	{:else if said && post.act && !post.act.words}{said.words} “{about}”
+	{:else if said && post.act && !post.act.words}{said.words} {about ? `“${about}”` : 'a post that is no longer here'}
 	{:else}{excerpt(post) || said?.words}{/if}
 {/snippet}
 {#snippet title()}
@@ -125,7 +125,7 @@
 {#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
-	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
