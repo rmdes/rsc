@@ -1,13 +1,13 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { isAfter } from '#lib/server/after.ts'
+import { waitsFor } from '#lib/server/after.ts'
 import { base, cookieHeader, relaySetCookies, signOutAll } from '#lib/server/session.ts'
 import { startWebsiteLogin } from '#lib/server/website-login.ts'
 import { websiteNote } from '#lib/website-login.ts'
 
 export const load: PageServerLoad = async ({ url, cookies }) => {
 	return {
-		forApp: isAfter(cookies),
+		waits: waitsFor(cookies),
 		resetDone: url.searchParams.get('reset') === '1',
 		// back from the member's own site, without a yes
 		websiteNote: websiteNote(url.searchParams.get('website'), url.searchParams.get('site'), false)

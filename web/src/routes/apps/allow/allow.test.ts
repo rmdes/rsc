@@ -53,7 +53,7 @@ test('logging in or changing the account comes back here, once', async () => {
 	}
 	expect(takeAfter(jar({ 'rsc.after': 'https://evil.example/' }) as never)).toBeNull()
 	const long = jar()
-	keepAfter(long as never, new URLSearchParams({ state: 'x'.repeat(4000) }))
+	keepAfter(long as never, '/apps/allow?', new URLSearchParams({ state: 'x'.repeat(4000) }))
 	expect(long.all.size).toBe(0)
 })
 

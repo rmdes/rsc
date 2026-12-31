@@ -15,11 +15,11 @@ export const load: PageServerLoad = async (event) => {
 	const { me } = await event.parent()
 	const asked = askedOf(event.url)
 	if (!me || me.isAnonymous) {
-		keepAfter(event.cookies, asked)
+		keepAfter(event.cookies, '/apps/allow?', asked)
 		redirect(303, '/login')
 	}
 	if (event.url.searchParams.has('other')) {
-		keepAfter(event.cookies, asked)
+		keepAfter(event.cookies, '/apps/allow?', asked)
 		redirect(303, '/settings/account')
 	}
 	// In a frame of another site, somebody could be led to press Allow without knowing.

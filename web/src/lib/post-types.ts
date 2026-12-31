@@ -25,3 +25,4 @@ export function typesFor(me: { isAnonymous: boolean; isWaiting?: boolean; pictur
 	const member = !!me && !me.isAnonymous
 	return all.filter((n) => (POST_TYPES[n].about ? member && (n === 'reply' || !me.isWaiting) : n !== 'photo' || !!me?.pictures))
 }
+export const SHARED = 'rsc.shared' // cookie: the type a page was last shared as
