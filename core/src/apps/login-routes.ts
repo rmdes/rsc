@@ -16,24 +16,26 @@ const READ_MS = 10 * 60_000
 const HOUR_MS = 60 * 60_000
 const MAX_WAITING = 1000
 
-interface Code { memberId: string; handle: string; clientId: string; name: string; back: string; challenge: string; rights: Right[]; shared: string | null; until: number }
+interface Code { memberId: string; handle: string; clientId: string; name: string; back: string; challenge: string; rights: Right[]; shared: string | null; session: string; until: number }
 
 const sha = (v: string): string => createHash('sha256').update(v).digest('base64url')
 const same = (a: string, b: string): boolean => { const [x, y] = [Buffer.from(a), Buffer.from(b)]; return x.length === y.length && timingSafeEqual(x, y) }
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 
-export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, readApp, sharedKey }: {
+export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, readApp, sharedKey, loggedIn }: {
   service: Service
   authed: MiddlewareHandler
   publicUrl: string
   apps: Apps
   readApp: AppReader
   sharedKey: (c: Context) => string | null // of the devices of whoever asks (networks/routes.ts)
+  loggedIn: (session: string) => boolean
 }): void {
   const member = [authed, registeredOnly(), (async (c, next) => (service.people.isVisible(c.get('coreUser').id) ? next() : c.json(NOT_YET, 403))) as MiddlewareHandler] as const
   const codes = new Map<string, Code>() // by the hash of the code: secrets only in memory
   const read = new Map<string, { page: AppPage; until: number }>()
   const reads = fixedWindow(HOUR_MS, 60)
+  const allows = fixedWindow(HOUR_MS, 60)
   const issuer = `${publicUrl}/`
 
   app.get('/.well-known/oauth-authorization-server', (c) => c.json({
@@ -89,11 +91,12 @@ export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, rea
     if ('error' in asked) return c.json(asked, 400)
     const ticked = Array.isArray(body.rights) ? body.rights : [], rights = asked.rights.filter((r) => ticked.includes(r))
     if (!rights.length) return c.json({ url: answer(asked.back, { error: 'access_denied', state: asked.state }) })
+    if (!allows.take(me.id)) return c.json({ error: 'busy' }, 400)
     const now = Date.now(), code = randomBytes(32).toString('base64url')
     for (const [k, v] of codes) if (v.until <= now || codes.size >= MAX_WAITING) codes.delete(k)
     codes.set(sha(code), {
       memberId: me.id, handle: me.handle, clientId: asked.clientId, name: asked.name, back: asked.back, challenge: asked.challenge, rights,
-      shared: body.networks === true && rights.includes('create') ? sharedKey(c) : null, until: now + CODE_MS,
+      shared: body.networks === true && rights.includes('create') ? sharedKey(c) : null, session: c.get('sessionId'), until: now + CODE_MS,
     })
     return c.json({ url: answer(asked.back, { code, state: asked.state }) })
   })
@@ -113,7 +116,8 @@ export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, rea
     if (q.get('grant_type') !== 'authorization_code') return c.json({ error: 'unsupported_grant_type' }, 400, NO_STORE)
     const id = sha(q.get('code') ?? ''), found = codes.get(id)
     codes.delete(id) // used, also by a request that is wrong
-    const right = found && found.until > Date.now() && q.get('client_id') === found.clientId && q.get('redirect_uri') === found.back && same(sha(q.get('code_verifier') ?? ''), found.challenge)
+    // A device that was removed meanwhile is logged out: what it allowed is worth nothing.
+    const right = found && found.until > Date.now() && loggedIn(found.session) && q.get('client_id') === found.clientId && q.get('redirect_uri') === found.back && same(sha(q.get('code_verifier') ?? ''), found.challenge)
     const user = right ? await service.getUser(found.memberId) : undefined
     if (!right || !user || !service.people.isVisible(user.id)) return c.json({ error: 'invalid_grant', error_description: 'The code is not known, was used or is too old. Ask again.' }, 400, NO_STORE)
     const { memberId, clientId, name, rights, shared } = found

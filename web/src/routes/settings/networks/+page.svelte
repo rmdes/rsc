@@ -128,7 +128,7 @@
 								<input type="hidden" name="id" value={d.id} />
 								<details class="confirm-gate">
 									<summary aria-label="Remove {d.name || 'this device'}, added {day(d.addedAt)}"><span class="action-name">Remove</span></summary>
-									<p class="consequence">Remove {d.name || 'this device'}? It is logged out of RSC and can no longer post to your networks.</p>
+									<p class="consequence">Remove {d.name || 'this device'}? It is logged out of RSC and can no longer post to your networks. Apps that were allowed stay, under Settings, Apps.</p>
 									<button type="submit">Confirm remove</button>
 								</details>
 							</form>

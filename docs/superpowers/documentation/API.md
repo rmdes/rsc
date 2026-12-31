@@ -618,7 +618,7 @@ key to copy. These addresses are not under `/api/v1`, and an API key does not wo
 | `audio`, `video` | Added to the text as links |
 
 `201` with the address in `Location`; `200` for a like, repost or bookmark that was there already. `action` can be `update` (`replace`, `add`, `delete` of `content`, `name`,
-`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `visibility` other than `public`, events and RSVPs are refused: RSC would show them to everybody.
+`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `published` in the future, a `visibility` other than `public`, events and RSVPs are refused: RSC would show them to everybody.
 Errors have `error` and `error_description`. The [limits for posts](#posts) hold.
 
 **Questions:** `GET /micropub?q=` `config`, `source` (own posts; with `url` one of them), `syndicate-to`, `post-types`, `category`.

@@ -310,3 +310,67 @@ test('an app that may post on is a device: it opens the connections, RSC alone d
   expect(s.raw.prepare('SELECT count(*) FROM network_devices').pluck().get()).toBe(1)
   expect((await s.web('GET', '/me/networks')).body.networks[0].here).not.toBeNull()
 })
+
+// ---- found in the review of 31 December -------------------------------------------------------
+
+test('a stranger\'s form costs no time, and a broken one is an answer', async () => {
+  const s = await setup()
+  const send = (type: string, body: string) => s.app.request('/micropub', { method: 'POST', headers: { 'content-type': type }, body })
+  const from = performance.now()
+  expect((await send('application/x-www-form-urlencoded', 'a&'.repeat(500_000))).status).toBe(400)
+  expect(performance.now() - from).toBeLessThan(500) // it was 2000
+  for (const path of ['/micropub', '/micropub/media']) {
+    const res = await s.app.request(path, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=x', authorization: `Bearer ${await s.connect()}` }, body: 'nonsense' })
+    expect(res.status, path).toBe(400)
+  }
+})
+
+test('a device that allowed an app keeps its connections when it joins another; the app has to be allowed again', async () => {
+  const s = await setup()
+  s.link('mastodon')
+  const key = await s.connect(), desk = { ...s.ann, unlock: randomBytes(32).toString('base64url') }
+  s.link('bluesky', desk)
+  const { body: { code } } = await s.web('POST', '/me/networks/devices/code', undefined, desk)
+  expect((await s.web('POST', '/me/networks/devices', { code })).status).toBe(200)
+  for (const who of [s.ann, desk]) expect((await s.web('GET', '/me/networks', undefined, who)).body.networks.filter((n: any) => n.here).map((n: any) => n.network).sort()).toEqual(['bluesky', 'mastodon'])
+  expect((await s.mp(key, undefined, '/micropub?q=syndicate-to')).body).toEqual({ 'syndicate-to': [] })
+  expect((await s.web('GET', '/me/apps')).body.apps[0]).toMatchObject({ networks: false })
+  expect((await s.make(key, { content: ['still posts here'] })).status).toBe(201)
+})
+
+test('a code asked for by a login that has ended gives no key', async () => {
+  const s = await setup(), { url } = (await s.allow()).body
+  s.raw.prepare('DELETE FROM session').run()
+  expect((await s.redeem(s.codeOf(url))).body.error).toBe('invalid_grant')
+})
+
+test('deleting one value takes only that value', async () => {
+  const s = await setup(), key = await s.connect(), { id, at } = await s.make(key, { content: ['keep me'], photo: ['https://far.example/a.jpg'] })
+  const drop = (content: string) => s.mp(key, { action: 'update', url: at, delete: { content: [content] } })
+  expect((await drop('something else')).status).toBe(204)
+  expect(s.item(id)!.content).toBe('keep me')
+  expect((await drop('keep me')).status).toBe(204)
+  expect(s.item(id)!.content).toBe('')
+})
+
+test('what is refused fetches and stores nothing, and photos from elsewhere have a limit', async () => {
+  const s = await setup(), key = await s.connect(), photo = ['https://far.example/a.jpg'], stored = () => s.raw.prepare('SELECT count(*) FROM post_pictures').pluck().get()
+  for (const p of [{ 'in-reply-to': ['https://far.example/1'] }, { 'quotation-of': ['https://far.example/1'] }, { 'like-of': ['https://far.example/1'] }, { content: ['x'], 'in-reply-to': ['https://rsc.test/about'] }]) expect((await s.make(key, { ...p, photo })).status).toBe(400)
+  expect(stored()).toBe(0)
+  const got = new Set<number>()
+  for (let i = 0; i < 45; i++) got.add((await s.make(key, { content: ['x'], photo: [`https://far.example/none${i}`] })).status)
+  expect([...got]).toEqual([400, 429])
+})
+
+test('a post for later is refused, and nonsense in a list is no failure after the post is out', async () => {
+  const s = await setup(), key = await s.connect(), in_ = (ms: number) => [new Date(Date.now() + ms).toISOString()]
+  expect((await s.make(key, { content: ['later'], published: in_(3_600_000) }))).toMatchObject({ status: 400, body: { error_description: expect.stringContaining('at once') } })
+  for (const published of [in_(0), in_(-3_600_000), ['nonsense']]) expect((await s.make(key, { content: ['now'], published })).status).toBe(201)
+  expect((await s.make(key, { content: ['x'], 'mp-syndicate-to': [{ toString: 1 }], 'post-type': [{ toString: 1 }] })).status).toBe(201)
+})
+
+test('nobody allows without end', async () => {
+  const s = await setup(), got = []
+  for (let i = 0; i < 61; i++) got.push((await s.allow({ networks: false })).status)
+  expect([got[59], got[60]]).toEqual([200, 400])
+})

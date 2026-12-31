@@ -16,9 +16,11 @@ const hash = (use: string, key: string): string => createHash('sha256').update(`
 export const deviceKey = (key: string): string => hash('rsc app device', key)
 export const sessionOf = (id: string): string => `app:${id}`
 
-type Row = Omit<App, 'rights' | 'networks'> & { rights: string; device: string | null }
-const COLUMNS = `id, member_id AS memberId, client_id AS clientId, name, rights, device, added_at AS addedAt, used_at AS usedAt`
-const toApp = ({ rights, device, ...r }: Row): App => ({ ...r, rights: rights.split(' ').filter(Boolean) as Right[], networks: device !== null })
+type Row = Omit<App, 'rights' | 'networks'> & { rights: string; device: string | null; networks: number }
+const COLUMNS = `id, member_id AS memberId, client_id AS clientId, name, rights, device, added_at AS addedAt, used_at AS usedAt,
+  EXISTS (SELECT 1 FROM network_devices d WHERE d.member_id = apps.member_id AND d.browser = apps.device AND d.ring <> '') AS networks`
+// networks: only while it can open the connections. If they moved to another key, the member has to allow the app again.
+const toApp = ({ rights, device: _, networks, ...r }: Row): App => ({ ...r, rights: rights.split(' ').filter(Boolean) as Right[], networks: networks === 1 })
 
 export class Apps {
   private raw: Database.Database
@@ -39,6 +41,10 @@ export class Apps {
         .run(id, a.memberId, hash('rsc app', key), a.clientId, a.name, a.rights.join(' '), joined ? browserOf(cookie, a.memberId) : null, at, at)
       return key
     }).immediate()
+  }
+
+  loggedIn(session: string): boolean {
+    return this.devices.loggedIn(session)
   }
 
   byKey(key: string, now = new Date()): App | null {

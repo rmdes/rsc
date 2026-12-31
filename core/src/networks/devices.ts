@@ -121,13 +121,15 @@ export class Devices {
       // The device that showed the code was removed meanwhile.
       if (!this.raw.prepare(`SELECT 1 FROM network_devices WHERE member_id = ? AND ring = ?`).get(memberId, ring)) return null
       const left: Left[] = []
-      if (mine && mine !== key && this.with(memberId, browserOf(mine, memberId)) === 1) {
+      if (mine && mine !== key && this.alone(memberId, browserOf(mine, memberId))) {
         for (const had of this.links(memberId, browserOf(mine, memberId), mine)) {
           if (this.raw.prepare(`SELECT 1 FROM network_links WHERE member_id = ? AND network = ? AND browser = ?`).get(memberId, had.link.network, ring)) left.push(had)
           else this.move(had.link, had.link.browser, key, had.keys)
         }
         const from = browserOf(mine, memberId)
         this.raw.prepare(`DELETE FROM network_links WHERE member_id = ? AND browser = ?`).run(memberId, from)
+        // Its apps cannot be given the new key: they have to be allowed again.
+        this.raw.prepare(`UPDATE network_devices SET ring = '', sealed = zeroblob(0) WHERE member_id = ? AND ring = ? AND session LIKE 'app:%'`).run(memberId, from)
         this.moved.set(from, key)
         setTimeout(() => this.moved.delete(from), MOVED_MS).unref()
       }
@@ -141,6 +143,11 @@ export class Devices {
     if (!this.with(memberId, browserOf(shared, memberId))) return false
     this.write(memberId, cookie, shared, about, now)
     return true
+  }
+
+  // One device, whatever apps there are beside it.
+  private alone(memberId: string, ring: string): boolean {
+    return this.raw.prepare(`SELECT count(*) FROM network_devices WHERE member_id = ? AND ring = ? AND session NOT LIKE 'app:%'`).pluck().get(memberId, ring) === 1
   }
 
   private with(memberId: string, ring: string): number {

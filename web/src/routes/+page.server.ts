@@ -20,7 +20,7 @@ const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {
 	return {}
 }
 
-export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
+export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isDataRequest }) => {
 	const before = url.searchParams.get('before') ?? undefined
 	// Post-redirect success flash for add-remote (same SSR pattern as login's ?reset=1).
 	const addedFeed = url.searchParams.get('feed') ?? undefined
@@ -30,8 +30,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies }) => {
 	const subscribed = sub === 'added' || sub === 'pending' ? sub : undefined
 	const isFirstPage = !before
 	const { me } = await parent()
-	// Logged in because an app asked: back to its question.
-	const after = me && !me.isAnonymous ? takeAfter(cookies) : null
+	// Logged in because an app asked: back to its question. Not when somebody only points at the link here.
+	const after = me && !me.isAnonymous && !isDataRequest ? takeAfter(cookies) : null
 	if (after) redirect(303, after)
 	const tab = resolveTab(url.searchParams.get('tab'), me)
 	const authed = fetcher({ fetch, url, cookies })

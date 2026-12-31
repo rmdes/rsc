@@ -144,3 +144,16 @@ test('SvelteKit adds no cookies of its own to what web asks core', async () => {
 	const got = fetch.mock.calls[0][0]
 	expect([got.credentials, got.headers.get('cookie'), got.method, await got.text()]).toEqual(['omit', 'a=1', 'POST', 'x'])
 })
+
+test('a form of very many fields is refused before it is read; a long text is not', async () => {
+	const send = async (body: string, size: string | null) => {
+		const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', ...(size && { 'content-length': size }) }
+		const event = { url: new URL('http://x/login'), request: new Request('http://x/login', { method: 'POST', headers, body }), cookies: { get: () => undefined, getAll: () => [] }, locals: {}, isDataRequest: false }
+		const res = await handle({ event, resolve: async () => new Response(await event.request.text()) } as never)
+		return { status: res.status, body: await res.text() }
+	}
+	const many = 'a&'.repeat(400_000), long = `content=${'x'.repeat(200_000)}&b=1`
+	expect((await send(many, String(many.length))).status).toBe(413)
+	expect((await send(many, null)).status).toBe(413)
+	expect(await send(long, String(long.length))).toEqual({ status: 200, body: long })
+})

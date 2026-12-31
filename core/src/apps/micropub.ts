@@ -7,6 +7,7 @@ import type { StatusCode } from 'hono/utils/http-status'
 import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
+import { fixedWindow } from '../fixed-window.ts'
 import { DomainError, type Post, type User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
 import type { Entry, Service } from '../domain/service.ts'
@@ -23,6 +24,8 @@ import { deviceKey, sessionOf, type App, type Apps, type Right } from './store.t
 const MAX_TEXT = 100_000
 const MAX_JSON = 1024 * 1024
 const LISTED = 20
+const MAX_FIELDS = 1000 // far more than a post has; Node reads a form of many empty fields for seconds
+const CLOCKS_MS = 5 * 60_000 // two clocks may differ
 
 // Every value as a list, as in microformats.
 type Props = Record<string, unknown[]>
@@ -93,6 +96,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   fetchPicture: (url: string) => Promise<PhotoAnswer>
   store: Pick<LogicalReader, 'snapshot'>
 }): void {
+  const fetches = fixedWindow(60 * 60_000, 40) // photos from elsewhere, for each member; as uploads (picture-routes.ts)
   const OPEN = { 'cache-control': 'no-store' }
   const say = (c: Context, status: StatusCode, code: string, why: string) => {
     c.status(status)
@@ -122,6 +126,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return { app: found, me }
   }
   // Much is read only from those whose key was good. A key inside the form is known too late for that.
+  const formOf = (c: Context): Promise<FormData> => c.req.formData().catch(() => { throw wrong('That form cannot be read.') })
+  const fieldsOf = (text: string): URLSearchParams => {
+    if (text.split('&', MAX_FIELDS + 1).length > MAX_FIELDS) throw wrong('That form has too many fields.')
+    return new URLSearchParams(text)
+  }
   const small = bodyLimit({ maxSize: MAX_JSON, onError: (c) => say(c, 413, 'invalid_request', 'That is too much. Pictures need the key in the header.') })
   const door: MiddlewareHandler = async (c, next) => {
     const keyed = c.req.header('authorization') !== undefined
@@ -171,6 +180,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
       if (!url) throw wrong('A photo needs an address.')
       let id = url.startsWith(picturePrefix) ? url.slice(picturePrefix.length).replace(/\.jpg$/, '') : null
       if (id === null) {
+        if (!fetches.take(me.id)) throw new Refused(429, 'invalid_request', 'Too many pictures; try again in an hour.')
         const got = await fetchPicture(url)
         if ('why' in got) throw wrong(`A photo could not be fetched: ${got.why}.`)
         id = await stored(me, got.ok)
@@ -188,8 +198,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   // What RSC would show to everybody although the author wants something else.
   function deceives(type: unknown, props: Props): void {
     const one = (name: string): unknown => props[name]?.[0]
-    if (type === 'h-event' || props.rsvp || ['event', 'rsvp'].includes(String(one('post-type')))) throw wrong('RSC cannot show events and RSVPs yet.')
+    if (type === 'h-event' || props.rsvp || one('post-type') === 'event' || one('post-type') === 'rsvp') throw wrong('RSC cannot show events and RSVPs yet.')
     if (one('post-status') !== undefined && one('post-status') !== 'published') throw wrong('RSC keeps no drafts: it would publish this at once.')
+    if (typeof one('published') === 'string' && Date.parse(one('published') as string) > Date.now() + CLOCKS_MS) throw wrong('RSC keeps no posts for later: it would publish this at once.')
     if (one('visibility') !== undefined && one('visibility') !== 'public') throw wrong('Posts on RSC are public.')
     if (type !== undefined && type !== 'h-entry') throw wrong('RSC takes posts only (h-entry).')
   }
@@ -209,7 +220,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const media = [...(props.audio ?? []), ...(props.video ?? [])].flatMap((v) => addressOf(v) ?? [])
     const acts = DOES.filter(([name]) => props[name]?.length)
     if (acts.length + (props['in-reply-to']?.length ? 1 : 0) > 1 && !(acts.length === 1 && acts[0][1] === 'quote')) throw wrong('A post is about one page: a reply, a like, a repost, a bookmark or a quote.')
-    const refs = await photos(me, props.photo ?? [], files, props['mp-photo-alt'] ?? [])
+    // Last, when nothing else is wrong: it fetches and stores.
+    const refs = () => photos(me, props.photo ?? [], files, props['mp-photo-alt'] ?? [])
+    const pictured = Boolean(props.photo?.length || files.length)
     const [act] = acts
     const alone = !act && !props['in-reply-to']?.length
     // An app may name every post. Only a post of one's own with a text has a title here; elsewhere it is mostly the title of the page.
@@ -219,29 +232,29 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (act) {
       const [name, does] = act
       if (does === 'quote' ? !content : false) throw wrong('A quote needs words.')
-      if (does !== 'quote' && refs.length) throw wrong('A like, repost or bookmark has no pictures.')
+      if (does !== 'quote' && pictured) throw wrong('A like, repost or bookmark has no pictures.')
       const found = await about(me, props[name][0])
       const url = found.kind === 'post' ? service.aboutOf(found.id) : found.kind === 'card' ? found.card.url : found.url
       if (url === null) throw wrong('That post has no address of its own.')
-      return { content, pictures: refs, does: { does, about: url } }
+      return { content, pictures: await refs(), does: { does, about: url } }
     }
-    if (!content && !refs.length) throw wrong('There is nothing in this post.')
-    if (alone) return { content, title, pictures: refs }
+    if (!content && !pictured) throw wrong('There is nothing in this post.')
+    if (alone) return { content, title, pictures: await refs() }
     if (!content) throw wrong('A reply needs words.')
     const found = await about(me, props['in-reply-to'][0])
     if (found.kind === 'post') {
       const post = await service.resolveReplyTarget(found.id)
       if (!post) throw wrong('That post is no longer here.')
-      return { content, pictures: refs, inReplyTo: { post } }
+      return { content, pictures: await refs(), inReplyTo: { post } }
     }
-    return { content, pictures: refs, inReplyTo: { page: found.kind === 'card' ? { url: found.card.url, cardId: found.card.id } : { url: found.url, cardId: null } } }
+    return { content, pictures: await refs(), inReplyTo: { page: found.kind === 'card' ? { url: found.card.url, cardId: found.card.id } : { url: found.url, cardId: null } } }
   }
 
   async function create(c: Context, me: User, props: Props, files: File[]): Promise<Response> {
     const entry = await entryOf(me, props, files), result = await service.submitPost(me, entry)
     if (result.kind === 'had') return at(c, 200, result.id)
     if (result.kind !== 'published') throw result.kind === 'unknown' ? wrong('That post is no longer here.') : new Refused(403, 'forbidden', 'This account may not post.')
-    const to = new Set(listed(props['mp-syndicate-to']).map(String))
+    const to = new Set(listed(props['mp-syndicate-to']))
     // Mastodon and Bluesky get no likes, reposts and bookmarks, as from RSC itself.
     const wanted = copies.targets(c).map((l) => l.network).filter((n) => to.has(n) && (n === 'site' || !entry.does || entry.does.does === 'quote'))
     if (result.gotWords) copies.edited(c, result.post.id)
@@ -262,11 +275,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (!isObject(replace) || !isObject(add) || !(isObject(remove) || Array.isArray(remove))) throw wrong('replace, add and delete are lists of properties.')
     for (const [name, v] of [...Object.entries(replace), ...Object.entries(add)]) if (!Array.isArray(v)) throw wrong(`${name} must be a list.`)
     deceives(undefined, { ...(replace as Props), ...(add as Props) })
-    const removes = Array.isArray(remove) ? remove.map(String) : Object.keys(remove)
+    const removes = Array.isArray(remove) ? remove.filter((n) => typeof n === 'string') : Object.keys(remove)
     if (removes.includes('name') || (replace.name !== undefined && !titleOf(textOf(listed(replace.name)[0])))) throw wrong('An article keeps a title.')
     const had = service.pictures.ofPost(post.id), list = had.map((h) => ({ value: pictureUrl(h.id), alt: h.alt }) as unknown)
     const now = store.snapshot((tx) => tx.editableText({ postId: post.id, authorId: me.id, publicUrl, now: new Date().toISOString() })) ?? post.content
-    let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') ? '' : now
+    let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map(textOf).includes(now)) ? '' : now
     if (add.content !== undefined) content = [content, ...listed(add.content).map(textOf)].filter(Boolean).join('\n\n')
     let wanted = replace.photo !== undefined ? listed(replace.photo) : list
     if (removes.includes('photo')) {
@@ -307,7 +320,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     }
     if (!/^(application\/x-www-form-urlencoded|multipart\/form-data)\b/i.test(type)) throw wrong('Send JSON or a form.')
     // The key may stand in the form, so it has to be read first.
-    const { props, files, rest } = /^multipart/i.test(type) ? fromForm((await c.req.formData()) as unknown as Iterable<[string, string | File]>) : fromForm(new URLSearchParams(await c.req.text()))
+    const { props, files, rest } = /^multipart/i.test(type) ? fromForm((await formOf(c)) as unknown as Iterable<[string, string | File]>) : fromForm(fieldsOf(await c.req.text()))
     const { app: a, me } = await enter(c, rest.access_token)
     return act(c, a, me, rest, () => ({ type: `h-${rest.h ?? 'entry'}`, props, files }))
   }))
@@ -375,7 +388,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   app.post('/micropub/media', door, answers(async (c) => {
     const { app: a, me } = await enter(c)
     need(a, 'media')
-    const file = /^multipart\/form-data\b/i.test(c.req.header('content-type') ?? '') ? (await c.req.formData()).get('file') : null
+    const file = /^multipart\/form-data\b/i.test(c.req.header('content-type') ?? '') ? (await formOf(c)).get('file') : null
     if (!file || typeof file === 'string') throw wrong('Send the picture as "file" in a form.')
     const id = await stored(me, Buffer.from(await file.arrayBuffer()))
     c.header('location', pictureUrl(id))

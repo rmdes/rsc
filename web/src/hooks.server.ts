@@ -29,6 +29,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (large && !(event.request.headers.get('content-type')?.startsWith('multipart/form-data') && hasSession(event.cookies))) {
 		return new Response('Too large', { status: 413 })
 	}
+	// Node reads a form of very many fields for seconds. A real one has few, however long its text.
+	const { headers } = event.request
+	if (headers.get('content-type')?.toLowerCase().startsWith('application/x-www-form-urlencoded') && !(Number(headers.get('content-length') ?? NaN) <= 64 * 1024)) {
+		if ((await event.request.clone().text()).split('&', 1001).length > 1000) return new Response('Too many fields', { status: 413 })
+	}
 	const response = await resolve(event, {
 		// After the layout's load, which knows the site's own colours. An error page may come without it.
 		transformPageChunk: ({ html }) => {

@@ -538,7 +538,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   })
   mountPageCardRoutes(app, { service, authed, visibleItem, lookUp })
   if (deps.apps && feeds.publicUrl) {
-    mountAppLogin(app, { service, authed, publicUrl: feeds.publicUrl, sharedKey: copies.sharedKey, ...deps.apps })
+    mountAppLogin(app, { service, authed, publicUrl: feeds.publicUrl, sharedKey: copies.sharedKey, loggedIn: (session) => deps.apps!.apps.loggedIn(session), ...deps.apps })
     mountMicropub(app, { service, publicUrl: feeds.publicUrl, apps: deps.apps.apps, limit: limits.posts, copies, pictures, lookUp, fetchPicture, store: deps.logical.store })
   }
 
