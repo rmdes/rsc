@@ -197,10 +197,14 @@ a {
 	padding-block: var(--space-3);
 }
 
+/* The administrators' name for the site, up to 40 letters. */
 .nav-brand {
-	display: inline-flex;
-	align-items: center;
-	min-height: 44px;
+	display: block;
+	max-width: 16rem;
+	overflow: hidden;
+	line-height: 44px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-size: var(--text-xl);
 	font-weight: 700;
 	letter-spacing: -0.02em;
@@ -278,6 +282,7 @@ a {
 	}
 	.nav-brand {
 		flex: 1;
+		min-width: 0;
 	}
 	.new-post {
 		padding-inline: 12px;

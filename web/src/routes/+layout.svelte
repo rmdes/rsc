@@ -44,7 +44,7 @@
 <MetaTags meta={page.data.meta} site={data.site} url={page.url} />
 
 <nav class="nav" aria-label="Main">
-	<a class="nav-brand" href="/">RSC</a>
+	<a class="nav-brand" href="/">{data.site.name}</a>
 	<div class="nav-tabs">
 		{#each TABS as t (t)}
 			<a href="/?tab={t}" title={data.tabSubtitles[t]} aria-current={page.url.pathname === '/' && data.tab === t ? 'page' : undefined}>{data.tabLabels[t]}</a>

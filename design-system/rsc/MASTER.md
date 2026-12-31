@@ -50,7 +50,7 @@ or a phone zooms in.
 
 ## Header, footer
 
-RSC, the tabs, **New** (a + on phones), the account's picture. Nothing else. On phones the tabs have a line of their own that scrolls
+The name of the site, the tabs, **New** (a + on phones), the account's picture. Nothing else. On phones the tabs have a line of their own that scrolls
 sideways. The tab that is open is bold ink. An administrator's text for a tab is its description.
 
 **New** opens one window on every page: Post, Reply, Subscribe. A dot on it: a draft waits. Without JavaScript it leads to
