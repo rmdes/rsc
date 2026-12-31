@@ -1,5 +1,19 @@
 <script lang="ts">
 	let { data } = $props()
+
+	// What the browser offers (kept by app.html) is good for one question.
+	let offered = $state(false)
+	$effect(() => {
+		const look = () => void (offered = !!window.rscInstall)
+		look()
+		addEventListener('beforeinstallprompt', look)
+		return () => removeEventListener('beforeinstallprompt', look)
+	})
+	function install() {
+		void window.rscInstall?.prompt().catch(() => {})
+		window.rscInstall = null
+		offered = false
+	}
 </script>
 
 <svelte:head><title>Install — Settings — RSC</title></svelte:head>
@@ -9,10 +23,11 @@
 
 <h3>Android</h3>
 <ol>
-	<li>Open this page in <strong>Chrome</strong>. Firefox, Edge and Opera only add a link that opens the browser.</li>
-	<li>Press <strong>⋮</strong> at the top right, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+	<li>Open this page in <strong>Chrome</strong>, or on a Samsung phone in Samsung Internet. Log in there.</li>
+	<li>{#if offered}Press <button type="button" onclick={install}>Install</button>{:else}Press <strong>⋮</strong> at the top right, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.{/if}</li>
 </ol>
-<p>After that, {data.site.name} is also in the list when you share a page from another app. Hold its icon for a new note, a bookmark, or For you.</p>
+<p class="notice">Vivaldi, Firefox, Edge, Opera and Brave only make a shortcut. It looks the same, but Android leaves it out when you share a page.</p>
+<p>Installed from Chrome, {data.site.name} is also in the list when you share a page from another app. Hold its icon for a new note, a bookmark, or For you.</p>
 
 <h3>iPhone</h3>
 <ol>
