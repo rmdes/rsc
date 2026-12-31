@@ -39,7 +39,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 	return {
 		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles, missed: own.flatMap((c) => missedChange(c) ?? []),
 		responses: { replies, lines: t.responses.lines }, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint,
-		there: t.there, answerThere, missedCopies: me && !me.isAnonymous ? missedOf(url) : undefined
+		there: t.there, goes: t.goes, answerThere, missedCopies: me && !me.isAnonymous ? missedOf(url) : undefined
 	}
 }
 

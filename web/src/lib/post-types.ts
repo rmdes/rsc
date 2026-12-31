@@ -11,7 +11,8 @@ export const POST_TYPES = {
 	photo: t('Photo', 'photo', 'Post photo', { words: false, placeholder: 'a few words, if you like' }),
 	reply: t('Reply', 'reply', 'Publish reply', { about: true, placeholder: 'write a reply' }),
 	quote: t('Quote', 'quote', 'Publish quote', { about: true, placeholder: 'say something about it' }),
-	rsvp: t('RSVP', 'event', 'Send answer', act),
+	event: t('Event', 'event', 'Publish event', { words: false, placeholder: 'what is it about?' }),
+	rsvp: t('RSVP', 'rsvp', 'Send answer', act),
 	repost: t('Repost', 'repost', 'Repost', act),
 	like: t('Like', 'like', 'Like', act),
 	bookmark: t('Bookmark', 'bookmark', 'Bookmark (public)', act)
@@ -19,10 +20,10 @@ export const POST_TYPES = {
 export type TypeName = keyof typeof POST_TYPES
 export const typeOf = (v: unknown): TypeName => (typeof v === 'string' && Object.hasOwn(POST_TYPES, v) ? (v as TypeName) : 'note')
 
-// Core refuses the others too. Somebody who waits for approval may answer, and no more.
+// Core refuses the others too. Somebody who waits for approval may write and answer, and no more.
 export function typesFor(me: { isAnonymous: boolean; isWaiting?: boolean; pictures?: unknown } | null | undefined): TypeName[] {
 	const all = Object.keys(POST_TYPES) as TypeName[]
 	const member = !!me && !me.isAnonymous
-	return all.filter((n) => (POST_TYPES[n].about ? member && (n === 'reply' || !me.isWaiting) : n !== 'photo' || !!me?.pictures))
+	return all.filter((n) => (n === 'event' ? member && !me.isWaiting : POST_TYPES[n].about ? member && (n === 'reply' || !me.isWaiting) : n !== 'photo' || !!me?.pictures))
 }
 export const SHARED = 'rsc.shared' // cookie: the type a page was last shared as

@@ -228,7 +228,16 @@ A post that is an event has a card with its date, time and place. If the event i
 
 RSC knows an event by the marks in its page ([h-event](https://microformats.org/wiki/h-event)), as [events.indieweb.org](https://events.indieweb.org/) has them. You can follow such a list of events like a feed: enter its address under **Add a feed**.
 
-You cannot make events in RSC yet.
+### Make an event
+
+Press **New**, then **Event**. Only the name and the day it starts are needed. The time is that of the clock of your device; people in another time zone also see their own. You need a registered account that is approved, and events are public, like all posts.
+
+- **The page of your event shows who is going**, with their names, from RSC and from other websites. Each person counts once, with the latest answer. Answers from other websites come as replies do: at once, after your yes, or not at all, as you chose under **Settings > Interactions**.
+- **Another date or place:** press **…**, then **Edit**. Members who answered see it under **For you**, and the websites of the others are told.
+- **It does not take place:** press **…**, then **Cancel the event**. The page stays and says so, and nobody can answer any more. You cannot take that back. **Remove** deletes the event as any post.
+- **Mastodon and Bluesky** get the name, the date and the place as text, with the link to the event. Your own website gets an event if it takes events; if not, RSC says so.
+
+**Add to calendar**, on the page of every event, gives a file that Apple's, Google's and other calendars read. It does not follow later changes: add the event again after one.
 
 ## Follow
 
@@ -308,8 +317,8 @@ Apps that post by [Micropub](https://indieweb.org/Micropub/Clients), such as the
 2. RSC shows which app asks, with its web address, and what it wants to do. Untick what you do not want, and press **Allow**.
    Use only apps you know: one that may post can post anything as you.
 
-A post from an app is a post like any other, with the same types: note, article, photo, reply, quote, repost, like, bookmark.
-RSC takes answers to events (RSVPs) too. It takes no drafts, events or private posts from an app and says so, because it would show them to everybody or could not show them.
+A post from an app is a post like any other, with the same types: note, article, photo, reply, quote, event, RSVP, repost, like, bookmark.
+An app has to know events itself to make one. RSC takes no drafts and no private posts from an app and says so, because it would show them to everybody.
 
 With **Also post to your networks**, the app can send your posts on to your website, Mastodon and Bluesky, where you tick them in the app. That
 is offered on a device where they are connected.

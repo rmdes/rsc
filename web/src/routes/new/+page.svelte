@@ -7,7 +7,7 @@
 	import PageCard from '#lib/PageCard.svelte'
 	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
-	import { isOver, type Rsvp } from '#lib/events.ts'
+	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
 	import { loadDraft, moveDraft, putBack, restoredText, saveDraft, shareKey, type Moved } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
@@ -26,7 +26,7 @@
 	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
 	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
-	const answerable = $derived(event && found?.kind === 'card' && !isOver(found.card.event!))
+	const answerable = $derived(event && found?.kind === 'card' && takesAnswers(found.card.event!))
 	let goes = $state<Rsvp | ''>(untrack(() => answer?.answer) ?? '')
 	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
@@ -46,25 +46,28 @@
 	const given = untrack(() => data.text) ?? ''
 	let content = $state(refusedText ?? given)
 	let title = $state(untrack(() => answer?.title) ?? '')
+	let when = $state(untrack(() => answer?.when) ?? noWhen())
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
 		// Once: what is read in here must not run it again with every letter.
 		untrack(() => {
 			content = restoredText(draft, content, refusedText, 'tab', given)
-			title ||= loadDraft(draft, 'tab').title ?? ''
+			const kept = loadDraft(draft, 'tab')
+			title ||= kept.title ?? ''
+			if (!answer) when = whenIn((k) => kept[k] || when[k as 'day'])
 		})
 		js = true
 	})
 	$effect(() => {
-		if (js && draft && !left) saveDraft(draft, { content, title }, 'tab')
+		if (js && draft && !left) saveDraft(draft, { content, title, ...when }, 'tab')
 	})
 	// The layout forgets a draft that was sent, once the post is out: this form gives no answer here.
 	let sending = $state(false), broke = $state(false)
 	const sent = (event: SubmitEvent) => {
 		if (sending) return event.preventDefault() // a double click would publish twice
 		sending = true
-		saveDraft(draft, { content, title, sent: '1' }, 'tab')
+		saveDraft(draft, { content, title, ...when, sent: '1' }, 'tab')
 	}
 	// "Use another address": the words go along. Its page may be stopped, and this one stays.
 	let went: Moved | null = null
@@ -189,7 +192,7 @@
 			<!-- By script only what was shared (publish, above). Else after a refusal load has to run again, or the page keeps a card that is gone. -->
 			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={data.shared ? undefined : sent} {@attach data.shared ? enhance(publish) : undefined}>
 				{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
-				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} busy={data.shared && sending} describedby={answer?.error && !past ? 'new-error' : undefined} bind:title bind:content />
+				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} busy={data.shared && sending} describedby={answer?.error && !past ? 'new-error' : undefined} bind:title bind:content bind:when />
 				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 			</form>
 		{:else}

@@ -162,9 +162,19 @@ test('an event is one card, whose name is the post\'s, with the four answers whi
 	const post = { ...remote, postKind: 'event', title: 'Low tide', event, numbers }
 	const out = html({ post, mf: 'entry' })
 	expect(out).toContain('posted an event')
-	expect(out.match(/Low tide/g)).toHaveLength(1)
-	expect(out).toMatch(/<strong class="p-name[^"]*">Low tide/)
-	expect(out).toContain('Old steps · far.example')
+	expect(out.replace(/<data .*?<\/data>/g, '').match(/Low tide/g)).toHaveLength(1)
+	expect(out.replace(/<[^>]*>/g, '')).toContain('Old steps · far.example')
+	// Other sites read a post, and in it an event.
+	const [item] = mf2(`<ul>${out}</ul>`, { baseUrl: 'https://rsc.test/' }).items
+	expect([item.type, item.properties.name, item.children?.[0]]).toMatchObject([['h-entry'], ['Low tide'], { type: ['h-event'], properties: { name: ['Low tide'], start: [event.start], location: ['Old steps'], url: ['https://far.example/1'] } }])
+	const cancelled = html({ post: { ...post, event: { ...event, cancelled: true } }, here: true })
+	expect(cancelled).toContain('This event is cancelled.')
+	expect(cancelled).not.toMatch(/Can’t go|event\.ics/)
+	expect(html({ post, here: true })).toContain('href="/post/p1/event.ics"')
+	expect(out).not.toContain('event.ics') // only on its page
+	const mine = { post: { ...local, postKind: 'event', event }, me: { user: { id: 'u1' } } }
+	expect(html(mine)).toContain('/post/p1/cancel')
+	for (const other of [{ ...mine, me: { user: { id: 'u2' } } }, { ...mine, post: { ...mine.post, event: { ...event, cancelled: true } } }]) expect(html(other)).not.toContain('/post/p1/cancel')
 	expect([...out.matchAll(/aria-label="(Going|Interested|Maybe|Can’t go): log in first"/g)]).toHaveLength(4)
 	const over = html({ post: { ...post, event: { ...event, start: '2020-01-23T10:00+01:00' } } })
 	expect(over).toContain('Low tide')

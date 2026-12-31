@@ -215,3 +215,19 @@ test('a reply to an event with an answer is an RSVP, with words or without; with
 	expect(await actions.publish({ fetch, cookies: { getAll: () => [] }, url: new URL('http://web.test/new?/publish'), request: new Request('http://web.test/', { method: 'POST', body: pictured }) } as never)).toMatchObject({ status: 400, data: { error: expect.stringContaining('no pictures') } })
 	expect(sent).toMatchObject([['/acts', { does: 'rsvp', answer: 'yes', card: 'c1' }], ['/posts', { content: 'Next time', act: { does: 'rsvp', answer: 'no', card: 'c1' } }], ['/posts', { content: 'Only words', replyPage: { card: 'c1' } }]])
 })
+
+test('an event: name and start, with the zone the device said; what is missing or wrong is said, and nothing is lost', async () => {
+	const publish = async (fields: Record<string, string>, fetch: ReturnType<typeof core>) => {
+		const body = new URLSearchParams({ type: 'event', content: '', ...fields })
+		return actions.publish({ request: new Request('http://web.test/new?type=event', { method: 'POST', body }), url: new URL('http://web.test/new?type=event'), cookies: session, fetch } as never)
+	}
+	const walk = { title: 'Walk', day: '2099-01-23', time: '10:00', zone: '+01:00', endTime: '12:30', endZone: '+01:00', place: 'Quay' }
+	const ok = core({ post: { id: 'p1' } })
+	expect(await location(publish(walk, ok))).toEqual([303, '/post/p1?replied=1'])
+	expect(JSON.parse((ok.mock.calls.at(-1)![1] as RequestInit).body as string)).toMatchObject({ title: 'Walk', content: '', event: { start: '2099-01-23T10:00+01:00', end: '2099-01-23T12:30+01:00', place: 'Quay' } })
+	const no = core({ error: 'end invalid', code: 'end' }, 400)
+	expect(await publish(walk, no)).toMatchObject({ status: 400, data: { error: 'It ends before it starts.', title: 'Walk', when: { day: '2099-01-23', time: '10:00', endTime: '12:30', place: 'Quay' } } })
+	expect(await publish({ ...walk, title: '' }, no)).toMatchObject({ data: { error: 'Give your event a name.' } })
+	expect(await publish({ ...walk, day: '' }, no)).toMatchObject({ data: { error: 'Say on which day it starts.' } })
+	expect(no).toHaveBeenCalledTimes(1)
+})

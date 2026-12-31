@@ -120,9 +120,12 @@ test('marked up only where asked; a note without a title shows its text once', (
 
 test('the type is picked first: links, and each type has its own fields', () => {
 	const html = page({ type: 'note', me: { ...MEMBER, pictures: { perPost: 4, maxMb: 10 } } })
-	expect([...html.matchAll(/<a href="\/new\?type=(\w+)"/g)].map((m) => m[1])).toEqual(['note', 'article', 'photo', 'reply', 'quote', 'rsvp', 'repost', 'like', 'bookmark'])
+	expect([...html.matchAll(/<a href="\/new\?type=(\w+)"/g)].map((m) => m[1])).toEqual(['note', 'article', 'photo', 'reply', 'quote', 'event', 'rsvp', 'repost', 'like', 'bookmark'])
+	expect(html).toMatch(/--in-a-row: ?5/)
 	expect(html).toMatch(/<a href="\/new\?type=note" aria-current="true"/)
 	expect(fields(page({ type: 'article' }))).toEqual(['type', 'title', 'content'])
+	expect(fields(page({ type: 'event' }))).toEqual(['type', 'title', 'day', 'time', 'endDay', 'endTime', 'zone', 'endZone', 'place', 'content'])
+	expect(page({ type: 'event' })).toContain('>Name</label>')
 	expect(page({ type: 'like' })).toContain('Address of the page')
 	expect(fields(page({ type: 'like', looked: { kind: 'post', id: 'p1' } }))).toEqual(['type', 'post', 'content'])
 	// Guests write, and answer nobody elsewhere; who waits may only answer.

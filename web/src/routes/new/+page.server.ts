@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit'
 import { refusal } from '#lib/acts.ts'
 import { getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { EVENT_REFUSED } from '#lib/events.ts'
 import { POST_TYPES, SHARED, typeOf } from '#lib/post-types.ts'
 import { COOKIE_AGE } from '#lib/remember.ts'
 import { keepAfter, waitsFor } from '#lib/server/after.ts'
@@ -83,8 +84,8 @@ export const actions = {
 	publish: async (event) => {
 		const { request, url } = event
 		const form = await request.formData()
-		const { type, title, content, answer, missing } = readNew(form)
-		const kept = { type, title, content, answer, again: false }
+		const { type, title, content, answer, when, missing } = readNew(form)
+		const kept = { type, title, content, answer, when, again: false }
 		if (missing) return fail(400, { error: missing, ...kept })
 		let done: Awaited<ReturnType<typeof publishNew>>
 		try {
@@ -95,7 +96,7 @@ export const actions = {
 			// runs again and reads the page anew; what comes next depends on what it finds.
 			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', ...kept, again: true })
 			if (code === 'had') return fail(409, { error: `You have a ${type} of that already, with words. You can change them there.`, ...kept, had: id })
-			return fail(status && status < 500 ? 400 : 500, { error: code ? refusal(status, code) : sentence(status, message, picture), ...kept })
+			return fail(status && status < 500 ? 400 : 500, { error: type === 'event' && code && EVENT_REFUSED[code] ? EVENT_REFUSED[code] : code ? refusal(status, code) : sentence(status, message, picture), ...kept })
 		}
 		if (url.searchParams.get('shared') === '1') {
 			// Not an RSVP: the next page is hardly an event too.

@@ -10,7 +10,7 @@
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
 	import { isWordless, saidOf } from './kinds'
-	import { isOver } from './events'
+	import { takesAnswers } from './events'
 	import AboutCard from './AboutCard.svelte'
 	import Byline from './Byline.svelte'
 	import ActionBar from './ActionBar.svelte'
@@ -173,8 +173,13 @@
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
 	{:else if post.event}
-		<EventCard event={post.event} title={post.title ?? post.linkCard?.title ?? 'Event'} href={original ?? href} site={original ? new URL(original).hostname.replace(/^www\./, '') : page.data?.site?.name ?? ''} name={mf === 'entry'}>
-			{#if !isOver(post.event)}<EventAnswers {post} />{/if}
+		<!-- The name of the event is that of the post, too. -->
+		{#if mf === 'entry'}<data class="p-name" value={post.title ?? post.linkCard?.title ?? 'Event'} hidden></data>{/if}
+		<EventCard event={post.event} title={post.title ?? post.linkCard?.title ?? 'Event'} href={original ?? href} site={original ? new URL(original).hostname.replace(/^www\./, '') : ''} mf={mf === 'entry'}>
+			{#if takesAnswers(post.event)}
+				<EventAnswers {post} list={here} />
+				{#if here}<a class="calendar" href="{href}/event.ics" type="text/calendar" rel="nofollow" data-sveltekit-reload>Add to calendar</a>{/if}
+			{/if}
 		</EventCard>
 	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
 	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
@@ -198,6 +203,7 @@
 					{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer">Open on {new URL(original).hostname}</a>{/if}
 					{#if js}<button type="button" onclick={copy}>{copied || 'Copy the link'}</button>{/if}
 					{#if mine && !isWordless(post)}<a href="{href}/edit">Edit</a>{/if}
+					{#if mine && post.event && !post.event.cancelled}<a href="{href}/cancel">Cancel the event</a>{/if}
 					{#if feed}<a href={feed}>Feed of {post.author.displayName}</a>{/if}
 					{#if page.data?.copies?.networks.some((n: { network: string }) => n.network === 'site')}<a href="/settings/networks#acts">Where your likes go</a>{/if}
 					{#if remove}<RemovePost {post} {me} action={remove} />{/if}
@@ -232,3 +238,7 @@
 	{#if replies?.thread && !cards}<ReplyTree thread={replies.thread} parentId={post.id} />{/if}
 	{@render children?.()}
 </PostFrame>
+
+<style>
+	.calendar { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0 4px; padding: 0 var(--space-md); font-size: var(--text-sm); }
+</style>

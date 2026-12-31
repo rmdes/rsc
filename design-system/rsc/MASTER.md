@@ -79,6 +79,10 @@ The footer has the site's own feed and the connected sites.
   without words the row acts on what it is about.
 - An event (`EventCard.svelte`): the day as a small tile at the left, then its name, weekday and time, the reader's own time if that differs, place and site. Its four answers are one row in the card, the chosen one filled and with a ✓. An answer to it says "is going",
   "is interested", "might go" or "is not going", above the same card without the buttons.
+- The page of an event also has "Add to calendar" in the card and below it who goes (`Going.svelte`): Going, Interested and Maybe as small headings with their number, faces of 32px with the name and, from elsewhere, the site; "1 can't go" is
+  folded. Cancelled: a line in the wash colour above the card, date and place crossed out, no buttons, and who had answered folded.
+- The calendar icon with a check is an answer (RSVP), the one with days an event.
+- **New has ten types**, on a phone in two rows of five (nine in three rows of three, if pictures are off). An event has its name, start, end and place above the words, and says whose clock it goes by.
 - Below stands the same row everywhere (`ActionBar.svelte`): Reply, Repost, Quote, Like, Bookmark, and "…" at the right. Marks without words, each with a name for
   screen readers and on pointing; numbers at Reply, Repost and Like. What the reader has pressed is filled, in the accent. A press shows at once and goes back with a sentence if it was refused.
 - Reply and Quote open the editor right below the post, Reply together with the replies there are. In cards they lead to a page.

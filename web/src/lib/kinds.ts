@@ -18,7 +18,7 @@ const SAID: Partial<Record<PostKind, Said>> = {
 }
 export function saidOf(kind: PostKind, act?: Act | null): Said | undefined {
 	const goes = kind === 'rsvp' && ANSWERS.find((a) => a.is === act?.answer)
-	return goes ? { icon: 'event', words: goes.said, of: goes.of } : SAID[kind]
+	return goes ? { icon: 'rsvp', words: goes.said, of: goes.of } : SAID[kind]
 }
 // How other sites read it.
 export const ACT_CLASS: Record<Act['does'], string> = { reply: 'u-in-reply-to', repost: 'u-repost-of', like: 'u-like-of', bookmark: 'u-bookmark-of', quote: 'u-quotation-of', rsvp: 'u-in-reply-to' }

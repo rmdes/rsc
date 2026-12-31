@@ -104,6 +104,7 @@ export interface ThreadReply {
 	content: string
 	contentHtml?: string
 	publishedAt: string
+	answer?: Rsvp // it also says whether they go
 	answers: string[] // ids of the members' posts that answer it; empty in For you
 }
 export const LINE_KINDS = ['like', 'repost', 'bookmark', 'mention'] as const

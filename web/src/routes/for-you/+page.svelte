@@ -60,7 +60,7 @@
 				{#each data.entries as { why: kind, arrivedAt, yours, post, response, there } (there?.key ?? (post ?? response)?.id)}
 					{@const why = {
 						isNew: arrivedAt > since,
-						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
+						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'event' ? (post?.event?.cancelled ? 'You answered this event, and it is cancelled' : 'You answered this event, and its date or place has changed') : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
 					}}
 					{#snippet written()}
 						{#if yours}

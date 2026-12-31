@@ -2,7 +2,7 @@
 	import AnswerPick from './AnswerPick.svelte'
 	import EventCard from './EventCard.svelte'
 	import PageCard from './PageCard.svelte'
-	import { isOver, type Rsvp } from './events'
+	import { takesAnswers, type Rsvp } from './events'
 	import { linkText } from './link'
 	import type { LookedUp } from './api'
 
@@ -10,7 +10,7 @@
 	// event: the reader knows it is one. In a reply they are only offered.
 	let { found, url, form, always = false, goes = $bindable('') }: { found: LookedUp | null; url: string; form: string; always?: boolean; goes?: Rsvp | '' } = $props()
 	const card = $derived(found?.kind === 'card' ? found.card : null)
-	const shown = $derived(always || (!!card?.event && !isOver(card.event)))
+	const shown = $derived(always || (!!card?.event && takesAnswers(card.event)))
 </script>
 
 {#if card?.event}

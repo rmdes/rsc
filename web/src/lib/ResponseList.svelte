@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms'
 	import RelativeTime from './RelativeTime.svelte'
 	import Said from './Said.svelte'
+	import { ANSWERS } from './events.ts'
 	import { isWeb } from './link.ts'
 	import { reloadAfter } from './confirm.ts'
 	import { place, STATES, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
@@ -74,7 +75,7 @@
 			<li>
 				<p class="who"><strong>{r.authorName}</strong> <span>{r.site}</span></p>
 				<p class="field-hint">
-					{r.kind} · <RelativeTime datetime={r.publishedAt} /> · to{#if admin}&nbsp;<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>:{/if} <a href="/post/{r.postId}">{r.postText}</a>
+					{r.answer ? `RSVP: ${ANSWERS.find((a) => a.is === r.answer)?.label}` : r.kind} · <RelativeTime datetime={r.publishedAt} /> · to{#if admin}&nbsp;<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>:{/if} <a href="/post/{r.postId}">{r.postText}</a>
 				</p>
 				{#if r.text}
 					<p class="text">{start}{start === r.text ? '' : '…'}</p>

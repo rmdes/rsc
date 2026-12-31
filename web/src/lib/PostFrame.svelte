@@ -102,5 +102,6 @@
 </li>
 
 <style>
+	.why :global(.new-mark) { flex: none; }
 	.why { display: flex; align-items: center; gap: var(--space-sm); color: var(--color-secondary); font-size: var(--text-sm); }
 </style>

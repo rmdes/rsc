@@ -6,6 +6,8 @@
 	import { isWeb } from './link'
 	import Byline from './Byline.svelte'
 	import Icon from './Icon.svelte'
+	import KindLine from './KindLine.svelte'
+	import { ANSWERS } from './events'
 	import PostBody from './PostBody.svelte'
 	import PostFrame from './PostFrame.svelte'
 	import RelativeTime from './RelativeTime.svelte'
@@ -17,6 +19,7 @@
 	// The letter, never a picture from the sender's site.
 	const person = $derived({ name: response.authorName, handle: null, site: response.site, picture: null, profile: response.authorUrl })
 	const author = $derived({ id: '', handle: '', displayName: response.authorName, kind: 'remote' as const, person })
+	const goes = $derived(ANSWERS.find((a) => a.is === response.answer))
 	const original = $derived(isWeb(response.page) ? response.page : null)
 	let broken = $state<string | null>(null)
 	const cards = $derived(view === 'cards' || view === 'rich')
@@ -26,8 +29,9 @@
 	})
 </script>
 
+{#snippet did()}{#if goes}<KindLine said={{ icon: 'rsvp', words: goes.said }} />{/if}{/snippet}
 {#snippet byline()}
-	<Byline {author} {mf}>
+	<Byline {author} {mf} did={goes ? did : undefined}>
 		{#if original}
 			<a class={['permalink', mf && 'u-url']} href={original} rel="nofollow noopener"><RelativeTime datetime={response.publishedAt} published={mf} /></a>
 		{:else}

@@ -1,7 +1,8 @@
 // Compose drafts in the browser's storage: closing the dialog (backdrop, Esc, reload)
 // never loses writing. Callers clear on confirmed submit success only.
 // `sent`: a plain form with it is on its way (reply/+page.svelte).
-export type Draft = { content?: string; title?: string; sent?: string }
+// The rest are the fields of an event (events.ts).
+export type Draft = { content?: string; title?: string; sent?: string } & { [more: string]: string | undefined }
 
 const PREFIX = 'rsc:draft:'
 

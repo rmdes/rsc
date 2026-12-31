@@ -11,6 +11,7 @@
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
+	import Going from '#lib/Going.svelte'
 	import FromNetworks from '#lib/FromNetworks.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { isWordless } from '#lib/kinds.ts'
@@ -93,8 +94,13 @@
 	{#each data.troubles ?? [] as copy (copy.network)}<CopyTrouble {copy} action="?/copy" />{/each}
 {/snippet}
 
+{#snippet below()}
+	{#if data.goes && viewed?.event}<Going goes={data.goes} cancelled={viewed.event.cancelled} />{/if}
+	{@render own()}
+{/snippet}
+
 <div class="lens talk">
-	<h1>Conversation</h1>
+	<h1>{viewed?.event && isRoot ? 'Event' : 'Conversation'}</h1>
 	{#if data.answering && isWeb(data.answering.page)}
 		<p class="subnav">Replying to <a href={data.answering.page} rel="nofollow noopener">{named(data.answering)}</a></p>
 	{:else if parent}
@@ -123,7 +129,7 @@
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
-			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} context={false} notes={isRoot ? own : undefined}>
+			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} context={false} notes={isRoot ? below : undefined}>
 				<ResponseLines responses={data.responses} postId={root.id} />
 				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} />
 			</Post>

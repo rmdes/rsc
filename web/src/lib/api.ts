@@ -1,5 +1,5 @@
 import { base } from '#lib/server/session.ts'
-import type { Rsvp } from './events.ts'
+import type { EventInfo, Rsvp } from './events.ts'
 import type { AllowedApp, AppAsks } from './apps.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { ActName, Numbers } from './acts.ts'
@@ -81,7 +81,7 @@ export interface CopiesInput { to: string[]; form: string; member: string }
 // What an act is about: a post here, the card core made of a page, or the address of one it could not read.
 export type Target = { post: string } | { card: string } | { url: string }
 export interface CreatedPost { held: boolean; id: string | null; missed: Network[] }
-export async function createPost(f: typeof fetch, input: { content: string; title?: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' | 'rsvp'; answer?: Rsvp } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
+export async function createPost(f: typeof fetch, input: { content: string; title?: string; event?: EventInfo; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' | 'rsvp'; answer?: Rsvp } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -118,13 +118,18 @@ export async function getNumbers(f: typeof fetch, posts: string[]): Promise<Reco
 	return ((await res.json()) as { numbers: Record<string, Numbers> }).numbers
 }
 
-export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[], title?: string): Promise<void> {
+export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[], title?: string, event?: EventInfo): Promise<void> {
 	const res = await f(`${base()}/posts/${encodeURIComponent(id)}`, {
 		method: 'PATCH',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ content, title, pictures })
+		body: JSON.stringify({ content, title, pictures, event })
 	})
-	if (!res.ok) throw new Error(await errorMessage(res, `editPost ${res.status}`))
+	if (!res.ok) throw await refused(res, 'editPost')
+}
+
+export async function cancelEvent(f: typeof fetch, id: string): Promise<void> {
+	const res = await f(`${base()}/posts/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
+	if (!res.ok) throw await refused(res, 'cancelEvent')
 }
 
 // Your own post as the edit form shows it: with names instead of the links to them.

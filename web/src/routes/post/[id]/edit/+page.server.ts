@@ -2,6 +2,8 @@ import type { PageServerLoad, Actions } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
 import { editPost, getPostText } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
+import { EVENT_REFUSED, whenIn } from '#lib/events.ts'
+import { readEvent } from '#lib/server/new-post.ts'
 import { ownCopies } from '#lib/server/networks.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
@@ -35,11 +37,15 @@ export const actions = {
 		const form = await event.request.formData()
 		const title = form.get('title')
 		const content = String(form.get('content') ?? '').trim()
+		const made = readEvent(form), when = made === null ? undefined : whenIn((k) => form.get(k))
+		if (typeof made === 'string') return fail(400, { error: made, when })
 		try {
 			const f = await ensureSessionFetch(event)
-			await editPost(withUnlock(event, f), event.params.id, content, await sendPictures(f, form), title === null ? undefined : String(title).trim())
+			await editPost(withUnlock(event, f), event.params.id, content, await sendPictures(f, form), title === null ? undefined : String(title).trim(), made ?? undefined)
 		} catch (err) {
-			return fail(400, { error: err instanceof Error ? ({ 'words are needed': 'Write something first.', 'title invalid': 'Give your article a title.' }[err.message] ?? err.message) : 'edit failed' })
+			const { code } = err as { code?: string }
+			if (made && code && EVENT_REFUSED[code]) return fail(400, { error: EVENT_REFUSED[code], when })
+			return fail(400, { when, error: err instanceof Error ? ({ 'words are needed': 'Write something first.', 'title invalid': made ? 'Give your event a name.' : 'Give your article a title.' }[err.message] ?? err.message) : 'edit failed' })
 		}
 		throw redirect(303, `/post/${event.params.id}`)
 	}

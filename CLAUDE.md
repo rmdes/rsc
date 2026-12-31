@@ -150,6 +150,8 @@ Load-bearing invariants — don't break these without understanding why:
   author's page and in their feed (a repost everywhere).
 - **An event's time is kept as it was written** (`core/src/domain/event.ts`): the clock at the place, with its zone only if one was given; never turned into UTC. It is known from a followed list of `h-event`s or from the post's own page. An RSVP is an act
   (`item_acts` with `item_answers`): one for each member and event, public like a like.
+- **An event made here is a post with a title and a row in `post_events`.** In our feed its date and place stand in the HTML as an `h-event` (`core/src/logical/event-text.ts`), which another RSC reads when it shows the post; `source:markdown` has them too, for
+  older sites. Cancelling is for good. Who goes (`core/src/logical/going.ts`) joins two answers to one person only by the address of the answer, a proven link, or an author address on the answer's own site: any page can claim any author.
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
   own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
 - **Webmention moderation is separate from feed governance and from bans**

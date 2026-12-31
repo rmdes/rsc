@@ -210,6 +210,8 @@ thread endpoint unless you specifically want the single-item shape.
 The thread also holds what other sites answered (see [Webmentions](#webmentions-no-key)):
 
 - `deleted`: `true` for a deleted post, see below.
+- `goes`, only if the item asked for is an event: who answered, each person once with the latest answer: `answer` (`yes`, `no`, `maybe`, `interested`), `name`, `site` (`null` for a member here), `url` (a member's
+  page as a path, or the answer on its own site), `picture`, `member` (`{handle, avatar}` or `null`) and `words` (`{id, text}` of the post here that has some, or `null`).
 - `replyAddress`, on every item: the address it answers, where the original stands, or `null`.
 - `pageCard`, on every item: what RSC read of the web page a member's post answers, or `null`. It has
   `id`, `url`, `site` (the host), `title`, `summary`, `author` (`{name, url}`; any of these five can be
@@ -283,7 +285,12 @@ POST   /acts          # {does: "like"|"repost"|"bookmark", post: ID | card: ID |
 POST   /posts         # {content, act: {does: …|"quote", post: ID | card: ID | url: URL}}, with words; {content, quote: ID} is a quote of a post
                       # {does: "rsvp", answer: "yes"|"no"|"maybe"|"interested", …}: the same two; another answer changes the one there is
 DELETE /posts/:id     # takes it back
+POST   /posts         # {title, content?, event: {start, end?, place?}} makes an event
+PATCH  /posts/:id     # {title, content, event: {…}}: another date or place
+POST   /posts/:id/cancel  # it does not take place; the post stays, and there is no way back
 ```
+
+`start` and `end` are `2027-01-23` or `2027-01-23T10:00` with `+01:00`, `Z` or nothing behind it (the clock at the place). What is wrong with an event answers `400` with `code` `start`, `end` or `place`.
 
 `post` and `quote` are ids of posts here; core finds the address. `card` is what `POST /me/page-cards` made of a page elsewhere for the same member; `url` is for a page it could not read. `act` and `quote` do not go with `inReplyTo`, `answers`, `replyPage` or `answerThere`. A like, repost or bookmark without words stands for
 what it is about.

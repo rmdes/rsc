@@ -1,3 +1,5 @@
+import type { Rsvp } from './events.ts'
+
 // What the two screens for interactions from other sites share (/settings/interactions, /admin/webmentions).
 export const STATES = ['waiting', 'shown', 'hidden'] as const
 export type State = (typeof STATES)[number]
@@ -10,6 +12,7 @@ export interface ListedResponse {
 	page: string
 	site: string
 	kind: string
+	answer?: Rsvp // of an RSVP to an event
 	authorName: string
 	authorUrl: string
 	text: string

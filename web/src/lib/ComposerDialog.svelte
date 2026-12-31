@@ -11,7 +11,7 @@
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
-	import { isOver, type Rsvp } from './events'
+	import { noWhen, takesAnswers, whenIn, type Rsvp } from './events'
 	import { loadDraft, restoredText, saveDraft } from './draft'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
@@ -28,14 +28,14 @@
 	const type = $derived(types.includes(picked) ? picked : 'note')
 	const t = $derived(POST_TYPES[type])
 
-	let title = $state(''), content = $state('')
+	let title = $state(''), content = $state(''), when = $state(noWhen())
 	let error = $state(''), had = $state('')
 	let busy = $state(false)
 	let to = $state('')
 	type Found = Exclude<LookedUp, { kind: 'refused' }>
 	let found = $state<Found | null>(null)
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
-	const answerable = $derived(event && found?.kind === 'card' && !isOver(found.card.event!)) // it still takes answers
+	const answerable = $derived(event && found?.kind === 'card' && takesAnswers(found.card.event!)) // it still takes answers
 	let goes = $state<Rsvp | ''>('')
 	const url = $derived(found?.kind === 'card' ? found.card.url : found?.kind === 'bare' ? found.url : '')
 	const target = $derived(!found || !t.about ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
@@ -53,12 +53,14 @@
 	let enhanced = $state(false)
 	$effect(() => {
 		content = restoredText('compose', untrack(() => content), undefined)
-		title = loadDraft('compose').title ?? ''
+		const draft = loadDraft('compose')
+		title = draft.title ?? ''
+		when = whenIn((k) => draft[k])
 		enhanced = true
 	})
 	// Every edit persists; dismissing the dialog can never lose writing.
 	$effect(() => {
-		if (enhanced) saveDraft('compose', { content, title })
+		if (enhanced) saveDraft('compose', { content, title, ...when })
 	})
 	const hasDraft = $derived(!!content.trim() || !!title.trim())
 
@@ -136,6 +138,7 @@
 			if (result.type === 'redirect') {
 				// Confirmed success: only now does the draft die.
 				content = title = to = ''
+				when = noWhen()
 				found = null
 				picked = 'note'
 				formElement.reset() // the pictures, and the copies' form id
@@ -201,7 +204,7 @@
 				{/if}
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
-					<NewFields {type} {target} {busy} event={answerable} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
+					<NewFields {type} {target} {busy} event={answerable} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 				</form>
 			</div>
 			{#if me && !me.isAnonymous}

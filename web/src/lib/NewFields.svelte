@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state'
 	import CopyTicks from './CopyTicks.svelte'
+	import EventFields from './EventFields.svelte'
+	import type { When } from './events'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
 	import { POST_TYPES, type TypeName } from './post-types.ts'
@@ -8,7 +10,7 @@
 
 	// The fields of one type, for a form that posts to /new?/publish: the "New" window and the page /new. What was
 	// written stays when the type changes. target: what it is about; only core knows its address, if it could read it.
-	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, title = $bindable(''), content = $bindable('') }: {
+	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, title = $bindable(''), content = $bindable(''), when = $bindable() }: {
 		type: TypeName
 		target?: { post: string } | { card: string } | { url: string } | null
 		pictures?: PictureLimits | null
@@ -19,6 +21,7 @@
 		describedby?: string
 		title?: string
 		content?: string
+		when: When // of an event
 	} = $props()
 	const uid = $props.id()
 	const t = $derived(POST_TYPES[type])
@@ -32,12 +35,13 @@
 <input type="hidden" name="type" value={type} />
 {#each Object.entries(target ?? {}) as [name, value] (name)}<input type="hidden" {name} {value} />{/each}
 {#if type === 'reply' && event}<input type="hidden" name="event" value="1" />{/if}
-{#if type === 'article'}
+{#if type === 'article' || type === 'event'}
 	<div class="title">
-		<label for="{uid}-title">Title</label>
+		<label for="{uid}-title">{type === 'event' ? 'Name' : 'Title'}</label>
 		<input id="{uid}-title" name="title" maxlength="1000" autocomplete="off" required bind:value={title} />
 	</div>
 {/if}
+{#if type === 'event'}<EventFields bind:when />{/if}
 <!-- One block for all types. What a type does not take stays there, out of sight and not sent: chosen pictures and
      ticks are the same as before when the type changes back. -->
 <div class="fields" class:first={type === 'photo'} class:about={t.about}>

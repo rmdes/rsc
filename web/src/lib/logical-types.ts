@@ -4,7 +4,7 @@
 // stream event carries `model: 'logical-v2'`; Web VALIDATES each one here and
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
-import type { EventInfo } from './events'
+import type { EventInfo, Goer } from './events'
 import { isNetwork, type FromThere, type ThereAnswer, type ThereLine } from './networks.ts'
 import { LINE_KINDS, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
@@ -89,6 +89,7 @@ export type LogicalThreadEnvelope = {
 	webmentionEndpoint?: unknown
 	answering?: unknown
 	fromNetworks?: unknown
+	goes?: unknown
 }
 
 export type LogicalHistoryEntry = {
@@ -107,7 +108,7 @@ export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: strin
 // GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
 // answered, with the start of its text ('' when it has none). `response`: from another website.
 // `there`: an answer to a copy of it.
-export type ForYouEntryDto = { why: 'reply' | 'mention'; arrivedAt: string; yours: { id: string; text: string } | null } & { there?: (ThereAnswer & { postId: string }) | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
+export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event'; arrivedAt: string; yours: { id: string; text: string } | null } & { there?: (ThereAnswer & { postId: string }) | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
 export type ForYouEnvelope = { entries: ForYouEntryDto[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
 export type ReplyCountOverlay = { rootLogicalItemId: string; rootConversationReplyCount: number }
@@ -215,6 +216,9 @@ export function threadResponses(x: unknown): ThreadResponses {
 	}
 }
 
+// Null: the post is no event.
+export const goersOf = (x: unknown): Goer[] | null => (Array.isArray(x) ? listOf<Goer>(x, (g) => strings(g, 'answer', 'name', 'url')) : null)
+
 export const answeredResponse = (x: unknown): AnsweredResponse | null => (strings(x, 'authorName', 'site', 'page') ? (x as AnsweredResponse) : null)
 
 const isThere = (a: unknown): boolean => strings(a, 'key', 'name', 'handle', 'profile', 'text', 'url', 'publishedAt') && isNetwork((a as ThereAnswer).network) && !Number.isNaN(Date.parse((a as ThereAnswer).publishedAt))
@@ -236,7 +240,7 @@ export function asForYou(x: unknown): ForYouEnvelope {
 	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
 	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
 	for (const e of x.entries) {
-		if (!isObj(e) || (e.why !== 'reply' && e.why !== 'mention') || typeof e.arrivedAt !== 'string' || !(e.there ? isThere(e.there) && strings(e.there, 'postId') : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
+		if (!isObj(e) || !['reply', 'mention', 'event'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || !(e.there ? isThere(e.there) && strings(e.there, 'postId') : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
 		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
 	}
 	return x as unknown as ForYouEnvelope

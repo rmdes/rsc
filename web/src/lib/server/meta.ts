@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto'
 import { cardText, cut, nameCard } from '@rsc/render/src/card-text.ts'
+import { whenFull } from '#lib/events.ts'
 import type { PageMeta, TimelineEntry } from '#lib/types.ts'
 
 // A new address for a changed card: apps keep a preview picture for as long as its
 // address stays the same. Core ignores the value.
 const version = (...parts: (string | null)[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 10)
 
+const escaped = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export function postMeta(post: (TimelineEntry & { contentHtml: string }) | undefined, siteName: string): PageMeta {
 	if (!post || post.placeholder) return { title: `Conversation — ${siteName}`, noindex: true }
 	const author = post.author.displayName
-	const t = cardText({ title: post.title, author, html: post.contentHtml, enclosures: post.enclosures, siteName })
+	// When and where, before the words.
+	const event = post.event && `<p>${escaped([post.event.cancelled && 'Cancelled', whenFull(post.event), post.event.place].filter(Boolean).join(', '))}</p>`
+	const t = cardText({ title: post.title, author, html: (event ?? '') + post.contentHtml, enclosures: post.enclosures, siteName })
 	return {
 		title: `${t.headline} — ${siteName}`,
 		ogTitle: t.ogTitle,

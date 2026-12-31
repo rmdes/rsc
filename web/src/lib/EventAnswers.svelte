@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
 	import { refusal, type Numbers } from './acts'
 	import AskSite from './AskSite.svelte'
@@ -7,7 +8,8 @@
 
 	// Whether the reader goes: a post of their own, as a like is, and one form to /act, so it works without JavaScript.
 	// Another press changes the answer, the same one again takes it back.
-	let { post }: { post: TimelineEntry } = $props()
+	// `list`: who goes stands below, and is read anew.
+	let { post, list = false }: { post: TimelineEntry; list?: boolean } = $props()
 	const me = $derived(page.data?.me)
 	const who = $derived(!me ? 'visitor' : me.isAnonymous ? 'guest' : me.isWaiting ? 'waiting' : 'member')
 
@@ -33,6 +35,7 @@
 			if (!res.ok) throw new Error(answer.error)
 			if (!undo) show({ id: answer.id!, is, words: was?.words ?? false })
 			asked = answer.ask && answer.id ? { site: answer.ask, post: answer.id } : undefined
+			if (list) void invalidateAll()
 			said = undo ? 'Taken back' : `Your answer: ${button.textContent!.trim()}`
 		} catch (err) {
 			show(was)

@@ -44,7 +44,7 @@ test('over at its end; without one with the day; without a zone when it is over 
 test('the card: every word of it is text', () => {
 	const { body } = render(EventCard, { props: { event: { start: '2027-01-23T10:00', end: null, place: '<b>Quay</b>' }, title: '<img src=x>', href: 'https://tide.example/1', site: 'tide.example' } } as never)
 	expect(body).not.toMatch(/<img|<b>Quay/)
-	expect(body).toContain('&lt;b>Quay&lt;/b> · tide.example')
-	expect(body).toMatch(/<time datetime="2027-01-23T10:00"/)
+	expect(body.replace(/<[^>]*>/g, '')).toContain('&lt;b>Quay&lt;/b> · tide.example')
+	expect(body).toMatch(/<time [^>]*datetime="2027-01-23T10:00"/)
 	expect(body).not.toContain('For you')
 })
