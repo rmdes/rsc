@@ -123,3 +123,54 @@ test('another RSC site reads the answer from the feed, and its changes', async (
   expect(findAct('<p class="p-summary"><a href="https://a.example" class="p-author h-card">Ann</a> RSVPs <span class="p-rsvp">yes</span> to <a href="https://e.example/1" class="u-in-reply-to">Event</a></p>')).toMatchObject({ does: 'rsvp', answer: 'yes' })
   expect(findAct('<p><a href="https://e.example/1" class="u-in-reply-to">Event</a> No thanks.</p>')).toMatchObject({ does: 'reply', answer: null })
 })
+
+// ---- found in the review of 31 December ----------------------------------------------------------
+
+test('an event beside a post does not take its page over', () => {
+  const page = (body: string) => readCard(`<html><head><title>Tab</title></head><body>${body}</body></html>`, 'https://b.example/soup')
+  const post = (inner = '') => `<article class="h-entry"><h1 class="p-name">Soup recipe</h1><a class="u-url" href="/soup">x</a><a class="u-in-reply-to" href="https://c.example/1">re</a><div class="e-content">Boil it.</div>${inner}</article>`
+  const gig = '<div class="h-event"><b class="p-name">Next gig</b><time class="dt-start" datetime="2027-01-02">x</time></div>'
+  expect(page(post() + gig)).toMatchObject({ title: 'Soup recipe', event: null, act: { does: 'reply' } })
+  expect(page(post(gig))).toMatchObject({ title: 'Next gig', event: { start: '2027-01-02' } }) // a theme that puts the event into its post
+  expect(page(gig)).toMatchObject({ title: 'Next gig', event: { start: '2027-01-02' } })
+})
+
+test('the words before a link stay, unless the link says whether one goes', () => {
+  const to = (words: string, more = '') => `<p>${words} <a class="u-in-reply-to" href="https://e.example/1">Bob</a></p>${more}`
+  for (const words of ['Never going to', 'No', 'Maybe', 'Yes to', 'Please go to']) expect(withoutAct(to(words), 'https://e.example/1'), words).toBe(to(words))
+  expect(withoutAct(to('RSVP <span class="p-rsvp">yes</span> to'), 'https://e.example/1')).toBe('')
+  // The answer of somebody who is quoted is not the author's.
+  expect(findAct(to('Re', '<blockquote class="h-entry"><span class="p-rsvp">yes</span></blockquote>'))).toMatchObject({ does: 'reply', answer: null })
+})
+
+test('of a list, what is over already brings nothing; two dates at one address are two events', async () => {
+  const at = (start: string, more = '') => `<div class="h-event"><a class="p-name u-url" href="${AT}">Web club</a><time class="dt-start" datetime="${start}">x</time>${more}</div>`
+  const list = (...e: string[]) => discoverFeed(`<html><body><div class="h-feed">${e.join('')}</div></body></html>`, 'https://events.example/').hentries
+  expect(list(at('2015-01-02'), at('2099-01-02')).map((e) => e.event!.start)).toEqual(['2099-01-02'])
+  expect(list(at('2015-01-02', '<time class="dt-published" datetime="2015-01-01">x</time>'))).toHaveLength(1) // it has its own place in time
+  const s = await setup()
+  await s.read('https://events.example/', LIST(at('2099-01-02') + at('2099-02-02')))
+  expect(s.lens('public').map((i) => i.event?.start).sort()).toEqual(['2099-01-02', '2099-02-02'])
+})
+
+test('another answer with the same words is told as well', async () => {
+  const s = await setup(), ann = await s.member('ann'), event = await feedItem(s, 'https://e.example/feed.xml', 'https://e.example/1')
+  const say = (answer: string) => ann.go('POST', '/posts', { content: 'See you', act: { does: 'rsvp', answer, post: event } })
+  const { body: { post: { id } } } = await say('yes')
+  s.repo.raw.prepare('DELETE FROM webmention_jobs').run()
+  await say('no')
+  expect(s.item(id)).toMatchObject({ content: 'See you', act: { answer: 'no' }, updatedAt: expect.any(String) })
+  expect(s.repo.raw.prepare(`SELECT count(*) FROM webmention_jobs WHERE post_id = ?`).pluck().get(id)).toBe(1)
+})
+
+test('an event read from the page of a post that was hidden since is not told by what is about it', async () => {
+  const s = await setup(), ann = await s.member('ann')
+  const a = await feedItem(s, 'https://a.example/feed.xml', 'https://a.example/1'), b = await feedItem(s, 'https://b.example/feed.xml', 'https://b.example/1')
+  s.repo.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at, source_id, kind, asked, url, title, read_at) VALUES (?, 'shown', '1', '1', 'https://b.example/feed.xml', 'own', 'https://b.example/1', 'https://a.example/1', 'T', '1') ON CONFLICT (logical_item_id) DO UPDATE SET state = 'shown', source_id = excluded.source_id, kind = 'own', asked = excluded.asked, url = excluded.url`).run(b)
+  s.repo.raw.prepare(`INSERT INTO link_card_events (logical_item_id, event) VALUES (?, ?)`).run(b, JSON.stringify({ start: '2099-01-02', end: null, place: 'Hidden place' }))
+  const { body: { id } } = await ann.go('POST', '/acts', { does: 'like', post: b })
+  expect(s.item(id).act!.item!.event).toMatchObject({ place: 'Hidden place' })
+  s.repo.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = '2026-12-31' WHERE id = ?`).run(a)
+  expect(s.item(id).act!.item!.event).toBeNull()
+  expect(s.item(b).event).toBeNull()
+})

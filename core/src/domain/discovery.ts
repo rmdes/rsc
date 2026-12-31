@@ -1,6 +1,6 @@
 import { mf2 } from 'microformats-parser'
 import { mf2tojf2, type Jf2, type Jf2Value } from '@paulrobertlloyd/mf2tojf2'
-import { eventOf } from './event.ts'
+import { eventOf, isPast } from './event.ts'
 import { toParsedItem } from './ingest.ts'
 import type { ParsedItem } from './ingest.ts'
 
@@ -87,6 +87,8 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
     .flatMap((e) => {
       const event = e.type === 'event' ? eventOf(e as Record<string, unknown>) : null
       if (e.type !== 'entry' && !event) return []
+      // Without a date of its own it would come in as of now, before all that is new.
+      if (event && !e.published && isPast(event)) return []
       // An event's name is its title, also when it says nothing else.
       const content = event && !e.content && !e.summary ? '' : jf2Content(e)
       // mf2tojf2 already drops implied names; the !== content guard is belt-and-
@@ -99,7 +101,8 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
       const { ref, contextAuthor, contextSnippet } = parseInReplyTo(irt)
       // `guid` stays `e.uid ?? e.url ?? fallbackGuid` (unchanged, v1-load-bearing);
       // the raw u-uid is surfaced ADDITIVELY for the v2 acquisition h-feed adapter.
-      const uid = words(e.uid) ?? null
+      // Two dates of a series can share an address, and each is an event.
+      const uid = words(e.uid) ?? (event && url && entries.filter((o) => o.type === 'event' && words(o.url) === url).length > 1 ? `${url} ${event.start}` : null)
       return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid, event }
     })
 

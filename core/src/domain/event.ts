@@ -54,6 +54,9 @@ export function eventOf(p: Props): EventDto | null {
   return { start, end: end && Date.parse(end) >= Date.parse(start) ? end : null, place: placeOf(p.location) }
 }
 
+// Over everywhere, whatever the zone.
+export const isPast = ({ start, end }: EventDto, now = Date.now()): boolean => Date.parse(`${(end ?? start).slice(0, 10)}T23:59-12:00`) < now
+
 // What is stored, read back. Null for what is not an event.
 export function readEvent(json: string | null): EventDto | null {
   return json === null ? null : JSON.parse(json) as EventDto

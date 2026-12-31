@@ -4,7 +4,7 @@
 	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
-	import type { Rsvp } from '#lib/events.ts'
+	import { isOver, type Rsvp } from '#lib/events.ts'
 	import { loadDraft, restoredText, saveDraft } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
@@ -20,6 +20,7 @@
 	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
 	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
+	const answerable = $derived(event && found?.kind === 'card' && !isOver(found.card.event!))
 	let goes = $state<Rsvp | ''>(untrack(() => answer?.answer) ?? '')
 	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
@@ -112,7 +113,7 @@
 
 			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
 			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
-				<NewFields {type} {target} {event} {goes} pictures={data.me?.pictures} describedby={answer?.error ? 'new-error' : undefined} bind:title bind:content />
+				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} describedby={answer?.error ? 'new-error' : undefined} bind:title bind:content />
 				{#if type === 'reply'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {goes ? 'answer' : 'reply'}.</p>{/if}
 			</form>
 		{:else}

@@ -774,7 +774,7 @@ export function aboutOf(tx: ReadTx, id: string, publicUrl: string | null): { url
 }
 
 // The small card of a post, inside another one. Without its own act, or this could go on for ever.
-function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
+function briefly(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<ActDto['item']> | null {
   const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null, event: EventDto | null = null) => ({
     id, author: (author.kind === 'local' ? null : author.person?.name) ?? author.displayName, person,
     title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: short(plaintext(html).slice(0, 1000), 300) ?? '', picture, event,
@@ -793,7 +793,7 @@ function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
   const content = (mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
   const html = renderPostHtml({ content: content || (mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
   const { photo } = cardText({ title: '', author: '', siteName: '', html, enclosures: projectEnclosures(mat.normalized.enclosures) })
-  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, linkCardOf(tx, li.id, cur.delivery.sourceId)))
+  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl))))
 }
 
 // A followed list says it itself; else the post's own page, read for its card.
@@ -801,7 +801,7 @@ const eventOfItem = (mat: { normalized: { event?: EventDto | null } }, card: Lin
   mat.normalized.event ?? (card?.kind === 'own' ? card.event : null)
 
 function actOf(tx: ReadTx, id: string, act: StoredAct, publicUrl: string | null): ActDto {
-  const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id)
+  const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id, publicUrl)
   const gone = post.gone || (post.id !== null && !item)
   return { does: act.does, url: gone ? null : act.about, words: act.words, answer: act.answer ?? null, gone, item: item || null }
 }

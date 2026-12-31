@@ -138,7 +138,8 @@
 
 {#snippet when()}
 	<a class={['permalink', ours && 'u-url']} id={at === 'own' ? id : undefined} {href}><RelativeTime datetime={post.publishedAt} published={mf !== null} /></a>
-	<EditedMarker {post} mf={mf === 'entry'} />
+	<!-- Without words there is no history to look at. -->
+	{#if !isWordless(post)}<EditedMarker {post} mf={mf === 'entry'} />{/if}
 {/snippet}
 {#snippet byline()}
 	{#if at === 'own'}

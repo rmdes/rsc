@@ -194,9 +194,9 @@ export function createAct(input: { tx: WriteTx; author: User; act: Act; content:
     const had = tx.prepare(
       `SELECT p.id FROM item_acts a JOIN posts p ON p.id = a.logical_item_id WHERE a.about_key = ? AND a.does = ? AND p.author_id = ? AND p.source = 'local'`,
     ).pluck().get(aboutKey(about), does, author.id) as string | undefined
-    if (had) {
-      const was = storedAct(tx, had)!
-      if (answer && was.answer !== answer) {
+    const was = had ? storedAct(tx, had)! : null, other = was !== null && answer !== undefined && was.answer !== answer
+    if (had && was) {
+      if (other) {
         // Another answer, in the same post. With words, those are told below.
         saveAct(tx, had, { ...was, answer }, true)
         if (!input.content) {
@@ -208,7 +208,8 @@ export function createAct(input: { tx: WriteTx; author: User; act: Act; content:
     if (had && input.content && (answer || isBare(storedAct(tx, had)!))) {
       // Pressed first, then said: the words belong to the one there is.
       saveAct(tx, had, { does, about, words: true, answer }, true)
-      editLocalPost({ tx, postId: had, authorId: author.id, content: input.content, now: input.now, publicUrl: input.publicUrl })
+      const { unchanged } = editLocalPost({ tx, postId: had, authorId: author.id, content: input.content, now: input.now, publicUrl: input.publicUrl })
+      if (unchanged && other) noteChange(tx, had, input.now)
       return { id: had, isNew: false, gotWords: true }
     }
     if (had) return { id: had, isNew: false }

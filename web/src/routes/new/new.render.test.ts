@@ -141,5 +141,5 @@ test('a reply to an event offers the four answers, which belong to its form; oth
 	expect(html).toContain('Moving')
 	expect(html).not.toMatch(/<textarea[^>]* required/)
 	expect(page({ to: card.url, looked, type: 'like' })).not.toContain('name="answer"')
-	expect(page({ to: card.url, looked: { ...looked, card: { ...looked.card, event: { start: '2020-01-23', end: null, place: null } } } })).not.toContain('name="answer"')
+	expect(page({ to: card.url, looked: { ...looked, card: { ...looked.card, event: { start: '2020-01-23', end: null, place: null } } } })).not.toMatch(/name="(?:answer|event)"/)
 })

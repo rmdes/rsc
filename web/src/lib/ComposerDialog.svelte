@@ -10,7 +10,7 @@
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
-	import type { Rsvp } from './events'
+	import { isOver, type Rsvp } from './events'
 	import { loadDraft, restoredText, saveDraft } from './draft'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
@@ -34,6 +34,7 @@
 	type Found = Exclude<LookedUp, { kind: 'refused' }>
 	let found = $state<Found | null>(null)
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
+	const answerable = $derived(event && found?.kind === 'card' && !isOver(found.card.event!)) // it still takes answers
 	let goes = $state<Rsvp | ''>('')
 	const url = $derived(found?.kind === 'card' ? found.card.url : found?.kind === 'bare' ? found.url : '')
 	const target = $derived(!found || !t.about ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
@@ -196,7 +197,7 @@
 				{/if}
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
-					<NewFields {type} {target} {busy} {event} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
+					<NewFields {type} {target} {busy} event={answerable} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
 				</form>
 			</div>
 			{#if me && !me.isAnonymous}

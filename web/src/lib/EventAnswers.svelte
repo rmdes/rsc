@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state'
 	import { refusal, type Numbers } from './acts'
+	import AskSite from './AskSite.svelte'
 	import { ANSWERS, type Rsvp } from './events'
 	import type { TimelineEntry } from './types'
 
@@ -14,6 +15,7 @@
 	let pressed = $state.raw<{ of: Numbers | null | undefined; now: Answer }>()
 	const now = $derived(pressed && pressed.of === post.numbers ? pressed.now : post.numbers?.answer)
 	let busy = $state(false), said = $state(''), failed = $state(false)
+	let asked = $state<{ site: string; post: string }>()
 
 	async function press(e: SubmitEvent) {
 		e.preventDefault()
@@ -27,9 +29,10 @@
 		show(undo ? undefined : { id: was?.id ?? '…', is, words: was?.words ?? false })
 		try {
 			const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body })
-			const answer = (await res.json()) as { id?: string | null; error?: string }
+			const answer = (await res.json()) as { id?: string | null; ask?: string | null; error?: string }
 			if (!res.ok) throw new Error(answer.error)
 			if (!undo) show({ id: answer.id!, is, words: was?.words ?? false })
+			asked = answer.ask && answer.id ? { site: answer.ask, post: answer.id } : undefined
 			said = undo ? 'Taken back' : `Your answer: ${button.textContent!.trim()}`
 		} catch (err) {
 			show(was)
@@ -60,12 +63,14 @@
 			{/if}
 		{/each}
 	</form>
+	{#if asked}<div class="ask"><AskSite {...asked} done={(words) => { asked = undefined; said = words }} /></div>{/if}
 	<p class={failed ? 'refused' : 'visually-hidden'} role="status">{said}</p>
 {/if}
 
 <style>
 	form { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
 	.btn { display: inline-flex; flex: 1 1 auto; gap: 5px; align-items: center; justify-content: center; min-height: 44px; padding: 0 8px; font-size: var(--text-sm); font-weight: 700; text-decoration: none; white-space: nowrap; }
+	.ask { padding: 0 12px 12px; }
 	/* Colour is not the only sign. */
 	.on::before { content: '✓'; content: '✓' / ''; }
 	.refused { margin: 0; padding: 0 var(--space-md) 12px; color: var(--color-destructive); font-size: var(--text-sm); }

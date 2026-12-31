@@ -5,6 +5,7 @@
 	import { isWordless } from './kinds'
 	import { replyToggleClick, replyToggleLabel } from './reply-toggle'
 	import type { TimelineEntry } from './types'
+	import AskSite from './AskSite.svelte'
 	import Icon from './Icon.svelte'
 
 	// Below every post: Reply, Repost, Quote, Like, Bookmark, and `more`. Below a like, bookmark or repost without
@@ -78,15 +79,6 @@
 			under = under.filter((x) => x !== a)
 		}
 	}
-	async function choose(yes: boolean) {
-		const { site, post: about } = asked!
-		asked = undefined
-		const body = new FormData()
-		body.set('site', yes ? 'yes' : 'no')
-		body.set('about', about)
-		const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body }).catch(() => null)
-		said = !res?.ok ? refusal(res?.status) : yes ? `From now on also on ${site}` : 'Only here from now on'
-	}
 	const failed = $derived(said !== '' && !/: (done|taken back)$/.test(said))
 </script>
 
@@ -145,21 +137,13 @@
 	{/if}
 	{@render more?.()}
 </div>
-{#if asked}
-	<div class="asked" role="group" aria-label="Your website">
-		<span>Also on <strong>{asked.site}</strong>, from now on?</span>
-		<button type="button" onclick={() => choose(true)}>Yes</button>
-		<button type="button" class="outline" onclick={() => choose(false)}>Only here</button>
-	</div>
-{/if}
+{#if asked}<AskSite {...asked} done={(words) => { asked = undefined; said = words }} />{/if}
 <p class={failed ? 'refused' : 'visually-hidden'} role="status">{said}</p>
 
 <style>
 	form { display: contents; }
 	.on { color: var(--color-accent); font-weight: 700; }
 	.on:is([data-act='like'], [data-act='bookmark']) :global(.icon) { fill: currentColor; }
-	.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); margin-top: var(--space-sm); padding: 10px var(--space-md); border-radius: var(--radius); background: var(--color-surface); font-size: var(--text-sm); }
-	.asked button { min-height: 44px; }
 	.refused { margin: 0; color: var(--color-destructive); font-size: var(--text-sm); }
 	p.post-menu { padding: 12px var(--space-md); }
 </style>

@@ -83,6 +83,7 @@ test('a photo stands above its words, other pictures below', () => {
 
 test('likes and bookmarks without words stay out of all tabs but Following, also when a post becomes one', () => {
 	expect((['local', 'federated', 'public', 'personal'] as const).map((tab) => isQuiet(post(), tab))).toEqual([true, true, true, false])
+	expect(isQuiet(post({ act: act({ does: 'rsvp', answer: 'yes' }) }), 'public')).toBe(true)
 	expect(isQuiet(post({ act: act({ does: 'repost' }) }), 'public')).toBe(false)
 	expect(isQuiet(post({ act: act({ words: true }) }), 'public')).toBe(false)
 	expect(isQuiet(post({ act: null }), 'public')).toBe(false)

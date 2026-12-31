@@ -283,6 +283,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (!isObject(replace) || !isObject(add) || !(isObject(remove) || Array.isArray(remove))) throw wrong('replace, add and delete are lists of properties.')
     for (const [name, v] of [...Object.entries(replace), ...Object.entries(add)]) if (!Array.isArray(v)) throw wrong(`${name} must be a list.`)
     deceives(undefined, { ...(replace as Props), ...(add as Props) })
+    if (replace.rsvp !== undefined || add.rsvp !== undefined) throw wrong('To change an answer, send the RSVP again.')
     const removes = Array.isArray(remove) ? remove.filter((n) => typeof n === 'string') : Object.keys(remove)
     if (removes.includes('name') || (replace.name !== undefined && !titleOf(textOf(listed(replace.name)[0])))) throw wrong('An article keeps a title.')
     const had = service.pictures.ofPost(post.id), list = had.map((h) => ({ value: pictureUrl(h.id), alt: h.alt }) as unknown)

@@ -92,7 +92,7 @@ function answerIn(list: Tok[]): Rsvp | null {
     const t = list[i]
     if (!t.start) continue
     if (t.classes.includes('p-rsvp')) return rsvpOf(t.value ?? list.slice(i, t.end ?? i + 2).map((x) => x.text).join(''))
-    if (t.classes.includes('h-cite')) i = t.end ?? list.length
+    if (t.classes.includes('h-cite') || t.classes.includes('h-entry')) i = t.end ?? list.length // somebody else's
   }
   return null
 }
@@ -143,7 +143,7 @@ function blockOf(list: Tok[], { at, does, url }: Marked, html: string): [number,
   for (; i >= 0 && !BLOCK.has(list[i].tag!); i--) before = take(list[i]) + before
   for (; j < list.length && !BLOCK.has(list[j].tag!); j++) after += take(list[j])
   if (more || before.length > 200 || !NO_WORDS.test(after)) return null
-  if (!NO_WORDS.test(before.trim().replace(LABEL, '')) && !(does === 'reply' && RSVP_LABEL.test(before.trim()))) return null
+  if (!NO_WORDS.test(before.trim().replace(LABEL, '')) && !(does === 'reply' && RSVP_LABEL.test(before.trim()) && answerIn(list))) return null
   if (list[i]?.end === j && list[i].start) return [list[i].from, list[j].to]
   return [list[i]?.to ?? 0, list[j]?.from ?? html.length]
 }

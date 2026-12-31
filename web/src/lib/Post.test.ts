@@ -183,6 +183,7 @@ test('an answer says who goes where, and other sites can read it', () => {
 	const item = mf2(`<ul>${out}</ul>`, { baseUrl: 'https://rsc.test/' }).items.find((i) => i.type?.includes('h-entry'))!
 	expect(item.properties.rsvp).toEqual(['maybe'])
 	expect(JSON.stringify(item.properties['in-reply-to'])).toContain('https://tide.example/1')
+	expect(html({ post: { ...post, editedAt: '2026-07-21T00:00:00.000Z' } })).not.toContain('/history')
 	expect(html({ post, view: 'list' })).toContain('might go to “Low tide”')
 	expect(html({ post: { ...post, act: { ...act, url: null, gone: true, item: null } } })).toContain('no longer here')
 })

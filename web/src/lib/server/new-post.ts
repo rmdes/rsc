@@ -15,6 +15,7 @@ export function readNew(form: FormData): { type: TypeName; title: string; conten
 	const answer = type === 'reply' && isRsvp(said) ? said : undefined
 	const missing = type === 'article' && !title ? 'Give your article a title.'
 		: about && !['post', 'card', 'url'].some((n) => form.get(n)) ? 'Enter the address of the page.'
+		: answer && [...form.values()].some((v) => v instanceof File && v.size > 0) ? 'An answer takes no pictures. Take them out, or write a reply without an answer.'
 		: words && !content && !answer ? (form.has('event') ? 'Choose an answer or write something.' : 'Write something first.') : null
 	return { type, title, content, answer, missing }
 }

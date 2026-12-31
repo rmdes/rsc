@@ -199,6 +199,7 @@ test('an RSVP, changed by sending another, and what its app reads back', async (
   expect(await send('maybe', { content: ['If the train runs'] })).toMatchObject({ id })
   expect(s.item(id)).toMatchObject({ content: 'If the train runs', act: { answer: 'maybe', words: true } })
   expect((await s.mp(key, undefined, `/micropub?q=source&url=${encodeURIComponent(at!)}`)).body.properties).toMatchObject({ rsvp: ['maybe'], 'in-reply-to': ['https://far.example/1'] })
+  expect((await s.mp(key, { action: 'update', url: at, replace: { rsvp: ['no'] } })).body.error_description).toContain('again')
 })
 
 test('what would come out as something else is refused, with a sentence', async () => {

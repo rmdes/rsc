@@ -9,5 +9,5 @@ export function keepEvent(entry: TimelineEntry, tab: Tab): boolean {
   return true
 }
 
-// Likes and bookmarks without words stand only in Following and on their author's page.
-export const isQuiet = (entry: TimelineEntry, tab: Tab): boolean => tab !== 'personal' && !!entry.act && !entry.act.words && (entry.act.does === 'like' || entry.act.does === 'bookmark')
+// Likes, bookmarks and RSVPs without words stand only in Following and on their author's page.
+export const isQuiet = (entry: TimelineEntry, tab: Tab): boolean => tab !== 'personal' && !!entry.act && !entry.act.words && ['like', 'bookmark', 'rsvp'].includes(entry.act.does)

@@ -47,12 +47,15 @@ function actOf(said: Record<string, unknown[] | undefined>): PageAct | null {
 
 type Item = ReturnType<typeof itemsIn>[number]
 // The one event a page is about: the one with its address, or the only one there is if that names no other
-// page. Some put it inside the entry. A list of events is no event.
-function eventIn(items: Item[], page: string): Record<string, unknown[] | undefined> | null {
+// page. Some put it inside the entry. A list of events is no event, and one beside a post is not what the page is
+// about. entry: the page's own.
+function eventIn(items: Item[], page: string, entry: Item | undefined, any: boolean): Record<string, unknown[] | undefined> | null {
   const near = items.flatMap((i) => [i, ...(i.type?.includes('h-feed') ? [] : i.children ?? [])]).filter((i) => i.type?.includes('h-event')).map((i) => i.properties ?? {})
   const at = (p: Record<string, unknown[] | undefined>): string[] => (p.url ?? []).map((u) => webAddress(text(u))).filter((u) => u !== null)
   const own = near.filter((p) => at(p).some((u) => isPage(u, page)))
-  return own.length === 1 ? own[0] : near.length === 1 && at(near[0]).length === 0 ? near[0] : null
+  if (own.length === 1) return own[0]
+  const alone = near.length === 1 && at(near[0]).length === 0 ? near[0] : null
+  return alone && (!any || entry?.children?.some((c) => c.properties === alone)) ? alone : null
 }
 
 export function readCard(html: string, page: string): PageRead {
@@ -95,7 +98,7 @@ export function readCard(html: string, page: string): PageRead {
   const titled = said !== undefined && seen(first(said, 'content')) !== '' && !['', seen(first(said, 'content'))].includes(seen(first(said, 'name')))
   if (own.length > 0 ? !own.some((u) => isPage(u, page)) : !(alone && titled)) said = undefined
 
-  const about = eventIn(items, page), event = about && eventOf(about)
+  const about = eventIn(items, page, said && read.entry, read.entry !== undefined), event = about && eventOf(about)
   if (event) said = about! // its name, words and picture
 
   // The page's own h-card: not one in an entry or a cite, which may be a commenter's.
