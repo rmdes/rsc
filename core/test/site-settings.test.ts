@@ -49,3 +49,23 @@ test.each([
   expect((await t.send('PATCH', '/admin/settings', await t.admin(), { ...NUM, siteName })).status).toBe(200)
   expect(((await (await t.send('GET', '/instance/config')).json()) as { site: { name: string } }).site.name).toBe(siteName)
 })
+
+test('site settings: the default colours; unset by default, cleared with an empty string, only known ones', async () => {
+  const t = await makeTestApp()
+  const admin = await t.admin()
+  const palette = async (path: string) => ((await (await t.send('GET', path, admin)).json()) as { palette: unknown }).palette
+  const save = async (value: unknown) => t.send('PATCH', '/admin/settings', admin, { ...NUM, palette: value })
+  expect(await palette('/instance/config')).toBeNull()
+  for (const known of ['rsc', 'solarized', 'nord', 'gruvbox', 'catppuccin']) {
+    expect((await save(known)).status).toBe(200)
+    expect([await palette('/instance/config'), await palette('/admin/settings')]).toEqual([known, known])
+  }
+  for (const bad of ['pink', 'Nord', 5, null, {}]) {
+    const res = await save(bad)
+    expect([res.status, await res.json()]).toEqual([400, { error: 'palette invalid' }])
+  }
+  await t.send('PATCH', '/admin/settings', admin, NUM)
+  expect(await palette('/instance/config')).toBe('catppuccin')
+  await save('')
+  expect(await palette('/instance/config')).toBeNull()
+})

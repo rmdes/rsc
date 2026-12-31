@@ -9,6 +9,7 @@ import type {
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
+import { whoIs, type Publisher } from './person-of.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
@@ -552,11 +553,11 @@ function federatedRemote(tx: ReadTx, itemId: string): boolean {
 interface RemoteMaterial {
   title: string | null; content: string | null; link: string | null; inReplyTo: string | null
 }
-function materialOf(tx: ReadTx, versionId: string): { material: RemoteMaterial; normalized: { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null } } | null {
+function materialOf(tx: ReadTx, versionId: string): { material: RemoteMaterial; normalized: { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null } } | null {
   const v = tx.prepare(`SELECT canonical_material, normalized_json FROM observation_versions_v2 WHERE id = ?`).get(versionId) as { canonical_material: Buffer; normalized_json: string } | undefined
   if (!v) return null
   const material = JSON.parse(v.canonical_material.toString('utf8')) as RemoteMaterial
-  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null }
+  const normalized = JSON.parse(v.normalized_json) as { keyKind: string; key: string; permalink: string | null; enclosures: EnclosureDto[]; inReplyTo: string | null; contentMarkdown?: string | null; originFeedUrl?: string | null; replyContextAuthor?: string | null; replyContextSnippet?: string | null }
   return { material, normalized }
 }
 
@@ -678,27 +679,30 @@ function projectEnclosures(encs: EnclosureDto[] | undefined): EnclosureDto[] {
 
 // Build the selectedAuthor DTO for a remote item's chosen publisher (or a
 // source-scoped fallback when no eligible author claim supports it).
-function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery): SelectedAuthor {
+// originFeed: what the post names as its author's own feed.
+function remoteAuthor(tx: ReadTx, item: ItemRow, display: EligibleDelivery, originFeed: string | null): SelectedAuthor {
   const claim = selectAuthor(eligibleAuthorClaims(tx, item.id), item.selected_publisher_id)
   if (!claim) {
     const src = tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).get(display.sourceId) as { canonical_url: string } | undefined
-    return { kind: 'remote_publisher', id: display.sourceId, displayName: hostnameOf(src?.canonical_url ?? null) ?? 'Remote publisher', canonicalFeedUrl: null, profileAvailable: false, attributionLevel: 'source_scoped_fallback' }
+    return { kind: 'remote_publisher', id: display.sourceId, displayName: hostnameOf(src?.canonical_url ?? null) ?? 'Remote publisher', canonicalFeedUrl: null, profileAvailable: false, attributionLevel: 'source_scoped_fallback', person: null, logo: null }
   }
-  const pub = tx.prepare(`SELECT canonical_feed_url, identity_level FROM remote_publishers_v2 WHERE id = ?`).get(claim.publisherId) as { canonical_feed_url: string | null; identity_level: string } | undefined
+  const pub = tx.prepare(`SELECT canonical_feed_url, identity_level FROM remote_publishers_v2 WHERE id = ?`).get(claim.publisherId) as Publisher | undefined
   const url = safeUrl(pub?.canonical_feed_url ?? null)
   const navigable = pub?.identity_level === 'feed_anchored' && url != null
+  // The byline is the ITEM'S OWN assertion first (v1's <source> byline rule):
+  // on an aggregate every item claims the same shared publisher, so the
+  // publisher-level name is some OTHER item's author (or nothing). Only when
+  // this item's claims assert no name does the publisher-level name — and
+  // then the hostname — speak for it.
+  const displayName = itemAssertedName(tx, item.id, claim.observationVersionId) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher'
   return {
     kind: 'remote_publisher',
     id: claim.publisherId,
-    // The byline is the ITEM'S OWN assertion first (v1's <source> byline rule):
-    // on an aggregate every item claims the same shared publisher, so the
-    // publisher-level name is some OTHER item's author (or nothing). Only when
-    // this item's claims assert no name does the publisher-level name — and
-    // then the hostname — speak for it.
-    displayName: itemAssertedName(tx, item.id, claim.observationVersionId) ?? publisherName(tx, claim.publisherId) ?? hostnameOf(pub?.canonical_feed_url ?? null) ?? 'Remote publisher',
+    displayName,
     canonicalFeedUrl: navigable ? url : null,
     profileAvailable: navigable,
     attributionLevel: claim.level,
+    ...whoIs(tx, pub, originFeed, displayName),
   }
 }
 
@@ -794,7 +798,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     parentResolutionState: state,
     parentLogicalItemId: state === 'resolved' ? item.parent_logical_item_id : null,
     threadRootId: state === 'resolved' && item.parent_logical_item_id ? remoteThreadRoot(tx, item.parent_logical_item_id) : null,
-    selectedAuthor: remoteAuthor(tx, item, display),
+    selectedAuthor: remoteAuthor(tx, item, display, mat.normalized.originFeedUrl ?? null),
     // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage:
     // the stored text is what an edit is told by.
     title: mat.material.title && decodeEntities(mat.material.title),

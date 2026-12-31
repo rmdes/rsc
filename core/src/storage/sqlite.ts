@@ -1124,6 +1124,18 @@ export const MIGRATIONS: string[][] = [
       answer TEXT NOT NULL
     )`,
   ],
+  // Migration 44 (2026-12-31): what a feed says of itself, and whose website a feed's site is. What the
+  // conditional requests go by is forgotten once: a feed that never changes would else never be
+  // read, and never tell.
+  [
+    `CREATE TABLE IF NOT EXISTS source_about (
+      source_id TEXT PRIMARY KEY REFERENCES remote_sources_v2(id) ON DELETE CASCADE,
+      logo TEXT,
+      several_authors INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS profile_links_verified_idx ON profile_links(url) WHERE verified_at IS NOT NULL`,
+    `DELETE FROM source_validators_v2`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

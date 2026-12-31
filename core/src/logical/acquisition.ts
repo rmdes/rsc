@@ -14,10 +14,11 @@ import { reasonFor, reasonForFailure } from '../domain/fetch-reason.ts'
 import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { normalizePermalink } from './roots.ts'
 import { normalizeUtc } from './projector.ts'
+import { webUrl } from '../webmentions/rules.ts'
 import type {
   AcquisitionReason, AcquisitionRun, ClaimAcquisitionResult, CommitAcquisitionInput,
   ConditionalValidators, RedirectObservation, AcquisitionFinding, AdminAcquisitionCounters,
-  AdminFetchProjection, EnclosureDto, NewObservationVersion,
+  AdminFetchProjection, EnclosureDto, FeedAbout, NewObservationVersion,
 } from './types.ts'
 import type { CommandEnvelope } from '../domain/types.ts'
 
@@ -124,6 +125,7 @@ export interface ParseResult {
   candidateCount: number
   omitted: number
   itemsTruncated: boolean
+  about: FeedAbout
 }
 
 interface RawItem {
@@ -157,6 +159,7 @@ interface RawItem {
   identitySeed?: string
 }
 
+type Names = (string | undefined)[]
 const str = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null)
 
 // h-feed adapter (spec §1.5): a non-feed HTML body that parses as an h-feed with
@@ -199,7 +202,7 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
 // fall back to h-feed (mirroring ingest.ts's feed-first, then-h-feed, then-"no
 // feed found" order); a body that is neither rethrows so acquireSource can
 // terminalize the run instead of crashing the caller.
-async function extractRawItems(doc: string, pageUrl: string, readPages: boolean): Promise<RawItem[]> {
+async function extractRawItems(doc: string, pageUrl: string, readPages: boolean): Promise<{ items: RawItem[]; logos?: Names; authors?: Names }> {
   const clean = doc.charCodeAt(0) === 0xfeff ? doc.slice(1) : doc
   let parsed
   try {
@@ -207,7 +210,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
   } catch (err) {
     if (!readPages) throw err
     const items = await extractHfeed(clean, pageUrl)
-    if (items.length > 0) return items
+    if (items.length > 0) return { items }
     throw err
   }
   if (parsed.format === 'json') {
@@ -222,7 +225,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
       sourceName: str(parsed.feed.title),
       enclosures: (it.attachments ?? []).filter((a) => typeof a.url === 'string').slice(0, BOUNDS.maxEnclosures).map((a) => ({ url: a.url as string, mimeType: str(a.mime_type), title: str(a.title), sizeBytes: typeof a.size_in_bytes === 'number' ? a.size_in_bytes : null, durationSeconds: typeof a.duration_in_seconds === 'number' ? a.duration_in_seconds : null })),
     }))
-    return items
+    return { items, logos: [parsed.feed.icon, parsed.feed.favicon], authors: (parsed.feed.items ?? []).flatMap((it) => (it.authors ?? []).map((a) => a.name)) }
   }
   if (parsed.format === 'atom') {
     const items = (parsed.feed.entries ?? []).map((it): RawItem => {
@@ -240,7 +243,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
         enclosures: encs.map((l) => ({ url: l.href as string, mimeType: str(l.type ?? null), title: null, sizeBytes: typeof l.length === 'number' ? l.length : null, durationSeconds: null })),
       }
     })
-    return items
+    return { items, logos: [parsed.feed.logo, parsed.feed.icon], authors: (parsed.feed.entries ?? []).flatMap((it) => (it.authors ?? []).map((a) => a.name)) }
   }
   if (parsed.format === 'rdf') {
     // RDF/RSS-1.0 items: no guid/enclosure namespace — link + description + dc date.
@@ -255,7 +258,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
       sourceName: str(parsed.feed.title),
       enclosures: [],
     }))
-    return items
+    return { items, logos: [parsed.feed.image?.url], authors: (parsed.feed.items ?? []).flatMap((it) => it.dc?.creators ?? []) }
   }
   // RSS (document order).
   const items = (parsed.feed.items ?? []).map((it): RawItem => ({
@@ -274,8 +277,23 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     sourceFeedUrl: str(it.source?.url ?? null),
     enclosures: described(str(it.description), (it.enclosures ?? []).filter((e) => typeof e.url === 'string').slice(0, BOUNDS.maxEnclosures).map((e) => ({ url: e.url as string, mimeType: str(e.type ?? null), title: null, sizeBytes: typeof e.length === 'number' ? e.length : null, durationSeconds: null }))),
   }))
-  return items
+  // One of the two for an entry: they may spell the same person differently.
+  const authors = (parsed.feed.items ?? []).flatMap((it) => it.dc?.creators ?? (it.authors ?? []).map((a) => a.name ?? a.email))
+  return { items, logos: [parsed.feed.image?.url, parsed.feed.itunes?.image], authors }
 }
+
+// The first of the pictures a feed names for itself that a page may show. Never fetched here: the
+// browser loads it.
+function logoFrom(named: Names, feedUrl: string): string | null {
+  for (const raw of named) {
+    if (typeof raw !== 'string' || raw.length > 2048) continue
+    const url = webUrl(URL.parse(raw, feedUrl)?.href)
+    if (url?.protocol === 'https:') return url.href
+  }
+  return null
+}
+
+const several = (names: Names): boolean => new Set(names.map((n) => n?.trim().toLowerCase()).filter(Boolean)).size > 1
 
 // An RSS enclosure has no words. A picture that is also in the HTML has them there.
 function described(html: string | null, enclosures: EnclosureDto[]): EnclosureDto[] {
@@ -310,7 +328,7 @@ function canonicalMaterialFor(it: RawItem, keyKind: KeyKind, key: string): Buffe
 }
 
 export async function parseCandidates(doc: string, pageUrl = 'https://source.invalid/', readPages = true): Promise<ParseResult> {
-  const items = await extractRawItems(doc, pageUrl, readPages)
+  const { items, logos = [], authors = [] } = await extractRawItems(doc, pageUrl, readPages)
   const candidateCount = items.length
   const examined = Math.min(candidateCount, BOUNDS.maxCandidates)
   const omitted = candidateCount - examined
@@ -356,7 +374,7 @@ export async function parseCandidates(doc: string, pageUrl = 'https://source.inv
     const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null }
     candidates.push({ wireOrdinal: ordinal, keyKind, key, fingerprint, canonicalMaterial, rawEvidenceJson: JSON.stringify(rawEvidence), normalizedJson: JSON.stringify(normalized), enclosures: it.enclosures })
   }
-  return { candidates, findings, candidateCount, omitted, itemsTruncated: omitted > 0 }
+  return { candidates, findings, candidateCount, omitted, itemsTruncated: omitted > 0, about: { logo: logoFrom(logos, pageUrl), severalAuthors: several(authors) } }
 }
 
 // ---- bounded fetch with SSRF-per-hop + redirect proof (spec §1.5-1.6) --------
@@ -807,6 +825,14 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
     ).run(sourceId, input.validators.effectiveUrl, input.validators.etag, input.validators.lastModified)
   }
 
+  if (input.about) {
+    const { logo, severalAuthors } = input.about
+    if (logo || severalAuthors) {
+      tx.prepare(`INSERT INTO source_about (source_id, logo, several_authors) VALUES (?, ?, ?) ON CONFLICT (source_id) DO UPDATE SET logo = excluded.logo, several_authors = excluded.several_authors`)
+        .run(sourceId, logo, severalAuthors ? 1 : 0)
+    } else tx.prepare(`DELETE FROM source_about WHERE source_id = ?`).run(sourceId)
+  }
+
   // Proven permanent-chain targets become source aliases (spec §1.6); redirecting
   // to an already-owned alias is a no-op via INSERT OR IGNORE.
   const aliasStmt = tx.prepare(`INSERT OR IGNORE INTO source_aliases_v2 (url, source_id, created_at) VALUES (?, ?, ?)`)
@@ -924,7 +950,8 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
     // trim cap. Only this, the ONE real commit site, ever sets maxAgeDays.
     const maxAgeDays = Number((await getSetting('max_remote_item_age_days')) ?? '0')
 
-    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, maxAgeDays }))
+    const about = res ? parsed.about : undefined // a pushed document may hold only the new entries
+    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, about, maxAgeDays }))
   }
 
   async function acquireSource(sourceId: string, reason: AcquisitionReason, signal?: AbortSignal): Promise<AcquisitionRun | { kind: 'unavailable'; reason: string }> {

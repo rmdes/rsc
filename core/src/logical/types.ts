@@ -34,6 +34,10 @@ export type SelectedAuthor =
       canonicalFeedUrl: string | null
       profileAvailable: boolean
       attributionLevel: AttributionLevel
+      // Null: a feed. picture and profile are addresses, on this site as a path. handle: null for a
+      // member here whose own website the feed is.
+      person: { name: string; handle: string | null; site: string; picture: string | null; profile: string } | null
+      logo: string | null // an https address the feed gives, only for a feed
     }
 
 export type ReplyContextDto = {
@@ -418,6 +422,9 @@ export type ClaimAcquisitionResult =
   | { kind: 'claimed'; runId: string; canonicalUrl: string; disposition: 'created' | 'replayed' }
   | { kind: 'unavailable'; reason: 'unknown' | 'paused' | 'blocked' }
 
+// What a feed says of itself. severalAuthors: its entries name two or more.
+export interface FeedAbout { logo: string | null; severalAuthors: boolean }
+
 export interface CommitAcquisitionInput {
   failureCategory?: FetchReason // why an operational_failure failed
   runId: string
@@ -433,6 +440,7 @@ export interface CommitAcquisitionInput {
   counters: AdminAcquisitionCounters
   outcome: AdminFetchProjection['outcome']
   pushCapabilityJson: string | null
+  about?: FeedAbout // absent: the feed was not read whole
   // Optional (Task 2 plan review MF1): only the ONE real commit site
   // (acquisition.ts's commitFromBody) passes this; the four observation-less
   // terminal call sites (loop/ownership_collision/not_modified/body-limit)

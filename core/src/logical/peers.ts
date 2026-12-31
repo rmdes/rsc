@@ -1,4 +1,4 @@
-import type { ReadTx } from './database.ts'
+import { keptQuery, type ReadTx } from './database.ts'
 import { cardBio } from '../domain/profile.ts'
 import { pageKey } from '../domain/same-page.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
@@ -45,22 +45,31 @@ export function mutualPeers(tx: ReadTx, publicUrl: string | null, now: string): 
   return activePeers(tx, publicUrl).filter((origin) => confirmed.has(origin))
 }
 
-// Up to 4 MB of JSON a site, so each list is parsed once per reading. Per database, and
-// only for the peers of the last call.
-const parsed = new WeakMap<ReadTx, Map<string, { at: string; people: PeerPerson[] }>>()
+// Up to 4 MB of JSON a site, so each list is parsed once per reading. Per database;
+// mutualPeople drops those of sites that are no peers any more.
+interface PeopleList { at: string; people: PeerPerson[]; byHandle: Map<string, PeerPerson> }
+const parsed = new WeakMap<ReadTx, Map<string, PeopleList>>()
+
+// The people of a connected site; undefined without a list that still counts.
+export function peopleOf(tx: ReadTx, origin: string, now: string): PeopleList | undefined {
+  const row = keptQuery(tx, `SELECT people_at AS at FROM peer_sites WHERE origin = ? AND people_at BETWEEN ? AND ?`).get(origin, ...counting(now)) as { at: string } | undefined
+  if (!row) return undefined
+  let lists = parsed.get(tx)
+  if (!lists) parsed.set(tx, lists = new Map())
+  const had = lists.get(origin)
+  if (had?.at === row.at) return had
+  const listed = JSON.parse(tx.prepare(`SELECT people FROM peer_sites WHERE origin = ?`).pluck().get(origin) as string) as ListedPerson[]
+  const people = listed.map((p) => ({ ...p, origin }))
+  const list = { at: row.at, people, byHandle: new Map(people.map((p) => [p.handle, p])) }
+  lists.set(origin, list)
+  return list
+}
 
 export function mutualPeople(tx: ReadTx, publicUrl: string | null, now: string): PeerPerson[] {
-  const had = parsed.get(tx)
-  const lists: typeof had = new Map()
+  const lists = new Map<string, PeopleList>()
   for (const origin of mutualPeers(tx, publicUrl, now)) {
-    const at = tx.prepare(`SELECT people_at FROM peer_sites WHERE origin = ? AND people_at BETWEEN ? AND ?`).pluck().get(origin, ...counting(now)) as string | undefined
-    if (at === undefined) continue
-    let list = had?.get(origin)
-    if (list?.at !== at) {
-      const people = JSON.parse(tx.prepare(`SELECT people FROM peer_sites WHERE origin = ?`).pluck().get(origin) as string) as ListedPerson[]
-      list = { at, people: people.map((p) => ({ ...p, origin })) }
-    }
-    lists.set(origin, list)
+    const list = peopleOf(tx, origin, now)
+    if (list) lists.set(origin, list)
   }
   parsed.set(tx, lists)
   return [...lists.values()].flatMap((l) => l.people)

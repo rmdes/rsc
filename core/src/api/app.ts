@@ -199,8 +199,12 @@ export async function readSite(getSetting: (k: string) => Promise<string | undef
       description: (await getSetting('site_description')) || null,
       imageUrl: (await getSetting('site_image_url')) || null,
     },
+    palette: (await getSetting('palette')) || null,
   }
 }
+
+// The colours a reader sees who chose none. '' clears the setting.
+const PALETTES: unknown[] = ['', 'rsc', 'solarized', 'nord', 'gruvbox', 'catppuccin']
 
 const SITE_FIELDS = [['siteName', 'site_name', 40], ['siteDescription', 'site_description', 200], ['siteImageUrl', 'site_image_url', 2048]] as const
 
@@ -636,7 +640,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.patch('/admin/settings', jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, fetchHistoryDays: historyDays, guestPosting, registrationOpen, approvalRequired, linkCards } = body
+    const { maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, fetchHistoryDays: historyDays, guestPosting, registrationOpen, approvalRequired, linkCards, palette } = body
     // maxSubsPerUser: 0 disables subscribing entirely (existing convention).
     if (!(typeof maxSubsPerUser === 'number' && Number.isInteger(maxSubsPerUser) && maxSubsPerUser >= 0)) {
       return c.json({ error: 'maxSubsPerUser invalid' }, 400)
@@ -661,6 +665,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (registrationOpen !== undefined && typeof registrationOpen !== 'boolean') return c.json({ error: 'registrationOpen invalid' }, 400)
     if (approvalRequired !== undefined && typeof approvalRequired !== 'boolean') return c.json({ error: 'approvalRequired invalid' }, 400)
     if (linkCards !== undefined && typeof linkCards !== 'boolean') return c.json({ error: 'linkCards invalid' }, 400)
+    if (palette !== undefined && !PALETTES.includes(palette)) return c.json({ error: 'palette invalid' }, 400)
     const pictureLimits = { perPost: body.picturesPerPost, maxMb: body.pictureMaxMb, spaceMb: body.pictureSpaceMb }
     for (const k of ['perPost', 'maxMb', 'spaceMb'] as const) if (pictureLimits[k] !== undefined && !inRange(k, pictureLimits[k])) return c.json({ error: `picture limit invalid: ${k}` }, 400)
     const labelResult = validateTabCopy(body.tabLabels, 'tab_label_', 24)
@@ -679,6 +684,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (registrationOpen !== undefined) await service.setSetting('registration', registrationOpen ? 'open' : 'closed')
     if (approvalRequired !== undefined) await service.setSetting('approval', approvalRequired ? 'on' : 'off')
     if (linkCards !== undefined) await service.setSetting('link_cards', linkCards ? 'on' : 'off')
+    if (palette !== undefined) await service.setSetting('palette', String(palette))
     for (const [k, v] of [...labelResult.ok, ...subtitleResult.ok, ...siteResult.ok]) await service.setSetting(k, v)
     return c.json({ maxSubsPerUser, maxRemoteItemsPerSource, maxRemoteItemAgeDays, feedItemLimit, linkCards }, 200)
   })

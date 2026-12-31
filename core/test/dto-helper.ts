@@ -6,7 +6,7 @@ export const localAuthor = (handle = 'alice', displayName = 'Alice', id = 'u1'):
   ({ kind: 'local', id, handle, displayName, avatar: null })
 
 export const remoteAuthor = (displayName = 'Bob', canonicalFeedUrl: string | null = 'https://bob.example/rss.xml', id = 'pub1'): SelectedAuthor =>
-  ({ kind: 'remote_publisher', id, displayName, canonicalFeedUrl, profileAvailable: true, attributionLevel: 'bound_single_publisher' })
+  ({ kind: 'remote_publisher', id, displayName, canonicalFeedUrl, profileAvailable: true, attributionLevel: 'bound_single_publisher', person: null, logo: null })
 
 export function dto(over: Partial<LogicalItemDto> = {}): LogicalItemDto {
   return {

@@ -28,6 +28,7 @@ test('many entries under one link: the work for one of them prepares no statemen
   }
 
   await read(10)
+  item() // prepares what is kept for all items
   const one = await read(11), shown = item()
   await read(60)
   expect(await read(61)).toBeLessThanOrEqual(one) // one more entry each time, among 10 and among 60

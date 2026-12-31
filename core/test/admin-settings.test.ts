@@ -43,7 +43,7 @@ const OPEN = { guestPosting: true, registrationOpen: true, approvalRequired: tru
 const NULL_TABS = {
   tabLabels: { local: null, federated: null, personal: null, public: null },
   tabSubtitles: { local: null, federated: null, personal: null, public: null },
-  site: { name: null, description: null, imageUrl: null },
+  site: { name: null, description: null, imageUrl: null }, palette: null,
 }
 
 test('GET /admin/settings: admin sees the seeded default', async () => {
