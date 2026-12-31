@@ -41,11 +41,15 @@ export function restoredText(key: string, now: string, refused: string | undefin
 // The draft of what was shared: of its page, or else of its text. '' for neither, which has none.
 export const shareKey = (to: string, text = '') => (to || text ? `share:${to || text}` : '')
 
-// Takes the words along to the draft of another address; what that one has stays. Says whether it did.
-export function moveDraft(from: string, to: string, { content, title }: { content: string; title: string }): boolean {
-	if (!to || to === from || !(content.trim() || title.trim())) return false
-	const there = loadDraft(to, 'tab').title
-	saveDraft(to, { content: restoredText(to, content, undefined, 'tab'), title: there?.trim() ? there : title }, 'tab')
+// Takes the words along to the draft of another address; what that one has stays. Says what it had, or null if nothing went.
+// `before`: the time before, from the same page. That address was not opened, so it gets back what it had.
+export type Moved = { to: string; had: Draft }
+export const putBack = (before: Moved | null) => before && saveDraft(before.to, before.had, 'tab')
+export function moveDraft(from: string, to: string, { content, title }: { content: string; title: string }, before: Moved | null = null): Moved | null {
+	putBack(before)
+	if (!to || to === from || !(content.trim() || title.trim())) return null
+	const had = loadDraft(to, 'tab')
+	saveDraft(to, { content: restoredText(to, content, undefined, 'tab'), title: had.title?.trim() ? had.title : title }, 'tab')
 	saveDraft(from, {}, 'tab')
-	return true
+	return { to, had }
 }

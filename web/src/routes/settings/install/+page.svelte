@@ -2,7 +2,7 @@
 	let { data } = $props()
 </script>
 
-<svelte:head><title>Install — {data.site.name}</title></svelte:head>
+<svelte:head><title>Install — Settings — RSC</title></svelte:head>
 
 <h2>{data.site.name} on your phone</h2>
 <p>Install this site like an app: with its own icon, and without the browser's bars. It comes from here, not from a store, and it is always up to date.</p>

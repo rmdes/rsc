@@ -11,15 +11,17 @@
 		problem = ''
 		const got = await pasted(() => navigator.clipboard.readText())
 		const field = document.getElementById(input) as HTMLInputElement | null
+		if (!field) return // closed, or another type, while the browser asked
 		if ('problem' in got) {
 			problem = got.problem
-			field?.focus()
+			field.focus()
+			field.addEventListener('input', () => (problem = ''), { once: true })
 			return
 		}
 		set(got.address)
 		await tick()
 		// Not submit(): the form's own onsubmit takes the words along.
-		field?.form?.requestSubmit()
+		field.form?.requestSubmit()
 	}
 </script>
 

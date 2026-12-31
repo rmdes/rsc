@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { render } from 'takumi-js'
+import { container, image } from 'takumi-js/helpers'
 import { makeTestApp } from './approval-helper.ts'
 import { bigPicture, smallPicture } from './picture-helper.ts'
 
@@ -25,6 +27,17 @@ test('the icon is drawn anew: a square PNG of 512, whatever was sent', async () 
   const png = Buffer.from(await shown.arrayBuffer())
   expect(png.toString('latin1', 1, 4)).toBe('PNG')
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([512, 512])
+})
+
+test('what is see-through in the picture is white in the icon: a phone would show it black', async () => {
+  const t = await setup()
+  const dot = container({ style: { width: 300, height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }, children: [container({ style: { width: 100, height: 100, backgroundColor: '#c2410c' } })] })
+  expect((await t.put(Buffer.from(await render(dot, { width: 300, height: 300, format: 'png', emoji: false })))).status).toBe(200)
+  const data = Buffer.from(await (await t.app.request('/site-icon')).arrayBuffer())
+  const raw = await render(image({ src: 'icon', width: 512, height: 512 }), { width: 512, height: 512, format: 'raw', emoji: false, images: [{ src: 'icon', data }] })
+  const pixel = (x: number, y: number) => [...raw.subarray((y * 512 + x) * 4, (y * 512 + x) * 4 + 4)]
+  expect(pixel(2, 2)).toEqual([255, 255, 255, 255])
+  expect(pixel(256, 256)).toEqual([0xc2, 0x41, 0x0c, 255])
 })
 
 test('removed, there is none; a new one has a new time', async () => {

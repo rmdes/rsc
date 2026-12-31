@@ -35,6 +35,14 @@ test('while core is down there is no description and no icon: phones keep what t
 	}
 })
 
+test('the site has an icon but it does not come: no orange one in its place', async () => {
+	const own = core({ icon: AT })
+	for (const fails of [down, async () => new Response('', { status: 500 })]) {
+		const res = await ask(icon, (u: string) => (u.endsWith('/site-icon') ? fails() : own(u)), iconPath(AT).slice('/app-icon.png'.length))
+		expect([res.status, res.headers.get('cache-control')]).toEqual([503, 'no-store'])
+	}
+})
+
 test('the icon: the site\'s own, else the orange one, kept long only under its present address', async () => {
 	const own = core({ icon: AT })
 	const now = await ask(icon, own, iconPath(AT).slice('/app-icon.png'.length))

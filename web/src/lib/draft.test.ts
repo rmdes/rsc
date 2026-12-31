@@ -99,16 +99,32 @@ test('words go along to another address, and are lost nowhere', () => {
 	const [A, B, C] = ['https://a.example/', 'https://b.example/', 'https://c.example/'].map((u) => shareKey(u))
 	const at = (key: string) => loadDraft(key, 'tab')
 	saveDraft(A, { content: 'words', title: '' }, 'tab')
-	expect(moveDraft(A, A, { content: 'words', title: '' })).toBe(false)
+	expect(moveDraft(A, A, { content: 'words', title: '' })).toBeNull()
 	expect(at(A).content).toBe('words')
-	expect(moveDraft(A, B, { content: 'words', title: 'T' })).toBe(true)
+	expect(moveDraft(A, B, { content: 'words', title: 'T' })).toEqual({ to: B, had: {} })
 	expect(at(A)).toEqual({}) // B is posted, A is shared again: empty
 	expect(at(B)).toEqual({ content: 'words', title: 'T' })
 	saveDraft(C, { content: 'older', title: 'Older' }, 'tab')
 	moveDraft(B, C, { content: 'words', title: 'T' })
 	expect(at(C)).toEqual({ content: 'older\n\nwords', title: 'Older' })
-	expect(moveDraft(A, C, { content: ' ', title: '' })).toBe(false)
+	expect(moveDraft(A, C, { content: ' ', title: '' })).toBeNull()
 	expect(at(C).content).toBe('older\n\nwords')
-	expect(moveDraft(C, shareKey(''), { content: 'x', title: '' })).toBe(false) // no address was typed
+	expect(moveDraft(C, shareKey(''), { content: 'x', title: '' })).toBeNull() // no address was typed
 	expect(at(C).content).toBe('older\n\nwords')
+})
+
+test('the page of B was stopped, and another address entered: B has again what it had', () => {
+	Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: tab() })
+	const [A, B, C] = ['https://a.example/', 'https://b.example/', 'https://c.example/'].map((u) => shareKey(u))
+	const at = (key: string) => loadDraft(key, 'tab')
+	const words = { content: 'words', title: '' }
+	saveDraft(B, { content: 'older' }, 'tab')
+	const once = moveDraft(A, B, words)
+	expect(at(B).content).toBe('older\n\nwords')
+	const twice = moveDraft(A, B, words, once) // the same one again: not twice the words
+	expect(at(B).content).toBe('older\n\nwords')
+	const third = moveDraft(A, C, words, twice)
+	expect([at(B), at(C).content]).toEqual([{ content: 'older' }, 'words'])
+	expect(moveDraft(A, A, words, third)).toBeNull() // back to its own
+	expect([at(B), at(C)]).toEqual([{ content: 'older' }, {}])
 })

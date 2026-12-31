@@ -8,7 +8,7 @@
 	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
 	import { isOver, type Rsvp } from '#lib/events.ts'
-	import { loadDraft, moveDraft, restoredText, saveDraft, shareKey } from '#lib/draft.ts'
+	import { loadDraft, moveDraft, putBack, restoredText, saveDraft, shareKey, type Moved } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
 	import type { PageData, ActionData } from './$types'
@@ -40,7 +40,7 @@
 
 	// One draft for this tab, whatever the type and address; what was shared has one of its own, for its address.
 	// A refused text comes back, and goes first.
-	let draft = $state(untrack(() => (data.shared ? shareKey(data.to, data.text) : 'reply-page')))
+	const draft = untrack(() => (data.shared ? shareKey(data.to, data.text) : 'reply-page'))
 	let left = $state(false) // posted, or on the way to another address: not saved here again
 	const refusedText = untrack(() => answer?.content)
 	const given = untrack(() => data.text) ?? ''
@@ -66,19 +66,21 @@
 		sending = true
 		saveDraft(draft, { content, title, sent: '1' }, 'tab')
 	}
-	// "Use another address": the words go along.
+	// "Use another address": the words go along. Its page may be stopped, and this one stays.
+	let went: Moved | null = null
 	const moved = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
 		const to = shareKey(String(new FormData(event.currentTarget).get('to')).trim())
-		if (!moveDraft(draft, to, { content, title })) return
-		left = true
-		draft = to
+		went = moveDraft(draft, to, { content, title }, went)
+		left = !!went
 	}
 	// Back may show this very page again, as it was when left.
 	const again = (event: PageTransitionEvent) => {
 		if (!event.persisted) return
 		sending = false
-		if (!left) return
-		;({ content = '', title = '' } = loadDraft(draft, 'tab')) // where the words went, if they are not out yet
+		if (!went) return
+		;({ content = '', title = '' } = loadDraft(went.to, 'tab')) // the words come back, if they are not out yet
+		if (draft) saveDraft(went.to, {}, 'tab') // else they would stand nowhere but in the field
+		went = null
 		left = false
 	}
 	// What was refused is no longer true of another type, or while it is sent again.
@@ -98,6 +100,7 @@
 			if (result.type === 'redirect') {
 				left = true
 				saveDraft(draft, {}, 'tab')
+				putBack(went)
 				return goto(result.location, { replace: true })
 			}
 			sending = false
