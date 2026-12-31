@@ -19,12 +19,13 @@
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^6.0.8",
 		"@sveltejs/kit": "^3.7.0",
+		"@sveltejs/ts-content-mapper": "^0.2.2",
 		"@sveltejs/vite-plugin-svelte": "^7.4.0",
 		"@types/hast": "3.0.5",
 		"@types/sanitize-html": "^2.16.2",
 		"svelte": "^5.63.0",
 		"svelte-check": "^4.8.2",
-		"typescript": "^6.0.3",
+		"typescript": "^7.1.2",
 		"vite": "^8.4.5",
 		"vitest": "^5.1.2"
 	},
