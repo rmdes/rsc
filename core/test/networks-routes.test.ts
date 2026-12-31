@@ -132,6 +132,8 @@ test('connect Mastodon: there and back, then this browser is connected and anoth
   for (const unlock of [undefined, 'short', newKey()]) {
     expect((await s.call('GET', '/me/networks', { ...s.ann, unlock })).body.networks).toEqual([{ network: 'mastodon', here: null, elsewhere: 'ann@m.example' }, none])
   }
+  // Without the cookie too, so that a device that is not connected can say so.
+  expect((await s.call('GET', '/me', { ...s.ann, unlock: undefined })).body.networks).toEqual(['mastodon'])
   // Used once.
   expect(await s.call('POST', '/me/networks/mastodon/finish', s.ann, finish)).toMatchObject({ status: 400, body: { error: 'expired' } })
 })

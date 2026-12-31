@@ -43,9 +43,9 @@
 			<li>
 				<h3>{name}</h3>
 				{#if n.here}
-					<p class="account">{accountName(n.here.address)}</p>
+					<p class="account">Connected on this device as {accountName(n.here.address)}.</p>
 				{:else if n.elsewhere}
-					<p class="account">Connected on another device as {accountName(n.elsewhere)}.</p>
+					<p class="account"><strong>Not connected on this device.</strong> Another device is connected as {accountName(n.elsewhere)}.</p>
 				{/if}
 				{#if problem}<p id="{n.network}-problem" class="error" role="alert">{problem}</p>{/if}
 				{#if !n.here}
@@ -55,7 +55,7 @@
 							<label for={n.network}>{ask.label}, for example {ask.example}</label>
 							<input id={n.network} name="address" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete={ask.autocomplete} value={typed(n)} required aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? `${n.network}-problem` : undefined} />
 						</div>
-						<button aria-label="{n.elsewhere ? 'Connect here too' : 'Connect'}: {name}">{n.elsewhere ? 'Connect here too' : 'Connect'}</button>
+						<button aria-label="{n.elsewhere ? 'Connect this device' : 'Connect'}: {name}">{n.elsewhere ? 'Connect this device' : 'Connect'}</button>
 					</form>
 				{/if}
 				{#if n.here || n.elsewhere}
@@ -72,7 +72,7 @@
 		{/each}
 	</ul>
 
-	<p class="field-hint">You approve on their page, then you come back here. RSC never sees your password. Connect once in each browser you write in.</p>
+	<p class="field-hint">You approve on their page, then you come back here. RSC never sees your password. Connect once on each device, in each browser you write in.</p>
 	<p class="field-hint">You allow RSC to write, change and delete posts there and to add pictures, and on Mastodon also to search, to find the post you reply to. It can never read your direct messages.</p>
 
 	{#if form && 'copy' in form}<p class="notice confirm" role="status">{form.copy}</p>{/if}

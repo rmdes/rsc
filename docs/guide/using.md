@@ -131,7 +131,7 @@ go along. Otherwise a link in your post gets its card there too.
   If a change does not reach a copy, your post says so.
 
 Connect once in each browser you write in: the key to your accounts is in that browser, and RSC's server keeps
-only the locked half. If you clear your cookies, connect again. RSC can write, change and delete posts there
+only the locked half. On a device that is not connected, the editor and the settings say so. If you clear your cookies, connect again. RSC can write, change and delete posts there
 and add pictures, and on Mastodon also search. It can never read your messages.
 
 ### What comes back

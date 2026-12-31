@@ -24,11 +24,11 @@ test('nothing connected: a labelled field for each, and what RSC may do there', 
 
 test('connected: the address and Disconnect behind a second step; on another device: the same account offered', () => {
 	const html = page({ ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true }), net('bluesky', null, 'ann.example')] })
-	expect(html).toContain('@ann@garden.example')
+	expect(words(html)).toContain('Connected on this device as @ann@garden.example.')
 	expect(html).toMatch(/<details class="confirm-gate[\s\S]*Copies that are already there stay[\s\S]*Confirm disconnect/)
-	expect(words(html)).toContain('Connected on another device as @ann.example.')
+	expect(words(html)).toContain('Not connected on this device. Another device is connected as @ann.example.')
 	expect(html).toMatch(/<input id="bluesky"[^>]*value="ann\.example"/)
-	expect(html).toContain('Connect here too')
+	expect(html).toContain('Connect this device')
 	expect(html.match(/action="\?\/disconnect"/g)).toHaveLength(2) // the only way to another account
 	expect(page({ ...member, networks: [net('mastodon', null, 'ann@garden.example')] })).toMatch(/<input id="mastodon"[^>]*value="garden\.example"/)
 	expect(page({ ...member, networks: [net('bluesky', null, 'did:plc:abc')] })).toMatch(/<input id="bluesky"[^>]*value=""/)

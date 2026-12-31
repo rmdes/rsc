@@ -134,12 +134,12 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 	return (await res.json()).people
 }
 
-// forYouNew: up to 100; null for guests, and when core could not count.
-export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null } | null> {
+// forYouNew: up to 100; null for guests, and when core could not count. networks: connected on any device.
+export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null; networks?: Network[] } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null
 	if (!res.ok) throw new Error(await errorMessage(res, 'getMe failed'))
-	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null }
+	return (await res.json()) as { user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null; networks?: Network[] }
 }
 
 export async function updateProfile(f: typeof fetch, patch: { handle?: string; displayName?: string }): Promise<void> {

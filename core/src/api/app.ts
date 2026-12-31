@@ -458,6 +458,8 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => ({ perPost, maxMb })),
     waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
+    // Connected on any device: one that is not connected can say so.
+    networks: deps.networks?.on ? deps.networks.store.elsewhere(c.get('coreUser').id, '').map((l) => l.network) : [],
   }))
   // The accounts signed in on this browser, for switching. No session token leaves here: web
   // finds it again by the id (routes/accounts).

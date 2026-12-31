@@ -24,7 +24,7 @@ const copies = { form: 'f1', member: 'u1', networks: [{ network: 'mastodon', tic
 beforeEach(() => { at.page.data = {} })
 
 test('ticks: plain boxes for the connected networks, the last choice ticked, with the form and the member', () => {
-	expect(html(CopyTicks)).toBe('')
+	expect(html(CopyTicks).trim()).toBe('')
 	at.page.data = { copies }
 	const out = html(CopyTicks)
 	expect(out).toMatch(/role="group"[^>]*aria-labelledby="([^"]+)"[\s\S]*id="\1"[^>]*>Also post to/)
@@ -35,6 +35,18 @@ test('ticks: plain boxes for the connected networks, the last choice ticked, wit
 	expect(words(out)).toMatch(/public/i)
 	at.page.data = { copies: { ...copies, networks: [copies.networks[1]] } }
 	expect(html(CopyTicks)).not.toContain('mastodon')
+})
+
+test('connected on another device only: it says so and leads there, beside the boxes of this one', () => {
+	at.page.data = { me: { networks: ['mastodon', 'bluesky'] } }
+	const out = html(CopyTicks)
+	expect(words(out)).toBe('Mastodon and Bluesky are not connected on this device. Connect here to post there too')
+	expect(out).toContain('href="/settings/networks"')
+	expect(out).not.toContain('<input')
+	at.page.data = { me: { networks: ['mastodon', 'bluesky'] }, copies: { ...copies, networks: [copies.networks[0]] } }
+	expect(words(html(CopyTicks))).toMatch(/Also post to Mastodon .*Bluesky is not connected on this device/)
+	at.page.data = { me: { networks: ['mastodon', 'bluesky'] }, copies }
+	expect(words(html(CopyTicks))).not.toContain('not connected')
 })
 
 test('the plain form for a new post has them', () => {
