@@ -176,7 +176,7 @@ test('a copy begins only for the member\'s own post and what this browser is con
   expect(s.begin(post, ['mastodon', 'bluesky'])).toEqual(['mastodon'])
   expect(s.net.copiesOf(post)).toEqual([{
     postId: post, network: 'mastodon', memberId: s.ann.id, accountId: 'acc-1', server: 'https://m.example', state: 'waiting', why: null,
-    remoteId: null, url: null, sentAt: null, edited: false, replyTo: null, answers: null, pictures: 0,
+    remoteId: null, url: null, sentAt: null, edited: false, replyTo: null, answers: null, pictures: null,
   }])
 })
 

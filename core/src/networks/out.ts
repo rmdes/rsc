@@ -98,12 +98,13 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
   }
 
   // As the author wrote it, and as what it is. A site that does not know the word for a quote still has the address.
-  function forSite(item: LogicalItemDto, had: number): NonNullable<Outgoing['site']> {
+  // had: the pictures it has there. Null where it has not been before.
+  function forSite(item: LogicalItemDto, now: string, had: string | null): NonNullable<Outgoing['site']> {
     const about = item.act?.url ? { property: ACT_CLASS[item.act.does].slice(2), url: item.act.url } : item.replyAddress ? { property: 'in-reply-to', url: item.replyAddress } : null
     const said = item.content ?? ''
     return {
       title: item.title, about, markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
-      hadPictures: had > 0,
+      pictures: had === null || had !== now ? 'new' : 'same',
     }
   }
 
@@ -117,18 +118,21 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
 
   // Null: as for `version`, which is the one the post was made from: it may have changed since.
   // textOnly: for an edit on Bluesky, which takes nothing else.
-  async function build(postId: string, network: Network, { replyTo, answers, pictures: had = 0 }: Answered & { pictures?: number }, textOnly: boolean): Promise<{ post: Outgoing; version: Version } | null> {
+  async function build(postId: string, network: Network, { replyTo, answers, pictures: had = null }: Answered & { pictures?: string | null }, textOnly: boolean): Promise<{ post: Outgoing; version: Version } | null> {
     const from = version(postId), item = itemOf(postId)
     if (!from || !item?.permalink) return null
     const html = renderPostHtml({ content: item.content ?? '', contentMarkdown: item.contentMarkdown, source: 'local' })
     // Those networks have no titles: an article's is its first line.
     const words = item.title ? `<p><strong>${attr(item.title)}</strong></p>${html}` : html
-    const shown = textOnly ? [] : await pictures(postId, network)
+    // What it is about is gone: nothing is left to say there.
+    if (network === 'site' && item.act && item.act.url === null) return null
+    const same = network === 'site' && had === from.pictures
+    const shown = textOnly || same ? [] : await pictures(postId, network)
     return {
       version: from,
       post: {
         key: postId, createdAt: item.publishedAt, url: item.permalink, html: words, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
-        ...(network === 'site' && { site: forSite(item, had) }),
+        ...(network === 'site' && { site: forSite(item, from.pictures, had) }),
         card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
       },
     }

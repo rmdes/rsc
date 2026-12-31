@@ -48,13 +48,15 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     const asked = websiteAddress(typed)
     if (asked === null) throw new SiteLoginError('address')
     const server = await told(website.discover(asked, true))
+    // An address that only leads on to another site speaks for that one: it is the other one that is connected.
+    const really = sameHost(asked, server.me) ? asked : server.me
     const { token, micropub } = server
     if (!micropub) throw new SiteLoginError('no-micropub')
     if (!token) throw new SiteLoginError('no-login')
     const { verifier, challenge } = pkce(), state = randomBytes(24).toString('base64url'), redirectUri = wayBack(server)
     const url = new URL(server.endpoint)
     for (const [k, v] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, code_challenge: challenge, code_challenge_method: 'S256', scope: SCOPE, me: server.me })) url.searchParams.set(k, v)
-    return { url: url.href, state, server: { ...server, token, micropub }, asked, redirectUri, clientId, verifier }
+    return { url: url.href, state, server: { ...server, token, micropub }, asked: really, redirectUri, clientId, verifier }
   }
 
   async function finish(p: SitePending, code: string, issuer: unknown): Promise<{ account: Pick<Link, 'accountId' | 'address' | 'server' | 'limit'>; keys: Sealed }> {
@@ -66,9 +68,16 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     const keys: Sealed = { token, refresh: text(refresh_token), tokenUrl: p.server.token, revokeUrl: p.server.revoke, micropub: p.server.micropub, media: null }
     try {
       const said = await told(website.vouched(p.server, p.asked, me))
+      // The key is for that website, which may be another one with the same login server: only it may see the key.
+      if (said !== p.asked && said !== p.server.me) {
+        const theirs = await told(website.discover(said, true))
+        if (!theirs.micropub) throw new SiteLoginError('no-micropub')
+        if (!sameHost(theirs.me, said)) throw new SiteLoginError('refused')
+        keys.micropub = theirs.micropub
+      }
       // Without a word about it everything was given.
       if (typeof scope === 'string' && !scope.split(/\s+/).some((s) => s === 'create' || s === 'post')) throw new SiteLoginError('no-create')
-      const config = await ask(`${p.server.micropub}${p.server.micropub.includes('?') ? '&' : '?'}q=config`, { key: token }).catch(() => null)
+      const micropub = String(keys.micropub), config = await ask(`${micropub}${micropub.includes('?') ? '&' : '?'}q=config`, { key: token }).catch(() => null)
       keys.media = config && good(config) ? secure(fields(config.body)['media-endpoint']) : null
       const { host, pathname, origin } = new URL(said)
       return { account: { accountId: said, address: `${host}${pathname === '/' ? '' : pathname}`, server: origin, limit: NO_LIMIT }, keys }
@@ -87,7 +96,14 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
   // ---- posts ----
 
   // A key that ended is changed for a new one, if the site gave the means. Once for each request.
-  async function renew(s: Session): Promise<boolean> {
+  const renewing = new Map<string, Promise<boolean>>() // one at a time for a member: such a means can work only once
+  function renew(s: Session): Promise<boolean> {
+    const { memberId } = s.link
+    const work = renewing.get(memberId) ?? renewNow(s).finally(() => renewing.delete(memberId))
+    renewing.set(memberId, work)
+    return work
+  }
+  async function renewNow(s: Session): Promise<boolean> {
     const { refresh, tokenUrl } = s.keys
     if (typeof refresh !== 'string') return false
     const got = await ask(String(tokenUrl), { method: 'POST', form: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: clientId }) }).catch(() => null)
@@ -101,15 +117,17 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
   async function call(s: Session, url: string, a: Ask, publishes = false): Promise<{ ok: Answer } | Failed & { status?: number }> {
     for (let again = true; ; again = false) {
       let got: Answer
+      const key = s.keys.token as string
       try {
-        got = await ask(url, { method: 'POST', ...a, key: s.keys.token as string })
+        got = await ask(url, { method: 'POST', ...a, key })
       } catch (err) {
         return publishes && (err as RequestError).sent ? { unclear: NO_ANSWER } : { later: NO_ANSWER }
       }
       const { status } = got
       if (good(got)) return { ok: got }
       if (status === 401) {
-        if (again && await renew(s)) continue
+        // Another request may have brought a new one meanwhile.
+        if (again && (s.keys.token !== key || await renew(s))) continue
         s.over()
         return { refused: OVER, status }
       }
@@ -137,6 +155,8 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     return { ok: list }
   }
 
+  // For an edit: what is empty now goes there too.
+  const emptied = ({ site, pictures }: Outgoing): string[] => [...(site!.markdown ? [] : ['content']), ...(site!.pictures === 'new' && !pictures.length ? ['photo'] : [])]
   const words = ({ site }: Outgoing) => ({ ...(site!.title && { name: [site!.title] }), ...(site!.markdown && { content: [site!.markdown] }) })
 
   async function send(s: Session, post: Outgoing): Promise<Outcome<Sent>> {
@@ -155,7 +175,7 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
     const photo = await upload(s, post.pictures)
     if (!('ok' in photo)) return photo
     const got = await call(s, String(s.keys.micropub), {
-      json: { action: 'update', url: sent.remoteId, replace: { ...words(post), ...(photo.ok.length && { photo: photo.ok }) }, ...(!photo.ok.length && post.site!.hadPictures && { delete: ['photo'] }) },
+      json: { action: 'update', url: sent.remoteId, replace: { ...words(post), ...(photo.ok.length && { photo: photo.ok }) }, ...(emptied(post).length && { delete: emptied(post) }) },
     }, true)
     if (!('ok' in got)) return got.status === 404 || got.status === 410 ? { refused: GONE } : failed(got)
     // A new title can give it a new address.

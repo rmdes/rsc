@@ -6,6 +6,7 @@ import { webUrl } from '../webmentions/rules.ts'
 import { MAX_ANSWERS, MAX_READ, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { Devices } from './devices.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
+import { seenBefore } from './own-site.ts'
 import { member, noteAnswer, shownSql, takesAnswers } from './shown.ts'
 import type { FromNetworks, Link, Network, Outcome, Sealed, Sent, Session, ThereAnswer } from './types.ts'
 
@@ -17,7 +18,7 @@ export interface Copy {
   remoteId: string | null; url: string | null; sentAt: string | null
   edited: boolean
   replyTo: string | null; answers: string | null // as in Outgoing
-  pictures: number // how many it has there
+  pictures: string | null // which it has there, as in Version
 }
 export interface NewCopies { postId: string; memberId: string; browser: string; form: string; networks: Network[]; replyTo: string | null; answers: string | null }
 
@@ -235,9 +236,13 @@ export class NetworkStore {
     return settled
   }
 
-  // The first post to have an address keeps it: a site cannot give it to another one's.
+  // What the site says is the address of the post decides which entries of feeds are left out, for everybody. So it
+  // counts only below the member's own address there, as one server can have the sites of many, and only if nobody
+  // knew that page before. The post links to it in any case.
   private addAddress(postId: string, url: string): void {
-    this.raw.prepare(`INSERT INTO site_addresses (url, post_id) VALUES (?, ?) ON CONFLICT DO NOTHING`).run(url, postId)
+    const account = this.raw.prepare(`SELECT account_id FROM post_copies WHERE post_id = ? AND network = 'site'`).pluck().get(postId) as string | undefined
+    if (!account || !new URL(url).pathname.startsWith(`${new URL(account).pathname.replace(/\/+$/, '')}/`)) return
+    this.raw.prepare(`INSERT INTO site_addresses (url, post_id) SELECT @url, @postId WHERE NOT ${seenBefore('@url')} ON CONFLICT DO NOTHING`).run({ url, postId })
   }
 
   // An edit gave it another address there.
@@ -252,8 +257,8 @@ export class NetworkStore {
     this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = ? WHERE post_id = ? AND network = ? AND state = 'waiting'`).run(why, postId, network)
   }
 
-  notePictures(postId: string, network: Network, n: number): void {
-    this.raw.prepare(`UPDATE post_copies SET pictures = ? WHERE post_id = ? AND network = ?`).run(n, postId, network)
+  notePictures(postId: string, network: Network, pictures: string | null): void {
+    this.raw.prepare(`UPDATE post_copies SET pictures = ? WHERE post_id = ? AND network = ?`).run(pictures, postId, network)
   }
 
   // Whether the last change arrived. For the author.

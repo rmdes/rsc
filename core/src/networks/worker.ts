@@ -112,7 +112,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
     run.claimed = undefined
     if (!copy) return store.giveUp(postId, network, DISCONNECTED)
 
-    let end: Outcome<Sent>, version: Version | null = null, gone = false, pictures = 0
+    let end: Outcome<Sent>, version: Version | null = null, gone = false, pictures: string | null = null
     const began = now()
     try {
       const made = await build(run, copy)
@@ -121,7 +121,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
       else if (run.stop !== null) end = { refused: run.stop }
       else {
         version = made.version
-        pictures = made.post.pictures.length
+        pictures = version.pictures
         end = await ask(network, () => client.send(session, made.post))
       }
     } catch {
@@ -175,7 +175,7 @@ export function createNetworkWorker({ store, out, clients, answers, now = Date.n
       if (!made || run.removed || run.stop !== null) return
       end = await ask(network, () => clients[network]!.edit(session, at, made.post))
       if ('ok' in end) {
-        store.notePictures(postId, network, made.post.pictures.length)
+        store.notePictures(postId, network, made.version.pictures)
         store.moved(postId, network, end.ok)
       }
     } catch {

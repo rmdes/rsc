@@ -1125,7 +1125,7 @@ const FOR_YOU_SQL = `
     UNION ALL
     SELECT li.id, 0, li.created_at, li.timeline_sort_at
       FROM posts mine CROSS JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
-      WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+      WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND li.id NOT IN (${cameBack('1')}) AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
     UNION ALL
     SELECT m.logical_item_id, 1, m.created_at, p.published_at
       FROM mentions m JOIN posts p ON p.id = m.logical_item_id AND p.source = 'local'
@@ -1133,7 +1133,7 @@ const FOR_YOU_SQL = `
     UNION ALL
     SELECT m.logical_item_id, 1, m.created_at, li.timeline_sort_at
       FROM mentions m JOIN logical_items_v2 li ON li.id = m.logical_item_id
-      WHERE m.user_id = @me AND m.gone = 0 AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+      WHERE m.user_id = @me AND m.gone = 0 AND li.origin = 'remote' AND li.id NOT IN (${cameBack('1')}) AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
     UNION ALL
     SELECT w.id, CASE w.kind WHEN 'reply' THEN 2 ELSE 3 END, w.changed_at, w.published_at
       FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id

@@ -1219,7 +1219,7 @@ export const MIGRATIONS: string[][] = [
       edited INTEGER NOT NULL DEFAULT 0,
       reply_to TEXT,
       answers TEXT,
-      pictures INTEGER NOT NULL DEFAULT 0,
+      pictures TEXT,
       PRIMARY KEY (post_id, network),
       UNIQUE (form, network)
     )`,

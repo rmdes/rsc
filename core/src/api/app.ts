@@ -395,7 +395,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     if (result.kind !== 'published') return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
     if (result.gotWords) {
       copies.edited(c, result.post.id)
-      return c.json({ post: result.post, missed: [] })
+      return c.json({ post: result.post, missed: [], ask: copies.acted(c, result.post.id, body.copies) }) // if it was not there yet
     }
     if (does && does.does !== 'quote') return c.json({ post: result.post, missed: [], ask: copies.acted(c, result.post.id, body.copies) }, 201)
     const missed = copies.published(c, result.post.id, body.copies, answerThere)

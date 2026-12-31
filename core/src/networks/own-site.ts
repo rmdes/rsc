@@ -10,17 +10,21 @@ const spellings = (url: string): string => {
   return ['https://', 'http://', 'https://www.', 'http://www.'].flatMap((start) => ['', '/'].map((end) => `'${start}' || ${naked} || '${end}'`)).join(', ')
 }
 // `s`: every address it has had there: a feed read before keeps the old one.
-const MADE = `site_addresses s JOIN post_copies c ON c.post_id = s.post_id AND c.network = 'site' AND c.state = 'sent' JOIN posts p ON p.id = c.post_id`
+const MADE = `site_addresses s JOIN post_copies c ON c.post_id = s.post_id AND c.network = 'site' AND c.state = 'sent' JOIN posts p ON p.id = c.post_id JOIN users u ON u.id = p.author_id AND ${personVisibleSql('u')}`
 
 // The items from feeds that are such a post, as long as the post here (`p`) fits `where`.
 export const cameBack = (where: string): string =>
-  `SELECT k.logical_item_id FROM ${MADE} JOIN users u ON u.id = p.author_id
+  `SELECT k.logical_item_id FROM ${MADE}
      JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${spellings('s.url')})
-   WHERE ${personVisibleSql('u')} AND (${where})`
+   WHERE ${where}`
 
 // In a conversation: below the same post stands the one made here. One that others answered stays, or
 // their answers would hang in the air. Takes the parent's id twice.
 export const CHILD_IS_NEW = `NOT EXISTS (SELECT 1 FROM site_addresses LIMIT 1) OR id NOT IN (${cameBack('p.in_reply_to_post_id = ?')}) OR EXISTS (SELECT 1 FROM logical_items_v2 below WHERE below.parent_logical_item_id = logical_items_v2.id)`
+
+// Whether RSC has seen the page `url` before: then it is not what a site has just made, whatever the site says.
+export const seenBefore = (url: string): string =>
+  `(EXISTS (SELECT 1 FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key IN (${spellings(url)})) OR EXISTS (SELECT 1 FROM webmentions WHERE page IN (${spellings(url)})))`
 
 // The post made here that the page `url` is the copy of.
 export const madeHere = (url: string): string =>

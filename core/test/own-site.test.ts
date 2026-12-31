@@ -52,7 +52,7 @@ function website() {
     if (w.status >= 300) return new Response('', { status: w.status })
     if (body.action === 'delete') return new Response('', { status: w.posts.delete(body.url) ? 200 : 404 })
     if (body.action === 'update') {
-      if (!w.renames) return new Response('', { status: 204 })
+      if (!w.renames) return new Response(null, { status: 204 })
       const to = `https://ann.example/posts/${++w.n}`
       w.posts.set(to, w.posts.get(body.url))
       w.posts.delete(body.url)
@@ -191,6 +191,15 @@ test('pictures go to the media address first; a site without one gets no post wi
   expect((await s.call('PATCH', `/posts/${id}`, { content: 'words', pictures: [] })).status).toBe(200)
   await s.settled()
   expect(s.sent().at(-1)).toEqual({ action: 'update', url: copy(s, id).url, replace: { content: ['words'] }, delete: ['photo'] })
+  // Words only: the pictures are not sent again. No words: they go there as well.
+  const again = await s.publish({ content: 'one', pictures: [{ id: await picture(), alt: '' }] }), files = s.w.files.length
+  await s.call('PATCH', `/posts/${again.id}`, { content: 'two' })
+  await s.settled()
+  expect(s.sent().at(-1)).toEqual({ action: 'update', url: copy(s, again.id).url, replace: { content: ['two'] } })
+  await s.call('PATCH', `/posts/${again.id}`, { content: '' })
+  await s.settled()
+  expect(s.sent().at(-1)).toEqual({ action: 'update', url: copy(s, again.id).url, replace: {}, delete: ['content'] })
+  expect([s.w.files.length, copy(s, again.id).why]).toEqual([files, null])
   s.w.media = false
   await s.call('DELETE', '/me/networks/site')
   await s.connect()
@@ -254,6 +263,16 @@ test('like, repost and bookmark: the first asks, then the answer holds; taken ba
   // After a disconnect it is asked again.
   await s.call('DELETE', '/me/networks/site')
   expect((await s.call('GET', '/me/networks')).body.acts).toBeNull()
+})
+
+test('two posts at once with a key that ended: it is renewed once, and both go out', async () => {
+  const s = await setup()
+  s.w.refresh = 'AGAIN'
+  await s.connect()
+  s.w.valid = 'nothing'
+  const ids = (await Promise.all([s.publish({ content: 'a' }), s.publish({ content: 'b' })])).map((p) => p.id)
+  expect(ids.map((id) => copy(s, id).state)).toEqual(['sent', 'sent'])
+  expect(s.w.asked.filter((a) => a.body?.grant_type === 'refresh_token')).toHaveLength(1)
 })
 
 test('what goes wrong there: said, and never sent twice by itself', async () => {
@@ -321,6 +340,70 @@ test('in a conversation the reply stands once; one that was answered there stays
   expect(s.item(root)).toMatchObject({ directReplyCount: 1, conversationReplyCount: 1 })
   await s.read('https://eve.example/feed.xml', { link: 'https://eve.example/1', answers: 'https://ann.example/posts/1' })
   expect(await ids()).toContain(entry)
+})
+
+test('a site cannot make somebody else\'s post go away by naming it as its own', async () => {
+  const s = await setup()
+  // One server with the sites of many.
+  await s.connect()
+  s.raw.prepare(`UPDATE network_links SET account_id = 'https://ann.example/~ann'`).run()
+  const [bobs] = await s.read('https://ann.example/~bob/feed.xml', { link: 'https://ann.example/~bob/1' })
+  s.w.location = 'https://ann.example/~bob/1'
+  expect(copy(s, (await s.publish({ content: 'x' })).id)).toMatchObject({ state: 'sent' })
+  expect(await s.timeline('public')).toContain(bobs)
+  // Below her own address, but known before.
+  const [known] = await s.read('https://ann.example/~ann/feed.xml', { link: 'https://ann.example/~ann/old' })
+  s.w.location = 'https://ann.example/~ann/old'
+  await s.publish({ content: 'x' })
+  expect(await s.timeline('public')).toContain(known)
+  s.w.location = 'https://ann.example/~ann/new'
+  await s.publish({ content: 'x' })
+  const [made] = await s.read('https://ann.example/~ann/feed.xml', { link: 'https://ann.example/~ann/new' })
+  expect(await s.timeline('public')).not.toContain(made)
+})
+
+test('For you tells of a reply once', async () => {
+  const s = await setup(), bob = await s.member('bob')
+  await s.connect()
+  const post = (await s.call('POST', '/posts', { content: 'by Bob' }, bob)).body.post.id
+  const { id } = await s.publish({ content: 'Yes', inReplyTo: post })
+  await s.read(OWN, { link: 'https://ann.example/posts/1', answers: `${PUB}/post/${post}` })
+  expect((await s.call('GET', '/me/for-you', undefined, bob)).body.entries.map((e: any) => e.item.id)).toEqual([id])
+  expect((await s.call('GET', '/me', undefined, bob)).body.forYouNew).toBe(1)
+})
+
+test('a like of what is gone sends nothing; words for a pressed one follow the box', async () => {
+  const s = await setup(), far = (await s.publish({ content: 'x' }, null)).id
+  await s.connect()
+  await s.call('POST', '/acts', { does: 'like', post: far })
+  expect((await s.publish({ content: 'Ferns!', act: { does: 'like', post: far } })).body.ask).toBeNull()
+  expect(s.sent()).toMatchObject([{ properties: { content: ['Ferns!'], 'like-of': [`${PUB}/post/${far}`] } }])
+  await s.call('PUT', '/me/networks/acts', { on: false })
+  const other = (await s.publish({ content: 'y' }, null)).id, bare = (await s.call('POST', '/acts', { does: 'repost', post: other })).body.id
+  await s.call('DELETE', `/posts/${other}`)
+  await s.call('PUT', '/me/networks/acts', { on: true, post: bare })
+  await s.settled()
+  expect(s.sent()).toHaveLength(1)
+})
+
+test('two sites with one login server: the key goes only to the one it is for', async () => {
+  const seen: string[] = [], fetchFn = (async (input: string, init: RequestInit = {}) => {
+    const url = new URL(input), page = (micropub: string) => new Response(`<html><head><link rel="indieauth-metadata" href="https://login.example/meta"><link rel="micropub" href="${micropub}"></head></html>`, { headers: { 'content-type': 'text/html' } })
+    if (new Headers(init.headers).has('authorization')) seen.push(url.host)
+    if (url.href === 'https://evil.example/') return page('https://evil.example/mp')
+    if (url.href === 'https://ann.example/') return page('https://ann.example/mp')
+    if (url.href === 'https://ann.example/go') return new Response(null, { status: 302, headers: { location: 'https://evil.example/' } })
+    if (url.pathname === '/meta') return Response.json({ issuer: 'https://login.example', authorization_endpoint: 'https://login.example/auth', token_endpoint: 'https://login.example/token' })
+    if (url.pathname === '/token') return Response.json({ access_token: 'K', me })
+    return Response.json({})
+  }) as unknown as typeof fetch
+  let me = 'https://ann.example/'
+  const site = createSite({ publicUrl: PUB, website: createWebsiteClient({ fetchFn, lookupFn, readPageLogin }), fetchFn, lookupFn })
+  const { account, keys } = await site.finish(await site.begin('evil.example', () => `${PUB}/x`), 'C', 'https://login.example')
+  expect([account.accountId, keys.micropub, seen]).toEqual(['https://ann.example/', 'https://ann.example/mp', ['ann.example']])
+  // An address of hers that only leads to the other site is not hers.
+  me = 'https://ann.example/go'
+  await expect(site.begin('ann.example/go', () => `${PUB}/x`).then((p) => site.finish(p, 'C', 'https://login.example'))).rejects.toMatchObject({ code: 'refused' })
 })
 
 test('one like, here, by feed and by webmention', async () => {
