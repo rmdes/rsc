@@ -8,7 +8,7 @@ import type { PageAnswer } from '../src/domain/fetch-page.ts'
 import { readPageCard } from '../src/domain/read-page.ts'
 import { createLinkCardWorker } from '../src/link-cards/worker.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
-import { findAct, postKindOf, withoutAct } from '../src/logical/acts.ts'
+import { findAct, hasWords, postKindOf, withoutAct } from '../src/logical/acts.ts'
 import { isItsText } from '../src/domain/profile.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { createStreamSource } from '../src/logical/runtime.ts'
@@ -59,7 +59,8 @@ test.each<[string, string, string | null]>([
 
 test.each<[string, string, string]>([
   ['a paragraph that only says it', `<p>Liked ${mark('like-of')}</p>`, ''],
-  ['with a colon, a name, a final stop', `<p>❤️ Jane liked: <b>${mark('like-of')}</b>.</p>`, ''],
+  ['with a colon and a final stop', `<p>Liked: <b>${mark('like-of')}</b>.</p>`, ''],
+  ['whatever the marked link says', `<p>${mark('bookmark-of', X, 'This essay changed how I think; read it.')}</p>`, ''],
   ['the link alone', mark('bookmark-of'), ''],
   ['words in another paragraph', `<p>Bookmarked ${mark('bookmark-of')}</p><p>Good <i>maps</i>.</p>`, '<p>Good <i>maps</i>.</p>'],
   ['words after a line break', `In reply to ${mark('in-reply-to')}<br>I agree`, 'I agree'],
@@ -73,6 +74,15 @@ test.each([
   `<p>I walked there last year. ${mark('like-of')}</p>`,
   `<p>Terrible take: ${mark('bookmark-of')}</p>`,
   `<p>${mark('like-of')} is worth the time</p>`,
+  `<p>I really liked ${mark('like-of')}.</p>`,
+  `<p>Never liked ${mark('like-of')}</p>`,
+  `<p>Jane liked ${mark('like-of')}</p>`,
+  `<p>${mark('like-of')} 🔥🔥</p>`,
+  `<p>❤️ ${mark('like-of')}</p>`,
+  `<p>❤️ Liked ${mark('like-of')}</p>`,
+  `<p>Liked <a href="${X}">This essay changed how I think; read it.</a></p>`,
+  `<p>Liked <a href="${X}">Coast paths</a></p>`,
+  `<p><a href="${X}"><img src="https://jane.example/me.jpg"></a></p>`,
   `<p><img src="https://jane.example/me.jpg"> ${mark('like-of')}</p>`,
   `Liked <a class="u-like-of" href="${X}">Coast paths and then never closed`,
 ])('in doubt it stays: %s', (html) => {
@@ -80,12 +90,24 @@ test.each([
 })
 
 test('what the page said is found by the address, also without a class', () => {
-  expect(withoutAct(`<p>Liked <a href="${X}">Coast paths</a></p><p>Yes</p>`, X)).toBe('<p>Yes</p>')
+  for (const text of [X, 'garden.example/coast', '<span>https://</span><span>garden.example/co</span>…']) expect(withoutAct(`<p>Liked <a href="${X}">${text}</a></p><p>Yes</p>`, X)).toBe('<p>Yes</p>')
   expect(withoutAct(`<p>Yes</p>`, X)).toBe('<p>Yes</p>')
 })
 
 test('offsets hold with line ends, wide characters and entities before the link', () => {
   expect(withoutAct(`<p>\r\n𝒳 &amp; é\r\n</p>\r\n<p>Liked ${mark('like-of')}</p>\r\n<p>ß</p>`, X)).toBe('<p>\r\n𝒳 &amp; é\r\n</p>\r\n\r\n<p>ß</p>')
+})
+
+test.each<[string | null, string, boolean]>([
+  ['Liked Coast paths', mark('like-of'), false],
+  ['Liked: https://garden.example/coast', mark('like-of'), false],
+  ['In reply to Coast paths', '<p>Coast paths</p>'.replace('Coast paths', mark('in-reply-to')), false],
+  ['Liked the walk', mark('like-of'), true],
+  ['Really liked Coast paths', mark('like-of'), true],
+  ['❤️', mark('like-of'), true],
+  [null, mark('like-of'), false],
+])('title %j over a bare act: words %s', (title, content, words) => {
+  expect(hasWords({ title, content, contentMarkdown: null, enclosures: [] }, X)).toBe(words)
 })
 
 const MEGA = 1_000_000
@@ -154,7 +176,7 @@ test.each<[string, string, boolean]>([
 // ---- a site, its feeds and the pages outside ----------------------------------------------
 
 const MIN = 60_000, DAY = 86_400_000
-interface Entry { link: string; guid?: string; title?: string; text?: string; markdown?: string; reply?: string; date?: string; updated?: string }
+interface Entry { link: string; guid?: string; title?: string; text?: string; markdown?: string; reply?: string; date?: string; enclosure?: string }
 
 async function setup() {
   const t = await makeTestApp()
@@ -183,7 +205,7 @@ async function setup() {
     if (!raw.prepare(`SELECT 1 FROM remote_sources_v2 WHERE id = ?`).get(url)) source(url)
     time.at += MIN
     const items = entries.map((e, i) =>
-      `<item>${e.title === undefined ? '' : `<title>${e.title}</title>`}<link>${e.link}</link><guid isPermaLink="false">${e.guid ?? e.link}</guid><description><![CDATA[${e.text ?? ''}]]></description>${e.markdown ? `<source:markdown><![CDATA[${e.markdown}]]></source:markdown>` : ''}${e.reply ? `<source:inReplyTo>${e.reply}</source:inReplyTo>` : ''}<pubDate>${e.date ?? new Date(time.at - (i + 1) * 1000).toUTCString()}</pubDate></item>`)
+      `<item>${e.title === undefined ? '' : `<title>${e.title}</title>`}<link>${e.link}</link><guid isPermaLink="false">${e.guid ?? e.link}</guid><description><![CDATA[${e.text ?? ''}]]></description>${e.markdown ? `<source:markdown><![CDATA[${e.markdown}]]></source:markdown>` : ''}${e.reply ? `<source:inReplyTo>${e.reply}</source:inReplyTo>` : ''}${e.enclosure ? `<enclosure url="https://jane.example/f" type="${e.enclosure}" length="9"/>` : ''}<pubDate>${e.date ?? new Date(time.at - (i + 1) * 1000).toUTCString()}</pubDate></item>`)
     const xml = `<?xml version="1.0"?><rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>${new URL(url).host}</title><link>${new URL('/', url)}</link>${items.join('')}</channel></rss>`
     await createAcquisition({ db: t.db, now: iso, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml)) as unknown as typeof fetch }).acquireSource(url, { kind: 'scheduled' }, undefined)
     settle()
@@ -212,6 +234,18 @@ test('a link with the class makes the post a like, a repost and so on; the words
   expect(s.item(bare)).toMatchObject({ postKind: 'like', title: null, content: '', act: { does: 'like', url: X, words: false, gone: false, item: null } })
   expect(s.item(worded)).toMatchObject({ postKind: 'bookmark', titleIsText: true, content: '<p>Good maps of the coast.</p>', act: { does: 'bookmark', words: true } })
   expect(s.raw.prepare(`SELECT CAST(canonical_material AS TEXT) FROM observation_versions_v2`).pluck().all().join()).toContain('Bookmarked')
+})
+
+test('an attached picture, sound or video is something of its own, a file is not', async () => {
+  const s = await setup()
+  const got = await s.read(JANE, ...['image/jpeg', 'audio/mpeg', 'video/mp4', 'application/pdf'].map((enclosure, i) => ({ link: `${DEED}${i}`, text: `<p>${mark('bookmark-of')}</p>`, enclosure })))
+  expect(got.map((id) => s.item(id)!.act!.words)).toEqual([true, true, true, false])
+  expect(s.ids({ kind: 'public' })).toEqual(got.slice(0, 3))
+  // Also when its page says it. (Without a title no page is read for a post with an attachment.)
+  s.web[`${DEED}p`] = page('bookmark-of', X, `${DEED}p`)
+  const id = await s.one(JANE, { link: `${DEED}p`, title: 'Coast paths', text: '', enclosure: 'audio/mpeg' })
+  await s.work()
+  expect(s.item(id)).toMatchObject({ postKind: 'bookmark', act: { words: true } })
 })
 
 test('a title is words of its own unless it says no more than the block', async () => {
@@ -300,6 +334,59 @@ test('without a word in the feed its own page says it; the act stays when the ca
   expect(s.row(id)).toMatchObject({ does: 'like', words: 1, byFeed: 0 })
 })
 
+test('when the entry changes, its page is read again and what it says now counts, also nothing', async () => {
+  const s = await setup()
+  const date = new Date(s.time.at).toUTCString()
+  const say = async (e: Partial<Entry> = {}) => { const id = await s.one(JANE, { link: DEED, date, ...e }); await s.work(); return id }
+  const read = () => s.fetchPage.mock.calls.splice(0).map(([u]) => u)
+  s.web[DEED] = page('like-of', X, DEED)
+  s.web[X] = plain('Coast paths')
+  s.web[`${X}2`] = plain('More paths')
+  const id = await say()
+  expect(read()).toEqual([DEED, X])
+  await say()
+  expect(read()).toEqual([]) // nothing new
+  s.web[DEED] = page('bookmark-of', `${X}2`, DEED)
+  await say({ text: 'A good one' })
+  expect(read()).toEqual([DEED, `${X}2`])
+  expect(s.item(id)).toMatchObject({ postKind: 'bookmark', act: { url: `${X}2`, words: true }, linkCard: { title: 'More paths' } })
+  s.web[DEED] = `<title>Jane</title><article class="h-entry"><div class="e-content">A plain note now</div><a class="u-url" href="${DEED}">1</a></article>`
+  await say({ text: 'A plain note now' })
+  expect(read()).toEqual([DEED])
+  expect(s.item(id)).toMatchObject({ postKind: 'note', act: null, linkCard: null })
+})
+
+test('another address: that page is asked; one that is not on the site of the feed says nothing', async () => {
+  const s = await setup()
+  const date = new Date(s.time.at).toUTCString()
+  const say = async (link: string) => { const id = await s.one(JANE, { link, guid: 'one', date }); await s.work(); return id }
+  s.web[DEED] = page('like-of', X, DEED)
+  s.web[`${DEED}new`] = page('repost-of', X, `${DEED}new`)
+  const id = await say(DEED)
+  await say(`${DEED}new`)
+  expect(s.item(id)!.postKind).toBe('repost')
+  s.web['https://b.example/1'] = page('like-of', X, 'https://b.example/1')
+  await say('https://b.example/1')
+  expect(s.item(id)).toMatchObject({ postKind: 'note', act: null, linkCard: { url: 'https://b.example/1' } })
+})
+
+test('a page that cannot be read when the entry changed takes nothing away; what the feed says goes before it', async () => {
+  const s = await setup()
+  const date = new Date(s.time.at).toUTCString()
+  s.web[DEED] = page('like-of', X, DEED)
+  const id = await s.one(JANE, { link: DEED, date })
+  await s.work()
+  s.web[DEED] = { kind: 'unreachable', why: 'x' }
+  await s.one(JANE, { link: DEED, date, text: 'Yes' })
+  await s.work()
+  await s.work(DAY / 4)
+  expect(s.item(id)!.postKind).toBe('like')
+  s.web[DEED] = page('like-of', X, DEED)
+  await s.one(JANE, { link: DEED, date, text: mark('repost-of') })
+  await s.work()
+  expect(s.row(id)).toMatchObject({ does: 'repost', byFeed: 1 })
+})
+
 test('the act is saved before the page it is about is read, and stays when that one cannot be', async () => {
   const s = await setup()
   s.web[DEED] = page('bookmark-of', X, DEED)
@@ -309,7 +396,7 @@ test('the act is saved before the page it is about is read, and stays when that 
   expect(s.item(id)).toMatchObject({ postKind: 'bookmark', linkCard: null })
   await s.work(11 * MIN)
   expect(s.item(id)).toMatchObject({ postKind: 'bookmark', linkCard: null })
-  expect(s.fetchPage.mock.calls.map(([u]) => u)).toEqual([DEED, X, X])
+  expect(s.fetchPage.mock.calls.map(([u]) => u)).toEqual([DEED, X, DEED, X])
 })
 
 test('the feed beats the page, also when it says so while the page is read', async () => {
@@ -484,8 +571,25 @@ test.each<[string, (s: Awaited<ReturnType<typeof setup>>, id: string) => unknown
   expect(s.item(like)).toMatchObject({ linkCard: null, act: { item: { id, title: 'SECRET' } } })
   await away(s, id)
   expect(everything(s, all)).not.toContain('SECRET')
-  expect(s.item(worded)).toMatchObject({ content: '<p>Mine</p>', act: { url: link, item: null } })
-  if (!_n.startsWith('purged') && !_n.includes('dropped')) expect(s.item(like)!.act!.gone).toBe(true)
+  expect(s.item(worded)).toMatchObject({ content: '<p>Mine</p>', act: { item: null } })
+  // Its address may hold the words of its title.
+  if (!_n.startsWith('purged') && !_n.includes('dropped')) expect(s.item(like)!.act).toMatchObject({ gone: true, url: null })
+})
+
+test('a card is kept back also when the address that was asked, not the one that answered, is the hidden post', async () => {
+  const s = await setup()
+  const link = 'https://bob.example/1', there = 'https://bob.example/1/slug'
+  s.web[link] = { kind: 'page', url: there, html: plain('SECRET') }
+  const note = await s.one(JANE, { link: DEED, text: `<p>Look <a href="${link}">there</a></p>` })
+  await s.work()
+  const card = s.service.pageCards.add(s.ann.id, { asked: link, url: there, title: 'SECRET', summary: null, author: null, authorPhoto: null, picture: null }, s.iso())
+  const answer = s.store.createLocalPost({ author: s.ann, content: 'Yes', replyToId: null, replyPage: { url: there, cardId: card.id }, now: s.iso(), publicUrl: PUB }).id
+  const id = await s.one(BOB, { link, text: 'x' })
+  expect([s.item(note)!.linkCard?.title, s.item(answer)!.pageCard?.title]).toEqual(['SECRET', 'SECRET'])
+  s.hide(id)
+  expect(everything(s, [note, answer])).not.toContain('SECRET')
+  s.db.write((tx) => deleteSource(tx, { sourceId: BOB, block: true, actorId: 'boss', now: s.iso() }))
+  expect(everything(s, [note, answer])).not.toContain('SECRET')
 })
 
 test('a post written here that was deleted is gone, not empty', async () => {
@@ -564,4 +668,36 @@ test('version 45: what pages said is taken over once, with whether there are wor
   const third = await createSqliteRepository(file)
   expect(third.raw.prepare(`SELECT DISTINCT does FROM item_acts`).pluck().all()).toEqual(['repost'])
   third.raw.close()
+})
+
+// A database as version 44 left it, with one like that its page said; `break` changes it before.
+async function upgraded(feed: string, sql: string, entry: Partial<Entry> = {}) {
+  const s = await setup()
+  const file = join(mkdtempSync(join(tmpdir(), 'rsc-')), 'x.db')
+  const id = await s.one(feed, { link: DEED, ...entry })
+  s.raw.exec(`DELETE FROM item_acts; DELETE FROM link_cards`)
+  s.raw.prepare(`INSERT INTO link_cards (logical_item_id, state, queued_at, due_at, kind, asked, url, title, read_at) VALUES (?, 'shown', '1', '1', 'link', ?, ?, 'T', '1')`).run(id, DEED, X)
+  s.raw.prepare(`INSERT INTO link_card_acts VALUES (?, 'like')`).run(id)
+  s.raw.exec(sql)
+  s.raw.pragma('user_version = 44')
+  await s.raw.backup(file)
+  const { raw } = await createSqliteRepository(file)
+  const rows = raw.prepare(`SELECT does, about, words FROM item_acts`).all()
+  raw.close()
+  return rows
+}
+
+test('version 45: a link blog\'s entry about somebody\'s like is not taken over', async () => {
+  expect(await upgraded('https://links.example/feed.xml', '')).toEqual([])
+  expect(await upgraded(JANE, '', { enclosure: 'image/jpeg' })).toEqual([{ does: 'like', about: X, words: 1 }])
+})
+
+test.each([
+  ['normalized_json', `UPDATE observation_versions_v2 SET normalized_json = '{bad'`],
+  ['canonical_material', `UPDATE observation_versions_v2 SET canonical_material = CAST('{bad' AS BLOB)`],
+  ['a content that is no string', `UPDATE observation_versions_v2 SET canonical_material = CAST('{"title":3,"content":5}' AS BLOB)`],
+  ['no material', `UPDATE observation_versions_v2 SET canonical_material = CAST('null' AS BLOB)`],
+  ['an address', `UPDATE link_cards SET url = 'httpfoo'`],
+])('version 45: a row that is broken does not stop the start: %s', async (_n, sql) => {
+  expect(await upgraded(JANE, sql)).toEqual([])
 })

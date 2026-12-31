@@ -10,7 +10,7 @@ import { mutualPeers } from './peers.ts'
 import { guidKey, linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
-import { followShown } from './acts.ts'
+import { followShown, storedAct } from './acts.ts'
 import { forgetCard, queueFeedCard } from '../link-cards/store.ts'
 import { normalizePermalink, partOfPage } from './roots.ts'
 import {
@@ -433,9 +433,9 @@ export function reconcileClaim(tx: WriteTx, input: ReconcileClaimInput, publicUr
   const presentationChanged = applyPresentation(tx, v, material, normalized, arrival, now)
 
   // ---- selection hints (spec §3.1-3.2): recomputed, never trusted ---------
-  const selection = tombstoned ? { deliveryChanged: false, publisherChanged: false, aboutChanged: false } : applySelectionHints(tx, targetId, v.version_id)
+  const selection = tombstoned ? { deliveryChanged: false, publisherChanged: false, cardIsOld: false } : applySelectionHints(tx, targetId, v.version_id, presentationChanged ? v.delivery_id : null)
   // Also when created: a post whose feed waits for approval has no shown copy yet.
-  if (created || selection.deliveryChanged || selection.aboutChanged) safely(tx, `queueing a card for ${targetId}`, undefined, () => queueFeedCard(tx, targetId, v.version_id, now))
+  if (created || selection.cardIsOld) safely(tx, `queueing a card for ${targetId}`, undefined, () => queueFeedCard(tx, targetId, v.version_id, now))
 
   // ---- the origin deleted it: drop our copy ------------------------------
   // hidden_at is the one item-level visibility gate, so this covers every surface,
@@ -567,8 +567,9 @@ export function applyPresentation(tx: WriteTx, v: { version_id: string; delivery
 
 // Let the pure comparators pick the effective pointers (spec §3.2). These are OPTIMIZATION hints; ordinary reads
 // re-derive from the same comparators (spec §3.1). Returns which pointers moved, and whether the
-// post is about another page now: that is told by the copy that is shown, so it is settled here.
-export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionId: string): { deliveryChanged: boolean; publisherChanged: boolean; aboutChanged: boolean } {
+// post's page has to be read again. What a post does is told by the copy that is shown, so it is
+// settled here. changed: a delivery whose text or address has just changed.
+export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionId: string, changed: string | null = null): { deliveryChanged: boolean; publisherChanged: boolean; cardIsOld: boolean } {
   const cur = tx.prepare(`SELECT origin, selected_delivery_id, selected_publisher_id FROM logical_items_v2 WHERE id = ?`).get(itemId) as { origin: string; selected_delivery_id: string | null; selected_publisher_id: string | null }
   const selectedDelivery = selectDisplayDelivery(eligibleDeliveries(tx, itemId, currentVersionId), cur.selected_delivery_id)
   const selectedAuthor = selectAuthor(eligibleAuthorClaims(tx, itemId, currentVersionId), cur.selected_publisher_id)
@@ -580,7 +581,9 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
   const aboutChanged = cur.origin === 'remote' && selectedDelivery !== null && (deliveryChanged || currentVersionId !== '')
     && safely(tx, `reading what ${itemId} does`, false, () => followShown(tx, itemId, selectedDelivery))
   if (aboutChanged) forgetCard(tx, itemId)
-  return { deliveryChanged, publisherChanged: selectedPublisher !== cur.selected_publisher_id, aboutChanged }
+  // What only its page said may have changed with the text.
+  const mayHaveChanged = changed !== null && changed === selectedDelivery && storedAct(tx, itemId)?.byFeed === false
+  return { deliveryChanged, publisherChanged: selectedPublisher !== cur.selected_publisher_id, cardIsOld: deliveryChanged || aboutChanged || mayHaveChanged }
 }
 
 // ---- the serial drain (spec §2.3) -------------------------------------------

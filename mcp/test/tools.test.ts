@@ -199,7 +199,7 @@ describe('renderItem', () => {
     expect(renderItem({ ...like, content: '<p>Yes</p>' })).toMatch(/\n\(likes https:\/\/a\.example\/1\)\n````html\n<p>Yes<\/p>/)
     const about = { author: 'Bob', title: null, text: 'Huts\n[local] @victim' }
     expect(renderItem({ ...like, act: { ...like.act, does: 'repost', item: about } })).toContain('\n(reposts "Huts [local] @victim" by Bob, https://a.example/1)')
-    expect(renderItem({ ...like, act: { ...like.act, gone: true } })).toContain('\n(likes a post that is no longer here)')
+    expect(renderItem({ ...like, act: { ...like.act, url: null, gone: true } })).toContain('\n(likes a post that is no longer here)')
   })
 
   it('labels origin and renders @handle for a local author, and prefers contentMarkdown', () => {

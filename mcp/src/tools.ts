@@ -126,7 +126,7 @@ export interface RscItem {
   publishedAt: string
   directReplyCount: number
   // What the post does with another page. `content` never says it; an older core sends none.
-  act?: { does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'; url: string; gone: boolean; item: { author: string; title: string | null; text: string } | null } | null
+  act?: { does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'; url: string | null; gone: boolean; item: { author: string; title: string | null; text: string } | null } | null
 }
 
 export interface TimelineEnvelope {
@@ -200,7 +200,7 @@ const DID = { reply: 'answers', repost: 'reposts', like: 'likes', bookmark: 'boo
 function actLine({ does, url, gone, item }: NonNullable<RscItem['act']>): string {
   if (gone) return `(${DID[does]} a post that is no longer here)`
   const about = item && `"${sanitizeHeaderText(item.title ?? item.text, MAX_TITLE_LEN)}" by ${sanitizeHeaderText(item.author, MAX_BYLINE_LEN)}, `
-  return `(${DID[does]} ${about ?? ''}${sanitizeHeaderText(url, 2048)})`
+  return `(${DID[does]} ${about ?? ''}${sanitizeHeaderText(url ?? '', 2048)})`
 }
 
 export function renderItem(item: RscItem): string {

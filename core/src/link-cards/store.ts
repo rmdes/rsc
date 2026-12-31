@@ -4,7 +4,7 @@ import type Database from 'better-sqlite3'
 import type { ReadTx, WriteTx } from '../logical/database.ts'
 import { instancePrefix } from '../logical/membership.ts'
 import { normalizeUtc } from '../logical/projector.ts'
-import { hasWords, saveAct } from '../logical/acts.ts'
+import { dropAct, hasWords, saveAct, storedAct } from '../logical/acts.ts'
 import { sameHost } from '../domain/same-page.ts'
 import type { PageAct } from '../domain/page-card.ts'
 import type { LinkCardDto, LogicalItemDto } from '../logical/types.ts'
@@ -94,18 +94,18 @@ export function forgetPagesOf(tx: WriteTx, itemIds: string[], all: boolean): voi
   if (pages.length === 0) return
   const at = JSON.stringify(pages)
   tx.prepare(`DELETE FROM link_cards WHERE state <> 'removed' AND (url IN (SELECT value FROM json_each(@at)) OR asked IN (SELECT value FROM json_each(@at)))`).run({ at })
-  tx.prepare(`DELETE FROM post_page_cards WHERE card_id IN (SELECT id FROM page_cards WHERE url IN (SELECT value FROM json_each(?)))`).run(at)
+  tx.prepare(`DELETE FROM post_page_cards WHERE card_id IN (SELECT id FROM page_cards WHERE url IN (SELECT value FROM json_each(@at)) OR asked IN (SELECT value FROM json_each(@at)))`).run({ at })
 }
 
 // sourceId: the feed whose copy is shown, null for a post written here. The card belongs to
-// the copy it was made for.
-export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null): LinkCardDto | null {
+// the copy it was made for. mayShow: asked for the address that was read and for the one that answered.
+export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null, mayShow = (_url: string): boolean => true): LinkCardDto | null {
   const r = tx.prepare(
-    `SELECT kind, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
-  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
+    `SELECT kind, asked, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
+  ).get(itemId, sourceId) as { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
   const picture = typeof r.picture === 'string' ? r.picture : null // until version 37 it was the picture itself
-  if (!r.title && !r.summary && !picture) return null
+  if ((!r.title && !r.summary && !picture) || !mayShow(r.asked) || !mayShow(r.url)) return null
   return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2 }
 }
 
@@ -157,8 +157,15 @@ export class LinkCardStore {
     return feed !== undefined && sameHost(feed, page)
   }
 
-  learnAct(item: LogicalItemDto, { does, url }: PageAct): void {
-    saveAct(this.raw, item.id, { does, about: url, words: hasWords(item, url) }, false)
+  // Whether only the post's page said what it does.
+  isLearned(itemId: string): boolean {
+    return storedAct(this.raw, itemId)?.byFeed === false
+  }
+
+  // What the page says now, null for nothing. Never against what the feed says.
+  learnAct(item: LogicalItemDto, act: PageAct | null): void {
+    if (act) saveAct(this.raw, item.id, { does: act.does, about: act.url, words: hasWords(item, act.url) }, false)
+    else if (this.isLearned(item.id)) dropAct(this.raw, item.id)
   }
 
   // null: no card. False: the post was edited, removed or queued again meanwhile.

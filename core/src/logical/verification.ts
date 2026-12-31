@@ -396,7 +396,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // (the synthetic run above commits at `now`).
   const mat = JSON.parse(Buffer.from(ev.canonicalMaterial).toString('utf8')) as { title: string | null; content: string | null; link: string | null; updated: string | null; inReplyTo: string | null }
   const norm = JSON.parse(ev.normalizedJson) as { permalink: string | null; enclosures: unknown[] }
-  applyPresentation(tx, { version_id: versionId, delivery_id: deliveryId }, mat, norm, now, now)
+  const changed = applyPresentation(tx, { version_id: versionId, delivery_id: deliveryId }, mat, norm, now, now)
 
   // link the delivery to the logical item (the first matching item owns the key).
   tx.prepare(`INSERT OR IGNORE INTO logical_identity_keys_v2 (kind, key, logical_item_id) VALUES ('delivery', ?, ?)`).run(deliveryId, itemId)
@@ -418,8 +418,8 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // inline hint recompute through the SHARED comparator; §6 upsert only when the
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
-  const sel = applySelectionHints(tx, itemId, versionId)
-  if (sel.deliveryChanged || sel.aboutChanged) safely(tx, `queueing a card for ${itemId}`, undefined, () => queueFeedCard(tx, itemId, versionId, now))
+  const sel = applySelectionHints(tx, itemId, versionId, changed ? deliveryId : null)
+  if (sel.cardIsOld) safely(tx, `queueing a card for ${itemId}`, undefined, () => queueFeedCard(tx, itemId, versionId, now))
   // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
   // its mentions, until the feed is read again. Accepted.
   // Not `now`: that was before the request, and the member may have looked since.

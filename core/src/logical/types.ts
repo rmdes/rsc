@@ -66,9 +66,10 @@ export type Does = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
 export type PostKind = Does | 'video' | 'recording' | 'photo' | 'article' | 'note'
 // What the post does with another page. words: it has some of its own. item: that page is a post
 // here, given as it is now; title, text and author are a stranger's, as plain text. gone: it is one
-// that may not be seen, or an address on this site that shows nothing.
+// that may not be seen, or an address on this site that shows nothing. Then url is null, or it
+// could tell the words of a title.
 export type ActDto = {
-  does: Does; url: string; words: boolean; gone: boolean
+  does: Does; url: string | null; words: boolean; gone: boolean
   item: { id: LogicalItemId; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
 }
 

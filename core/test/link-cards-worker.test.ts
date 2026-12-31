@@ -334,7 +334,7 @@ function counted() {
   const known = new Map<string, Omit<Result, 'kind'>>()
   let visible = true
   const store = {
-    siteOn: () => true, feedOn: () => true, isOnItsSite: () => false, next: () => jobs.shift(), recent: (_kind: string, address: string) => known.get(address),
+    siteOn: () => true, feedOn: () => true, isOnItsSite: () => false, isLearned: () => false, next: () => jobs.shift(), recent: (_kind: string, address: string) => known.get(address),
     finish: (job: CardJob, r: Result | null) => (r ? shown : dropped).push(job.itemId) > 0,
     putOff: (job: CardJob, until: string, attempt: boolean) => void later.push({ itemId: job.itemId, until, attempt }),
   } as unknown as LinkCardStore

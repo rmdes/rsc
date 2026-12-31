@@ -76,6 +76,7 @@ export function createLinkCardWorker({ store, itemOf, ...pages }: LinkReaderDeps
   const { publicUrl, now = () => new Date() } = pages
   const clock = (): number => now().getTime()
   const hosts = fixedWindow(HOUR_MS, 60, clock)
+  const us = publicUrl === null ? null : siteOf(publicUrl)
   const later = (): string => new Date(clock() + LATER_MS).toISOString()
   let stopped = false
   let running: Promise<number> | null = null
@@ -85,29 +86,42 @@ export function createLinkCardWorker({ store, itemOf, ...pages }: LinkReaderDeps
   async function work(job: CardJob): Promise<void> {
     const drop = (): void => void store.finish(job, null)
     if (clock() - Date.parse(job.queuedAt) > DAY_MS) return drop()
-    const item = itemOf(job.itemId)
+    let item = itemOf(job.itemId)
     // Its feed may be approved yet; just after that, the shown copy is not chosen at once.
     if (!item || (!job.local && job.sourceId === null)) return store.putOff(job, later(), false)
     if (job.sourceId !== null && !store.feedOn(job.sourceId)) return drop()
-    const pick = pickPage(item, publicUrl)
+
+    // What only its page said is asked for again, and not from memory: the post was changed.
+    const own = webUrl(item.permalink)?.href
+    const onSite = own !== undefined && siteOf(own) !== us && store.isOnItsSite(job.sourceId, own)
+    const again = store.isLearned(job.itemId) && onSite
+    if (!again && store.isLearned(job.itemId)) {
+      store.learnAct(item, null)
+      item = itemOf(job.itemId)!
+    }
+    const pick = again ? { kind: 'link' as const, asked: own! } : pickPage(item, publicUrl)
     if (!pick) return drop()
-    const speaks = !item.act && !isReply(item) && pick.asked === webUrl(item.permalink)?.href && store.isOnItsSite(job.sourceId, pick.asked)
-    const had = store.recent(pick.kind, pick.asked, now().toISOString())
+    const speaks = onSite && !isReply(item) && pick.asked === own
+    const had = again ? undefined : store.recent(pick.kind, pick.asked, now().toISOString())
     if (had?.act ? speaks : had && !speaks) {
       if (had!.act) store.learnAct(item, had!.act)
       return write(job, pick.kind, had!)
     }
     const page = await ask(job, pick.asked)
     if (!page) return
-    // The feed may have said it meanwhile.
-    const latest = speaks && page.act && sameHost(page.url, pick.asked) ? itemOf(job.itemId) : undefined
-    if (!latest || latest.act || isReply(latest)) return write(job, pick.kind, { ...page, asked: pick.asked })
-    store.learnAct(latest, page.act!)
-    const about = pickPage(itemOf(job.itemId)!, publicUrl)
-    if (!about) return drop()
-    const known = store.recent('link', about.asked, now().toISOString())
-    const shown = known && !known.act ? known : await ask(job, about.asked)
-    if (shown) write(job, 'link', { ...shown, asked: pick.asked })
+    const card = { ...page, asked: pick.asked }
+    // As it is now: the post may have been changed meanwhile.
+    const latest = speaks ? itemOf(job.itemId) : undefined
+    if (!latest) return write(job, pick.kind, card)
+    const act = sameHost(page.url, pick.asked) && !isReply(latest) ? page.act : null
+    store.learnAct(latest, act)
+    const next = pickPage(itemOf(job.itemId)!, publicUrl)
+    if (!next) return drop()
+    if (next.asked === pick.asked) return write(job, next.kind, card)
+    const known = store.recent('link', next.asked, now().toISOString())
+    const shown = known && !known.act ? known : await ask(job, next.asked)
+    // Kept under the post's own address, it serves the next post with that address.
+    if (shown) write(job, 'link', { ...shown, asked: store.isLearned(job.itemId) ? pick.asked : next.asked })
   }
 
   // Undefined: the post waits for another try, has none left, or this stopped.
