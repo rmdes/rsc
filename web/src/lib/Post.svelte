@@ -122,14 +122,14 @@
 {#snippet title()}
 	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
 {/snippet}
-{#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards} bare={!own && picture !== null} {removable} />{/snippet}
+{#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
 	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
-	{:else if !same}<LinkCard {post} {removable} brief={cards} bare={!own && picture !== null} />{/if}
+	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
 	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
 	{@render notes?.()}
 {/snippet}

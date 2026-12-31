@@ -36,7 +36,7 @@
 	const measure = (el: HTMLElement) => {
 		text = el
 		if (cut === null) return
-		const look = () => (measured = el.scrollHeight > 17 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+		const look = () => (measured = el.scrollHeight > 9 * parseFloat(getComputedStyle(document.documentElement).fontSize))
 		look()
 		el.addEventListener('load', look, true)
 		window.addEventListener('resize', look)

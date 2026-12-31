@@ -88,7 +88,7 @@ The footer has the site's own feed and the connected sites.
 | List | one line; a native `<details>` that unfolds in place |
 | Cards | two beside each other: headline and four lines, picture at the side |
 | Rich cards | two: large picture, headline, three lines. Without a picture the words are the picture |
-| Shortened | one column, cut after some lines, "Show all" |
+| Shortened | one column, cut after about four lines, "Show all"; link cards as a small row, pictures lower |
 | Full | one column, everything |
 
 - Every place remembers its own (`lib/views.ts`, cookie `rsc.views`). The switch is a form.

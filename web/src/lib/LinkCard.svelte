@@ -59,7 +59,8 @@
 	.whole.wordless { width: fit-content; max-width: 100%; }
 	.whole.wordless img { width: min(420px, 100%); }
 	@media (max-width: 479px) { .whole:not(.wordless) img { width: 128px; } }
-	.brief { display: flex; align-items: stretch; background: var(--color-background); }
+	.brief { display: flex; align-items: stretch; }
+	:global(:is(.cards, .rich)) .brief { background: var(--color-background); }
 	.brief:not(.wordless) img { flex: none; width: 96px; min-height: 78px; aspect-ratio: auto; }
 	.brief .said { flex: 1; align-self: center; min-width: 0; }
 	.brief .summary:not(.alone) { display: none; }
