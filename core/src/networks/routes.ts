@@ -267,7 +267,8 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
     const link = { ...account, memberId: id, network }
     let kept = false
     try {
-      const unlock = keyOf(store, c, true)
+      // The network took its time: the device may be removed by now.
+      const unlock = store.devices.loggedIn(c.get('sessionId')) ? keyOf(store, c, true) : null
       kept = unlock !== null && store.put(unlock, link, keys)
     } finally {
       if (!kept) await giveBack({ link: { ...link, browser: '', ticked: false }, keys })
@@ -314,7 +315,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
   // Logs it out too.
   app.delete('/me/networks/devices/:id', ...member, safely('removing a device', async (c) => {
     const { id } = c.get('coreUser'), had = store.elsewhere(id, '')
-    if (!store.devices.remove(id, c.req.param('id') ?? '', unlockOf(c))) return c.json({ error: 'unknown device' }, 404)
+    if (!store.devices.remove(id, c.req.param('id') ?? '', unlockOf(c), c.get('sessionId'))) return c.json({ error: 'unknown device' }, 404)
     // Nobody can open these any more: what waited for them ends.
     const now = store.elsewhere(id, '')
     for (const { network } of had) if (!now.some((l) => l.network === network)) await worker.disconnect(id, network, null)

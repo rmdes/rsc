@@ -275,24 +275,25 @@ Each is a post of the member's own. The web app makes them with these routes in 
 session, not a key, of a registered member an admin has approved:
 
 ```
-POST   /acts          # {does: "like"|"repost"|"bookmark", post: ID}
-POST   /posts         # {content, quote: ID}, a quote; not with inReplyTo, answers, replyPage or answerThere
+POST   /acts          # {does: "like"|"repost"|"bookmark", post: ID | card: ID | url: URL}, without words
+POST   /posts         # {content, act: {does: …|"quote", post: ID | card: ID | url: URL}}, with words; {content, quote: ID} is a quote of a post
 DELETE /posts/:id     # takes it back
 ```
 
-`post` and `quote` are ids of posts here; core finds the address. A like, repost or bookmark without words stands for
+`post` and `quote` are ids of posts here; core finds the address. `card` is what `POST /me/page-cards` made of a page elsewhere for the same member; `url` is for a page it could not read. `act` and `quote` do not go with `inReplyTo`, `answers`, `replyPage` or `answerThere`. A like, repost or bookmark without words stands for
 what it is about.
 
 | Status | Meaning |
 |---|---|
-| `201` / `200` | `{id}`: a new one / the one the member had already. A quote answers as any post |
+| `201` / `200` | `{id}`: a new one / the one the member had already. With words it answers as any post |
+| `409` | `code: "had"`, `id`: the member has one with or without words already; or the page has to be read again |
 | `400` | A field is wrong, or a quote has no words |
 | `401` | No session |
 | `403` | `{error, code}`: `code` is `guest` or `waiting` (for approval) |
 | `404` | The post is unknown, hidden or gone, or has no address |
-| `429` | More than 300 likes, reposts and bookmarks, made or taken back, in 10 minutes. Quotes count as posts |
+| `429` | More than 300 likes, reposts and bookmarks, made or taken back, in 10 minutes. With words they count as posts |
 
-A like, repost or bookmark cannot be edited, by session or key: `403`. An edit of a quote changes its words.
+A like, repost or bookmark without words cannot be edited, by session or key: `403`. An edit of a quote changes its words.
 
 ```
 POST /numbers         # {posts: [ID, …]}, 1 to 500

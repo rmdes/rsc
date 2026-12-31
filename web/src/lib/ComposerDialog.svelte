@@ -1,91 +1,118 @@
 <script lang="ts">
-	import { enhance } from '$app/forms'
+	import { applyAction, enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
+	import { goto } from '$app/navigation'
 	import { untrack } from 'svelte'
-	import MarkdownComposer from './MarkdownComposer.svelte'
-	import PictureFields from './PictureFields.svelte'
-	import CopyTicks from './CopyTicks.svelte'
 	import Icon from './Icon.svelte'
-	import ReplyToPage from './ReplyToPage.svelte'
+	import NewFields from './NewFields.svelte'
+	import PageCard from './PageCard.svelte'
 	import SubscribeForm from './SubscribeForm.svelte'
-	import type { PictureLimits } from './types'
-	import { restoredText, saveDraft } from './draft'
+	import TypePicker from './TypePicker.svelte'
+	import type { LookedUp } from './api.ts'
+	import { loadDraft, restoredText, saveDraft } from './draft'
+	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
-	let {
-		action,
-		pictures = null,
-		member = false,
-		link = null
-	}: {
-		action: string
-		pictures?: PictureLimits | null // null: no pictures, as for guests
-		member?: boolean // registered: may also reply to a web page, and subscribe
-		link?: string | null // opens the window; where it leads without JavaScript. Without it: the plain form
+	// The "New" window: the type first, and it decides the fields. The page /new is the same without JavaScript.
+	let { link, action, me }: {
+		link: string // where the button leads without JavaScript
+		action: string // for a post of one's own words: back to the timeline
+		me: Parameters<typeof typesFor>[0]
 	} = $props()
 
 	const uid = $props.id()
+	const types = $derived(typesFor(me))
+	let picked = $state<TypeName>('note')
+	const type = $derived(types.includes(picked) ? picked : 'note')
+	const t = $derived(POST_TYPES[type])
 
-	let content = $state('')
-	let error = $state('')
+	let title = $state(''), content = $state('')
+	let error = $state(''), had = $state('')
+	let busy = $state(false)
+	let to = $state('')
+	type Found = Exclude<LookedUp, { kind: 'refused' }>
+	let found = $state<Found | null>(null)
+	const url = $derived(found?.kind === 'card' ? found.card.url : found?.kind === 'bare' ? found.url : '')
+	const target = $derived(!found || !t.about ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
+
 	let dialog = $state<HTMLDialogElement>()
 	// Carta measures its textarea with requestAnimationFrame at mount; inside a
 	// CLOSED dialog (display:none) that measures 0 and the inline height sticks
 	// at 0px — a dead, unclickable editor until the first keystroke. So the
 	// composer only mounts while the dialog is open.
 	let isOpen = $state(false)
-	const TABS = { post: 'Post', page: 'Reply', feed: 'Subscribe' }
-	let tab = $state<keyof typeof TABS>('post')
+	let feed = $state(false) // "Add a feed" instead of a post
 
-	// Post-mount flag (H4 rule): SSR and first client render both show the
-	// plain <details> form — the no-JS baseline — then this flips and the
-	// button+dialog take over. Restoring the draft happens in the same effect
-	// so the enhanced branch never renders un-seeded fields.
+	// Post-mount flag (H4 rule): SSR and first client render both show only the link, then the window takes over.
+	// Restoring the draft happens in the same effect so the window never renders un-seeded fields.
 	let enhanced = $state(false)
 	$effect(() => {
 		content = restoredText('compose', untrack(() => content), undefined)
+		title = loadDraft('compose').title ?? ''
 		enhanced = true
 	})
-
 	// Every edit persists; dismissing the dialog can never lose writing.
 	$effect(() => {
-		if (enhanced) saveDraft('compose', { content })
+		if (enhanced) saveDraft('compose', { content, title })
 	})
-
-	// The badge signals resumable WRITING — a remembered handle alone isn't a draft.
-	const hasDraft = $derived(!!content.trim())
+	const hasDraft = $derived(!!content.trim() || !!title.trim())
 
 	function open() {
 		isOpen = true
 		dialog?.showModal()
 	}
+	function pick(next: TypeName) {
+		picked = next
+		error = had = ''
+	}
+	const failed = (data: Record<string, unknown> | undefined) => (typeof data?.error === 'string' ? data.error : 'Something went wrong')
 
-	const submit: SubmitFunction = ({ formElement }) =>
-		async ({ result, update }) => {
-			if (result.type === 'failure') {
-				error = typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
-			} else if (result.type === 'error') {
-				error = 'Something went wrong'
-			} else {
-				// Confirmed success: only now does the draft die.
-				error = ''
-				content = ''
-				formElement.reset() // the pictures too
+	const look: SubmitFunction = ({ cancel }) => {
+		if (busy) return cancel()
+		busy = true
+		error = ''
+		return async ({ result }) => {
+			busy = false
+			const looked = result.type === 'success' ? (result.data?.looked as LookedUp) : null
+			if (looked?.kind === 'post' && type === 'reply') {
 				dialog?.close()
-			}
-			await update()
+				await goto(`/post/${encodeURIComponent(looked.id)}#reply`)
+			} else if (looked?.kind === 'refused') error = looked.why
+			else if (looked) found = looked
+			else error = failed(result.type === 'failure' ? result.data : undefined)
 		}
+	}
+
+	const submit: SubmitFunction = ({ formElement, cancel }) => {
+		if (busy) return cancel() // a double tap would publish twice
+		busy = true
+		error = had = ''
+		return async ({ result }) => {
+			busy = false
+			if (result.type === 'redirect') {
+				// Confirmed success: only now does the draft die.
+				content = title = to = ''
+				found = null
+				formElement.reset() // the pictures, and the copies' form id
+				dialog?.close()
+				await applyAction(result)
+				return
+			}
+			const data = result.type === 'failure' ? result.data : undefined
+			error = failed(data)
+			had = typeof data?.had === 'string' ? data.had : ''
+			if (data?.again) found = null
+		}
+	}
 </script>
 
-{#if link}
-	<a class="btn new-post" href={link} aria-label={hasDraft ? 'New, with a draft' : 'New'} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}><Icon name="plus" /><span class="words">New</span>{#if hasDraft}<span class="draft-dot"></span>{/if}</a>
-{/if}
+<a class="btn new-post" href={link} aria-label={hasDraft ? 'New, with a draft' : 'New'} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}><Icon name="plus" /><span class="words">New</span>{#if hasDraft}<span class="draft-dot"></span>{/if}</a>
 {#if enhanced}
 	<!-- Click-on-backdrop closes; Esc is the native keyboard equivalent. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 	<dialog
 		bind:this={dialog}
 		class="composer-dialog"
-		aria-labelledby={`${uid}-${tab}`}
+		aria-labelledby="{uid}-h"
 		onclick={(e) => {
 			if (e.target === dialog) dialog?.close()
 		}}
@@ -93,50 +120,58 @@
 	>
 		<div class="composer-dialog-body">
 			<header>
-				{#if member}
-					<div class="segments" role="tablist" aria-label="What to write">
-						{#each Object.keys(TABS) as (keyof typeof TABS)[] as t (t)}
-							<button type="button" role="tab" id={`${uid}-${t}`} aria-selected={tab === t} aria-controls={`${uid}-${t}-panel`} onclick={() => (tab = t)}>{TABS[t]}</button>
-						{/each}
-					</div>
-				{:else}
-					<h2 id={`${uid}-post`}>New post</h2>
-				{/if}
-				<button type="button" class="dialog-close" aria-label="Close" onclick={() => dialog?.close()}>×</button>
+				<h2 id="{uid}-h">{feed ? 'Add a feed' : 'New'}</h2>
+				<div class="side">
+					{#if me && !me.isAnonymous}<button type="button" class="switch" onclick={() => (feed = !feed)}>{feed ? 'New post' : 'Add a feed'}</button>{/if}
+					<button type="button" class="dialog-close" aria-label="Close" onclick={() => dialog?.close()}>×</button>
+				</div>
 			</header>
 			<!-- Both stay while one is hidden: chosen pictures and ticks are kept. -->
-			<div class="tab-panel" id={`${uid}-post-panel`} role={member ? 'tabpanel' : undefined} aria-labelledby={member ? `${uid}-post` : undefined} hidden={tab !== 'post'}>
-				{#if error}<p class="error" role="alert">{error}</p>{/if}
-				<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
-					{#if isOpen && tab === 'post'}
-						<MarkdownComposer placeholder="what's happening?" bind:value={content} />
-					{/if}
-					{#if pictures}<PictureFields limits={pictures} />{/if}
-					<CopyTicks />
-					<button>Post</button>
+			<div class="panel" hidden={feed}>
+				<TypePicker {types} {type} {pick} />
+				{#if error}<p id="{uid}-why" class="error" role="alert">{error}{#if had}{' '}<a href="/post/{encodeURIComponent(had)}" onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}
+				{#if t.about && !found}
+					<form method="POST" action="/new?/look" class="ask" use:enhance={look}>
+						<label for="{uid}-to">Address of the page</label>
+						<div class="row">
+							<input id="{uid}-to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" bind:value={to} required aria-invalid={error ? 'true' : undefined} aria-describedby="{error ? `${uid}-why ` : ''}{uid}-hint" />
+							<button disabled={busy}>{busy ? 'Reading…' : 'Next'}</button>
+						</div>
+						<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your text is kept.{/if}</p>
+					</form>
+				{:else if t.about && found}
+					<div class="answered">
+						{#if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
+						{:else}<PageCard {url} answers={type === 'reply'} card={found.kind === 'card' ? found.card : null} authorSrc={found.kind === 'card' ? found.authorPhoto : null} pictureSrc={found.kind === 'card' ? found.picture : null} />{/if}
+						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>{/if}
+						<button type="button" class="other" onclick={() => { found = null; error = '' }}>Use another address</button>
+					</div>
+				{/if}
+				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
+				<form method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
+					<NewFields {type} {target} {busy} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content />
 				</form>
 			</div>
-			{#if member}
-				<div class="tab-panel" id={`${uid}-page-panel`} role="tabpanel" aria-labelledby={`${uid}-page`} hidden={tab !== 'page'}>
-					<ReplyToPage {pictures} shown={isOpen && tab === 'page'} done={() => dialog?.close()} />
-				</div>
-				<div class="tab-panel" id={`${uid}-feed-panel`} role="tabpanel" aria-labelledby={`${uid}-feed`} hidden={tab !== 'feed'}>
+			{#if me && !me.isAnonymous}
+				<div class="panel" hidden={!feed}>
 					<!-- A plain form: the front page shows what RSC found, or the list of feeds to choose from. -->
-					<SubscribeForm id={`${uid}-feed-url`} action="/?/subscribe" labelled />
+					<SubscribeForm id="{uid}-feed-url" action="/?/subscribe" labelled />
 				</div>
 			{/if}
 		</div>
 	</dialog>
-{:else if !link}
-		<form method="POST" {action} class="composer" enctype={pictures ? 'multipart/form-data' : undefined}>
-			<MarkdownComposer placeholder="what's happening?" bind:value={content} />
-			{#if pictures}<PictureFields limits={pictures} />{/if}
-			<CopyTicks />
-			<button>Post</button>
-		</form>
 {/if}
 
 <style>
-	.tab-panel { display: flex; flex: 1; flex-direction: column; gap: var(--space-md); min-height: 0; }
-	.tab-panel[hidden] { display: none; }
+	.panel { display: flex; flex: 1; flex-direction: column; gap: var(--space-md); }
+	[hidden] { display: none; }
+	.side { display: flex; align-items: center; gap: var(--space-sm); }
+	.switch, .other { min-height: 44px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
+	.other { justify-self: start; padding: 0; }
+	.ask, .answered { display: grid; gap: var(--space-sm); }
+	.ask label { font-size: var(--text-sm); font-weight: 700; }
+	.row { display: flex; gap: var(--space-sm); }
+	.row input { flex: 1; min-width: 0; min-height: 48px; font-size: var(--text-md); }
+	.hint { color: var(--color-secondary); font-size: var(--text-sm); }
+	p { margin: 0; }
 </style>

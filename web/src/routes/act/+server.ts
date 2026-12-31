@@ -16,7 +16,7 @@ export const POST: RequestHandler = async ({ request, url, cookies, fetch }) => 
 	try {
 		if (!hasSession(cookies)) throw Object.assign(new Error('unauthorized'), { status: 401 })
 		if (typeof undo === 'string' && undo) await deletePost(f, undo)
-		else if (post && ACTS.includes(does as never)) id = await act(f, does as (typeof ACTS)[number], post)
+		else if (post && ACTS.includes(does as never)) id = await act(f, does as (typeof ACTS)[number], { post })
 		else throw Object.assign(new Error('body invalid'), { status: 400 })
 	} catch (err) {
 		const { status = 503, code } = err as { status?: number; code?: string }

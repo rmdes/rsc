@@ -91,7 +91,20 @@ From then on they stand in that menu: one click switches, and you stay on the pa
 
 ## Post
 
-Press **New** at the top (**+** on a phone). Posts are written in Markdown. Type `/` for formatting, `:` for emoji and `@`
+Press **New** at the top (**+** on a phone) and pick the type first. It decides the fields:
+
+| Type | What it asks for |
+|---|---|
+| Note | text |
+| Article | a title and text |
+| Photo | pictures, and a few words if you like |
+| Reply, Quote | the address of a page or post, then your words |
+| Repost, Like, Bookmark | the address, and a few words if you like |
+
+What you wrote stays when you change the type. **Add a feed** in the same window subscribes to a site. Below a post you
+choose with its buttons instead.
+
+Text is written in Markdown. Type `/` for formatting, `:` for emoji and `@`
 to mention someone. An unfinished post stays in your browser as a
 draft.
 
@@ -157,7 +170,7 @@ come from websites.
 
 Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark**, on people's posts and on those from feeds. You need a registered account that is approved.
 
-- **Repost, like and bookmark** happen at once. Press again to take them back.
+- **Repost, like and bookmark** happen at once. Press again to take them back. For one that you made with words, the button leads to it instead: edit or remove it there.
 - **Quote** opens an editor below the post: your words, with the other post below them. You can send a quote to Mastodon and Bluesky too.
 - Each of these is a post of your own. It is public, also a bookmark: it stands on your page, and in **Following** for the people who follow you. Reposts and quotes also stand in **Local** and
   **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
@@ -191,8 +204,8 @@ mention 10 people.
 
 You can also answer a page that is not on RSC, such as a blog post. You need a registered account.
 
-1. Press **New** and choose the tab **Reply**.
-2. Enter the address of the page and press **Read the page**.
+1. Press **New** and choose **Reply**.
+2. Enter the address of the page and press **Next**.
 3. RSC shows a card: the title or first words of the page, its author and a picture, as far as the
    page gives them. Write your reply and press **Publish reply**.
 
@@ -203,7 +216,7 @@ If RSC already has that page as a post, you arrive at the post and reply there.
 If the page's site takes webmentions, RSC tells it about your reply. You cannot change the address
 later. Remove the reply and write a new one instead.
 
-**From your browser:** drag *Reply on RSC*, on the same page, to your bookmarks bar. Click it on any
+**From your browser:** open `/new?type=reply` on your RSC site and drag *Reply on RSC* to your bookmarks bar. Click it on any
 page to reply to that page.
 
 ## Your profile

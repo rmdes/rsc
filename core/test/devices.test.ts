@@ -42,8 +42,8 @@ async function setup() {
     const key = () => net.devices.key(who.id, unlock, { name, session }, true)!
     const connect = (network: Network, token = `${name} ${network}`) => net.put(key(), link(network, who.id), { token })
     const join = (code: string) => call('POST', '/me/networks/devices', { code })
-    const devices = async () => (await call('GET', '/me/networks')).body.devices as { id: string; name: string; here: boolean; together: boolean }[]
-    return { name, unlock, call, here, key, connect, join, devices, code: async () => (await call('POST', '/me/networks/devices/code')).body.code as string }
+    const devices = async () => (await call('GET', '/me/networks')).body.devices as { id: string; name: string; here: boolean; together: boolean; connected: boolean }[]
+    return { name, unlock, cookie, call, here, key, connect, join, devices, code: async () => (await call('POST', '/me/networks/devices/code')).body.code as string }
   }
   const link = (network: Network, memberId = ann.id) => ({ memberId, network, accountId: '1', address: 'ann@m.example', server: 'https://m.example', limit: 500 })
   const token = (d: { key(): string }, network: Network) => net.openSession(ann.id, network, d.key())?.keys.token
@@ -156,5 +156,45 @@ test('the database holds no key and no code in the open, and a disconnect forget
   const all = JSON.stringify(s.raw.prepare('SELECT * FROM network_devices').all(), (_k, v) => (v?.type === 'Buffer' ? Buffer.from(v.data).toString('latin1') : v))
   for (const secret of [pc.unlock, phone.unlock, pc.key(), code]) expect(all).not.toContain(secret)
   expect((await pc.call('DELETE', '/me/networks/mastodon')).status).toBe(200)
-  expect(s.raw.prepare('SELECT count(*) FROM network_devices').pluck().get()).toBe(0)
+  // They stay in the list, to be removed, but get nothing that is connected later.
+  expect(await pc.devices()).toMatchObject([{ here: true, connected: false }, { name: 'Phone', connected: false, together: false }])
+  pc.connect('bluesky')
+  expect([await pc.here(), await phone.here()]).toEqual([['bluesky'], []])
+  const { id } = (await pc.devices()).find((d) => d.name === 'Phone')!
+  expect((await pc.call('DELETE', `/me/networks/devices/${id}`)).status).toBe(200)
+  expect((await phone.call('GET', '/me')).status).toBe(401)
+})
+
+test('a session that is open while its device joins goes on: with its own keys if they moved, else with those of the others', async () => {
+  const s = await setup()
+  const pc = await s.device('PC'), phone = await s.device('Phone')
+  pc.connect('mastodon')
+  phone.connect('mastodon')
+  phone.connect('bluesky')
+  const [m, b] = (['mastodon', 'bluesky'] as const).map((n) => s.net.openSession(s.ann.id, n, phone.key())!)
+  await phone.join(await pc.code())
+  // Bluesky gave new keys to a request that was on its way: the group has them.
+  b.save({ token: 'next' })
+  expect([s.token(pc, 'bluesky'), b.keys.token]).toEqual(['next', 'next'])
+  // Its own access to Mastodon is given back: nothing of it reaches the row of the others.
+  m.save({ token: 'dead' })
+  m.over()
+  expect([s.token(pc, 'mastodon'), m.keys.token]).toEqual(['PC mastodon', 'PC mastodon'])
+  // A copy that waits for its next try finds the connection.
+  const post = s.store.createLocalPost({ author: { ...(await s.repo.getUser(s.ann.id))! }, content: 'hi', replyToId: null, now: new Date().toISOString(), publicUrl: PUB }).id
+  s.net.begin({ postId: post, memberId: s.ann.id, browser: m.link.browser, form: 'f', networks: ['mastodon'], replyTo: null, answers: null })
+  expect(s.net.claim(post, m.link)).toMatchObject({ state: 'sending' })
+})
+
+test('removing an old entry of this very login does not log it out, and a device removed while it connects gets nothing', async () => {
+  const s = await setup()
+  const pc = await s.device('PC')
+  pc.connect('mastodon')
+  await pc.here()
+  const old = (await pc.devices())[0].id
+  // The cookie was lost, the login not.
+  const res = await s.app.request(`/me/networks/devices/${old}`, { method: 'DELETE', headers: { cookie: pc.cookie, origin: 'http://web.test', 'x-rsc-unlock': cookieOf() } })
+  expect(res.status).toBe(200)
+  expect((await pc.call('GET', '/me')).status).toBe(200)
+  expect(s.net.devices.loggedIn('gone')).toBe(false)
 })

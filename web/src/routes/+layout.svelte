@@ -63,7 +63,7 @@
 	{#if !data.mustLogInToPost}
 		<!-- Write, reply to a web page, subscribe. Without JavaScript the link leads to the plain forms of the
 		     timeline page. -->
-		<ComposerDialog link="/#compose" action="/?tab={data.tab}&/compose" pictures={data.me?.pictures} member={!!data.me && !data.me.isAnonymous} />
+		<ComposerDialog link="/new" action="/?tab={data.tab}&/compose" me={data.me} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>

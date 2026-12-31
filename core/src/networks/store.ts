@@ -112,12 +112,27 @@ export class NetworkStore {
     if (!row) return null
     let sealed: Buffer | null = null
     let keys: Sealed | null = null
+    const link = toLink(row), was = row as Link
+    const seen = () => this.raw.prepare(`SELECT account_id AS accountId, server, sealed FROM network_links ${where}`).get(id) as (Link & { sealed: Buffer }) | undefined
+    // This device joined others meanwhile (devices.ts), so this session goes on with their connection to the same
+    // account. That may be another access than before: what a request with the old one brings is not for its row.
+    let access = 0, used = 0
+    const follow = (): void => {
+      for (let key; (key = this.devices.movedTo(id.browser));) {
+        unlock = key
+        id.browser = link.browser = browserOf(key, memberId)
+        const now = seen(), opened = now && open(unlock, id, now.sealed)
+        if (!opened || JSON.stringify(opened) !== JSON.stringify(keys)) access++
+        if (now && opened) [sealed, keys] = [now.sealed, opened]
+      }
+    }
+    const itsOwn = (): boolean => { follow(); return used === access }
     // Bluesky's keys work once, so another open session may have new ones by now. Once the row
     // is gone the last ones stay, for giving the access back. Never those of another account
     // connected since: a request on its way would carry them to the old one's server.
-    const was = row as Link
     const read = (): Sealed | null => {
-      const now = this.raw.prepare(`SELECT account_id AS accountId, server, sealed FROM network_links ${where}`).get(id) as (Link & { sealed: Buffer }) | undefined
+      follow()
+      const now = seen()
       if (now && (now.accountId !== was.accountId || (network !== 'bluesky' && now.server !== was.server))) return keys
       if (now && !(sealed && now.sealed.equals(sealed))) {
         const opened = open(unlock, id, now.sealed)
@@ -128,14 +143,15 @@ export class NetworkStore {
     if (!read()) return null
     // Both act on the row as this session last knew it: after connecting again it is another's.
     return {
-      link: toLink(row),
-      get keys() { return read()! },
+      get link() { follow(); return link },
+      get keys() { const now = read()!; used = access; return now },
       save: (fresh) => {
+        if (!itsOwn()) return
         const next = seal(unlock, id, fresh)
         this.raw.prepare(`UPDATE network_links SET sealed = @next ${where} AND sealed = @sealed`).run({ ...id, next, sealed })
         ;[sealed, keys] = [next, fresh]
       },
-      over: () => { this.raw.prepare(`DELETE FROM network_links ${where} AND sealed = @sealed`).run({ ...id, sealed }) },
+      over: () => { if (itsOwn()) this.raw.prepare(`DELETE FROM network_links ${where} AND sealed = @sealed`).run({ ...id, sealed }) },
     }
   }
 
@@ -143,8 +159,7 @@ export class NetworkStore {
   drop(memberId: string, network: Network): void {
     this.raw.transaction(() => {
       this.raw.prepare(`DELETE FROM network_links WHERE member_id = ? AND network = ?`).run(memberId, network)
-      // Or a device long forgotten would get what is connected later.
-      this.raw.prepare(`DELETE FROM network_devices WHERE member_id = ? AND ring NOT IN (SELECT browser FROM network_links WHERE member_id = ?)`).run(memberId, memberId)
+      this.devices.emptied(memberId)
       this.raw.prepare(`UPDATE post_copies SET state = 'refused', why = 'disconnected' WHERE member_id = ? AND network = ? AND state = 'waiting'`).run(memberId, network)
     }).immediate()
   }

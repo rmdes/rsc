@@ -1,40 +1,49 @@
 <script lang="ts">
 	import { untrack } from 'svelte'
-	import PictureFields from '#lib/PictureFields.svelte'
-	import CopyTicks from '#lib/CopyTicks.svelte'
-	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
+	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
-	import { restoredText, saveDraft } from '#lib/draft.ts'
+	import TypePicker from '#lib/TypePicker.svelte'
+	import { loadDraft, restoredText, saveDraft } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
+	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
 	import type { PageData, ActionData } from './$types'
 
+	// The "New" window as a page (lib/ComposerDialog.svelte): without JavaScript, and for the bookmark.
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
+	// Only the answers of `publish` come to this page.
+	const answer = $derived(form && 'content' in form ? form : null)
+	const type = $derived(data.type)
+	const t = $derived(POST_TYPES[type])
 	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
 	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
 	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
+	const target = $derived(!t.about ? null : found?.kind === 'card' && found.card.id ? { card: found.card.id } : found ? { url } : nowPost && type !== 'reply' ? { post: nowPost } : null)
+	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}`
 
-	const next = $derived(!form?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
+	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
 
-	// One draft for this tab, whatever the address. A refused reply comes back with its text, which goes first.
-	const refusedText = untrack(() => form?.content)
+	// One draft for this tab, whatever the type and address. A refused text comes back, and goes first.
+	const refusedText = untrack(() => answer?.content)
 	let content = $state(refusedText ?? '')
+	let title = $state(untrack(() => answer?.title) ?? '')
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	$effect(() => {
 		content = restoredText('reply-page', untrack(() => content), refusedText, 'tab')
+		title ||= loadDraft('reply-page', 'tab').title ?? ''
 		js = true
 	})
 	$effect(() => {
-		if (js) saveDraft('reply-page', { content }, 'tab')
+		if (js) saveDraft('reply-page', { content, title }, 'tab')
 	})
-	// The layout forgets a draft that was sent, once the reply is published: this form gives no answer here.
+	// The layout forgets a draft that was sent, once the post is out: this form gives no answer here.
 	let sending = false
 	const sent = (event: SubmitEvent) => {
 		if (sending) return event.preventDefault() // a double click would publish twice
 		sending = true
-		saveDraft('reply-page', { content, sent: '1' }, 'tab')
+		saveDraft('reply-page', { content, title, sent: '1' }, 'tab')
 	}
 
 	let told = $state(false)
@@ -42,67 +51,63 @@
 
 <!-- Back may show this very page again, as it was when sent. -->
 <svelte:window onpageshow={() => (sending = false)} />
-<svelte:head><title>Reply to a web page — {data.site.name}</title></svelte:head>
+<svelte:head><title>New {t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
 
 <div class="lens talk">
-	<header class="page-head">
-		<span class="kicker">Reply</span>
-		<h1>Reply to a web page</h1>
-	</header>
+	<header class="page-head"><h1>New</h1></header>
 
 	<div class="page">
-		{#if form?.error}<p id="reply-error" class="error" role="alert">{form.error} {next}</p>{/if}
-		{#if form?.content && !found}
+		<TypePicker types={typesFor(data.me)} {type} href={here} />
+		{#if answer?.error}<p id="new-error" class="error" role="alert">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
+		{#if answer?.content && t.about && !target}
 			<!-- The session or the server went away: no form here, but the text must not be lost. -->
 			<div class="field">
-				<label for="kept">Your reply, not published. Copy it before you leave this page.</label>
-				<textarea id="kept" rows="6" readonly>{form.content}</textarea>
+				<label for="kept">Your text, not published. Copy it before you leave this page.</label>
+				<textarea id="kept" rows="6" readonly>{answer.content}</textarea>
 			</div>
 		{/if}
 
-		{#if data.who === 'out'}
+		{#if !t.about && data.mustLogInToPost}
+			<p><a class="btn" href="/login">Log in</a></p>
+		{:else if data.who === 'out'}
 			<p>Log in first, then open this page again.</p>
 			<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>
 		{:else if data.who === 'down'}
-			{#if !form?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
-			<p><a class="btn" href="/reply?to={encodeURIComponent(data.to)}" data-sveltekit-reload>Try again</a></p>
+			{#if !answer?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
+			<p><a class="btn" href={here(type)} data-sveltekit-reload>Try again</a></p>
 		{:else if data.who === 'guest'}
-			<p>Register to reply to pages on other sites.</p>
+			<p>Register to answer pages on other sites.</p>
 			<p><a class="btn" href="/register">Register</a></p>
-		{:else if nowPost}
+		{:else if nowPost && type === 'reply'}
 			<p>RSC has that page as a post now. <a href="/post/{encodeURIComponent(nowPost)}#reply">Reply to it there</a></p>
-		{:else if found}
-			<div class="answered">
-				{#if found.kind === 'card'}
-					<PageCard {url} card={found.card} authorSrc={found.authorPhoto} pictureSrc={found.picture} />
-				{:else}
-					<PageCard {url} />
-					<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>
-				{/if}
-				<p class="after">
-					<a href="/reply">Use another address</a>
-					{#if found.kind === 'card'}<span class="hint">RSC read this page once. The card stays as you see it here.</span>{/if}
-				</p>
-			</div>
+		{:else if !t.about || target}
+			{#if target}
+				<div class="answered">
+					{#if found?.kind === 'card'}
+						<PageCard {url} answers={type === 'reply'} card={found.card} authorSrc={found.authorPhoto} pictureSrc={found.picture} />
+					{:else if found}
+						<PageCard {url} answers={type === 'reply'} />
+						<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>
+					{:else if nowPost}
+						<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(nowPost)}">Look at it</a></p>
+					{/if}
+					<p class="after">
+						<a href="/new?type={type}">Use another address</a>
+						{#if found?.kind === 'card'}<span class="hint">RSC read this page once. The card stays as you see it here.</span>{/if}
+					</p>
+				</div>
+			{/if}
 
 			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
-			<form method="POST" action="?to={encodeURIComponent(data.to)}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
-				{#if found.kind === 'card'}<input type="hidden" name="card" value={found.card.id} />{:else}<input type="hidden" name="url" value={url} />{/if}
-				<div class="write">
-					<span id="your-reply" class="name">Your reply</span>
-					<MarkdownComposer placeholder="write a reply" labelledby="your-reply" describedby={form?.error ? 'reply-error' : undefined} bind:value={content} />
-				</div>
-				{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
-				<CopyTicks />
-				<div class="send">
-					<button>Publish reply</button>
-					<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your reply.</p>
-				</div>
+			<form method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
+				<NewFields {type} {target} pictures={data.me?.pictures} describedby={answer?.error ? 'new-error' : undefined} bind:title bind:content />
+				{#if type === 'reply'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your reply.</p>{/if}
 			</form>
 		{:else}
-			{#if js && content.trim()}<p class="notice confirm">Your unfinished reply is kept. It is there again when RSC has read the page.</p>{/if}
+			{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
 			<!-- Reload: only a real page load reads the page, see load. -->
-			<form method="GET" action="/reply" data-sveltekit-reload class="ask">
+			<form method="GET" action="/new" data-sveltekit-reload class="ask">
+				<input type="hidden" name="type" value={type} />
 				<div class="row">
 					<div class="address">
 						<label for="to" class="name">Address of the page</label>
@@ -114,7 +119,7 @@
 				<p id="to-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.</p>
 			</form>
 
-			{#if js}
+			{#if js && type === 'reply'}
 				<section>
 					<h2>Reply from any page you are reading</h2>
 					<p class="hint">Drag this button to your bookmarks bar. Click it on any page, and you arrive here with that page filled in.</p>
@@ -137,11 +142,9 @@
 	.after a { padding-block: var(--space-3); }
 	.btn { text-decoration: none; }
 	.row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
-	.address { flex: 1 1 20rem; min-width: 0; }
-	.address, .write { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+	.address { display: grid; flex: 1 1 20rem; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 	.address input { min-height: 44px; font-size: var(--text-md); }
-	.btn, .row button, .send button { min-height: 44px; padding-inline: 18px; font-size: var(--text-sm); }
-	.send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) 20px; margin-top: var(--space-sm); }
+	.btn, .row button { min-height: 44px; padding-inline: 18px; font-size: var(--text-sm); }
 	section { display: grid; justify-items: start; gap: var(--space-3); border-top: 1px solid var(--color-border); padding-top: var(--space-md); }
 	section h2 { font-size: var(--text-xl); }
 	.bookmark { display: inline-flex; align-items: center; min-height: 44px; padding-inline: var(--space-md); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-foreground); font-weight: 700; text-decoration: none; }

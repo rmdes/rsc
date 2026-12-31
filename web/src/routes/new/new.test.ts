@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { isRedirect } from '@sveltejs/kit'
 import { actions, load } from './+page.server.ts'
+import { GET as oldPage } from '../reply/+server.ts'
 
 const session = { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
 const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving', summary: null, author: { name: 'Jane', url: null }, authorPhoto: false, picture: false }
@@ -10,10 +11,10 @@ const location = (p: unknown) => Promise.resolve(p).then(() => null, (e) => (isR
 
 const open = (fetch: unknown, query = '', o: { me?: object | null; cookies?: unknown; isDataRequest?: boolean; method?: string; dest?: string } = {}) =>
 	load({
-		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/reply${query}`), isDataRequest: o.isDataRequest ?? false, request: { method: o.method ?? 'GET', headers: new Headers(o.dest ? { 'sec-fetch-dest': o.dest } : {}) },
+		fetch, cookies: o.cookies ?? session, url: new URL(`http://web.test/new${query || '?type=reply'}`), isDataRequest: o.isDataRequest ?? false, request: { method: o.method ?? 'GET', headers: new Headers(o.dest ? { 'sec-fetch-dest': o.dest } : {}) },
 		parent: async () => ({ me: o.me === undefined ? { isAnonymous: false } : o.me })
 	} as never)
-const TO = '?to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2'
+const TO = '?type=reply&to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2'
 
 describe('opening the page', () => {
 	test('core is asked nothing for visitors, guests, and without an address', async () => {
@@ -21,7 +22,7 @@ describe('opening the page', () => {
 		expect(await open(fetch, TO, { cookies: { getAll: () => [] } })).toMatchObject({ who: 'out', to: 'https://jane.example/moving?a=1&b=2', looked: null })
 		expect(await open(fetch, TO, { me: { isAnonymous: true } })).toMatchObject({ who: 'guest', looked: null })
 		expect(await open(fetch)).toMatchObject({ who: 'member', to: '', looked: null, origin: 'http://web.test' })
-		expect(await open(fetch, '?to=%20')).toMatchObject({ to: '', looked: null })
+		expect(await open(fetch, '?type=reply&to=%20')).toMatchObject({ to: '', looked: null })
 		expect(fetch).not.toHaveBeenCalled()
 	})
 
@@ -74,7 +75,7 @@ describe('opening the page', () => {
 
 describe('publishing', () => {
 	const publish = (fetch: unknown, fields: Record<string, string>) =>
-		actions.publish({ fetch, cookies: session, url: new URL(`http://web.test/reply${TO}&/publish`), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams(fields) }) } as never)
+		actions.publish({ fetch, cookies: session, url: new URL(`http://web.test/new${TO}&/publish`), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ type: 'reply', ...fields }) }) } as never)
 	const sent = (fetch: ReturnType<typeof core>) => JSON.parse(String((fetch.mock.calls[0][1] as RequestInit).body))
 
 	test('sends the text and the card\'s id, never what the card says, and goes to the post', async () => {
@@ -102,10 +103,10 @@ describe('publishing', () => {
 	test.each([
 		[409, 'that page has to be read again', 409, 'That page has to be read again.'],
 		[409, 'You already have 10 posts waiting for review.', 400, 'You already have 10 posts waiting for review.'],
-		[400, 'replyPage invalid', 400, 'RSC cannot reply to that address. Use another one.'],
-		[400, 'content invalid', 400, 'That is too long. A reply can have at most 100,000 characters.'],
+		[400, 'replyPage invalid', 400, 'RSC cannot use that address. Use another one.'],
+		[400, 'content invalid', 400, 'That is too long. A post can have at most 100,000 characters.'],
 		[401, 'authentication required', 400, 'You are no longer logged in. Log in in another tab, then publish again.'],
-		[403, 'registration required', 400, 'Register to reply to pages on other sites.'],
+		[403, 'registration required', 400, 'Register to answer pages on other sites.'],
 		[500, 'internal error', 500, 'Something went wrong on the server. Try again in a moment.']
 	])('core answers %i "%s": the text is kept', async (status, error, shown, says) => {
 		expect(await publish(core({ error }, status), { content: 'Yes', card: 'c1' })).toMatchObject({ status: shown, data: { error: says, content: 'Yes' } })
@@ -113,7 +114,7 @@ describe('publishing', () => {
 
 	test('a text too large for core to read says so', async () => {
 		const fetch = vi.fn(async () => new Response('payload too large', { status: 413 }))
-		expect(await publish(fetch, { content: 'Yes', card: 'c1' })).toMatchObject({ status: 400, data: { error: 'That is too long. A reply can have at most 100,000 characters.', content: 'Yes' } })
+		expect(await publish(fetch, { content: 'Yes', card: 'c1' })).toMatchObject({ status: 400, data: { error: 'That is too long. A post can have at most 100,000 characters.', content: 'Yes' } })
 	})
 
 	test('core unreachable: the text is kept', async () => {
@@ -123,7 +124,7 @@ describe('publishing', () => {
 
 describe('reading a page from the "New post" window', () => {
 	const look = async (fetch: unknown, to: string, cookies: unknown = session) =>
-		actions.look({ fetch, cookies, url: new URL('http://web.test/reply?/look'), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ to }) }) } as never)
+		actions.look({ fetch, cookies, url: new URL('http://web.test/new?/look'), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ to }) }) } as never)
 
 	test('gives what core found, in the member\'s name', async () => {
 		const fetch = core({ kind: 'card', card, authorPhoto: null, picture: null })
@@ -139,7 +140,59 @@ describe('reading a page from the "New post" window', () => {
 		expect(await look(fetch, 'https://jane.example/', { getAll: () => [] })).toMatchObject({ status: 401, data: { error: expect.stringContaining('no longer logged in') } })
 		expect(fetch).not.toHaveBeenCalled()
 		expect(await look(core({ error: 'authentication required' }, 401), 'https://jane.example/')).toMatchObject({ status: 401, data: { error: expect.stringContaining('no longer logged in') } })
-		expect(await look(core({ error: 'registration required' }, 403), 'https://jane.example/')).toMatchObject({ status: 403, data: { error: 'Register to reply to pages on other sites.' } })
+		expect(await look(core({ error: 'registration required' }, 403), 'https://jane.example/')).toMatchObject({ status: 403, data: { error: 'Register to answer pages on other sites.' } })
 		expect(await look(down(), 'https://jane.example/')).toMatchObject({ status: 503, data: { error: 'The server could not be reached. Try again in a moment.' } })
+	})
+})
+
+describe('the other types', () => {
+	const publish = (fetch: unknown, fields: Record<string, string>, cookies: unknown = session) =>
+		actions.publish({ fetch, cookies, url: new URL('http://web.test/new?/publish'), getClientAddress: () => '203.0.113.1', request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams(fields) }) } as never)
+	const sent = (fetch: ReturnType<typeof core>) => fetch.mock.calls.map(([u, i]) => [new URL(String(u)).pathname, (i as RequestInit)?.body ? JSON.parse(String((i as RequestInit).body)) : null]).filter(([p]) => p !== '/me')
+
+	test.each([
+		[{ type: 'article', title: ' Maps ', content: 'x' }, '/posts', { title: 'Maps', content: 'x' }],
+		[{ type: 'note', title: 'not sent', content: 'x' }, '/posts', { content: 'x' }],
+		[{ type: 'like', card: 'c1' }, '/acts', { does: 'like', card: 'c1' }],
+		[{ type: 'bookmark', post: 'p9' }, '/acts', { does: 'bookmark', post: 'p9' }],
+		[{ type: 'bookmark', url: 'https://a.example/', content: 'For May', copies: 'f', copy: 'mastodon' }, '/posts', { content: 'For May', act: { does: 'bookmark', url: 'https://a.example/' } }],
+		[{ type: 'quote', post: 'p9', content: 'Look' }, '/posts', { content: 'Look', act: { does: 'quote', post: 'p9' } }],
+		[{ type: 'reply', post: 'p9', content: 'Yes' }, '/posts', { content: 'Yes', inReplyTo: 'p9' }]
+	])('%o', async (fields, path, body) => {
+		const fetch = core({ post: { id: 'n1' }, id: 'n1' }, 201)
+		expect(await location(publish(fetch, fields as never))).toEqual([303, '/post/n1?replied=1'])
+		expect(sent(fetch)).toEqual([[path, body]])
+	})
+
+	test('what is missing is said, and nothing is sent', async () => {
+		const fetch = core({})
+		for (const [fields, error] of [[{ type: 'article', content: 'x' }, 'Give your article a title.'], [{ type: 'like' }, 'Enter the address of the page.'], [{ type: 'quote', card: 'c' }, 'Write something first.'], [{ type: 'nothing' }, 'Write something first.']] as const) {
+			expect(await publish(fetch, fields)).toMatchObject({ status: 400, data: { error } })
+		}
+		expect(fetch).not.toHaveBeenCalled()
+		expect(await publish(core({}), { type: 'photo' })).toMatchObject({ status: 400, data: { error: 'Add a picture first.' } })
+	})
+
+	test('done before: says so, leads there, and keeps the words', async () => {
+		expect(await publish(core({ error: 'done before', code: 'had', id: 'old' }, 409), { type: 'bookmark', card: 'c1', content: 'mine' })).toMatchObject({ status: 409, data: { had: 'old', content: 'mine', error: expect.stringContaining('already') } })
+		expect(await publish(core({ error: 'x', code: 'waiting' }, 403), { type: 'like', card: 'c1' })).toMatchObject({ data: { error: 'This comes with your approval.' } })
+	})
+
+	test('only one\'s own words begin the session of a guest', async () => {
+		const none = { getAll: () => [], set: vi.fn(), delete: vi.fn() }
+		const like = core({ error: 'authentication required' }, 401)
+		await publish(like, { type: 'like', card: 'c1' }, none)
+		expect(like.mock.calls.some(([u]) => String(u).includes('anonymous'))).toBe(false)
+		expect(await open(core({}), '?type=article', { cookies: { getAll: () => [] } })).toMatchObject({ type: 'article', who: 'member', looked: null })
+	})
+
+	test('a page that is a post here can be quoted or liked from here', async () => {
+		expect(await open(core({ kind: 'post', id: 'p1' }), TO.replace('reply', 'like'))).toMatchObject({ type: 'like', looked: { kind: 'post', id: 'p1' } })
+	})
+
+	test('the old address of the bookmark', async () => {
+		const at = (q: string) => location(Promise.resolve().then(() => oldPage({ url: new URL(`http://web.test/reply${q}`) } as never)))
+		expect(await at('?to=https%3A%2F%2Fa.example%2F%3Fb%3D1%26c')).toEqual([303, '/new?type=reply&to=https%3A%2F%2Fa.example%2F%3Fb%3D1%26c'])
+		expect(await at('')).toEqual([303, '/new?type=reply'])
 	})
 })

@@ -44,6 +44,7 @@
 	function changed(from: Numbers, a: ActName, id: string | null): Numbers {
 		const by = Number(!!id) - Number(!!from.mine?.[a])
 		return {
+			written: from.written,
 			reposts: Math.max(0, from.reposts + (a === 'repost' ? by : 0)),
 			likes: Math.max(0, from.likes + (a === 'like' ? by : 0)),
 			mine: { ...(from.mine ?? { repost: null, like: null, bookmark: null }), [a]: id }
@@ -100,7 +101,10 @@
 		{#snippet button(a: ActName)}
 			{#if who === 'member'}
 				{@const mine = now.mine?.[a]}
-				<button class={['act', mine && 'on']} data-act={a} name={mine ? 'undo' : 'does'} value={mine || a} aria-pressed={!!mine} title={NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>
+				{#if mine && now.written?.includes(a)}
+					<!-- It has words: they are taken back on its own page, not by one press. -->
+					<a class="act on" data-act={a} href="/post/{encodeURIComponent(mine)}" title="{NAMES[a]}: yours, with your words" aria-label="{label(a)}: yours, with your words" aria-describedby={named}>{@render mark(a)}</a>
+				{:else}<button class={['act', mine && 'on']} data-act={a} name={mine ? 'undo' : 'does'} value={mine || a} aria-pressed={!!mine} title={NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>{/if}
 			{:else if who === 'waiting'}
 				<button type="button" popovertarget="wait-{post.id}" title={NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>
 			{:else}

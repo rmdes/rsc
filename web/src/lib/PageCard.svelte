@@ -4,9 +4,9 @@
 
 	// What a post answers, when that is a page elsewhere. Every word is a stranger's: text only.
 	// The host stands beside the name, since a page can claim any name. `mf` marks it as the
-	// post's in-reply-to (`said`: something above it says so already); then `url` is the post's replyAddress. The pictures have an address of
+	// post's in-reply-to (`said`: something above it says so already; `answers`: false for what is liked, reposted, bookmarked or quoted); then `url` is the post's replyAddress. The pictures have an address of
 	// their own only once a post shows the card: until then the caller gives them.
-	let { url, card = null, mf = false, said = false, authorSrc, pictureSrc }: { url: string; card?: PageCardInfo | null; mf?: boolean; said?: boolean; authorSrc?: string | null; pictureSrc?: string | null } = $props()
+	let { url, card = null, mf = false, said = false, answers = true, authorSrc, pictureSrc }: { url: string; card?: PageCardInfo | null; mf?: boolean; said?: boolean; answers?: boolean; authorSrc?: string | null; pictureSrc?: string | null } = $props()
 
 	const at = (which: 'author' | 'picture') => (card?.id ? `/page-card/${encodeURIComponent(card.id)}/${which}.jpg` : null)
 	const photo = $derived(card?.authorPhoto ? (authorSrc ?? at('author')) : null)
@@ -17,7 +17,7 @@
 
 <div class={['page-card', mf && 'u-in-reply-to h-cite']}>
 	<div class="said">
-		<span class={['label', said && 'visually-hidden']}>In reply to</span>
+		{#if answers}<span class={['label', said && 'visually-hidden']}>In reply to</span>{/if}
 		{#if card}
 			<div class="who">
 				{#if card.author?.name}

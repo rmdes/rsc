@@ -141,7 +141,7 @@ Load-bearing invariants — don't break these without understanding why:
   counts only if its own page names the server that vouched for it, and only the browser that
   started may finish (the signed `website_state` cookie). A `rel="me"` mark is an offer, not a login.
 - **A like, repost, bookmark or quote is a post** (`item_acts` says what it does and with which address), never a tick. Its
-  address is found by core from the id of the post; the browser sends no address. Without words it stands only in Following, on its
+  address is found by core from the id of the post; the browser sends the id of the post or of the card core made of a page, and an address only where the page could not be read. Without words it stands only in Following, on its
   author's page and in their feed (a repost everywhere).
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
   own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.

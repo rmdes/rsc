@@ -12,7 +12,7 @@ const { default: CopiesLine } = await import('./CopiesLine.svelte')
 const { default: CopyTrouble } = await import('./CopyTrouble.svelte')
 const { default: LeftCopies } = await import('./LeftCopies.svelte')
 const { default: RemovePost } = await import('./RemovePost.svelte')
-const { default: ComposerDialog } = await import('./ComposerDialog.svelte')
+const { default: NewFields } = await import('./NewFields.svelte')
 
 const html = (c: unknown, props: object = {}) => render(c as never, { props } as never).body.replace(/<!--.*?-->/g, '')
 const words = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([.,:])/g, '$1').trim()
@@ -49,10 +49,12 @@ test('connected on another device only: it says so and leads there, beside the b
 	expect(words(html(CopyTicks))).not.toContain('not connected')
 })
 
-test('the plain form for a new post has them', () => {
-	expect(html(ComposerDialog, { action: '?/compose' })).not.toContain('Also post to')
+test('the form of a new post has them, but not that of a like', () => {
+	expect(html(NewFields, { type: 'note' })).not.toContain('Also post to')
 	at.page.data = { copies }
-	expect(html(ComposerDialog, { action: '?/compose' })).toMatch(/<form[\s\S]*name="copy"[\s\S]*Post<\/button>/)
+	for (const type of ['note', 'article', 'reply', 'quote']) expect(html(NewFields, { type })).toMatch(/name="copy"[\s\S]*<\/button>/)
+	// The two networks get none of these.
+	for (const type of ['repost', 'like', 'bookmark']) expect(html(NewFields, { type })).not.toContain('name="copy"')
 })
 
 test('the author reads that a change did not reach a copy', () => {

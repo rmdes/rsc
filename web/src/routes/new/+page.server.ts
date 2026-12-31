@@ -1,13 +1,14 @@
 import { fail, redirect } from '@sveltejs/kit'
-import { createPost, getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
-import { readCopies, tellMissed } from '#lib/server/networks.ts'
-import { sendPictures } from '#lib/server/pictures.ts'
+import { refusal } from '#lib/acts.ts'
+import { getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
+import { POST_TYPES, typeOf } from '#lib/post-types.ts'
+import { tellMissed } from '#lib/server/networks.ts'
+import { publishNew, readNew } from '#lib/server/new-post.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
-import { withUnlock } from '#lib/server/unlock.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
-const TOO_LONG = 'That is too long. A reply can have at most 100,000 characters.'
+const TOO_LONG = 'That is too long. A post can have at most 100,000 characters.'
 
 // Core's own words are for programs.
 function sentence(status: number | undefined, message: string, picture = false): string {
@@ -16,18 +17,21 @@ function sentence(status: number | undefined, message: string, picture = false):
 	if (status >= 500) return 'Something went wrong on the server. Try again in a moment.'
 	if (status === 401) return 'You are no longer logged in. Log in in another tab, then publish again.'
 	if (status === 413 || message === 'content invalid') return TOO_LONG
-	if (message === 'replyPage invalid') return 'RSC cannot reply to that address. Use another one.'
-	if (message === 'registration required') return 'Register to reply to pages on other sites.'
+	if (message === 'replyPage invalid') return 'RSC cannot use that address. Use another one.'
+	if (message === 'registration required') return 'Register to answer pages on other sites.'
 	return message
 }
 
 // Reads a page someone else may have chosen, just by being opened. Hence only for members,
 // and core counts it against their hour. Pointing at a link to here makes a data request:
 // that only fills in the address, wherever on the site a stranger's link stands. So does
-// anything else that is no page: a post may hold <img src="/reply?to=…">.
+// anything else that is no page: a post may hold <img src="/new?type=reply&to=…">.
 export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isDataRequest, request }) => {
+	const type = typeOf(url.searchParams.get('type'))
 	const to = url.searchParams.get('to')?.trim() ?? ''
-	const page = { to, origin: url.origin, looked: null as LookedUp | null }
+	const page = { type, to, origin: url.origin, looked: null as LookedUp | null }
+	// One's own words need no page and no account: the page says itself who may write.
+	if (!POST_TYPES[type].about) return { ...page, who: 'member' as const }
 	if (!hasSession(cookies)) return { ...page, who: 'out' as const }
 	const authed = fetcher({ fetch, url, cookies })
 	let { me } = await parent()
@@ -45,12 +49,12 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
 	// After a refused reply its text is only in the answer to this request.
-	if (looked.kind === 'post' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
+	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
 	return { ...page, who: 'member' as const, looked }
 }
 
 export const actions = {
-	// For the "New post" window (lib/ReplyToPage.svelte), which shows the card itself.
+	// For the "New post" window (lib/ComposerDialog.svelte), which shows the card itself.
 	look: async ({ request, url, cookies, fetch }) => {
 		const to = String((await request.formData()).get('to') ?? '').trim()
 		if (!to) return fail(400, { error: 'Enter the address of the page.' })
@@ -62,21 +66,22 @@ export const actions = {
 			return fail(status ?? 503, { error: sentence(status, message) })
 		}
 	},
-	publish: async ({ request, url, cookies, fetch }) => {
+	publish: async (event) => {
+		const { request, url } = event
 		const form = await request.formData()
-		const content = String(form.get('content') ?? '').trim()
-		if (!content) return fail(400, { error: 'Write something first.', content, again: false })
-		const card = String(form.get('card') ?? '')
-		let done: Awaited<ReturnType<typeof createPost>>
+		const { type, title, content, missing } = readNew(form)
+		const kept = { type, title, content, again: false }
+		if (missing) return fail(400, { error: missing, ...kept })
+		let done: Awaited<ReturnType<typeof publishNew>>
 		try {
-			const f = fetcher({ fetch, url, cookies })
-			done = await createPost(withUnlock({ cookies }, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form), replyPage: card ? { card } : { url: String(form.get('url') ?? '') } })
+			done = await publishNew(event, form)
 		} catch (err) {
-			const { status, message, picture } = err as Error & { status?: number; picture?: boolean }
+			const { status, message, picture, code, id } = err as Error & { status?: number; picture?: boolean; code?: string; id?: string }
 			// 409 also says that ten posts wait already. The form is a plain one, so this load
 			// runs again and reads the page anew; what comes next depends on what it finds.
-			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', content, again: true })
-			return fail(status && status < 500 ? 400 : 500, { error: sentence(status, message, picture), content, again: false })
+			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', ...kept, again: true })
+			if (code === 'had') return fail(409, { error: `You have a ${type} of that already. You can add your words there.`, ...kept, had: id })
+			return fail(status && status < 500 ? 400 : 500, { error: code ? refusal(status, code) : sentence(status, message, picture), ...kept })
 		}
 		// The mark lets the layout forget the draft.
 		redirect(303, tellMissed(done.id ? `/post/${encodeURIComponent(done.id)}?replied=1` : '/?held=1&replied=1', done.missed))

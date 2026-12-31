@@ -8,11 +8,12 @@
 		// The ids of what names the field and of an error about it.
 		labelledby,
 		describedby,
+		required = true,
 		// Bindable so parents can seed from / persist to a draft store.
 		// One value binds BOTH branches: whatever was typed pre-enhancement seeds
 		// the editor; Carta's own textarea then carries the form semantics.
 		value = $bindable('')
-	}: { placeholder?: string; post?: string; labelledby?: string; describedby?: string; value?: string } = $props()
+	}: { placeholder?: string; post?: string; labelledby?: string; describedby?: string; required?: boolean; value?: string } = $props()
 
 	const aria = $derived({ ...(labelledby && { 'aria-labelledby': labelledby }), ...(describedby && { 'aria-describedby': describedby }) })
 
@@ -84,7 +85,7 @@
 
 {#if editor}
 	{@const MarkdownEditor = editor.MarkdownEditor}
-	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name: 'content', required: true, ...aria }} bind:value />
+	<MarkdownEditor carta={editor.carta} mode="tabs" {placeholder} textarea={{ name: 'content', required, ...aria }} bind:value />
 {:else}
-	<textarea name="content" {placeholder} required {...aria} bind:value></textarea>
+	<textarea name="content" {placeholder} {required} {...aria} bind:value></textarea>
 {/if}

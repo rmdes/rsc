@@ -23,6 +23,12 @@ test('the same five for a member, with the numbers in words, and what is pressed
 	expect(names(html({ numbers: undefined }))).toEqual(['Reply', 'Repost', 'Quote', 'Like', 'Bookmark (public)']) // the numbers did not come
 })
 
+test('a like with words is taken back on its own page, never by one press', () => {
+	const h = html({ numbers: { ...post.numbers!, written: ['like'] } })
+	expect(h).toMatch(/<a class="act on[^"]*" data-act="like" href="\/post\/l1"/)
+	expect(h).not.toContain('value="l1"')
+})
+
 test('without JavaScript each button is part of a form that leads back', () => {
 	const h = html()
 	expect(h).toMatch(/<form method="POST" action="\/act"/)

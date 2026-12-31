@@ -23,10 +23,9 @@ test('edit PATCHes /posts/:id with the content then redirects', async () => {
 	expect(JSON.parse(String(init.body)).content).toBe('updated')
 })
 
-test('empty content → fail(400), no fetch', async () => {
-	const fetch = vi.fn()
-	expect(await actions.edit(sessionedEvent({}, fetch) as never)).toMatchObject({ status: 400 })
-	expect(fetch).not.toHaveBeenCalled()
+test('without words core decides: a photo needs none', async () => {
+	const fetch = vi.fn(async (u: unknown) => (String(u).endsWith('/me') ? Response.json({}) : Response.json({ error: 'words are needed' }, { status: 400 })))
+	expect(await actions.edit(sessionedEvent({}, fetch) as never)).toMatchObject({ status: 400, data: { error: 'Write something first.' } })
 })
 
 // --- the edit load reads the logical thread envelope ------------------------

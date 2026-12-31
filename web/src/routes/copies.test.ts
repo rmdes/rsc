@@ -3,7 +3,7 @@ import { render } from 'svelte/server'
 import { actions as home, load as homeLoad } from './+page.server.ts'
 import { actions as post, load as postLoad } from './post/[id]/+page.server.ts'
 import { actions as edit, load as editLoad } from './post/[id]/edit/+page.server.ts'
-import { actions as reply } from './reply/+page.server.ts'
+import { actions as reply } from './new/+page.server.ts'
 
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
@@ -12,7 +12,7 @@ vi.mock('$app/state', () => ({ page: { data: { copies: { form: 'f', member: 'u1'
 const { default: Home } = await import('./+page.svelte')
 const { default: Post } = await import('./post/[id]/+page.svelte')
 const { default: Edit } = await import('./post/[id]/edit/+page.svelte')
-const { default: Reply } = await import('./reply/+page.svelte')
+const { default: Reply } = await import('./new/+page.svelte')
 
 const KEY = 'k'.repeat(43)
 const me = { user: { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' }, isAnonymous: false }
@@ -35,7 +35,7 @@ const TICKED: [string, string][] = [['content', 'hi'], ['copies', 'form-1'], ['c
 const copies = { to: ['mastodon', 'bluesky'], form: 'form-1', member: 'u1' }
 
 test('a new post, a reply and a reply to a page carry the ticks and the key', async () => {
-	for (const act of [home.compose, post.reply, reply.publish]) {
+	for (const act of [home.compose, post.reply, (e: never) => reply.publish({ ...(e as object), url: new URL('http://x/new') } as never)]) {
 		const e = event(TICKED)
 		await goes(act(e as never))
 		expect(call(e, 'POST', /^\/posts$/)).toMatchObject({ unlock: KEY, body: { copies } })
@@ -138,12 +138,12 @@ test('the edit page says for each copy what the change will do', async () => {
 	expect(await said()).not.toMatch(/Mastodon|Bluesky/)
 })
 
-test('the ticks stand in the reply form and at /reply', () => {
+test('the ticks stand in the reply form and at /new', () => {
 	const site = { name: 'RSC' }
 	const e = { id: 'p1', title: null, content: 'x', url: null, publishedAt: '2026-12-29T00:00:00.000Z', source: 'local', author: me.user }
 	expect(render(Post, { props: { data: { postId: 'p1', rootId: 'p1', thread: [e], me, site }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
 	const looked = { kind: 'bare', url: 'https://jane.example/', why: 'x' }
-	expect(render(Reply, { props: { data: { site, origin: 'http://x', who: 'member', to: '', looked, me }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
+	expect(render(Reply, { props: { data: { type: 'reply', site, origin: 'http://x', who: 'member', to: '', looked, me }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
 })
 
 test('the home page shows copies, marked up, and the flash about what is left', () => {

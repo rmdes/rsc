@@ -1909,7 +1909,7 @@ summary.danger-link {
 
 dialog.composer-dialog {
 	width: min(42rem, 92vw);
-	height: min(32rem, 85vh);
+	height: min(42rem, 88vh);
 	resize: both; /* user-resizable — the editor grows with the dialog */
 	overflow: auto;
 	min-width: 18rem;
@@ -1925,10 +1925,15 @@ dialog.composer-dialog {
 	box-shadow: var(--shadow-lg);
 }
 
-/* So that the card of a web page, the text and the button fit without scrolling. */
+/* On a phone it is the whole screen. */
 @media (max-width: 767px) {
 	dialog.composer-dialog {
-		height: 88dvh;
+		width: 100vw;
+		height: 100dvh;
+		max-width: none;
+		max-height: none;
+		border-radius: 0;
+		resize: none;
 	}
 }
 
@@ -1974,12 +1979,11 @@ dialog.composer-dialog::backdrop {
    body → form → editor → wrapper each pass the free height down; the wrapper
    scrolls when writing outgrows it. */
 .composer-dialog .composer-dialog-body {
-	height: 100%;
+	min-height: 100%; /* more than fits scrolls as a whole */
 }
 
 .composer-dialog form.composer {
 	flex: 1;
-	min-height: 0;
 }
 
 .composer-dialog form.composer > textarea {
@@ -1996,17 +2000,6 @@ dialog.composer-dialog::backdrop {
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
-}
-
-/* With pictures chosen there is no height to share: the text keeps a fixed one, and the
-   dialog scrolls as a whole. */
-.composer-dialog .composer-dialog-body:has(.pictures li) {
-	height: auto;
-}
-
-.composer-dialog form.composer:has(.pictures li) .carta-editor {
-	flex: none;
-	height: 14rem;
 }
 
 /* …and the writing surface fills the wrapper, not just its own text. */

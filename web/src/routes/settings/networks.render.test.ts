@@ -59,7 +59,7 @@ test('what is open: each copy with the start of its post', () => {
 	expect(page({ ...member, open }, { error: 'No.' })).toMatch(/role="alert"[^>]*>No\./)
 })
 
-const dev = (over: object = {}) => ({ id: 'd1', name: 'Firefox on Android', here: true, together: true, addedAt: '2026-12-31T00:00:00Z', usedAt: '2026-12-31T00:00:00Z', ...over })
+const dev = (over: object = {}) => ({ id: 'd1', name: 'Firefox on Android', here: true, together: true, connected: true, addedAt: '2026-12-31T00:00:00Z', usedAt: '2026-12-31T00:00:00Z', ...over })
 const on = { ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true }), net('bluesky')] }
 
 test('devices: this one is not removed here, others are, and only a connected one gives a code', () => {
@@ -68,7 +68,12 @@ test('devices: this one is not removed here, others are, and only a connected on
 	expect(html).toMatch(/name="id" value="d2"[\s\S]*logged out of RSC/)
 	expect(words(html)).toContain('Connected by itself')
 	expect(html).toContain('Add a device')
-	expect(html).not.toContain('?/add"')
+	// Two that are connected apart can still be joined; two that share everything need no code.
+	expect(html).toMatch(/Use the connections of your other device[\s\S]*<input id="code"/)
+	expect(page({ ...on, devices: [dev(), dev({ id: 'd2', here: false })] })).not.toContain('id="code"')
+	// Its access ended, and there is no other device.
+	expect(page({ ...member, devices: [dev()] })).not.toContain('id="code"')
+	expect(page({ ...member }, { removed: true })).toContain('Removed, and logged out.')
 	const shown = page({ ...on, devices: [dev()] }, { code: 'ABCD2345', link: 'x', qr: { size: 21, path: 'M0 0h1v1h-1z' } })
 	expect(shown).toMatch(/<svg class="qr[^"]*"[^>]*role="img"[\s\S]*ABCD2345/)
 	const other = page({ ...member, devices: [dev({ here: false, together: false })] })

@@ -109,12 +109,6 @@ test('other sites read the timeline as one feed of its posts', () => {
 	expect(discoverFeed(read([post()]), 'https://rsc.test/').hentries).toHaveLength(1)
 })
 
-test('registered members find the way to reply to a web page below the composer', () => {
-	const shown = (isAnonymous: boolean) => render(Page, { props: { data: baseData({ me: { user: post().author, isAnonymous } }), form: null } } as never).body
-	expect(shown(false)).toMatch(/<a[^>]* href="\/reply"[^>]*>Reply to a web page<\/a>/)
-	expect(shown(true)).not.toContain('/reply"')
-})
-
 const address = 'https://jane.example/moving'
 const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
 const answer = (over: Partial<TimelineEntry> = {}) => post({ replyAddress: address, pageCard: card, contentHtml: '<p>I agree</p>', ...over })

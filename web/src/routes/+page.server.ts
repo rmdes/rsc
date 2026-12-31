@@ -1,13 +1,12 @@
 import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { getPeers, createPost, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
+import { getPeers, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
 import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
-import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
-import { withUnlock } from '#lib/server/unlock.ts'
-import { leftOf, missedOf, readCopies, tellMissed } from '#lib/server/networks.ts'
-import { sendPictures } from '#lib/server/pictures.ts'
+import { publishNew, readNew } from '#lib/server/new-post.ts'
+import { fetcher } from '#lib/server/session.ts'
+import { leftOf, missedOf, tellMissed } from '#lib/server/networks.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
@@ -82,14 +81,14 @@ const tabHome = (url: URL): string => {
 }
 
 export const actions = {
+	// From the "New" window, for a post of one's own words: back to the timeline it was opened on.
 	compose: async (event) => {
 		const form = await event.request.formData()
-		const content = String(form.get('content') ?? '').trim()
-		if (!content) return fail(400, { error: 'content is required' })
-		let done: Awaited<ReturnType<typeof createPost>>
+		const { missing } = readNew(form)
+		if (missing) return fail(400, { error: missing })
+		let done: Awaited<ReturnType<typeof publishNew>>
 		try {
-			const f = await ensureSessionFetch(event)
-			done = await createPost(withUnlock(event, f), { content, pictures: await sendPictures(f, form), copies: readCopies(form) })
+			done = await publishNew(event, form)
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'createPost failed' })
 		}

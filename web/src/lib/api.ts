@@ -76,7 +76,10 @@ export interface PictureRef { id: string; alt: string }
 // Which networks get a copy. member: who opened the form; form: its id, one copy for each.
 export interface CopiesInput { to: string[]; form: string; member: string }
 // missed: ticked, but this browser is no longer connected to that network.
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null; missed: Network[] }> {
+// What an act is about: a post here, the card core made of a page, or the address of one it could not read.
+export type Target = { post: string } | { card: string } | { url: string }
+export interface CreatedPost { held: boolean; id: string | null; missed: Network[] }
+export async function createPost(f: typeof fetch, input: { content: string; title?: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -90,15 +93,15 @@ export async function createPost(f: typeof fetch, input: { content: string; inRe
 
 // With core's `code`, where it gives one.
 async function refused(res: Response, what: string): Promise<Error> {
-	const { error, code } = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown }
-	return Object.assign(new Error(typeof error === 'string' ? error : `${what} ${res.status}`), { status: res.status, code })
+	const { error, code, id } = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; id?: unknown }
+	return Object.assign(new Error(typeof error === 'string' ? error : `${what} ${res.status}`), { status: res.status, code, id })
 }
 
 const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 // Likes, reposts or bookmarks a post. The id of the member's own post that does.
-export async function act(f: typeof fetch, does: ActName, id: string): Promise<string> {
-	const res = await f(`${base()}/acts`, post({ does, post: id }))
+export async function act(f: typeof fetch, does: ActName, target: Target): Promise<string> {
+	const res = await f(`${base()}/acts`, post({ does, ...target }))
 	if (!res.ok) throw await refused(res, 'act')
 	return ((await res.json()) as { id: string }).id
 }
@@ -110,11 +113,11 @@ export async function getNumbers(f: typeof fetch, posts: string[]): Promise<Reco
 	return ((await res.json()) as { numbers: Record<string, Numbers> }).numbers
 }
 
-export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[]): Promise<void> {
+export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[], title?: string): Promise<void> {
 	const res = await f(`${base()}/posts/${encodeURIComponent(id)}`, {
 		method: 'PATCH',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ content, pictures })
+		body: JSON.stringify({ content, title, pictures })
 	})
 	if (!res.ok) throw new Error(await errorMessage(res, `editPost ${res.status}`))
 }
@@ -493,7 +496,7 @@ export async function importOpmlV2(f: typeof fetch, opml: string, commandId: str
 
 // --- approval, review, bans ----------------------------------------------------
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; page?: HeldPage | null; pictures?: PictureRef[] }
+export interface HeldPost { id: string; title?: string | null; content: string; inReplyToId: string | null; createdAt: string; page?: HeldPage | null; pictures?: PictureRef[] }
 // The web page a waiting post answers. Its pictures are data: URIs.
 export interface HeldPage { url: string; card: PageCardInfo | null; authorPhoto: string | null; picture: string | null }
 export interface ReviewEntry { id: string; handle: string; displayName: string; email: string | null; isGuest: boolean; banDomain: string | null; createdAt: string; posts: HeldPost[]; profile: ReviewProfile }

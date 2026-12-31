@@ -95,9 +95,9 @@ describe('the notice of a new version', () => {
 
 describe('the + of the phone', () => {
 	const member = { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false };
-	const plus = (id: string, me: unknown = member, over: object = {}) => layout(id, me, over).body.match(/<a[^>]*href="\/#compose"[^>]*>/g) ?? [];
+	const plus = (id: string, me: unknown = member, over: object = {}) => layout(id, me, over).body.match(/<a[^>]*href="\/new"[^>]*>/g) ?? [];
 
-	it('is on every page, and without JavaScript leads to the rail of the front page', () => {
+	it('is on every page, and without JavaScript leads to the page /new', () => {
 		for (const id of ['/', '/for-you', '/post/[id]', '/u/[handle]', '/settings']) expect(plus(id), id).toHaveLength(1);
 		expect(plus('/')[0]).toContain('aria-label="New"');
 	});

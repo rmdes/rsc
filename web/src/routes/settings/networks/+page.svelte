@@ -11,6 +11,8 @@
 
 	const devices = $derived(data.who === 'member' ? data.devices : [])
 	const here = $derived(data.who === 'member' && data.networks.some((n) => n.here))
+	// A device that is not connected can join the others, and so can one that has connections of its own.
+	const others = $derived(devices.some((d) => !d.here && d.connected && !d.together))
 	const deviceError = $derived(form && 'deviceError' in form ? form.deviceError : null)
 	const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 	// From the link that another device showed.
@@ -45,10 +47,11 @@
 	<p>Connect your own accounts, and you can tick a box to post a copy there too. Nothing goes out without a tick.</p>
 	{#if data.done && !form}<p class="notice confirm" role="status">{data.done}</p>{/if}
 
-	{#if !here && devices.length}
+	{#if form && 'removed' in form}<p class="notice confirm" role="status">Removed, and logged out.</p>{/if}
+	{#if others}
 		<section class="join" aria-labelledby="join-h">
-			<h3 id="join-h">This device is not connected</h3>
-			<p>Another device of yours is. Open this page there, press <strong>Add a device</strong>, and enter the code it shows.</p>
+			<h3 id="join-h">{here ? 'Use the connections of your other device' : 'This device is not connected'}</h3>
+			<p>{here ? 'Your devices are connected each by itself.' : 'Another device of yours is.'} Open this page on the other one, press <strong>Add a device</strong>, and enter the code it shows.</p>
 			{#if deviceError}<p id="code-why" class="error" role="alert">{deviceError}</p>{/if}
 			<form method="POST" action="?/add" class="auth-form">
 				<div class="field">
@@ -57,7 +60,7 @@
 				</div>
 				<button>Add this device</button>
 			</form>
-			<p class="field-hint">No other device at hand? Connect this one by itself below.</p>
+			{#if !here}<p class="field-hint">No other device at hand? Connect this one by itself below.</p>{/if}
 		</section>
 	{/if}
 
@@ -104,18 +107,17 @@
 	{#if devices.length}
 		<section aria-labelledby="devices-h" id="devices">
 			<h3 id="devices-h">Your devices</h3>
-			{#if form && 'removed' in form}<p class="notice confirm" role="status">Removed, and logged out.</p>{/if}
-			{#if deviceError && here}<p class="error" role="alert">{deviceError}</p>{/if}
+			{#if deviceError && !others}<p class="error" role="alert">{deviceError}</p>{/if}
 			<ul class="networks">
 				{#each devices as d (d.id)}
 					<li>
 						<p class="account"><strong>{d.name || 'A device'}</strong> {#if d.here}<span class="field-hint">This device</span>{/if}</p>
-						<p class="field-hint">Added {day(d.addedAt)}, last used {day(d.usedAt)}.{#if here && !d.together}{' '}Connected by itself: it does not share the connections of this one.{/if}</p>
+						<p class="field-hint">Added {day(d.addedAt)}, last used {day(d.usedAt)}.{#if !d.connected}{' '}Not connected.{:else if here && !d.together}{' '}Connected by itself: it does not share the connections of this one.{/if}</p>
 						{#if !d.here}
 							<form method="POST" action="?/remove#devices" class="unfollow-form">
 								<input type="hidden" name="id" value={d.id} />
 								<details class="confirm-gate">
-									<summary aria-label="Remove {d.name || 'this device'}"><span class="action-name">Remove</span></summary>
+									<summary aria-label="Remove {d.name || 'this device'}, added {day(d.addedAt)}"><span class="action-name">Remove</span></summary>
 									<p class="consequence">Remove {d.name || 'this device'}? It is logged out of RSC and can no longer post to your networks.</p>
 									<button type="submit">Confirm remove</button>
 								</details>

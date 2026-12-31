@@ -33,13 +33,13 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, cookies
 export const actions = {
 	edit: async (event) => {
 		const form = await event.request.formData()
+		const title = form.get('title')
 		const content = String(form.get('content') ?? '').trim()
-		if (!content) return fail(400, { error: 'content is required' })
 		try {
 			const f = await ensureSessionFetch(event)
-			await editPost(withUnlock(event, f), event.params.id, content, await sendPictures(f, form))
+			await editPost(withUnlock(event, f), event.params.id, content, await sendPictures(f, form), title === null ? undefined : String(title).trim())
 		} catch (err) {
-			return fail(400, { error: err instanceof Error ? err.message : 'edit failed' })
+			return fail(400, { error: err instanceof Error ? ({ 'words are needed': 'Write something first.', 'title invalid': 'Give your article a title.' }[err.message] ?? err.message) : 'edit failed' })
 		}
 		throw redirect(303, `/post/${event.params.id}`)
 	}

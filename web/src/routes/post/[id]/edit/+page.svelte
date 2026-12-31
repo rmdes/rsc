@@ -16,9 +16,14 @@
 	<h1>Edit post</h1>
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
 	<form method="POST" action="?/edit" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance>
-		{#key data.post.id}<MarkdownComposer post={data.post.id} bind:value={content} />{#if data.me?.pictures}<PictureFields limits={data.me.pictures} had={data.had} />{/if}{/key}
+		{#key data.post.id}{#if data.post.title}<label class="title">Title<input name="title" maxlength="1000" autocomplete="off" required value={data.post.title} /></label>{/if}<MarkdownComposer post={data.post.id} required={!data.had?.length} bind:value={content} />{#if data.me?.pictures}<PictureFields limits={data.me.pictures} had={data.had} />{/if}{/key}
 		{#each data.copies ?? [] as copy (copy.network)}<p class="field-hint">{editNote(copy)}{#if copy.edit === 'not-connected'}{' '}<a href="/settings/networks">Connect it here</a>{/if}</p>{/each}
 		<button>Save</button>
 	</form>
 	<p><a href="/post/{data.post.id}">Cancel</a></p>
 </div>
+
+<style>
+	.title { display: grid; gap: 6px; font-size: var(--text-sm); font-weight: 700; }
+	.title input { min-height: 48px; font-size: var(--text-md); }
+</style>

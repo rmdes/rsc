@@ -5,13 +5,14 @@ vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
 vi.mock('$app/state', () => ({ page: {} }))
+const MEMBER = { isAnonymous: false }
 const { default: Page } = await import('./+page.svelte')
 const { default: PageCard } = await import('#lib/PageCard.svelte')
 
 const card = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving', summary: 'Ten years', author: { name: 'Jane', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
 const read = { kind: 'card', card, authorPhoto: 'data:image/jpeg;base64,QQ==', picture: 'data:image/jpeg;base64,Qg==' }
 const page = (data: object, form: unknown = null) =>
-	render(Page, { props: { data: { site: { name: 'RSC' }, origin: 'http://web.test', who: 'member', to: '', looked: null, ...data }, form } } as never).body.replace(/<!--.*?-->/g, '')
+	render(Page, { props: { data: { type: 'reply', me: MEMBER, site: { name: 'RSC' }, origin: 'http://web.test', who: 'member', to: '', looked: null, ...data }, form } } as never).body.replace(/<!--.*?-->/g, '')
 const fields = (html: string) => [...html.matchAll(/<(?:input|textarea)[^>]* name="([^"]+)"/g)].map((m) => m[1])
 const cardOf = (props: object) => render(PageCard, { props: { url: card.url, ...props } }).body.replace(/<!--.*?-->/g, '')
 
@@ -19,7 +20,7 @@ test('the address field has a label and what was given, and asks for a real page
 	const html = page({ to: 'https://jane.example/"x"' })
 	expect(html).toMatch(/<label for="to"[^>]*>Address of the page<\/label>/)
 	expect(html).toMatch(/<input id="to" name="to"[^>]* value="https:\/\/jane\.example\/&quot;x&quot;"/)
-	expect(html).toMatch(/<form method="GET" action="\/reply" data-sveltekit-reload/)
+	expect(html).toMatch(/<form method="GET" action="\/new" data-sveltekit-reload/)
 	expect(html).not.toContain('Reply on RSC') // JavaScript only
 })
 
@@ -43,8 +44,8 @@ test('the card, its pictures inside the page, and a form that carries only its i
 	expect(html).toMatch(/<strong[^>]*>Jane<\/strong>[\s\S]*jane\.example<\/span>/)
 	expect(html).toContain(read.authorPhoto)
 	expect(html).toContain(read.picture)
-	expect(html).toContain('action="?to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2&amp;/publish"')
-	expect(fields(html)).toEqual(['card', 'content'])
+	expect(html).toContain('action="?type=reply&amp;to=https%3A%2F%2Fjane.example%2Fmoving%3Fa%3D1%26b%3D2&amp;/publish"')
+	expect(fields(html)).toEqual(['type', 'card', 'content'])
 	expect(html).toContain('If jane.example takes webmentions')
 })
 
@@ -53,13 +54,13 @@ test('a page that could not be read: why, its address, and a form with it', () =
 	expect(html).toContain('There is no page at that address. You can still publish: the address is shown.')
 	expect(html).toMatch(/<a[^>]* href="https:\/\/jane\.example\/x"[^>]*>jane\.example\/x<\/a>/)
 	expect(html).not.toContain('read this page once')
-	expect(fields(html)).toEqual(['url', 'content'])
+	expect(fields(html)).toEqual(['type', 'url', 'content'])
 })
 
 test('after an error the text is there again, also when there is no form to put it in', () => {
-	const form = { error: 'No.', content: 'My <b>words', again: false }
+	const form = { error: 'No.', title: '', content: 'My <b>words', again: false }
 	const again = page({ looked: read }, form)
-	expect(again).toMatch(/<p id="reply-error"[^>]*role="alert"[^>]*>No\./)
+	expect(again).toMatch(/<p id="new-error"[^>]*role="alert"[^>]*>No\./)
 	expect(again).toMatch(/<textarea[^>]*name="content"[^>]*>My &lt;b>words<\/textarea>/)
 	for (const o of [{ looked: { kind: 'refused', why: 'x' } }, { who: 'out' }, { who: 'down' }, { looked: { kind: 'post', id: 'p1' } }]) {
 		const html = page(o, form)
@@ -70,10 +71,9 @@ test('after an error the text is there again, also when there is no form to put 
 
 test('the editor is named, and tied to the error while there is one', () => {
 	const area = (form: unknown) => /<textarea[^>]*name="content"[^>]*>/.exec(page({ looked: read }, form))![0]
-	expect(page({ looked: read })).toMatch(/id="your-reply"[^>]*>Your reply</)
-	expect(area(null)).toContain('aria-labelledby="your-reply"')
+	expect(area(null)).toContain('aria-labelledby="')
 	expect(area(null)).not.toContain('aria-describedby')
-	expect(area({ error: 'No.', content: 'x', again: false })).toContain('aria-describedby="reply-error"')
+	expect(area({ error: 'No.', content: 'x', again: false })).toContain('aria-describedby="new-error"')
 })
 
 test('a card that is gone: what to do next depends on what was read now', () => {
@@ -92,7 +92,7 @@ test('a page that has become a post here: the way to its reply form', () => {
 test('without an answer from the server nobody is told to log in', () => {
 	const html = page({ who: 'down', to: 'https://jane.example/' })
 	expect(html).toContain('The server could not be reached.')
-	expect(html).toContain('href="/reply?to=https%3A%2F%2Fjane.example%2F"')
+	expect(html).toContain('href="/new?type=reply&amp;to=https%3A%2F%2Fjane.example%2F"')
 	expect(html).not.toContain('Log in')
 })
 
@@ -116,4 +116,19 @@ test('marked up only where asked; a note without a title shows its text once', (
 	const note = cardOf({ card: { ...card, title: null }, mf: true })
 	expect(note.match(/Ten years/g)).toHaveLength(1)
 	expect(cardOf({ mf: true })).toMatch(/<a class="u-url p-name[^"]*" href="https:\/\/jane\.example\/moving" rel="nofollow noopener">jane\.example\/moving<\/a>/)
+})
+
+test('the type is picked first: links, and each type has its own fields', () => {
+	const html = page({ type: 'note', me: { ...MEMBER, pictures: { perPost: 4, maxMb: 10 } } })
+	expect([...html.matchAll(/<a href="\/new\?type=(\w+)"/g)].map((m) => m[1])).toEqual(['note', 'article', 'photo', 'reply', 'quote', 'repost', 'like', 'bookmark'])
+	expect(html).toMatch(/<a href="\/new\?type=note" aria-current="true"/)
+	expect(fields(page({ type: 'article' }))).toEqual(['type', 'title', 'content'])
+	expect(page({ type: 'like' })).toContain('Address of the page')
+	expect(fields(page({ type: 'like', looked: { kind: 'post', id: 'p1' } }))).toEqual(['type', 'post', 'content'])
+	// Guests write, and answer nobody elsewhere; who waits may only answer.
+	const types = (me: object | null) => [...page({ type: 'note', me }).matchAll(/href="\/new\?type=(\w+)"/g)].map((m) => m[1])
+	expect([types(null), types({ isAnonymous: true })]).toEqual([['note', 'article'], ['note', 'article']])
+	expect(types({ isAnonymous: false, isWaiting: true })).toEqual(['note', 'article', 'reply'])
+	expect(page({ type: 'note', me: null, mustLogInToPost: true })).not.toContain('<form')
+	expect(page({ type: 'bookmark' }, { error: 'You have a bookmark of that already.', title: '', content: 'x', again: false, had: 'a/b' })).toContain('href="/post/a%2Fb"')
 })

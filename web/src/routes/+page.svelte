@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
-	import ComposerDialog from '#lib/ComposerDialog.svelte'
 	import HeldPictures from '#lib/HeldPictures.svelte'
 	import FeedChoices from '#lib/FeedChoices.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
@@ -100,17 +99,6 @@
 <main class="wide">
 	<h1 class="visually-hidden">{data.tabLabels[data.tab]}</h1>
 
-	<!-- "New post" leads here without JavaScript. With it, a window opens. -->
-	{#if !data.mustLogInToPost}
-		<noscript>
-			<div class="compose" id="compose">
-				<h2>New post</h2>
-				<ComposerDialog action="?tab={data.tab}&/compose" pictures={data.me?.pictures} />
-				{#if data.me && !data.me.isAnonymous}<a href="/reply">Reply to a web page</a>{/if}
-			</div>
-		</noscript>
-	{/if}
-
 	{#if data.coreDown}
 		<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>
 	{/if}
@@ -141,6 +129,7 @@
 						<!-- Plain text, never markdown: rendering unvetted posts here could block the
 						     server, load a stranger's images, or hide where a link goes. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
+						{#if p.title}<strong>{p.title}</strong>{/if}
 						<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
 						<HeldPictures pictures={p.pictures} />
 						{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
@@ -191,8 +180,6 @@
 </main>
 
 <style>
-	.compose:not(:target) { display: none; }
-	.compose { display: grid; gap: var(--space-md); max-width: var(--column); margin: 0 0 var(--space-xl); }
 	.held { max-width: var(--column); margin: 0 0 var(--space-xl); padding: var(--space-md); border-radius: var(--radius-lg); background: var(--color-surface); }
 	.held ul { list-style: none; margin: var(--space-md) 0 0; padding: 0; display: grid; gap: var(--space-md); }
 	.held li { display: grid; gap: var(--space-sm); }
