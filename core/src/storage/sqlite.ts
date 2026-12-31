@@ -1174,6 +1174,13 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (member_id, browser)
     )`,
   ],
+  // Migration 47 (2026-12-31): the title of an article that waits for approval.
+  [
+    `CREATE TABLE IF NOT EXISTS held_titles (
+      held_post_id TEXT PRIMARY KEY REFERENCES held_posts(id) ON DELETE CASCADE,
+      title TEXT NOT NULL
+    )`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

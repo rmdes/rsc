@@ -112,7 +112,7 @@ export function replyWireElements(ref: string) {
 // The pictures of a post written here, which its text does not have. Not without a public
 // address: nobody else could load them.
 const pictures = (d: LogicalItemDto) => (d.origin === 'local' ? d.enclosures.filter((e) => /^https?:/.test(e.url)) : [])
-const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+export const attr = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 // What the post does with another page, by its class for sites that know it. Only the address: a
 // title would stay in feeds after that post is hidden.
 const SAID = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked', quote: 'Quoted' }

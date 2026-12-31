@@ -22,6 +22,7 @@ import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTool
 import { mountPageCardRoutes } from './page-card-routes.ts'
 import { createPageLookup, pageAddress } from '../domain/page-lookup.ts'
 import { readPageCard } from '../domain/read-page.ts'
+import type { Act } from '../logical/local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
 import { siteOf } from '../webmentions/rules.ts'
 import { createCards, type Cards } from '../cards/cards.ts'
@@ -229,6 +230,9 @@ function validateSite(body: Record<string, unknown>): { ok: [string, string][] }
   return { ok: pairs }
 }
 
+// One line, as long as a picture's description may be. Null: not usable.
+const titleOf = (v: unknown): string | null => (isString(v, 1, 1000) && v.replace(/\s+/g, ' ').trim()) || null
+
 export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
@@ -338,16 +342,22 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { content, inReplyTo, answers, replyPage, quote, answerThere } = body
-    if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
+    const { inReplyTo, answers, replyPage, quote, act, answerThere } = body
+    const content = body.content ?? ''
+    if (!isString(content, 0, 100000)) return c.json({ error: 'content invalid' }, 400)
+    // A picture can stand alone, a title cannot.
+    if (!content && !(Array.isArray(body.pictures) && body.pictures.length)) return c.json({ error: 'content invalid' }, 400)
+    const title = body.title === undefined ? undefined : titleOf(body.title)
+    if (title === null || (title !== undefined && (!content.trim() || [inReplyTo, replyPage, quote, act].some((v) => v !== undefined)))) return c.json({ error: 'title invalid' }, 400)
     if (inReplyTo !== undefined && !isString(inReplyTo, 1, 64)) return c.json({ error: 'inReplyTo invalid' }, 400)
     // The id of a webmention response to that post.
     if (answers !== undefined && (!isString(answers, 1, 64) || inReplyTo === undefined)) return c.json({ error: 'answers invalid' }, 400)
     if (quote !== undefined && (!isString(quote, 1, 64) || !content.trim() || [inReplyTo, answers, replyPage, answerThere].some((v) => v !== undefined))) return c.json({ error: 'quote invalid' }, 400)
-    const no = quote !== undefined && refusal(c)
+    if (act !== undefined && (!content.trim() || [inReplyTo, answers, replyPage, answerThere, quote].some((v) => v !== undefined))) return c.json({ error: 'act invalid' }, 400)
+    const no = (quote !== undefined || act !== undefined) && refusal(c)
     if (no) return no
-    const about = quote === undefined ? undefined : service.aboutOf(quote)
-    if (about === null) return c.json({ error: 'unknown post' }, 404)
+    const does = quote !== undefined ? readAct(c, { does: 'quote', post: quote }) : act !== undefined ? readAct(c, act) : undefined
+    if (does instanceof Response) return does
     let replyTarget
     if (typeof inReplyTo === 'string') {
       // Under v2 the target may be a remote logical item with no posts row —
@@ -364,28 +374,22 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     const me = c.get('coreUser')
     let page: ReplyPage | undefined
     if (replyPage !== undefined) {
-      const { card, url } = (replyPage ?? {}) as { card?: unknown; url?: unknown }
       if (inReplyTo !== undefined) return c.json({ error: 'replyPage invalid' }, 400)
       if (c.get('sessionIsAnonymous') !== false) return c.json({ error: 'registration required' }, 403)
-      if (isString(card, 1, 64)) {
-        // The address comes from the card, and nothing the card says comes from the browser.
-        const read = service.pageCards.ofReader(card, me.id)
-        if (!read) return c.json({ error: 'that page has to be read again' }, 409)
-        page = { url: read.url, cardId: card }
-      } else {
-        const u = pageAddress(url)
-        if (!u || (feeds.publicUrl && siteOf(u.href) === siteOf(feeds.publicUrl))) return c.json({ error: 'replyPage invalid' }, 400)
-        page = { url: u.href, cardId: null }
-      }
+      const read = readPage(c, replyPage)
+      if (read instanceof Response) return read
+      page = read
     }
     const pictures = await readPictures(c, body.pictures)
     if (pictures instanceof Response) return pictures
     const result = await service.submitPost(me, {
-      content, pictures,
+      content, title, pictures,
       ...(replyTarget ? { inReplyTo: { post: replyTarget, answers: answered, answerThere: isString(answerThere, 1, 64) ? answerThere : undefined } } : page && { inReplyTo: { page } }),
-      ...(about !== undefined && { does: { does: 'quote' as const, about } }),
+      ...(does && { does }),
     })
     if (result.kind === 'held') return c.json({ held: true }, 202)
+    // Its words are not lost: the browser still has them.
+    if (result.kind === 'had') return c.json({ error: 'done before', code: 'had', id: result.id }, 409)
     if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
     if (result.kind !== 'published') return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
@@ -400,15 +404,40 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return code && c.json({ error: code === 'guest' ? 'registration required' : NOT_YET.error, code }, 403)
   }
 
-  // For web only, as /numbers. The address comes from the post, never from the browser.
-  app.post('/acts', authed, async (c, next) => refusal(c) ?? next(), limits.acts, jsonWrite, async (c) => {
-    const { does, post } = await readJsonBody(c) ?? {}
-    if (does !== 'like' && does !== 'repost' && does !== 'bookmark') return c.json({ error: 'does invalid' }, 400)
+  // A page elsewhere, by the card core made of it. Nothing the card says comes from the browser, which sends an
+  // address only where the page could not be read.
+  function readPage(c: Context, v: unknown): ReplyPage | Response {
+    const { card, url } = (v ?? {}) as { card?: unknown; url?: unknown }
+    if (isString(card, 1, 64)) {
+      const read = service.pageCards.ofReader(card, c.get('coreUser').id)
+      return read ? { url: read.url, cardId: card } : c.json({ error: 'that page has to be read again' }, 409)
+    }
+    const u = pageAddress(url)
+    if (!u || (feeds.publicUrl && siteOf(u.href) === siteOf(feeds.publicUrl))) return c.json({ error: 'replyPage invalid' }, 400)
+    return { url: u.href, cardId: null }
+  }
+
+  // What a post does with another: a post here by its id, or a page as above.
+  function readAct(c: Context, v: unknown): Act | Response {
+    const { does, post, ...page } = Object(v) as Record<string, unknown>
+    if (does !== 'like' && does !== 'repost' && does !== 'bookmark' && does !== 'quote') return c.json({ error: 'does invalid' }, 400)
+    if (post === undefined && (page.card !== undefined || page.url !== undefined)) {
+      const read = readPage(c, page)
+      return read instanceof Response ? read : { does, about: read.url }
+    }
     if (!isString(post, 1, 64)) return c.json({ error: 'post invalid' }, 400)
     const about = service.aboutOf(post)
-    const result = about === null ? null : await service.submitPost(c.get('coreUser'), { content: '', does: { does, about } })
-    if (result?.kind === 'published') return c.json({ id: result.post.id }, 201)
-    if (result?.kind === 'had') return c.json({ id: result.id })
+    return about === null ? c.json({ error: 'unknown post' }, 404) : { does, about }
+  }
+
+  // For web only, as /numbers. Without words; with words it is a post like others.
+  app.post('/acts', authed, async (c, next) => refusal(c) ?? next(), limits.acts, jsonWrite, async (c) => {
+    const does = readAct(c, await readJsonBody(c))
+    if (does instanceof Response) return does
+    if (does.does === 'quote') return c.json({ error: 'does invalid' }, 400)
+    const result = await service.submitPost(c.get('coreUser'), { content: '', does })
+    if (result.kind === 'published') return c.json({ id: result.post.id }, 201)
+    if (result.kind === 'had') return c.json({ id: result.id })
     return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
   })
 
@@ -420,10 +449,12 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
     const { content } = body
-    if (!isString(content, 1, 100000)) return c.json({ error: 'content invalid' }, 400)
+    if (!isString(content, 0, 100000)) return c.json({ error: 'content invalid' }, 400)
+    const title = body.title === undefined ? undefined : titleOf(body.title)
+    if (title === null || (title !== undefined && post.title === null)) return c.json({ error: 'title invalid' }, 400)
     const pictures = await readPictures(c, body.pictures, post.id)
     if (pictures instanceof Response) return pictures
-    const entry = await service.editLocalPost(post, content, me, pictures)
+    const entry = await service.editLocalPost(post, content, me, pictures, title)
     // A post deleted under this edit refuses it — same status
     // as the ownership check above, since both are "you may not edit this".
     if ('error' in entry) return c.json({ error: 'not editable' }, 403)

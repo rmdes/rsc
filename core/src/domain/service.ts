@@ -27,7 +27,8 @@ function normalizeHandle(handle: string): string {
 // What somebody writes. answers: the shown response to `post` it answers; answerThere: the key of the
 // answer from another network. does: for registered, approved members only.
 export interface Entry {
-  content: string
+  content: string // may be empty with pictures, and for a like, repost or bookmark
+  title?: string // of an article
   pictures?: PictureRef[]
   inReplyTo?: { post: Post; answers?: { id: string; page: string }; answerThere?: string } | { page: ReplyPage }
   does?: Act
@@ -107,7 +108,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return result
     },
 
-    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, more: { answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] } = {}): Promise<PostWithAuthor> {
+    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, more: { title?: string; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] } = {}): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // The command atomically commits the post + logical metadata +
       // journal upsert in one write. Read the stored post back (the write API's response shape)
@@ -124,7 +125,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
     // public post is always approved.
-    async submitPost(author: User, { content, pictures, inReplyTo, does }: Entry): Promise<SubmitResult> {
+    async submitPost(author: User, { content, title, pictures, inReplyTo, does }: Entry): Promise<SubmitResult> {
       const now = new Date().toISOString()
       if (does) {
         const kind = service.mayNotAct(author.id)
@@ -136,9 +137,9 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       }
       const { post: replyTo, answers, answerThere, page: replyPage } = (inReplyTo ?? {}) as Partial<Extract<Entry['inReplyTo'], { post: Post }> & { page: ReplyPage }>
       if (!repo.people.isVisible(author.id)) {
-        return { kind: repo.people.hold({ authorId: author.id, content, replyToId: replyTo?.id ?? null, answers: answers?.id, answerThere, replyPage, pictures, now }) }
+        return { kind: repo.people.hold({ authorId: author.id, content, title, replyToId: replyTo?.id ?? null, answers: answers?.id, answerThere, replyPage, pictures, now }) }
       }
-      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, { answersPage: answers?.page, replyPage, pictures })
+      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, { title, answersPage: answers?.page, replyPage, pictures })
       repo.people.stampApproved(author.id, now)
       return { kind: 'published', post }
     },
@@ -152,15 +153,15 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // like, repost or bookmark (editLocalPost's PostRemovedError). Returned as a typed result,
     // matching deletePost's error-union below, so the route picks the status
     // instead of a thrown error falling through to app.onError's generic 500.
-    async editLocalPost(post: Post, content: string, author: User, pictures?: PictureRef[]): Promise<PostWithAuthor | { error: 'removed' }> {
+    async editLocalPost(post: Post, content: string, author: User, pictures?: PictureRef[], title?: string): Promise<PostWithAuthor | { error: 'removed' }> {
       let result
       try {
-        result = logical.editLocalPost({ postId: post.id, authorId: author.id, content, pictures, now: new Date().toISOString() })
+        result = logical.editLocalPost({ postId: post.id, authorId: author.id, content, title, pictures, now: new Date().toISOString() })
       } catch (err) {
         if (err instanceof PostRemovedError) return { error: 'removed' }
         throw err
       }
-      const entry: PostWithAuthor = { ...post, content: result.content as string, editedAt: result.updatedAt, author }
+      const entry: PostWithAuthor = { ...post, title: result.title, content: result.content as string, editedAt: result.updatedAt, author }
       if (!result.unchanged) bus.emitNewPost({ authorId: author.id, handle: author.handle })
       return entry
     },

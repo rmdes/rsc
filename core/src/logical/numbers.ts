@@ -9,11 +9,12 @@ import { aboutOf } from './projector.ts'
 
 type Counted = 'like' | 'repost'
 export type Mine = Record<Counted | 'bookmark', string | null>
+// written: those of `mine` that have words, which one press must not delete.
 // post: the post here that the numbers are of, for what came back to it from other networks.
-export interface Numbers { likes: number; reposts: number; mine: Mine | null; post: string | null }
+export interface Numbers { likes: number; reposts: number; mine: Mine | null; written: (keyof Mine)[]; post: string | null }
 
 // Everybody's bookmarks are read as well, for the reader's own; their number is told to nobody.
-const HERE = `SELECT a.does, p.id, ifnull(p.url, p.id) AS address, p.author_id AS authorId, ${personVisibleSql('u')} AS visible
+const HERE = `SELECT a.does, a.words, p.id, ifnull(p.url, p.id) AS address, p.author_id AS authorId, ${personVisibleSql('u')} AS visible
   FROM item_acts a CROSS JOIN posts p ON p.id = a.logical_item_id AND p.source = 'local' JOIN users u ON u.id = p.author_id
   WHERE a.about_key = ? AND a.does IN ('like', 'repost', 'bookmark')`
 const BY_FEED = `SELECT a.does, ifnull((SELECT k.key FROM logical_identity_keys_v2 k WHERE k.logical_item_id = li.id AND k.kind LIKE 'permalink%' LIMIT 1), li.id) AS address
@@ -40,12 +41,16 @@ export function numbersOf(tx: ReadTx, ids: string[], viewerId: string | null, pu
 
 function count(tx: ReadTx, key: string, post: string | null, viewerId: string | null): Numbers {
   const seen: Record<Counted, Set<string>> = { like: new Set(), repost: new Set() }
+  const written: (keyof Mine)[] = []
   const mine: Mine = { repost: null, like: null, bookmark: null }
-  for (const a of keptQuery(tx, HERE).all(key) as { does: keyof Mine; id: string; address: string; authorId: string; visible: number }[]) {
-    if (a.authorId === viewerId) mine[a.does] = a.id
+  for (const a of keptQuery(tx, HERE).all(key) as { does: keyof Mine; words: number; id: string; address: string; authorId: string; visible: number }[]) {
+    if (a.authorId === viewerId) {
+      mine[a.does] = a.id
+      if (a.words) written.push(a.does)
+    }
     if (a.visible && a.does !== 'bookmark') seen[a.does].add(aboutKey(a.address))
   }
   const elsewhere = [...keptQuery(tx, BY_FEED).all(key), ...(post ? keptQuery(tx, BY_WEBMENTION).all(post) : [])] as { does: Counted; address: string }[]
   for (const a of elsewhere) seen[a.does].add(aboutKey(a.address))
-  return { likes: seen.like.size, reposts: seen.repost.size, mine: viewerId === null ? null : mine, post }
+  return { likes: seen.like.size, reposts: seen.repost.size, mine: viewerId === null ? null : mine, written, post }
 }

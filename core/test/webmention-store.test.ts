@@ -477,7 +477,7 @@ test('back to version 30 and forward again keeps what was stored', async () => {
   first.raw.pragma('user_version = 30')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(46)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(47)
   expect(new WebmentionStore(again.raw).rulesFor('ann')).toHaveLength(1)
   expect(again.raw.prepare(`SELECT mode FROM webmention_modes`).pluck().get()).toBe('hold')
   again.raw.close()

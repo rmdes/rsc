@@ -177,9 +177,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     if (!Array.isArray(posts) || posts.length < 1 || posts.length > 500 || !posts.every((id) => isString(id, 1, 64))) return c.json({ error: 'posts invalid' }, 400)
     const found = store.numbersOf(posts, await viewerAccount(c, false))
     const there = networks?.totals([...found.values()].flatMap((n) => n.post ?? []))
-    const said = ({ post, reposts, likes, mine }: Numbers) => {
+    const said = ({ post, reposts, likes, mine, written }: Numbers) => {
       const more = post ? there?.get(post) : undefined
-      return { reposts: reposts + (more?.shares ?? 0), likes: likes + (more?.likes ?? 0), mine }
+      return { reposts: reposts + (more?.shares ?? 0), likes: likes + (more?.likes ?? 0), mine, ...(written.length && { written }) }
     }
     return c.json({ numbers: Object.fromEntries([...found].map(([id, n]) => [id, said(n)])) })
   })

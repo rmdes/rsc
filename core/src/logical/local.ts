@@ -124,7 +124,7 @@ function buildDto(
 // answersPage: the page of the webmention response this post answers.
 // replyPage: the web page a post with no parent here answers.
 // act: what the post does with another page. Through createAct only, which looks at that page first.
-export function createLocalPost(input: { tx: WriteTx; author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act }): LogicalItemDto {
+export function createLocalPost(input: { tx: WriteTx; author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -135,7 +135,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   ).get(author.id)
   const content = linkNames(tx, input.content, { publicUrl: input.publicUrl ?? null, now, peers: !isGuest })
 
-  const id = randomUUID()
+  const id = randomUUID(), title = input.title || null
   // v1-parity storage (service.ts): the stored url is the ABSOLUTE permalink under a
   // public URL (or null without one); that same value is the item's rss.chat guid.
   // The identity/marker key needs a non-null local-unique string, so it falls back
@@ -156,14 +156,14 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
 
   tx.prepare(
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
-     VALUES (?, ?, 'local', ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
-  ).run(id, author.id, randomUUID(), content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+     VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
+  ).run(id, author.id, randomUUID(), title, content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
   if (input.pictures?.length) setPictures(tx, author.id, { post: id }, input.pictures)
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
 
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
   // As said by the entry: no page is asked what this post does.
-  if (input.act) saveAct(tx, id, { ...input.act, words: input.act.does === 'quote' }, true)
+  if (input.act) saveAct(tx, id, { ...input.act, words: content !== '' }, true)
   if (!isGuest && !page) safely(tx, `queueing a card for ${id}`, undefined, () => queueCard(tx, id, now))
   safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
@@ -171,7 +171,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
   if (url && !isGuest) queueExpand(tx, id, now)
 
   return buildDto(
-    { id, title: null, content, contentMarkdown: null, permalink: url, inReplyToRef: inReplyToRef ?? page?.url ?? null, publishedAt: now, editedAt: null },
+    { id, title, content, contentMarkdown: null, permalink: url, inReplyToRef: inReplyToRef ?? page?.url ?? null, publishedAt: now, editedAt: null },
     author,
     { state: parentLogicalItemId ? 'resolved' : 'none', parentLogicalItemId, threadRootId },
   )
@@ -179,16 +179,15 @@ export function createLocalPost(input: { tx: WriteTx; author: User; content: str
 
 export interface Act { does: Exclude<Does, 'reply'>; about: string }
 
-// A like, repost, bookmark or quote. The first three have no words, and a member has one of each
-// for an address: the second press gives the first one's id. Null: what it is about may not be
-// seen (any more).
+// A like, repost, bookmark or quote. Only a quote needs words. Of the first three a member has one of each
+// for an address: the second one gives the first one's id. Null: what it is about may not be seen (any more).
 export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean } | null {
   const { tx, author, act: { does, about } } = input
   if (postAt(tx, about, '', input.publicUrl).gone) return null
   if (does === 'quote') {
     if (!input.content.trim()) throw new DomainError(NEEDS_WORDS)
   } else {
-    if (input.content || input.pictures?.length) throw new DomainError('a like, repost or bookmark has no words')
+    if (input.pictures?.length) throw new DomainError('a like, repost or bookmark has no pictures')
     const had = tx.prepare(
       `SELECT p.id FROM item_acts a JOIN posts p ON p.id = a.logical_item_id WHERE a.about_key = ? AND a.does = ? AND p.author_id = ? AND p.source = 'local'`,
     ).pluck().get(aboutKey(about), does, author.id) as string | undefined
@@ -196,39 +195,42 @@ export function createAct(input: { tx: WriteTx; author: User; act: Act; content:
   }
   return { id: createLocalPost({ ...input, replyToId: null }).id, isNew: true }
 }
-const NEEDS_WORDS = 'a quote needs words'
+const NEEDS_WORDS = 'words are needed'
 
 // Thrown by editLocalPost when the post is gone, or is a bare like, repost or bookmark: a delete can
 // land between the route's lookup and this write. A distinct class so service.ts can answer it.
 export class PostRemovedError extends Error {}
 
-export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[] }): LogicalItemDto & { unchanged?: true } {
+// title: only for a post that has one; an article stays an article.
+export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: string; title?: string; content: string; now: string; publicUrl?: string | null; pictures?: PictureRef[] }): LogicalItemDto & { unchanged?: true } {
   const { tx, postId, authorId, now } = input
   const cur = loadPost(tx, postId)
   if (!cur) throw new PostRemovedError(`editLocalPost: unknown post ${postId}`)
   const act = storedAct(tx, postId)
   if (act && isBare(act)) throw new PostRemovedError(`editLocalPost: ${postId} has no words`)
   if (act && !input.content.trim()) throw new DomainError(NEEDS_WORDS)
-  const publicUrl = input.publicUrl ?? null
+  const publicUrl = input.publicUrl ?? null, title = cur.title === null ? null : input.title || cur.title
   // Sent back as the form showed it: nothing changes, also when a plain name in it has got
   // a meaning since.
   const untouched = input.content === cur.content || (input.content.includes('@') && input.content === editableText(tx, { postId, authorId, publicUrl, now }))
   const content = untouched ? cur.content : linkNames(tx, input.content, { publicUrl, now, peers: !cur.local_only, stored: cur.content })
   const dto = (editedAt: string | null): LogicalItemDto => buildDto(
-    { id: postId, title: cur.title, content, contentMarkdown: cur.content_markdown, permalink: cur.url ?? permalinkFor(postId), inReplyToRef: cur.in_reply_to, publishedAt: cur.published_at, editedAt },
+    { id: postId, title, content, contentMarkdown: cur.content_markdown, permalink: cur.url ?? permalinkFor(postId), inReplyToRef: cur.in_reply_to, publishedAt: cur.published_at, editedAt },
     { id: authorId, handle: '', displayName: '' },
     { state: cur.in_reply_to_post_id ? 'resolved' : 'none', parentLogicalItemId: cur.in_reply_to_post_id, threadRootId: cur.thread_root_id },
   )
   // The history of a post keeps its texts only, so a change of pictures leaves no version.
   const newPictures = input.pictures !== undefined && setPictures(tx, authorId, { post: postId }, input.pictures)
-  if (content === cur.content && !newPictures) return { ...dto(cur.edited_at), unchanged: true }
+  // Words may only be missing beside a picture.
+  if (!content.trim() && (title || !tx.prepare(`SELECT 1 FROM post_pictures WHERE post_id = ?`).get(postId))) throw new DomainError(NEEDS_WORDS)
+  if (content === cur.content && title === cur.title && !newPictures) return { ...dto(cur.edited_at), unchanged: true }
 
   // Snapshot the superseded version, then overwrite (posts is the sole content
   // authority; post_revisions is the sole history authority — spec §2.6).
-  if (content !== cur.content) tx.prepare(
+  if (content !== cur.content || title !== cur.title) tx.prepare(
     `INSERT INTO post_revisions (id, post_id, title, content, content_markdown, seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(randomUUID(), postId, cur.title, cur.content, cur.content_markdown, now)
-  tx.prepare(`UPDATE posts SET content = ?, edited_at = ? WHERE id = ?`).run(content, now, postId)
+  tx.prepare(`UPDATE posts SET title = ?, content = ?, edited_at = ? WHERE id = ?`).run(title, content, now, postId)
 
   // Edit is also a materialization point: an untouched local post read-synthesized
   // until now gets its logical row here, idempotently.

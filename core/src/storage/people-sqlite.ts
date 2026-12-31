@@ -19,7 +19,7 @@ export const MAX_HELD = 10
 // Lower than an approved person's 100,000: a waiting post is text nobody has vetted yet.
 export const MAX_HELD_CHARS = 10_000
 
-export interface HeldPost { id: string; content: string; inReplyToId: string | null; createdAt: string; answers: string | null; page: HeldPage | null } // answers: a response's id
+export interface HeldPost { id: string; title: string | null; content: string; inReplyToId: string | null; createdAt: string; answers: string | null; page: HeldPage | null } // answers: a response's id
 export interface HeldPage { url: string; card: PageCardDto | null } // the web page a waiting post answers
 // Pictures as data: URIs: before approval they have no address.
 interface HeldPictures { authorPhoto: string | null; picture: string | null }
@@ -84,7 +84,7 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; content: string; replyToId: string | null; answers?: string; answerThere?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; title?: string; content: string; replyToId: string | null; answers?: string; answerThere?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
@@ -92,6 +92,7 @@ export class SqlitePeople {
       const id = randomUUID()
       this.raw.prepare(`INSERT INTO held_posts (id, author_id, content, in_reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)`)
         .run(id, input.authorId, input.content, input.replyToId, input.now)
+      if (input.title) this.raw.prepare(`INSERT INTO held_titles (held_post_id, title) VALUES (?, ?)`).run(id, input.title)
       if (input.answers) this.raw.prepare(`INSERT INTO held_answers (held_post_id, webmention_id) VALUES (?, ?)`).run(id, input.answers)
       if (input.answerThere) this.raw.prepare(`INSERT INTO held_network_replies (held_post_id, answer) VALUES (?, ?)`).run(id, input.answerThere)
       if (input.replyPage) this.raw.prepare(`INSERT INTO held_page_replies (held_post_id, url, card_id) VALUES (?, ?, ?)`).run(id, input.replyPage.url, input.replyPage.cardId)
@@ -103,8 +104,8 @@ export class SqlitePeople {
   // rowid breaks ties: two posts can share a millisecond.
   listHeld(authorId: string): HeldPost[] {
     const rows = this.raw.prepare(
-      `SELECT h.id, h.content, h.in_reply_to_id AS inReplyToId, h.created_at AS createdAt, a.webmention_id AS answers, p.url AS pageUrl, p.card_id AS cardId
-       FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id LEFT JOIN held_page_replies p ON p.held_post_id = h.id
+      `SELECT h.id, t.title, h.content, h.in_reply_to_id AS inReplyToId, h.created_at AS createdAt, a.webmention_id AS answers, p.url AS pageUrl, p.card_id AS cardId
+       FROM held_posts h LEFT JOIN held_answers a ON a.held_post_id = h.id LEFT JOIN held_page_replies p ON p.held_post_id = h.id LEFT JOIN held_titles t ON t.held_post_id = h.id
        WHERE h.author_id = ? ORDER BY h.created_at, h.rowid`,
     ).all(authorId) as (Omit<HeldPost, 'page'> & { pageUrl: string | null; cardId: string | null })[]
     return rows.map(({ pageUrl, cardId, ...h }) => ({ ...h, page: pageUrl === null ? null : { url: pageUrl, card: cardId ? cardDto(this.raw, cardId) : null } }))
@@ -177,7 +178,7 @@ export class SqlitePeople {
         // Free for the post to take; what a dropped post had goes with the waiting list.
         const pictures = this.pictures.ofHeld(h.id)
         this.raw.prepare(`UPDATE post_pictures SET held_id = NULL WHERE held_id = ?`).run(h.id)
-        const post = createLocalPost({ tx: this.raw, pictures, author, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
+        const post = createLocalPost({ tx: this.raw, pictures, author, title: h.title ?? undefined, content: h.content, replyToId: h.inReplyToId, now: new Date(base + published).toISOString(), publicUrl: input.publicUrl, answersPage, replyPage: h.page ? { url: h.page.url, cardId: h.page.card?.id ?? null } : undefined })
         const there = this.raw.prepare(`SELECT answer FROM held_network_replies WHERE held_post_id = ?`).pluck().get(h.id) as string | undefined
         if (there) noteAnswer(this.raw, post.id, there) // no longer shown: an ordinary reply
         published++

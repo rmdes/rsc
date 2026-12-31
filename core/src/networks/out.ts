@@ -4,6 +4,7 @@ import { cardText } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { Cards } from '../cards/cards.ts'
 import { fitPicture } from '../cards/draw.ts'
+import { attr } from '../domain/feed.ts'
 import type { ReadLink } from '../link-cards/worker.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
@@ -37,10 +38,10 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
   // Null: the post is gone, or not everybody may see it.
   function version(postId: string): Version | null {
     const post = raw.prepare(
-      `SELECT p.content, p.content_markdown AS markdown, p.edited_at AS editedAt FROM posts p JOIN users u ON u.id = p.author_id
+      `SELECT p.title, p.content, p.content_markdown AS markdown, p.edited_at AS editedAt FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND p.url IS NOT NULL AND ${personVisibleSql('u')}`,
-    ).get(postId) as { content: string; markdown: string | null; editedAt: string | null } | undefined
-    return post ? { text: JSON.stringify([post.content, post.markdown]), pictures: JSON.stringify(picturesOf(raw, postId)), edited: post.editedAt !== null } : null
+    ).get(postId) as { title: string | null; content: string; markdown: string | null; editedAt: string | null } | undefined
+    return post ? { text: JSON.stringify([post.title, post.content, post.markdown]), pictures: JSON.stringify(picturesOf(raw, postId)), edited: post.editedAt !== null } : null
   }
 
   // Every older text of a post is kept with the time of the change.
@@ -109,11 +110,13 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     const from = version(postId), item = itemOf(postId)
     if (!from || !item?.permalink) return null
     const html = renderPostHtml({ content: item.content ?? '', contentMarkdown: item.contentMarkdown, source: 'local' })
+    // Those networks have no titles: an article's is its first line.
+    const words = item.title ? `<p><strong>${attr(item.title)}</strong></p>${html}` : html
     const shown = textOnly ? [] : await pictures(postId, network)
     return {
       version: from,
       post: {
-        key: postId, createdAt: item.publishedAt, url: item.permalink, html, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
+        key: postId, createdAt: item.publishedAt, url: item.permalink, html: words, answers: item.act ? item.act.url : answers, replyTo, pictures: shown, ...(item.act && { quotes: true }),
         card: network === 'bluesky' && !textOnly && !shown.length ? await card(item, html) : null,
       },
     }

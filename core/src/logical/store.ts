@@ -353,7 +353,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     snapshot<T>(fn: (tx: ReadSeam) => T): T {
       return db.read((tx) => fn(makeReadTx(tx, publicUrl)))
     },
-    createLocalPost(input: { author: User; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
+    createLocalPost(input: { author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[] }): LogicalItemDto {
       return db.write((tx) => createLocalPost({ tx, ...input }))
     },
     // The reply-target gate: true iff the id is a local post or an
@@ -386,7 +386,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     itemsAt(page: string): string[] {
       return db.read((tx) => itemsAt(tx, page))
     },
-    editLocalPost(input: { postId: string; authorId: string; content: string; now: string; pictures?: PictureRef[] }): ReturnType<typeof editLocalPost> {
+    editLocalPost(input: { postId: string; authorId: string; title?: string; content: string; now: string; pictures?: PictureRef[] }): ReturnType<typeof editLocalPost> {
       return db.write((tx) => editLocalPost({ tx, publicUrl, ...input }))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
