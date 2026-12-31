@@ -7,7 +7,9 @@ import { askOembed, knownOembed } from '../domain/page-lookup.ts'
 import type { readPageCard } from '../domain/read-page.ts'
 import type { PageAct } from '../domain/page-card.ts'
 import { seen } from '../domain/profile.ts'
+import { sameHost } from '../domain/same-page.ts'
 import { fixedWindow } from '../fixed-window.ts'
+import { isReply } from '../logical/acts.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { countingHost, siteOf, webUrl } from '../webmentions/rules.ts'
 import { pickPage, worthShowing, type LinkKind } from './pick.ts'
@@ -23,7 +25,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 // https loads no other.
 const secure = (address: string | null): string | null => address?.replace(/^http:/, 'https:') ?? null
 
-type Read = Omit<Result, 'kind' | 'asked' | 'does'> & { act: PageAct | null }
+type Read = Omit<Result, 'kind' | 'asked'> & { act: PageAct | null }
 // null: it says nothing. 'away': it may answer later.
 export type ReadLink = (asked: string) => Promise<Read | 'away' | null>
 
@@ -74,7 +76,6 @@ export function createLinkCardWorker({ store, itemOf, ...pages }: LinkReaderDeps
   const { publicUrl, now = () => new Date() } = pages
   const clock = (): number => now().getTime()
   const hosts = fixedWindow(HOUR_MS, 60, clock)
-  const us = publicUrl === null ? null : siteOf(publicUrl)
   const later = (): string => new Date(clock() + LATER_MS).toISOString()
   let stopped = false
   let running: Promise<number> | null = null
@@ -90,38 +91,42 @@ export function createLinkCardWorker({ store, itemOf, ...pages }: LinkReaderDeps
     if (job.sourceId !== null && !store.feedOn(job.sourceId)) return drop()
     const pick = pickPage(item, publicUrl)
     if (!pick) return drop()
+    const speaks = !item.act && !isReply(item) && pick.asked === webUrl(item.permalink)?.href && store.isOnItsSite(job.sourceId, pick.asked)
     const had = store.recent(pick.kind, pick.asked, now().toISOString())
-    if (had) return write(job, pick.kind, had)
-    if (!hosts.take(countingHost(siteOf(pick.asked)))) return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
-
-    const page = await read(pick.asked)
-    if (stopped) return // it waits for the next start
-    if (page === 'away') return job.attempts > 0 ? drop() : store.putOff(job, later(), true)
-    if (!page) return drop()
-    const { act, ...card } = page
-    // What the post does with another page is what it is about: that page is shown. An answer
-    // whose feed says so already shows it above the text.
-    const theirs = !job.local && pick.asked === webUrl(item.permalink)?.href
-    if (!theirs || !act || (act.does === 'reply' && (item.inReplyToRef || item.parentLogicalItemId))) return write(job, pick.kind, { ...card, asked: pick.asked })
-
-    const target = webUrl(act.url)!.href
-    if (siteOf(target) !== us && !hosts.take(countingHost(siteOf(target)))) return store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
-    // Of a post here only the address: its words must go when it is hidden or deleted.
-    const about = siteOf(target) === us ? null : await read(target)
-    if (stopped) return
-    if (about === 'away' && job.attempts === 0) return store.putOff(job, later(), true)
-    const { act: _its, ...shown } = about && about !== 'away' ? about : { ...nothing(target, now), act: null }
-    write(job, 'link', { ...shown, title: shown.title ?? (shown.summary ? null : addressOf(target)), asked: pick.asked, does: act.does })
+    if (had?.act ? speaks : had && !speaks) {
+      if (had!.act) store.learnAct(item, had!.act)
+      return write(job, pick.kind, had!)
+    }
+    const page = await ask(job, pick.asked)
+    if (!page) return
+    // The feed may have said it meanwhile.
+    const latest = speaks && page.act && sameHost(page.url, pick.asked) ? itemOf(job.itemId) : undefined
+    if (!latest || latest.act || isReply(latest)) return write(job, pick.kind, { ...page, asked: pick.asked })
+    store.learnAct(latest, page.act!)
+    const about = pickPage(itemOf(job.itemId)!, publicUrl)
+    if (!about) return drop()
+    const known = store.recent('link', about.asked, now().toISOString())
+    const shown = known && !known.act ? known : await ask(job, about.asked)
+    if (shown) write(job, 'link', { ...shown, asked: pick.asked })
   }
 
-  const addressOf = (url: string): string => decodeURI(url).replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/$/, '')
+  // Undefined: the post waits for another try, has none left, or this stopped.
+  async function ask(job: CardJob, address: string): Promise<Read | undefined> {
+    const site = countingHost(siteOf(address))
+    if (!hosts.take(site)) return void store.putOff(job, new Date(hosts.endsAt()).toISOString(), false)
+    const page = await read(address)
+    if (stopped) return // it waits for the next start
+    if (page && page !== 'away') return page
+    if (page === 'away' && job.attempts === 0) store.putOff(job, later(), true)
+    else store.finish(job, null)
+  }
 
   // A switch may have been thrown while the page was read. While the site is off, it waits.
   function write(job: CardJob, kind: LinkKind, r: Omit<Result, 'kind'>): void {
     if (!store.siteOn()) return
     const on = job.sourceId === null || store.feedOn(job.sourceId)
     const said = on ? worthShowing(kind, { title: r.title, summary: r.summary, picture: r.picture !== null }) : null
-    store.finish(job, said && { ...r, ...said, kind })
+    store.finish(job, said && { asked: r.asked, url: r.url, picture: r.picture, whole: r.whole, readAt: r.readAt, ...said, kind })
   }
 
   // Never rejects. At shutdown the database may be closed under it.

@@ -1,15 +1,16 @@
 // What a page is, for the card above a reply (spec 2026-12-30-reply-to-any-page §2). Runs in
 // the page thread only. Everything returned is plain text or an http(s) address.
 import { html as spec, parse } from 'parse5'
-import { attr, authorOf, entryIn, KINDS, RECEIVED, walk } from '../webmentions/read.ts'
-import type { Kind } from '../webmentions/rules.ts'
+import { attr, authorOf, entryIn, RECEIVED, walk } from '../webmentions/read.ts'
+import { ACTS } from '../webmentions/rules.ts'
+import type { Does } from '../logical/types.ts'
 import { baseOf, cardsIn, first, itemsIn, takeOutPrivate, text, webAddress, type Found } from './hcard.ts'
-import { seen, short } from './profile.ts'
+import { isItsText, seen, short } from './profile.ts'
 import { pageKey } from './same-page.ts'
 
 export interface CardAuthor { name: string | null; url: string | null; photo: string | null }
-// What the page's entry does with another page: likes, bookmarks, reposts or answers it.
-export interface PageAct { does: Exclude<Kind, 'mention'>; url: string }
+// What the page's entry does with another page: likes, bookmarks, reposts, quotes or answers it.
+export interface PageAct { does: Does; url: string }
 // owner: the page's own h-card, whoever wrote the entry on it.
 // shared: the picture for link cards elsewhere (OpenGraph), and whether it is no wide one.
 export interface PageRead { title: string | null; summary: string | null; picture: string | null; shared: { image: string; whole: boolean } | null; act: PageAct | null; author: CardAuthor | null; owner: CardAuthor | null; oembed: string | null }
@@ -31,7 +32,7 @@ const USED = /^(?:url|u-(?:url|uid|author|photo|featured))$/
 const ITEM = /^(?:h-.*|vcard|hentry)$/
 
 function actOf(said: Record<string, unknown[] | undefined>): PageAct | null {
-  for (const [name, does] of KINDS) {
+  for (const [name, does] of ACTS) {
     const target = said[name]?.[0]
     const cited = typeof target === 'object' && target !== null ? (target as { properties?: Record<string, unknown[] | undefined> }).properties?.url?.[0] : null
     const url = webAddress(text(cited)) ?? webAddress(text(target))
@@ -107,9 +108,7 @@ export function readCard(html: string, page: string): PageRead {
   const name = seen(said && first(said, 'name')), content = seen(said && first(said, 'content'))
   const title = name || seen(tags.get('og:title')) // many themes mark no title
   // A note's name is its whole text or a cut of it; without a name, og:title may be its beginning.
-  // A heading the text merely begins with is a title.
-  const stem = title.replace(/(…|\.\.\.)$/, '')
-  const note = said !== undefined && content !== '' && content.startsWith(stem) && (name === '' || stem !== title || name === content)
+  const note = said !== undefined && isItsText(title, content, name === '')
 
   const image = address(tags.get('og:image:secure_url') ?? tags.get('og:image') ?? tags.get('og:image:url') ?? tags.get('twitter:image'))
   const [width, height] = ['width', 'height'].map((side) => Number(tags.get(`og:image:${side}`)))

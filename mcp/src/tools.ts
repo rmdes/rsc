@@ -125,6 +125,8 @@ export interface RscItem {
   permalink: string | null
   publishedAt: string
   directReplyCount: number
+  // What the post does with another page. `content` never says it; an older core sends none.
+  act?: { does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'; url: string; gone: boolean; item: { author: string; title: string | null; text: string } | null } | null
 }
 
 export interface TimelineEnvelope {
@@ -192,6 +194,15 @@ function isBlank(s: string | null): boolean {
   return s === null || s.trim() === ''
 }
 
+const DID = { reply: 'answers', repost: 'reposts', like: 'likes', bookmark: 'bookmarks', quote: 'quotes' }
+
+// One line, so that a stranger's words in it cannot pass for the header of another entry.
+function actLine({ does, url, gone, item }: NonNullable<RscItem['act']>): string {
+  if (gone) return `(${DID[does]} a post that is no longer here)`
+  const about = item && `"${sanitizeHeaderText(item.title ?? item.text, MAX_TITLE_LEN)}" by ${sanitizeHeaderText(item.author, MAX_BYLINE_LEN)}, `
+  return `(${DID[does]} ${about ?? ''}${sanitizeHeaderText(url, 2048)})`
+}
+
 export function renderItem(item: RscItem): string {
   const who = bylineFor(item.selectedAuthor)
   const titleSuffix = item.title ? ` · ${sanitizeHeaderText(item.title, MAX_TITLE_LEN)}` : ''
@@ -214,7 +225,8 @@ export function renderItem(item: RscItem): string {
   // (core/src/logical/local.ts:162) and generates HTML at render time — so
   // labelling it html would misdescribe it to the reader.
   const isHtml = !usingMarkdown && item.origin === 'remote'
-  const body = raw === null ? '(no content)' : fenced(raw, isHtml ? 'html' : '')
+  const words = raw === null ? null : fenced(raw, isHtml ? 'html' : '')
+  const body = [item.act && actLine(item.act), words].filter(Boolean).join('\n') || '(no content)'
 
   const tail: string[] = []
   if (item.directReplyCount > 0) tail.push(`${item.directReplyCount} replies`)

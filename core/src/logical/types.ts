@@ -58,9 +58,19 @@ export type EnclosureDto = {
 // What RSC read of a page that a post answers, when that page is not a post here.
 export type PageCardDto = { id: string; url: string; site: string; title: string | null; summary: string | null; author: { name: string | null; url: string | null } | null; authorPhoto: boolean; picture: boolean }
 
-// What RSC read of the page that a post points to. `own`: the post's own page; `link`: the first
-// link in it. picture: its version, null without one.
-export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; does: 'reply' | 'repost' | 'like' | 'bookmark' | null }
+// What RSC read of the page that a post points to. `own`: the post's own page; `link`: the page it
+// is about, or the first link in it. picture: its address, null without one.
+export type LinkCardDto = { kind: 'own' | 'link'; url: string; site: string; title: string | null; summary: string | null; picture: string | null; whole: boolean }
+
+export type Does = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
+export type PostKind = Does | 'video' | 'recording' | 'photo' | 'article' | 'note'
+// What the post does with another page. words: it has some of its own. item: that page is a post
+// here, given as it is now; title, text and author are a stranger's, as plain text. gone: it is one
+// that may not be seen, or an address on this site that shows nothing.
+export type ActDto = {
+  does: Does; url: string; words: boolean; gone: boolean
+  item: { id: LogicalItemId; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
+}
 
 export type LogicalItemDto = {
   kind: 'logical_item'
@@ -90,7 +100,10 @@ export type LogicalItemDto = {
   // inReplyToRef stays the RSC post.
   replyAddress: string | null
   pageCard: PageCardDto | null // set only on a local post with no parent
-  linkCard: LinkCardDto | null
+  linkCard: LinkCardDto | null // null when act.item or act.gone says it all
+  postKind: PostKind
+  titleIsText: boolean // the title repeats the text, or how it starts
+  act: ActDto | null // null for a reply to a post here, or with inReplyToRef
   sourceLink: string | null
   replyContext: ReplyContextDto | null
   enclosures: EnclosureDto[]

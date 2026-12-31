@@ -419,7 +419,7 @@ function persistVerifiedDelivery(tx: WriteTx, a: { itemId: string; sourceId: str
   // ordinary selection/author actually changed AND the item is ordinarily visible
   // (a hidden/quarantined item emits no frame).
   const sel = applySelectionHints(tx, itemId, versionId)
-  if (sel.deliveryChanged) safely(tx, `queueing a card for ${itemId}`, undefined, () => queueFeedCard(tx, itemId, versionId, now))
+  if (sel.deliveryChanged || sel.aboutChanged) safely(tx, `queueing a card for ${itemId}`, undefined, () => queueFeedCard(tx, itemId, versionId, now))
   // A response reused within VERIFICATION_RESPONSE_REUSE_MS can bring back an older text, and
   // its mentions, until the feed is read again. Accepted.
   // Not `now`: that was before the request, and the member may have looked since.

@@ -4,14 +4,18 @@ import type Database from 'better-sqlite3'
 import type { ReadTx, WriteTx } from '../logical/database.ts'
 import { instancePrefix } from '../logical/membership.ts'
 import { normalizeUtc } from '../logical/projector.ts'
-import type { LinkCardDto } from '../logical/types.ts'
-import { siteOf } from '../webmentions/rules.ts'
+import { hasWords, saveAct } from '../logical/acts.ts'
+import { sameHost } from '../domain/same-page.ts'
+import type { PageAct } from '../domain/page-card.ts'
+import type { LinkCardDto, LogicalItemDto } from '../logical/types.ts'
+import { siteOf, webUrl } from '../webmentions/rules.ts'
+import { SPELLINGS } from '../webmentions/seen-by-feed.ts'
 import type { LinkKind } from './pick.ts'
 
 // queuedAt is the claim: whatever queues the post again changes it, and then the result of
 // this job is not written.
 export interface CardJob { itemId: string; queuedAt: string; attempts: number; local: boolean; sourceId: string | null }
-export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; does?: LinkCardDto['does']; readAt: string }
+export interface Result { kind: LinkKind; asked: string; url: string; title: string | null; summary: string | null; picture: string | null; whole: boolean; readAt: string }
 
 const DAY_MS = 86_400_000
 const DUE_AFTER_MS = 30_000
@@ -34,11 +38,16 @@ function isOff(tx: ReadTx, sourceId: string): boolean {
   return url !== undefined && prefixes.some((p) => url.startsWith(p))
 }
 
+// Without the card there was. One that was removed stays so.
+export function forgetCard(tx: WriteTx, itemId: string): void {
+  tx.prepare(`DELETE FROM link_cards WHERE logical_item_id = ? AND state <> 'removed'`).run(itemId)
+}
+
 // What was read before stays in the row, for the case that it is the same page again.
 export function queueCard(tx: WriteTx, itemId: string, now: string): void {
   if (!siteOn(tx)) {
     // Nothing waits, but the card of the text before must not come back later.
-    tx.prepare(`DELETE FROM link_cards WHERE logical_item_id = ? AND state <> 'removed'`).run(itemId)
+    forgetCard(tx, itemId)
     return
   }
   tx.prepare(
@@ -74,16 +83,30 @@ export function dropCard(tx: WriteTx, itemId: string): void {
   tx.prepare(`DELETE FROM link_cards WHERE logical_item_id = ?`).run(itemId)
 }
 
+// Before posts go for good: what was read of their pages for other posts, where their words would
+// come back once nobody knows any more that they may not be shown. Of those an admin hid, or of
+// `all`. Every spelling, as itemsAt.
+export function forgetPagesOf(tx: WriteTx, itemIds: string[], all: boolean): void {
+  const pages = tx.prepare(
+    `SELECT ${SPELLINGS} FROM (SELECT k.key AS page FROM json_each(?) j JOIN logical_items_v2 li ON li.id = j.value AND (? OR li.hidden_at IS NOT NULL)
+       JOIN logical_identity_keys_v2 k ON k.logical_item_id = li.id AND k.kind = 'permalink') w`,
+  ).raw().all(JSON.stringify(itemIds), Number(all)).flat()
+  if (pages.length === 0) return
+  const at = JSON.stringify(pages)
+  tx.prepare(`DELETE FROM link_cards WHERE state <> 'removed' AND (url IN (SELECT value FROM json_each(@at)) OR asked IN (SELECT value FROM json_each(@at)))`).run({ at })
+  tx.prepare(`DELETE FROM post_page_cards WHERE card_id IN (SELECT id FROM page_cards WHERE url IN (SELECT value FROM json_each(?)))`).run(at)
+}
+
 // sourceId: the feed whose copy is shown, null for a post written here. The card belongs to
 // the copy it was made for.
 export function linkCardOf(tx: ReadTx, itemId: string, sourceId: string | null): LinkCardDto | null {
   const r = tx.prepare(
-    `SELECT kind, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
-  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number; does: LinkCardDto['does'] } | undefined
+    `SELECT kind, url, title, summary, picture, has_picture AS form FROM link_cards WHERE logical_item_id = ? AND state = 'shown' AND source_id IS ?`,
+  ).get(itemId, sourceId) as { kind: LinkKind; url: string; title: string | null; summary: string | null; picture: string | Buffer | null; form: number } | undefined
   if (!r || !siteOn(tx) || (sourceId !== null && isOff(tx, sourceId))) return null
   const picture = typeof r.picture === 'string' ? r.picture : null // until version 37 it was the picture itself
   if (!r.title && !r.summary && !picture) return null
-  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2, does: r.does }
+  return { kind: r.kind, url: r.url, site: siteOf(r.url), title: r.title, summary: r.summary, picture, whole: r.form === 2 }
 }
 
 const STILL_WAITS = `logical_item_id = @itemId AND state = 'waiting' AND queued_at = @queuedAt`
@@ -112,28 +135,40 @@ export class LinkCardStore {
     return r && { ...r, local: r.local === 1 }
   }
 
-  // What was read of this address within a day, for whichever post.
-  recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> | undefined {
+  // What was read of this address within a day, for whichever post. act: what that page does
+  // with another one; then the card is of that other one.
+  recent(kind: LinkKind, asked: string, now: string): Omit<Result, 'kind'> & { act: PageAct | null } | undefined {
     const r = this.raw.prepare(
-      `SELECT asked, url, title, summary, picture, has_picture AS form, (SELECT does FROM link_card_acts a WHERE a.logical_item_id = link_cards.logical_item_id) AS does, read_at AS readAt FROM link_cards WHERE kind = ? AND asked = ? AND read_at > ? ORDER BY read_at DESC LIMIT 1`,
-    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number } | undefined
+      `SELECT c.asked, c.url, c.title, c.summary, c.picture, c.has_picture AS form, c.read_at AS readAt, a.does, a.about
+       FROM link_cards c LEFT JOIN item_acts a ON a.logical_item_id = c.logical_item_id AND a.by_feed = 0
+       WHERE c.kind = ? AND c.asked = ? AND c.read_at > ? ORDER BY c.read_at DESC LIMIT 1`,
+    ).get(kind, asked, plus(now, -DAY_MS)) as Omit<Result, 'kind' | 'whole'> & { form: number; does: PageAct['does'] | null; about: string } | undefined
     if (!r) return undefined
-    const { form, ...card } = r
-    return { ...card, whole: form === 2 }
+    const { form, does, about, ...card } = r
+    // Asked for as the page that a post is about, it says nothing of what it does itself.
+    return { ...card, whole: form === 2, act: does && webUrl(about)?.href !== asked ? { does, url: about } : null }
+  }
+
+  // Whether a page is on the site of the feed. Only then does it speak for the post: a
+  // link blog's bare link to somebody's like is no like of the link blog.
+  // By the feed and not by the post's key: of two feeds of a site only one has that (claimAddress).
+  isOnItsSite(sourceId: string | null, page: string): boolean {
+    const feed = this.raw.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string | undefined
+    return feed !== undefined && sameHost(feed, page)
+  }
+
+  learnAct(item: LogicalItemDto, { does, url }: PageAct): void {
+    saveAct(this.raw, item.id, { does, about: url, words: hasWords(item, url) }, false)
   }
 
   // null: no card. False: the post was edited, removed or queued again meanwhile.
   finish(job: CardJob, result: Result | null): boolean {
     const claim = { itemId: job.itemId, queuedAt: job.queuedAt }
     if (!result) return this.raw.prepare(`DELETE FROM link_cards WHERE ${STILL_WAITS}`).run(claim).changes > 0
-    const written = this.raw.prepare(
+    return this.raw.prepare(
       `UPDATE link_cards SET state = 'shown', source_id = @sourceId, kind = @kind, asked = @asked, url = @url, title = @title, summary = @summary,
          read_at = @readAt, has_picture = @form, picture = @picture WHERE ${STILL_WAITS}`,
-    ).run({ ...result, ...claim, whole: undefined, does: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
-    if (!written) return false
-    this.raw.prepare(`DELETE FROM link_card_acts WHERE logical_item_id = ?`).run(job.itemId)
-    if (result.does) this.raw.prepare(`INSERT INTO link_card_acts (logical_item_id, does) VALUES (?, ?)`).run(job.itemId, result.does)
-    return true
+    ).run({ ...result, ...claim, whole: undefined, form: result.picture === null ? 0 : result.whole ? 2 : 1, sourceId: job.sourceId }).changes > 0
   }
 
   putOff(job: CardJob, until: string, attempt: boolean): void {

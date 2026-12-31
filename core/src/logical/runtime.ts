@@ -112,7 +112,7 @@ function removeFrame(tx: ReadTx, id: string, viewer: ProjectionViewer): LogicalV
   return { model: 'logical-v2', kind: 'remove', logicalItemId: id, ...(rc ? { replyCounts: rc } : {}) }
 }
 
-export function createStreamSource(db: DatabaseContext): LogicalStreamSource {
+export function createStreamSource(db: DatabaseContext, publicUrl: string | null = null): LogicalStreamSource {
   const RESET_SYNTH: StreamOutFrame = { control: 'reset' }
   return {
     start(cursor) {
@@ -155,7 +155,7 @@ export function createStreamSource(db: DatabaseContext): LogicalStreamSource {
               // Historical upsert projected under CURRENT policy: visible → upsert;
               // unavailable → remove; placeholders are never streamed (projectItem
               // returns undefined for a non-visible item, never a placeholder node).
-              const item = projectItem(tx, row.logicalItemId as string, viewer)
+              const item = projectItem(tx, row.logicalItemId as string, viewer, publicUrl)
               event = item ? upsertFrame(tx, item, viewer) : removeFrame(tx, row.logicalItemId as string, viewer)
             }
           } catch {
@@ -214,7 +214,7 @@ export function createLogicalRuntime(input: {
   const { db, store, acquisition, config } = input
   const now = input.now ?? (() => new Date().toISOString())
 
-  const streamSource = createStreamSource(db)
+  const streamSource = createStreamSource(db, config.publicUrl)
 
   // After any committed journal effect, publish the coalesced high-water hint so an
   // open /stream catches up before its heartbeat. Bus carries the number only.

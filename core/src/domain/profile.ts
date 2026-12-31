@@ -26,6 +26,13 @@ export function cut(v: string | null, max: number, size = (_ch: string): number 
 export const seen = (v: string | null | undefined): string => [...(v ?? '').slice(0, 20_000)].filter((ch) => !UNSEEN.test(ch) || /\s/.test(ch)).join('').replace(/\s+/g, ' ').trim()
 export const short = (v: string | null | undefined, max: number): string | null => cutAtWord(seen(v), max) || null
 
+// Whether a title is only the text again, or a cut of its beginning. A heading the text merely
+// begins with is a title, unless nobody marked it as one.
+export function isItsText(title: string, text: string, unmarked = false): boolean {
+  const stem = title.replace(/(…|\.\.\.)$/, '').trimEnd()
+  return text !== '' && text.startsWith(stem) && (unmarked || stem !== title || title === text)
+}
+
 export const PROFILE_LIMITS = { bio: 500, role: 100, pronouns: 40, place: 100 } as const
 export const MAX_NAME = 200 // UTF-16 units, as PATCH /me counts them
 export const MAX_LINKS = 10

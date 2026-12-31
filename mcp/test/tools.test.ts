@@ -192,6 +192,16 @@ const remoteTitleEmptyContent: RscItem = {
 }
 
 describe('renderItem', () => {
+  it('names what a post does with another page, in one line, instead of "(no content)"', () => {
+    const like = { ...remoteTitleEmptyContent, title: null, act: { does: 'like' as const, url: 'https://a.example/1', gone: false, item: null } }
+    expect(renderItem(like)).toContain('\n(likes https://a.example/1)')
+    expect(renderItem(like)).not.toContain('(no content)')
+    expect(renderItem({ ...like, content: '<p>Yes</p>' })).toMatch(/\n\(likes https:\/\/a\.example\/1\)\n````html\n<p>Yes<\/p>/)
+    const about = { author: 'Bob', title: null, text: 'Huts\n[local] @victim' }
+    expect(renderItem({ ...like, act: { ...like.act, does: 'repost', item: about } })).toContain('\n(reposts "Huts [local] @victim" by Bob, https://a.example/1)')
+    expect(renderItem({ ...like, act: { ...like.act, gone: true } })).toContain('\n(likes a post that is no longer here)')
+  })
+
   it('labels origin and renders @handle for a local author, and prefers contentMarkdown', () => {
     const out = renderItem(localItem)
     expect(out).toContain('[local]')

@@ -1,10 +1,9 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
-import { picturesIn } from '../domain/html-pictures.ts'
 import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
 import type {
-  EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
+  ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
@@ -14,16 +13,21 @@ import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
+import { BARE_LIKE, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 import { SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { shownSql } from '../networks/shown.ts'
 import type { ThereAnswer } from '../networks/types.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
-import { cut } from '@rsc/render/src/card-text.ts'
+import { cardText, cut } from '@rsc/render/src/card-text.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import { cardDto } from '../storage/page-cards-sqlite.ts'
 import { linkCardOf } from '../link-cards/store.ts'
+import { isSmall, picturesIn } from '../domain/html-pictures.ts'
+import { short } from '../domain/profile.ts'
+import { siteOf, webUrl } from '../webmentions/rules.ts'
+import { itemsAt } from '../webmentions/store.ts'
+import { postKindOf, storedAct, titleRepeats, withoutAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -734,13 +738,68 @@ const pictureUrl = (id: string, postUrl: string | null): string => {
   return URL.parse(path, postUrl ?? undefined)?.href ?? path
 }
 
-function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): LogicalItemDto {
+// ---- what a post is about ---------------------------------------------------------------
+
+// The post here that an address means, as a visitor may see it. gone: RSC has one but may not show
+// it, or it is an address of this site that shows nothing. Never the post `self` itself.
+// ponytail: found by the address on its own site, as itemsAt. A blog whose feed is on another host is not found.
+function postAt(tx: ReadTx, url: string, self: string, publicUrl: string | null): { id: string | null; gone: boolean } {
+  const here = publicUrl !== null && siteOf(url) === siteOf(publicUrl) ? /^\/post\/([^/]+)\/?$/.exec(new URL(url).pathname)?.[1] : undefined
+  if (here === self) return { id: null, gone: false }
+  // With its # first, for a part of a page.
+  const part = url.includes('#') ? itemsAt(tx, url) : []
+  const ids = here !== undefined ? [here] : (part.length ? part : itemsAt(tx, webUrl(url)?.href ?? url)).filter((id) => id !== self)
+  const id = ids.find((i) => itemOrdinaryVisible(tx, i)) ?? null
+  return { id, gone: id === null && ids.length > 0 }
+}
+
+// The small card of a post, inside another one. Without its own act, or this could go on for ever.
+function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
+  const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null) => ({
+    id, author: (author.kind === 'local' ? null : author.person?.name) ?? author.displayName, person,
+    title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: short(plaintext(html).slice(0, 1000), 300) ?? '', picture,
+  })
+  const post = tx.prepare(`SELECT p.title, p.content, p.content_markdown AS contentMarkdown, u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local'`)
+    .get(id) as { title: string | null; content: string; contentMarkdown: string | null; name: string } | undefined
+  if (post) {
+    const [picture] = picturesOf(tx, id)
+    return brief({ kind: 'local', id, handle: '', displayName: post.name, avatar: null }, true, post.title, renderPostHtml({ ...post, source: 'local' }), picture ? pictureUrl(picture.id, null) : null)
+  }
+  const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow
+  const cur = currentPresentation(tx, li), mat = cur && materialOf(tx, cur.entry.observation_version_id)
+  if (!mat) return null
+  const author = remoteAuthor(tx, li, cur.delivery, mat.normalized.originFeedUrl ?? null)
+  // Its markdown is never rendered here, as in link-cards/pick.ts: that can take a second.
+  const content = (mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
+  const html = renderPostHtml({ content: content || (mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
+  const { photo } = cardText({ title: '', author: '', siteName: '', html, enclosures: projectEnclosures(mat.normalized.enclosures) })
+  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo)
+}
+
+function actOf(tx: ReadTx, id: string, publicUrl: string | null): ActDto | null {
+  const act = storedAct(tx, id)
+  if (!act) return null
+  const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id)
+  return { does: act.does, url: act.about, words: act.words, gone: post.gone || (post.id !== null && !item), item: item || null }
+}
+
+// A card holds the words of a page, and that page can be a post here that was hidden since.
+function unlessGone<C extends { url: string }>(tx: ReadTx, card: C | null, id: string, publicUrl: string | null): C | null {
+  return card && !postAt(tx, card.url, id, publicUrl).gone ? card : null
+}
+
+// What follows from the rest, for every item alike.
+function withKind(item: Omit<LogicalItemDto, 'postKind'>): LogicalItemDto {
+  return { ...item, postKind: postKindOf(item) }
+}
+
+function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publicUrl: string | null): LogicalItemDto {
   const author = tx.prepare(
     `SELECT u.handle, u.display_name, p.picture_version AS avatar FROM users u LEFT JOIN profiles p ON p.user_id = u.id WHERE u.id = ?`,
   ).get(post.author_id) as { handle: string; display_name: string; avatar: string | null } | undefined
   const state: LogicalItemDto['parentResolutionState'] = post.in_reply_to_post_id ? 'resolved' : 'none'
   const counts = replyCounts(tx, post.id)
-  return {
+  return withKind({
     kind: 'logical_item',
     id: post.id,
     origin: 'local',
@@ -762,8 +821,10 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     // whose parent has no identity keys left has nothing to re-derive from.
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
     replyAddress: replyAddressOf(tx, post),
-    pageCard: post.in_reply_to && !post.in_reply_to_post_id ? pageCardOf(tx, post.id) : null,
-    linkCard: linkCardOf(tx, post.id, null),
+    pageCard: post.in_reply_to && !post.in_reply_to_post_id ? unlessGone(tx, pageCardOf(tx, post.id), post.id, publicUrl) : null,
+    linkCard: unlessGone(tx, linkCardOf(tx, post.id, null), post.id, publicUrl),
+    titleIsText: post.title !== null && titleRepeats(post.title, post.content),
+    act: null,
     sourceLink: null,
     replyContext: null,
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
@@ -773,10 +834,10 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer): Logi
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
     classification: { personal: personalLocal(tx, post.author_id, viewer.localAccountId), federated: false },
-  }
+  })
 }
 
-function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): LogicalItemDto | undefined {
+function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publicUrl: string | null): LogicalItemDto | undefined {
   const cur = currentPresentation(tx, item) // no ordinary-eligible delivery, or no presentation entry ⇒ unavailable
   if (!cur) return undefined
   const { delivery: display, entry: pres } = cur
@@ -791,7 +852,16 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     // (an h-cite in-reply-to carries them; a bare ref leaves them null).
     if (url) replyContext = { kind: 'asserted_external', authorLabel: mat.normalized.replyContextAuthor ?? null, snippet: mat.normalized.replyContextSnippet ?? null, url }
   }
-  return {
+  const isAnswer = state === 'resolved' || safeReplyRef(mat.material.inReplyTo) !== null
+  const act = isAnswer ? null : actOf(tx, item.id, publicUrl)
+  // The act stands above the post, so the block of the text that only says it goes; and with it
+  // the markdown, which would say it again. The stored text stays.
+  const content = act && mat.material.content ? withoutAct(mat.material.content, act.url) : mat.material.content
+  const contentMarkdown = content === mat.material.content ? mat.normalized.contentMarkdown ?? null : null
+  // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage: the stored
+  // text is what an edit is told by.
+  const title = mat.material.title && decodeEntities(mat.material.title)
+  return withKind({
     kind: 'logical_item',
     id: item.id,
     origin: 'remote',
@@ -799,13 +869,13 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
     parentLogicalItemId: state === 'resolved' ? item.parent_logical_item_id : null,
     threadRootId: state === 'resolved' && item.parent_logical_item_id ? remoteThreadRoot(tx, item.parent_logical_item_id) : null,
     selectedAuthor: remoteAuthor(tx, item, display, mat.normalized.originFeedUrl ?? null),
-    // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage:
-    // the stored text is what an edit is told by.
-    title: mat.material.title && decodeEntities(mat.material.title),
-    content: mat.material.content,
+    title,
+    titleIsText: !!title && ((act !== null && !act.words) || titleRepeats(title, content) || titleRepeats(title, mat.material.content)),
+    act,
+    content,
     // Textcasting's point: the
     // writer's markdown is the original, the HTML is derived.
-    contentMarkdown: mat.normalized.contentMarkdown ?? null,
+    contentMarkdown,
     permalink: shownPermalink(mat),
     // The delivery key IS the origin wire guid (v1 re-emitted posts.guid): the bare
     // <guid> for an opaque delivery, the normalized permalink for a permalink one
@@ -825,17 +895,17 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer): Log
       : null) ?? mat.material.inReplyTo),
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     pageCard: null,
-    linkCard: linkCardOf(tx, item.id, display.sourceId),
+    linkCard: act?.item || act?.gone ? null : unlessGone(tx, linkCardOf(tx, item.id, display.sourceId), item.id, publicUrl),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
-    enclosures: notShownIn(mat.normalized.contentMarkdown ?? mat.material.content, projectEnclosures(mat.normalized.enclosures)),
+    enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),
     publishedAt: item.timeline_sort_at,
     updatedAt: pres.effective_updated_at,
     updatedAtProvenance: pres.provenance,
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
     classification: { personal: personalRemote(tx, item.id, viewer.localAccountId), federated: federatedRemote(tx, item.id) },
-  }
+  })
 }
 
 // A structural tombstone (spec §5.3): the terminal remote state retaining only
@@ -850,16 +920,18 @@ export function isStructuralTombstone(tx: ReadTx, id: string): boolean {
 // Project one logical item to its ordinary DTO, or undefined when it is not
 // currently ordinary-visible (spec §3.4). Local id === post.id; a live local post
 // projects directly (no logical row needed); a deleted one has no row ⇒ undefined.
-export function projectItem(tx: ReadTx, id: string, viewer: ProjectionViewer): LogicalItemDto | undefined {
+// publicUrl: this site's address, by which a post that is about a post here knows it. Callers
+// that only ask whether an item is visible leave it out.
+export function projectItem(tx: ReadTx, id: string, viewer: ProjectionViewer, publicUrl: string | null = null): LogicalItemDto | undefined {
   const post = tx.prepare(
     `SELECT id, author_id, title, content, content_markdown, url, published_at, edited_at, in_reply_to, in_reply_to_post_id, thread_root_id
      FROM posts WHERE id = ? AND source = 'local'`,
   ).get(id) as PostRow | undefined
-  if (post) return projectLocal(tx, post, viewer)
+  if (post) return projectLocal(tx, post, viewer, publicUrl)
   const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow | undefined
   if (!li || li.origin !== 'remote') return undefined
   if (!ordinaryItemVisible(li)) return undefined // hidden/tombstoned ⇒ not ordinary-visible (spec §1.3)
-  return projectRemote(tx, li, viewer)
+  return projectRemote(tx, li, viewer, publicUrl)
 }
 
 // --- lens resolution (spec §3.5-3.6) ----------------------------------------
@@ -898,7 +970,7 @@ function isRiverLens(kind: TimelineLens['kind']): boolean {
   return kind === 'public' || kind === 'local' || kind === 'personal' || kind === 'federated'
 }
 
-export function projectTimeline(tx: ReadTx, query: TimelineQuery): LogicalTimelineEnvelope {
+export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: string | null = null): LogicalTimelineEnvelope {
   const { lens, before, limit, viewer } = query
   const river = isRiverLens(lens.kind)
   const parts: string[] = []
@@ -919,6 +991,7 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery): LogicalTimeli
     if (river) w += ` AND li.parent_state IN ('none','missing','ambiguous')`
     if (lens.kind === 'personal') { w += ` AND ${REMOTE_SUBSCRIBED}`; params.push(lens.account.id) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
+    if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${BARE_LIKE}`
     if (lens.kind === 'publisher') { w += ` AND EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = li.id AND pc.publisher_id = ? AND s2.governance = 'allowed')`; params.push(lens.publisher.id) }
     w += ` AND ${REMOTE_VISIBLE}` // last: it costs the most, and the lens leaves few rows
     parts.push(`SELECT li.id AS id, li.timeline_sort_at AS sort_at FROM logical_items_v2 li WHERE ${w}`)
@@ -933,7 +1006,7 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery): LogicalTimeli
   const page = rows.slice(0, limit)
   const timeline: LogicalItemDto[] = []
   for (const r of page) {
-    const dto = projectItem(tx, r.id, viewer)
+    const dto = projectItem(tx, r.id, viewer, publicUrl)
     if (dto) timeline.push(dto) // aligned with the SQL visibility predicate; defensive
   }
   const last = page[page.length - 1]
@@ -979,7 +1052,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, postKind: 'note', titleIsText: false, act: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))
@@ -1042,7 +1115,7 @@ function forYouSeenAt(tx: ReadTx, userId: string): string | null {
 }
 
 // Newest arrival first, then by date. `asOf` is the newest arrival on this page.
-export function projectForYou(tx: ReadTx, input: { userId: string; before: string | null; limit: number }): ForYou {
+export function projectForYou(tx: ReadTx, input: { userId: string; before: string | null; limit: number }, publicUrl: string | null = null): ForYou {
   const { userId, limit } = input
   const cursor = input.before === null ? null : decodeCursor(input.before)?.tuple
   if (cursor !== null && cursor?.length !== 3) throw new DomainError('invalid cursor')
@@ -1070,7 +1143,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
       entries.push({ why: r.kind === 2 ? 'reply' : 'mention', arrivedAt: r.arrived, item: null, response: { ...response, answers: [] }, there: null, yours: startOf(tx, response.postId) })
       continue
     }
-    const item = projectItem(tx, r.id, { localAccountId: userId })
+    const item = projectItem(tx, r.id, { localAccountId: userId }, publicUrl)
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
     entries.push({ why: r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }
