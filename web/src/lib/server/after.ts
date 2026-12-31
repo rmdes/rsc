@@ -9,8 +9,10 @@ type Page = keyof typeof PAGES
 // asked: encoded by URLSearchParams, so nothing in it can end the cookie.
 export function keepAfter(cookies: Cookies, page: Page, asked: URLSearchParams): void {
 	const value = page + asked
-	// A browser drops a cookie of more than 4096 bytes; then one begins again.
+	// A browser drops a cookie of more than 4096 bytes; then one begins again, and
+	// what waited before must not come instead.
 	if (encodeURIComponent(value).length < 3800) cookies.set(AFTER, value, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 600 })
+	else cookies.delete(AFTER, { path: '/' })
 }
 const pageOf = (value: string): Page | undefined => (Object.keys(PAGES) as Page[]).find((p) => value.startsWith(p))
 const kept = (cookies: Cookies): string | null => cookies.getAll().find((c) => c.name === AFTER && pageOf(c.value))?.value ?? null

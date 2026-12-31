@@ -30,7 +30,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 	const subscribed = sub === 'added' || sub === 'pending' ? sub : undefined
 	const isFirstPage = !before
 	const { me } = await parent()
-	// Logged in because an app asked: back to its question. Not when somebody only points at the link here.
+	// Logged in because an app asked, or to share a page: back to that. Not when somebody only points at the link here.
 	const after = me && !me.isAnonymous && !isDataRequest ? takeAfter(cookies) : null
 	if (after) redirect(303, after)
 	const tab = resolveTab(url.searchParams.get('tab'), me)

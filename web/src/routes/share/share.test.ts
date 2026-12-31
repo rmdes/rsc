@@ -34,6 +34,34 @@ test('what is no web address is never one', () => {
 	expect(addressIn(' https://en.wikipedia.org/wiki/Washington,_D.C. ')).toBe('https://en.wikipedia.org/wiki/Washington,_D.C.') // alone, its last letter is its own
 })
 
+test('what stands around an address in a text is not part of it', () => {
+	const FILM = 'https://e.example/Ice_(film)'
+	for (const text of [`(see ${FILM})`, `see ${FILM}`, FILM, `((${FILM})).`]) expect(addressIn(text), text).toBe(FILM)
+	for (const end of [']', '}', '*', '**', '»', '›', '…', '。', '、', '、見て', '，見て', '」と', '「']) expect(addressIn(`see https://a.example/${end}`), end).toBe('https://a.example/')
+})
+
+test('only the beginning of a long text is read, and an address is never cut in two', () => {
+	expect(addressIn(`${'word '.repeat(900)}${ICE} ${'word '.repeat(900)}`)).toBe(ICE)
+	expect(addressIn(`${'word '.repeat(1001)}${ICE}`)).toBeNull()
+	expect(addressIn(`${'word '.repeat(998)}${ICE}`)).toBeNull()
+	const long = `https://a.example/${'x'.repeat(6000)}`
+	expect(addressIn(long)).toBe(long)
+})
+
+test('an address that servers would refuse is no page', async () => {
+	const long = `https://a.example/${'x'.repeat(3000)}`
+	expect((await share({ url: long })).at).toBe('/new')
+	const { at, to } = await share({ text: long })
+	expect(at!.length).toBeLessThan(3200)
+	expect([to.get('type'), to.get('cut'), to.has('to')]).toEqual(['note', '1', false])
+})
+
+test('a page too long to wait takes the older one away', async () => {
+	const { at, cookies } = await share({ url: `https://a.example/?${'a=1&'.repeat(350)}` }, { cookies: jar({ 'rsc.after': '/apps/allow?state=x' }) })
+	expect(at).toBe('/login')
+	expect(waitsFor(cookies as never)).toBeNull()
+})
+
 test('the type: as asked, else the last one, else bookmark; for a page only what is about a page', async () => {
 	const type = async (q: Record<string, string>, last?: string) => (await share(q, { cookies: jar(last ? { ...IN, 'rsc.shared': last } : IN) })).to.get('type')
 	expect(await type({ url: ICE, type: 'like' }, 'quote')).toBe('like')
