@@ -66,5 +66,5 @@ test('the steps to install are for members, and name both kinds of phones', asyn
 	await expect(load(null)).rejects.toMatchObject({ location: '/login' })
 	await expect(load({ ...me, isAnonymous: true })).rejects.toMatchObject({ location: '/settings' })
 	const html = render(Install, { props: { data: { me, site: { name: 'Garden' } } } } as never).body
-	for (const part of ['Garden on your phone', 'Android', 'iPhone', 'Add to Home Screen', 'password']) expect(html).toContain(part)
+	for (const part of ['Garden on your phone', 'Android', 'iPhone', 'Add to Home Screen', 'password', 'Vivaldi', 'only make a shortcut']) expect(html).toContain(part)
 })
