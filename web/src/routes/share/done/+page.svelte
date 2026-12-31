@@ -25,8 +25,8 @@
 		if (!words || !(post.act || answered)) return 'Posted'
 		return data.fresh || post.postKind === 'reply' ? words[0].toUpperCase() + words.slice(1) : `You had ${words} this already`
 	})
-	const onWay = $derived(data.copies.filter((c) => c.state === 'waiting' || c.state === 'sending'))
-	const troubles = $derived(data.copies.filter((c) => c.state === 'refused' || c.state === 'unclear'))
+	const onWay = $derived(data.sent.filter((c) => c.state === 'waiting' || c.state === 'sending'))
+	const troubles = $derived(data.sent.filter((c) => c.state === 'refused' || c.state === 'unclear'))
 	const own = $derived(!!(post?.act ? post.act.words : post?.content.trim())) // words of one's own are not thrown away by one tap
 
 	// The card of the page and the copies come a moment later: looked at twice, as in Post.svelte.

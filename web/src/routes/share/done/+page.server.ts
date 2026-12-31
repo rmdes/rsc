@@ -15,7 +15,7 @@ export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 	const undone = url.searchParams.get('undone'), id = url.searchParams.get('id')
 	const all = {
 		meta: { title: 'Shared', noindex: true as const }, missedCopies: missedOf(url),
-		held: url.searchParams.has('held'), undone: !!undone, left: [] as LeftCopy[], post: null as TimelineEntry | null, copies: [] as OwnCopy[], fresh: false
+		held: url.searchParams.has('held'), undone: !!undone, left: [] as LeftCopy[], post: null as TimelineEntry | null, sent: [] as OwnCopy[], fresh: false
 	}
 	if (all.held) return all
 	if (undone) return { ...all, left: await leftOf({ fetch, url, cookies }, undone) }
@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ url, parent, fetch, cookies }) => {
 	const post = thread?.entries.find((e) => e.id === id)
 	if (!post || post.source !== 'local' || post.author.id !== me.user.id) error(404, 'Not found')
 	// Core gives back the old post when a page is bookmarked a second time: that one is not undone with one tap.
-	return { ...all, post, copies: await ownCopies({ fetch, url, cookies }, post.id), fresh: Date.now() - Date.parse(post.publishedAt) < FRESH_MS }
+	return { ...all, post, sent: await ownCopies({ fetch, url, cookies }, post.id), fresh: Date.now() - Date.parse(post.publishedAt) < FRESH_MS }
 }
 
 export const actions = {

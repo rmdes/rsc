@@ -10,10 +10,10 @@ const ME = { user: { id: 'u1', handle: 'ann' }, isAnonymous: false }
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 vi.useFakeTimers({ now: NOW, toFake: ['Date'] })
 const post = (o: object = {}) => ({ id: 'p1', title: null, content: '', url: null, source: 'local', publishedAt: new Date(NOW - 5000).toISOString(), author: { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' }, postKind: 'bookmark', act: { does: 'bookmark', url: 'https://news.example/ice', words: false }, ...o })
-const show = (data: object) => render(Page, { props: { data: { me: ME, site: { name: 'RSC' }, post: null, held: false, undone: false, left: [], copies: [], fresh: false, missedCopies: [], ...data }, form: null } } as never).body.replace(/<!--.*?-->/g, '')
+const show = (data: object) => render(Page, { props: { data: { me: ME, site: { name: 'RSC' }, post: null, held: false, undone: false, left: [], sent: [], fresh: false, missedCopies: [], ...data }, form: null } } as never).body.replace(/<!--.*?-->/g, '')
 
 test('a fresh bookmark: what was done, the page, Look at it, Undo without a question', () => {
-	const html = show({ post: post(), fresh: true, copies: [{ network: 'site', state: 'waiting', why: null, url: null, here: true, edit: 'no' }] })
+	const html = show({ post: post(), fresh: true, sent: [{ network: 'site', state: 'waiting', why: null, url: null, here: true, edit: 'no' }] })
 	expect(html).toMatch(/<h1>Bookmarked<\/h1>/)
 	for (const part of ['https://news.example/ice', 'href="/post/p1"', 'Undo', 'On its way to your website']) expect(html).toContain(part)
 	expect(show({ post: post({ postKind: 'rsvp', act: { does: 'rsvp', answer: 'yes', url: 'https://e.example/', words: false } }), fresh: true })).toMatch(/<h1>You said: Going<\/h1>/)
