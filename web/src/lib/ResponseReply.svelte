@@ -40,7 +40,9 @@
 	<PostBody post={response} {mf} brief={cards} cut={view === 'short' ? original : null} />
 {/snippet}
 {#snippet actions()}
-	{#if answerable}<a href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply"><Icon name="reply" />Reply</a>{/if}
+	<div class="actions">
+		{#if answerable}<a href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply"><Icon name="reply" />Reply</a>{/if}
+	</div>
 {/snippet}
 
 <PostFrame

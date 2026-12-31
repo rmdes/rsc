@@ -7,6 +7,7 @@ import { actOnCopy, missedOf, onAnswer, ownCopies, readCopies, tellMissed } from
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { postMeta } from '#lib/server/meta.ts'
+import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { withUnlock } from '#lib/server/unlock.ts'
@@ -24,7 +25,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 		locals.gone = true // hooks.server.ts sets the status
 	}
 	const replies = enrichReplies(t.responses.replies)
-	const thread = underResponses(enrichEntries(t.entries), replies)
+	const thread = underResponses(await withNumbers({ fetch, url, cookies }, enrichEntries(t.entries)), replies)
 	// The response to answer. One that is unknown or not shown leaves the ordinary form.
 	const to = url.searchParams.get('to')
 	const answerTo = replies.find((r) => r.id === to && r.postId === params.id) ?? null

@@ -32,8 +32,10 @@
 	{#if !cards}<AnswerText text={answer.text} name={answer.name} />{/if}
 {/snippet}
 {#snippet actions()}
-	<a href="/post/{encodeURIComponent(postId)}?answer={encodeURIComponent(answer.key)}#reply" aria-label="Reply to {answer.name}"><Icon name="reply" />Reply</a>
-	{@render more?.()}
+	<div class="actions">
+		<a href="/post/{encodeURIComponent(postId)}?answer={encodeURIComponent(answer.key)}#reply" aria-label="Reply to {answer.name}"><Icon name="reply" />Reply</a>
+		{@render more?.()}
+	</div>
 {/snippet}
 
 <PostFrame {view} {author} datetime={answer.publishedAt} {why} words={answer.text} {byline} {body} {actions} class={level > 0 ? ['under', `level-${Math.min(level, 4)}`] : undefined} />

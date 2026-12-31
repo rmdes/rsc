@@ -2,6 +2,7 @@ import type { PageServerLoad, Actions } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
 import { markForYouSeen } from '#lib/api.ts'
 import { getForYou } from '#lib/logical-api.ts'
+import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries, enrichReplies } from '#lib/server/render.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 
@@ -16,8 +17,9 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 		const { entries, nextCursor, asOf, seenAt } = await getForYou(fetcher({ fetch, url, cookies }), before)
 		// Older pages: by now the first one was marked as seen. Its times came along in the link.
 		const newest = (!isFirstPage && url.searchParams.get('asOf')) || asOf
+		const posts = new Map((await withNumbers({ fetch, url, cookies }, enrichEntries(entries.flatMap((e) => e.post ?? [])))).map((p) => [p.id, p]))
 		return {
-			entries: entries.map((e) => ({ ...e, post: e.post && enrichEntries([e.post])[0], response: e.response && enrichReplies([e.response])[0] })),
+			entries: entries.map((e) => ({ ...e, post: e.post && posts.get(e.post.id)!, response: e.response && enrichReplies([e.response])[0] })),
 			nextCursor,
 			isFirstPage,
 			asOf: newest,

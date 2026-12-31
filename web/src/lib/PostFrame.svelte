@@ -66,7 +66,7 @@
 				{@render reason()}
 				{@render byline?.()}
 				{@render body()}
-				<div class="actions">{@render actions()}</div>
+				{@render actions()}
 				{@render children?.()}
 			</div>
 		</details>
@@ -87,14 +87,14 @@
 			{/if}
 			{@render body()}
 		</div>
-		<div class="actions">{@render actions()}</div>
+		{@render actions()}
 		{@render children?.()}
 	{:else}
 		{@render reason()}
 		{@render byline?.()}
 		{@render title?.()}
 		{@render body()}
-		<div class="actions">{@render actions()}</div>
+		{@render actions()}
 		{@render children?.()}
 	{/if}
 </li>

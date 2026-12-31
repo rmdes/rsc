@@ -72,7 +72,7 @@
 					{:else if response}
 						<ResponseReply {response} answerable={kind === 'reply'} {view} {why} {written} />
 					{:else if post}
-						<Post {post} {view} reply replies={threads.of(post)} {why} {written} />
+						<Post {post} {view} replies={threads.of(post)} {why} {written} />
 					{/if}
 				{:else}
 					{#if !data.coreDown}

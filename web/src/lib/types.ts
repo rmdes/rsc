@@ -1,4 +1,5 @@
 import type { EnclosureDto } from './logical-types.ts'
+import type { Numbers } from './acts.ts'
 import type { AnsweredThere, Network } from './networks.ts'
 export interface TimelineEntry {
 	id: string
@@ -10,6 +11,7 @@ export interface TimelineEntry {
 	publishedAt: string
 	source: 'local' | 'remote'
 	author: { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; feedUrl?: string | null; avatar?: string | null; person?: Person | null; logo?: string | null } // avatar: the picture's version, null without one. person: somebody of another site, null for a feed. logo: a feed's
+	numbers?: Numbers | null // at the buttons below it; null: nothing can be done with it
 	postKind?: PostKind // core decides it, in one place
 	act?: Act | null
 	inReplyTo?: string | null

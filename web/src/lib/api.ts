@@ -1,5 +1,6 @@
 import { base } from '#lib/server/session.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
+import type { ActName, Numbers } from './acts.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -75,16 +76,37 @@ export interface PictureRef { id: string; alt: string }
 // Which networks get a copy. member: who opened the form; form: its id, one copy for each.
 export interface CopiesInput { to: string[]; form: string; member: string }
 // missed: ticked, but this browser is no longer connected to that network.
-export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null; missed: Network[] }> {
+export async function createPost(f: typeof fetch, input: { content: string; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<{ held: boolean; id: string | null; missed: Network[] }> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
-	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `createPost ${res.status}`)), { status: res.status })
+	if (!res.ok) throw await refused(res, 'createPost')
 	const body = (await res.json().catch(() => null)) as { post?: { id?: string }; missed?: unknown } | null
 	const missed = Array.isArray(body?.missed) ? body.missed.filter(isNetwork) : []
 	return res.status === 202 ? { held: true, id: null, missed } : { held: false, id: body?.post?.id ?? null, missed }
+}
+
+// With core's `code`, where it gives one.
+async function refused(res: Response, what: string): Promise<Error> {
+	const { error, code } = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown }
+	return Object.assign(new Error(typeof error === 'string' ? error : `${what} ${res.status}`), { status: res.status, code })
+}
+
+const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+// Likes, reposts or bookmarks a post. The id of the member's own post that does.
+export async function act(f: typeof fetch, does: ActName, id: string): Promise<string> {
+	const res = await f(`${base()}/acts`, post({ does, post: id }))
+	if (!res.ok) throw await refused(res, 'act')
+	return ((await res.json()) as { id: string }).id
+}
+
+export async function getNumbers(f: typeof fetch, posts: string[]): Promise<Record<string, Numbers>> {
+	const res = await f(`${base()}/numbers`, post({ posts }))
+	if (!res.ok) throw await refused(res, 'numbers')
+	return ((await res.json()) as { numbers: Record<string, Numbers> }).numbers
 }
 
 export async function editPost(f: typeof fetch, id: string, content: string, pictures?: PictureRef[]): Promise<void> {
@@ -212,7 +234,7 @@ export interface PersonDetail {
 export async function deletePost(
 	f: typeof fetch,
 	id: string,
-	opts: { asAdmin: false } | { asAdmin: true; category: AuditCategory; note?: string }
+	opts: { asAdmin: false } | { asAdmin: true; category: AuditCategory; note?: string } = { asAdmin: false }
 ): Promise<LeftCopy[]> {
 	const path = opts.asAdmin ? `/admin/posts/${encodeURIComponent(id)}` : `/posts/${encodeURIComponent(id)}`
 	const init: RequestInit = opts.asAdmin
@@ -223,7 +245,7 @@ export async function deletePost(
 			}
 		: { method: 'DELETE' }
 	const res = await f(`${base()}${path}`, init)
-	if (!res.ok) throw new Error(await errorMessage(res, 'deletePost failed'))
+	if (!res.ok) throw await refused(res, 'deletePost')
 	const { left } = ((await res.json().catch(() => null)) ?? {}) as { left?: LeftCopy[] }
 	return left ?? []
 }

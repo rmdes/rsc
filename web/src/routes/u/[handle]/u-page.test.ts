@@ -48,7 +48,7 @@ const river = () =>
 	)
 
 const call = (load: unknown, fetch: unknown) =>
-	(load as (e: never) => Promise<unknown>)({ fetch, params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) } as never)
+	(load as (e: never) => Promise<unknown>)({ fetch, cookies: { getAll: () => [] }, params: { handle: 'alice' }, url: new URL('http://x/u/alice'), parent: async () => ({ site: { name: 'RSC', description: '', imageUrl: null } }) } as never)
 
 test('a reserved handle 308-redirects to its publisher page', async () => {
 	const fetch = vi.fn(async (u: string | URL) => (isHandle(u) ? reserved('pub1') : isStats(u) ? stats() : river()))

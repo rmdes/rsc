@@ -3,6 +3,7 @@ import { error, fail, isRedirect, isHttpError } from '@sveltejs/kit'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import { nameMeta } from '#lib/server/meta.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
+import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { addFollow, getHandleStats, getOwnerFollowing, getOwnProfile, removeFollow } from '#lib/api.ts'
@@ -41,7 +42,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		const handle = account?.handle ?? params.handle
 		const displayName = stats.displayName ?? account?.displayName ?? null
 		const path = `/u/${encodeURIComponent(handle)}`
-		return { handle, displayName, isOwner, picture, following, timeline: enrichEntries(timeline), nextCursor, stats,
+		return { handle, displayName, isOwner, picture, following, timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)), nextCursor, stats,
 			meta: { ...nameMeta({ title: `@${handle}`, name: displayName ?? `@${handle}`, line: `@${handle}`, path, bio: stats.profile?.bio }, site.name), canonical: url.origin + path } }
 	} catch (e) {
 		// A redirect or a 404 is control flow, not a core failure — never swallow
