@@ -59,7 +59,7 @@
 
 <!-- Back may show this very page again, as it was when sent. -->
 <svelte:window onpageshow={() => (sending = false)} />
-<svelte:head><title>New {t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
+<svelte:head><title>New {type === 'rsvp' ? t.label : t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
 
 <div class="lens talk">
 	<header class="page-head"><h1>New</h1></header>
@@ -94,8 +94,10 @@
 		{:else if !t.about || target}
 			{#if target}
 				<div class="answered">
-					{#if event && found?.kind === 'card'}
-						<EventChoice card={found.card} form="new-form" bind:goes />
+					{#if type === 'rsvp' || event}
+						{#if nowPost}<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(nowPost)}">Look at it</a></p>{/if}
+						<EventChoice found={data.looked} {url} form="new-form" always={type === 'rsvp'} bind:goes />
+						{#if found?.kind === 'bare'}<p class="notice" role="status">{found.why} You can still answer: the address is shown.</p>{/if}
 					{:else if found?.kind === 'card'}
 						<PageCard {url} answers={type === 'reply'} card={found.card} authorSrc={found.authorPhoto} pictureSrc={found.picture} />
 					{:else if found}
@@ -114,7 +116,7 @@
 			<!-- No use:enhance: after a refusal load has to run again, or the page keeps a card that is gone. -->
 			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}&/publish" class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={sent}>
 				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} describedby={answer?.error ? 'new-error' : undefined} bind:title bind:content />
-				{#if type === 'reply'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {goes ? 'answer' : 'reply'}.</p>{/if}
+				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {goes || type === 'rsvp' ? 'answer' : 'reply'}.</p>{/if}
 			</form>
 		{:else}
 			{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
@@ -123,7 +125,7 @@
 				<input type="hidden" name="type" value={type} />
 				<div class="row">
 					<div class="address">
-						<label for="to" class="name">Address of the page</label>
+						<label for="to" class="name">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
 						<input id="to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" value={data.to} required aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? 'to-why to-hint' : 'to-hint'} />
 					</div>
 					<button>Read the page</button>

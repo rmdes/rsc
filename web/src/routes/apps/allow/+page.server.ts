@@ -37,8 +37,9 @@ export const actions = {
 		const me = await getMe(fetcher(event)).catch(() => null)
 		if (!me || form.get('member') !== me.user.id) return fail(409, { error: 'You are now logged in with another account. Look above whether it is the right one.' })
 		const rights = Object.entries(TICKS).flatMap(([name, r]) => (form.has(name) ? r : []))
-		if (!rights.length) return fail(400, { error: 'Tick what the app may do, or press Cancel.' })
-		const done = await allowApp(withUnlock(event, fetcher(event)), { asked: Object.fromEntries(askedOf(event.url)), rights, networks: form.has('networks') }).catch(() => ({ error: 'failed' }))
+		const login = form.has('login') // the site only asks who somebody is
+		if (!rights.length && !login) return fail(400, { error: 'Tick what the app may do, or press Cancel.' })
+		const done = await allowApp(withUnlock(event, fetcher(event)), { asked: Object.fromEntries(askedOf(event.url)), rights, networks: form.has('networks'), ...(login && { login }) }).catch(() => ({ error: 'failed' }))
 		if ('error' in done) return fail(400, { error: whyNot(done.error) })
 		redirect(303, done.url, { external: true }) // core has checked that the app's own page names it
 	}

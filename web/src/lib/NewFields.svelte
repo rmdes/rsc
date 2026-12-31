@@ -23,7 +23,7 @@
 	const uid = $props.id()
 	const t = $derived(POST_TYPES[type])
 	// Mastodon and Bluesky get no likes, reposts, bookmarks and RSVPs.
-	const rsvp = $derived(type === 'reply' && event && goes !== '')
+	const rsvp = $derived(type === 'rsvp' || (type === 'reply' && event && goes !== ''))
 	const copied = $derived(!t.about || (type === 'reply' && !rsvp) || type === 'quote')
 	const takes = $derived(t.pictures && !rsvp)
 	const limits = $derived(pictures ?? page.data?.me?.pictures ?? null)

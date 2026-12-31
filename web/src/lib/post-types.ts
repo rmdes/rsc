@@ -11,6 +11,7 @@ export const POST_TYPES = {
 	photo: t('Photo', 'photo', 'Post photo', { words: false, placeholder: 'a few words, if you like' }),
 	reply: t('Reply', 'reply', 'Publish reply', { about: true, placeholder: 'write a reply' }),
 	quote: t('Quote', 'quote', 'Publish quote', { about: true, placeholder: 'say something about it' }),
+	rsvp: t('RSVP', 'event', 'Send answer', act),
 	repost: t('Repost', 'repost', 'Repost', act),
 	like: t('Like', 'like', 'Like', act),
 	bookmark: t('Bookmark', 'bookmark', 'Bookmark (public)', act)

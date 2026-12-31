@@ -200,7 +200,7 @@ A post that is an event has a card with its date, time and place. If the event i
 
 - Your answer is a post of your own, as a like is: it stands on your page and in **Following**. The website of the event is told, also when you change or take back your answer. Press the same answer again to take it back. For one that you
   made with words, the button leads to it instead.
-- **To add a few words,** or to answer an event that is not on RSC, press **New**, then **Reply**, and enter the address of the event. Choose an answer; the words are optional.
+- **For an event that is not on RSC,** or to add a few words, press **New**, then **RSVP**. Enter the address of the event's page, press **Next**, choose an answer and press **Send answer**.
 - When an event is over the buttons go. What was answered stays.
 
 RSC knows an event by the marks in its page ([h-event](https://microformats.org/wiki/h-event)), as [events.indieweb.org](https://events.indieweb.org/) has them. You can follow such a list of events like a feed: enter its address under **Add a feed**.
@@ -270,6 +270,11 @@ Everything is also a feed, for any feed reader:
 | One person | `/users/<name>/feed.xml` or `/users/<name>/feed.json` |
 | Everyone on the site | `/users/rss.xml` |
 | What a person follows | `/users/<name>/following.opml` |
+
+## Log in to other sites with your RSC address
+
+Some sites ask for the address of your website to log you in, such as [events.indieweb.org](https://events.indieweb.org/) and [indieweb.org](https://indieweb.org/). Enter the address of your RSC profile there, `https://rsc.example.org/u/<your name>`.
+RSC asks whether you want to log in to that site; press **Log in**, and you are back there. The site learns your name and the address of your profile. It cannot post.
 
 ## Posting from other apps
 

@@ -12,9 +12,10 @@ export function readNew(form: FormData): { type: TypeName; title: string; conten
 	const type = typeOf(form.get('type')), content = String(form.get('content') ?? '').trim(), title = String(form.get('title') ?? '').trim()
 	const { about, words } = POST_TYPES[type], said = form.get('answer')
 	// A reply to an event can say whether one goes. Then it is an RSVP and needs no words.
-	const answer = type === 'reply' && isRsvp(said) ? said : undefined
+	const answer = (type === 'reply' || type === 'rsvp') && isRsvp(said) ? said : undefined
 	const missing = type === 'article' && !title ? 'Give your article a title.'
 		: about && !['post', 'card', 'url'].some((n) => form.get(n)) ? 'Enter the address of the page.'
+		: type === 'rsvp' && !answer ? 'Choose an answer.'
 		: answer && [...form.values()].some((v) => v instanceof File && v.size > 0) ? 'An answer takes no pictures. Take them out, or write a reply without an answer.'
 		: words && !content && !answer ? (form.has('event') ? 'Choose an answer or write something.' : 'Write something first.') : null
 	return { type, title, content, answer, missing }

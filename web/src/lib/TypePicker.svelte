@@ -6,7 +6,8 @@
 	let { types, type, pick, href }: { types: TypeName[]; type: TypeName; pick?: (t: TypeName) => void; href?: (t: TypeName) => string } = $props()
 </script>
 
-<div class="types" role="group" aria-label="Type of post">
+<!-- Nine are three rows of three on a phone, not two of four with one left over. -->
+<div class="types" style:--in-a-row={types.length === 9 ? 3 : undefined} role="group" aria-label="Type of post">
 	{#each types as name (name)}
 		{#snippet what()}<Icon name={POST_TYPES[name].icon} /><span>{POST_TYPES[name].label}</span>{/snippet}
 		{#if pick}<!-- svelte-ignore a11y_autofocus (only the window's first focus) --><button type="button" aria-pressed={name === type} autofocus={name === type} onclick={() => pick(name)}>{@render what()}</button>
@@ -15,7 +16,7 @@
 </div>
 
 <style>
-	.types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: var(--radius); background: var(--color-surface); }
+	.types { display: grid; grid-template-columns: repeat(var(--in-a-row, 4), minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: var(--radius); background: var(--color-surface); }
 	.types > * {
 		display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 58px; padding: 0; border: 0; border-radius: 11px;
 		background: none; color: var(--color-secondary); font: inherit; font-size: var(--text-xs); text-decoration: none; cursor: pointer;
