@@ -255,8 +255,8 @@ Every item in a timeline, a thread and `/post/:id` has:
 | Field | |
 |---|---|
 | `does` | `reply`, `repost`, `like`, `bookmark` or `quote` |
-| `url` | the address of the other page, `http` or `https` |
-| `words` | `true` if the post has words of its own |
+| `url` | the address of the other page, `http` or `https`; `null` if `gone`, since it can hold the words of a title |
+| `words` | `true` if the post has something of its own: words, or an attached picture, sound or video |
 | `item` | the other page, if it is a post here that a visitor may see, as it is now: `id`, `author`, `person` (`false`: a feed), `title` (or `null`), `text` (at most 300 characters) and `picture` (an `https` address, a path on this site, or `null`). Else `null` |
 | `gone` | `true` if the other page is a post here that may not be shown, or an address of this site that shows nothing |
 

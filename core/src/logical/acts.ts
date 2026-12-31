@@ -7,9 +7,9 @@ import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { isItsText, seen } from '../domain/profile.ts'
-import { ACTS, webUrl } from '../webmentions/rules.ts'
+import { ACTS, siteOf, webUrl } from '../webmentions/rules.ts'
 import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
-import type { Does, LogicalItemDto, PostKind } from './types.ts'
+import type { Does, EnclosureDto, LogicalItemDto, PostKind } from './types.ts'
 
 // ponytail: a link past this much of a stranger's HTML is not seen, as in link-cards/pick.ts.
 const ENOUGH = 50_000
@@ -17,12 +17,13 @@ const ENOUGH = 50_000
 const CLASSES = new Map(ACTS.map(([name, does]) => [`u-${name}`, does]))
 const MARKED = new RegExp(`\\bu-(?:${ACTS.map(([name]) => name).join('|')})\\b`)
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
+const SHOWS = new Set(['audio', 'img', 'video'])
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes'])
 const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'td', 'th', 'tr', 'ul'])
-// What generators write before the link: "Jane liked", "In reply to a post by". Any other words
-// may be the author's own.
-const LABEL = /^(?:[^\s.,;!?…]+\s+){0,3}(?:liked|likes|favou?rited|bookmark(?:ed|s)?|saved|repost(?:ed|s)?|boosted|shared|rt|re|quot(?:ed|es|ing)|repl(?:ied|ies) to|in (?:reply|response) to)(?:\s+(?:a|the|this|post|page|note|article|by|from|on)){0,4}$/i
-const NO_WORDS = /^[^\p{L}\p{N}]*$/u
+// What generators write before the link: "Liked", "In reply to a post by". Anything else, also
+// before the verb, may be the author's own: "I really liked", "Never liked".
+const LABEL = /^(?:liked|likes|favou?rited|bookmark(?:ed|s)?|saved|repost(?:ed|s)?|boosted|shared|rt|re|quot(?:ed|es|ing)|repl(?:ied|ies) to|in (?:reply|response) to)(?![\p{L}\p{N}])(?:\s+(?:a|the|this|post|page|note|article|by|from|on)(?![\p{L}\p{N}])){0,4}/iu
+const NO_WORDS = /^[\p{P}\p{Cf}\s]*$/u // an emoji is one
 
 // text: words between tags. end: which token closes this start tag, undefined if none does.
 interface Tok { tag: string | null; start: boolean; text: string; classes: string[]; href: string | undefined; from: number; to: number; end?: number }
@@ -79,8 +80,10 @@ function citedIn(list: Tok[], at: number): string | null {
   return first
 }
 
+interface Marked { at: number; does: Does | null; url: string }
+
 // The first element that one of the classes marks; with `about`, the first link to that address.
-function marked(list: Tok[], about?: string): { at: number; does: Does | null; url: string } | null {
+function marked(list: Tok[], about?: string): Marked | null {
   const target = webUrl(about)?.href
   for (let i = 0; i < list.length; i++) {
     const t = list[i]
@@ -102,21 +105,27 @@ export function findAct(content: string): { does: Does; url: string } | null {
   return found && { does: found.does!, url: found.url }
 }
 
+// Whether a text is only the address, perhaps shortened.
+const isAddress = (text: string, url: string): boolean =>
+  /^\S+$/.test(text) && text.replace(/^https?:\/\//i, '').replace(/^www\./i, '').toLowerCase().startsWith(siteOf(url))
+
 // From where to where the block goes that says only this; null if it may say more.
-function blockOf(list: Tok[], at: number, html: string): [number, number] | null {
+function blockOf(list: Tok[], { at, does, url }: Marked, html: string): [number, number] | null {
   const end = list[at].end
   if (end === undefined) return null
+  // Without a mark, a sentence with a link under it is the author's.
+  const inside = list.slice(at, end)
+  if (!does && (inside.some((t) => t.start && SHOWS.has(t.tag!)) || !isAddress(inside.map((t) => t.text).join('').trim(), url))) return null
   if (BLOCK.has(list[at].tag!)) return [list[at].from, list[end].to]
   let i = at - 1, j = end + 1, before = '', after = '', more = false
   const take = (t: Tok): string => {
-    more ||= t.tag !== null && t.start && ['audio', 'img', 'video'].includes(t.tag) && !isSmall(html.slice(t.from, t.to))
+    more ||= t.tag !== null && t.start && SHOWS.has(t.tag) && !isSmall(html.slice(t.from, t.to))
     return t.text
   }
   for (; i >= 0 && !BLOCK.has(list[i].tag!); i--) before = take(list[i]) + before
   for (; j < list.length && !BLOCK.has(list[j].tag!); j++) after += take(list[j])
   if (more || before.length > 200 || !NO_WORDS.test(after)) return null
-  const label = before.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
-  if (label && !LABEL.test(label)) return null
+  if (!NO_WORDS.test(before.trim().replace(LABEL, ''))) return null
   if (list[i]?.end === j && list[i].start) return [list[i].from, list[j].to]
   return [list[i]?.to ?? 0, list[j]?.from ?? html.length]
 }
@@ -130,19 +139,21 @@ const showsAnything = (html: string): boolean => html.length > ENOUGH || hasPict
 export function withoutAct(content: string, about: string): string {
   const html = content.slice(0, ENOUGH), list = tokensOf(html)
   const found = (MARKED.test(html) ? marked(list) : null) ?? marked(list, about)
-  const block = found && blockOf(list, found.at, html)
+  const block = found && blockOf(list, found, html)
   // At the end of what was read, a block may go on.
   if (!block || (block[1] === html.length && content.length > ENOUGH)) return showsAnything(content) ? content : ''
   const rest = (content.slice(0, block[0]) + content.slice(block[1])).replace(/^(?:\s|<br\s*\/?>)+/i, '')
   return showsAnything(rest) ? rest : ''
 }
 
-const letters = (s: string): string => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
+const letters = (s: string): string => s.replace(/[\p{P}\p{M}\p{Cf}\s]+/gu, '').toLowerCase()
 
-export function hasWords(p: { title: string | null; content: string | null; contentMarkdown: string | null }, about: string): boolean {
+export function hasWords(p: Pick<LogicalItemDto, 'title' | 'content' | 'contentMarkdown' | 'enclosures'>, about: string): boolean {
   const content = p.content ?? ''
+  if (p.enclosures.some((e) => kindOf(e.mimeType, e.url) !== 'file')) return true
   if (withoutAct(content, about) !== '' || (!content.trim() && p.contentMarkdown?.trim())) return true
-  return !!p.title && !letters(plaintext(content)).includes(letters(decodeEntities(p.title)))
+  const title = decodeEntities(p.title ?? '').trim().replace(LABEL, '').replace(/^[\s:]+/, '')
+  return !isAddress(title, about) && !letters(plaintext(content)).includes(letters(title))
 }
 
 // Whether a title is no headline: it repeats the text, or how it starts.
@@ -202,7 +213,19 @@ export function followShown(tx: WriteTx, itemId: string, deliveryId: string): bo
     if (had) dropAct(tx, itemId)
     return had !== undefined
   }
-  const { contentMarkdown = null } = JSON.parse(v.normalized) as { contentMarkdown?: string | null }
-  saveAct(tx, itemId, { does: said?.does ?? had!.does, about, words: hasWords({ title, content, contentMarkdown }, about) }, said !== null)
+  const { contentMarkdown = null, enclosures = [] } = JSON.parse(v.normalized) as { contentMarkdown?: string | null; enclosures?: EnclosureDto[] }
+  saveAct(tx, itemId, { does: said?.does ?? had!.does, about, words: hasWords({ title, content, contentMarkdown, enclosures }, about) }, said !== null)
   return about !== had?.about
+}
+
+// For migration 45: 1 or 0, or null for a post that gets no act. Nothing stored may stop the start.
+export function storedWords(material: string, normalized: string, about: string): number | null {
+  try {
+    const { title = null, content = null, inReplyTo } = JSON.parse(material) as Record<string, string | null>
+    if (inReplyTo || !webUrl(about) || [title, content].some((v) => v !== null && typeof v !== 'string')) return null
+    const { contentMarkdown = null, enclosures = [] } = JSON.parse(normalized) as { contentMarkdown?: string | null; enclosures?: EnclosureDto[] }
+    return Number(hasWords({ title, content, contentMarkdown, enclosures }, about))
+  } catch {
+    return null
+  }
 }

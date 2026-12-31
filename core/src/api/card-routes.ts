@@ -1,5 +1,6 @@
 import type { Context, Hono } from 'hono'
 import { cardText, nameCard, DEFAULT_SITE_NAME } from '@rsc/render/src/card-text.ts'
+import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { Cards } from '../cards/cards.ts'
 import type { Service } from '../domain/service.ts'
@@ -35,7 +36,9 @@ export function mountCardRoutes(app: Hono, { store, service, cards }: { store: L
     const site = await siteName()
     const author = item.selectedAuthor.displayName
     const html = renderPostHtml({ content: item.content ?? item.contentMarkdown ?? '', contentMarkdown: item.contentMarkdown, source: item.origin })
-    const t = cardText({ title: item.title, author, html, enclosures: item.enclosures, siteName: site })
+    // One that only repeats the text is not the headline, unless there is nothing else.
+    const title = item.titleIsText && plaintext(html) ? null : item.title
+    const t = cardText({ title, author, html, enclosures: item.enclosures, siteName: site })
     return t.drawable ? send(c, { name: author, body: t.body, site, photoUrl: t.photo }) : notFound(c)
   })
 

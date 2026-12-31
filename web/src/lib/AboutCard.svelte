@@ -21,12 +21,12 @@
 	const title = $derived(item ? item.title ?? item.text : card?.title)
 </script>
 
-{#if act && isWeb(act.url)}
+{#if act?.gone}
+	<p class="gone">a post that is no longer here</p>
+{:else if act && isWeb(act.url)}
 	<div class={['about', mf && `${ACT_CLASS[act.does]} h-cite`]}>
 		{#if mf}<a class="u-url p-name" href={act.url} hidden>{title || linkText(act.url)}</a>{/if}
-		{#if act.gone}
-			<p class="gone">a post that is no longer here</p>
-		{:else if item}
+		{#if item}
 			<a class={['card', small && 'small']} href="/post/{encodeURIComponent(item.id)}">
 				{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = picture))} />{/if}
 				<span class="said">

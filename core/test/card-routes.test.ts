@@ -7,10 +7,10 @@ import type { Cards } from '../src/cards/cards.ts'
 
 type Raw = InstanceType<typeof Database>
 const NOW = '2026-07-23T00:00:00.000Z'
-function seedRemoteItem(raw: Raw, sourceId: string, url: string, key: string, content: string): void {
+function seedRemoteItem(raw: Raw, sourceId: string, url: string, key: string, content: string, title = 't'): void {
   raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(sourceId, url, NOW)
   const runId = randomUUID(); const deliveryId = randomUUID(); const versionId = randomUUID(); const jobId = randomUUID()
-  const material = { v: 1, keyKind: 'opaque', key, title: 't', content, link: null, published: '', updated: null, inReplyTo: null, enclosures: [] }
+  const material = { v: 1, keyKind: 'opaque', key, title, content, link: null, published: '', updated: null, inReplyTo: null, enclosures: [] }
   const canonical = Buffer.from(JSON.stringify(material), 'utf8')
   const fingerprint = createHash('sha256').update(canonical).digest('hex')
   const normalized = JSON.stringify({ keyKind: 'opaque', key, permalink: null, inReplyTo: null, enclosures: [] })
@@ -104,4 +104,13 @@ test('without an override the real card is drawn', async () => {
   const card = await t.app.request(`/post/${post.id}/card.jpg`)
   expect(card.status).toBe(200)
   expect(Buffer.from(await card.arrayBuffer()).subarray(0, 3).toString('hex')).toBe('ffd8ff')
+})
+
+test('a title that only repeats the text is not drawn for it', async () => {
+  const t = await setup()
+  seedRemoteItem(t.repo.raw, 's', 'https://jane.example/feed.xml', 'k', '<p>The path is closed in winter, sadly.</p>', 'The path is closed in...')
+  drainReconciliation({ store: t.store, now: () => NOW })
+  const id = t.repo.raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote'`).pluck().get()
+  await t.app.request(`/post/${id}/card.jpg`)
+  expect(t.asked[0].body).toBe('The path is closed in winter, sadly.')
 })

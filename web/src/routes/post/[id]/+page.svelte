@@ -13,6 +13,7 @@
 	import MissedCopies from '#lib/MissedCopies.svelte'
 	import FromNetworks from '#lib/FromNetworks.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
+	import { isWordless } from '#lib/kinds.ts'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { untrack } from 'svelte'
 	import { enhance } from '$app/forms'
@@ -131,9 +132,9 @@
 
 	<FromNetworks from={data.there} postId={data.postId} {moderates} said={form && 'there' in form ? form.there : null} />
 
-	{#if posts.length > 0 && !viewed?.placeholder}
+	{#if posts.length > 0 && !viewed?.placeholder && !(viewed && isWordless(viewed))}
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
-		     a placeholder that only holds its replies together (the server refuses). -->
+		     a placeholder that only holds its replies together, nor to a like without words (the server refuses). -->
 		{#if data.mustLogInToPost}
 			<p class="auth-note" id="reply">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
 		{:else}

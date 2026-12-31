@@ -27,7 +27,7 @@ import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { short } from '../domain/profile.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
-import { postKindOf, storedAct, titleRepeats, withoutAct } from './acts.ts'
+import { postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
 // §3.6, §4.4). NO database access — reconciliation calls these to write hints and
@@ -727,9 +727,9 @@ function itemAssertedName(tx: ReadTx, itemId: string, selectedVersionId: string)
   return rows.reduce((a, b) => (LEVEL_RANK[a.evidence_level] <= LEVEL_RANK[b.evidence_level] ? a : b)).normalized_name
 }
 
-function pageCardOf(tx: ReadTx, postId: string): PageCardDto | null {
-  const id = tx.prepare(`SELECT card_id FROM post_page_cards WHERE post_id = ?`).pluck().get(postId) as string | undefined
-  return id === undefined ? null : cardDto(tx, id)
+function pageCardOf(tx: ReadTx, postId: string, mayShow: (url: string) => boolean): PageCardDto | null {
+  const card = tx.prepare(`SELECT c.id, c.asked, c.url FROM post_page_cards p JOIN page_cards c ON c.id = p.card_id WHERE p.post_id = ?`).get(postId) as { id: string; asked: string; url: string } | undefined
+  return card && mayShow(card.asked) && mayShow(card.url) ? cardDto(tx, card.id) : null
 }
 
 // Absolute on a site with a public address, as the post's own; else a path on this site.
@@ -776,17 +776,14 @@ function briefly(tx: ReadTx, id: string): NonNullable<ActDto['item']> | null {
   return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo)
 }
 
-function actOf(tx: ReadTx, id: string, publicUrl: string | null): ActDto | null {
-  const act = storedAct(tx, id)
-  if (!act) return null
+function actOf(tx: ReadTx, id: string, act: StoredAct, publicUrl: string | null): ActDto {
   const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id)
-  return { does: act.does, url: act.about, words: act.words, gone: post.gone || (post.id !== null && !item), item: item || null }
+  const gone = post.gone || (post.id !== null && !item)
+  return { does: act.does, url: gone ? null : act.about, words: act.words, gone, item: item || null }
 }
 
 // A card holds the words of a page, and that page can be a post here that was hidden since.
-function unlessGone<C extends { url: string }>(tx: ReadTx, card: C | null, id: string, publicUrl: string | null): C | null {
-  return card && !postAt(tx, card.url, id, publicUrl).gone ? card : null
-}
+const notGone = (tx: ReadTx, id: string, publicUrl: string | null) => (url: string): boolean => !postAt(tx, url, id, publicUrl).gone
 
 // What follows from the rest, for every item alike.
 function withKind(item: Omit<LogicalItemDto, 'postKind'>): LogicalItemDto {
@@ -821,8 +818,8 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     // whose parent has no identity keys left has nothing to re-derive from.
     inReplyToRef: safeReplyRef((post.in_reply_to_post_id ? parentReplyRef(tx, post.in_reply_to_post_id) : null) ?? post.in_reply_to),
     replyAddress: replyAddressOf(tx, post),
-    pageCard: post.in_reply_to && !post.in_reply_to_post_id ? unlessGone(tx, pageCardOf(tx, post.id), post.id, publicUrl) : null,
-    linkCard: unlessGone(tx, linkCardOf(tx, post.id, null), post.id, publicUrl),
+    pageCard: post.in_reply_to && !post.in_reply_to_post_id ? pageCardOf(tx, post.id, notGone(tx, post.id, publicUrl)) : null,
+    linkCard: linkCardOf(tx, post.id, null, notGone(tx, post.id, publicUrl)),
     titleIsText: post.title !== null && titleRepeats(post.title, post.content),
     act: null,
     sourceLink: null,
@@ -853,10 +850,11 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     if (url) replyContext = { kind: 'asserted_external', authorLabel: mat.normalized.replyContextAuthor ?? null, snippet: mat.normalized.replyContextSnippet ?? null, url }
   }
   const isAnswer = state === 'resolved' || safeReplyRef(mat.material.inReplyTo) !== null
-  const act = isAnswer ? null : actOf(tx, item.id, publicUrl)
+  const does = isAnswer ? undefined : storedAct(tx, item.id)
+  const act = does ? actOf(tx, item.id, does, publicUrl) : null
   // The act stands above the post, so the block of the text that only says it goes; and with it
   // the markdown, which would say it again. The stored text stays.
-  const content = act && mat.material.content ? withoutAct(mat.material.content, act.url) : mat.material.content
+  const content = does && mat.material.content ? withoutAct(mat.material.content, does.about) : mat.material.content
   const contentMarkdown = content === mat.material.content ? mat.normalized.contentMarkdown ?? null : null
   // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage: the stored
   // text is what an edit is told by.
@@ -895,7 +893,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
       : null) ?? mat.material.inReplyTo),
     replyAddress: (state === 'resolved' && item.parent_logical_item_id !== null ? permalinkOf(tx, item.parent_logical_item_id) : null) ?? safeUrl(mat.material.inReplyTo),
     pageCard: null,
-    linkCard: act?.item || act?.gone ? null : unlessGone(tx, linkCardOf(tx, item.id, display.sourceId), item.id, publicUrl),
+    linkCard: act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, notGone(tx, item.id, publicUrl)),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),

@@ -79,8 +79,8 @@
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
 	const canReply = $derived(!isWordless(post) && (reply ?? !(post.replyCount || post.threadRootId || post.inReplyToPostId)))
 	// In a conversation everything answers something, and For you says why itself.
-	const kind = $derived(at === 'page' || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
-	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || post.linkCard?.title || linkText(post.act.url) : null)
+	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
+	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || linkCard(post, page.data?.me)?.title || linkText(post.act.url ?? '') : null)
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 
 	const cards = $derived(view === 'cards' || view === 'rich')
@@ -114,10 +114,11 @@
 {#snippet did()}<KindLine {kind} />{/snippet}
 {#snippet line()}
 	{@const said = SAID[kind]}
-	{#if said}<span class="mark"><Icon name={said.icon} /></span>{/if}
+	{@const bare = !post.title && post.act && !post.act.words}
+	{#if said}<span class="mark"><Icon name={said.icon} />{#if !bare}<span class="visually-hidden">{said.words}: </span>{/if}</span>{/if}
 	{#if post.title}<span class={['headline', mf === 'entry' && 'p-name']}>{post.title}</span>
-	{:else if said && post.act && !post.act.words}{said.words} {about ? `“${about}”` : 'a post that is no longer here'}
-	{:else}{excerpt(post) || said?.words}{/if}
+	{:else if said && bare}{said.words} {about ? `“${about}”` : 'a post that is no longer here'}
+	{:else}{excerpt(post) || said?.words || why?.text}{/if}
 {/snippet}
 {#snippet title()}
 	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
