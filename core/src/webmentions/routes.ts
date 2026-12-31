@@ -30,7 +30,7 @@ function typedSite(v: unknown): string | null {
 
 const FULL = 'there are 1,000 rules already, the most there can be; remove some first'
 
-const readBody = (c: Context): Promise<Record<string, unknown> | null> => c.req.json().catch(() => null)
+const readBody = (c: Context): Promise<Record<string, unknown> | null> => c.req.json<Record<string, unknown> | null>().catch(() => null)
 
 // Mounted after app.use('/admin/*', authed, requireAdmin()), which gates the admin's routes.
 export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler, limited: MiddlewareHandler): void {

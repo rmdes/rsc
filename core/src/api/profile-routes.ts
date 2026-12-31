@@ -96,7 +96,7 @@ export function mountProfileRoutes(app: Hono, { service, authed, tools, publicUr
     }
   }
 
-  const readBody = async (c: Context): Promise<Record<string, unknown> | null> => c.req.json().catch(() => null)
+  const readBody = async (c: Context): Promise<Record<string, unknown> | null> => c.req.json<Record<string, unknown> | null>().catch(() => null)
 
   async function loadPicture(url: string): Promise<PhotoAnswer> {
     const photo = await fetchPicture(url)
