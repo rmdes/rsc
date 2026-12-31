@@ -17,8 +17,8 @@ export const connections = (event: Event) => getConnections(withUnlock(event, fe
 export async function copyChoice(event: Event): Promise<Omit<CopyChoice, 'member'> | undefined> {
 	if (!unlockOf(event.cookies)) return undefined
 	const found = await connections(event).catch(() => null)
-	const networks = found?.networks.flatMap(({ network, here }) => (here ? [{ network, ticked: here.ticked }] : [])) ?? []
-	return networks.length ? { form: crypto.randomUUID(), networks } : undefined
+	const networks = found?.networks.flatMap(({ network, here }) => (here ? [{ network, ticked: here.ticked, address: here.address }] : [])) ?? []
+	return networks.length ? { form: crypto.randomUUID(), networks, acts: found?.acts ?? null } : undefined
 }
 
 // What CopyTicks.svelte sends. Undefined: a form without the boxes.

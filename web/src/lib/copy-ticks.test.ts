@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { copyTicks } from './copy-ticks.svelte.ts'
 
-const choice = (over = {}) => ({ form: 'f1', member: 'u1', networks: [{ network: 'mastodon' as const, ticked: true }, { network: 'bluesky' as const, ticked: false }], ...over })
+const choice = (over = {}) => ({ form: 'f1', member: 'u1', acts: null, networks: [{ network: 'mastodon' as const, address: 'a', ticked: true }, { network: 'bluesky' as const, address: 'b', ticked: false }], ...over })
 
 test('starts with the last choice, and with an id of its own for each form on the page', () => {
 	const t = copyTicks(() => choice(), 's1')

@@ -99,11 +99,13 @@ async function refused(res: Response, what: string): Promise<Error> {
 
 const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-// Likes, reposts or bookmarks a post. The id of the member's own post that does.
-export async function act(f: typeof fetch, does: ActName, target: Target): Promise<string> {
-	const res = await f(`${base()}/acts`, post({ does, ...target }))
+// Likes, reposts or bookmarks something. id: the member's own post that does. ask: their website, if they have not said yet
+// whether it goes there too.
+export async function act(f: typeof fetch, does: ActName, target: Target, copies?: CopiesInput): Promise<{ id: string; ask: string | null }> {
+	const res = await f(`${base()}/acts`, post({ does, ...target, copies }))
 	if (!res.ok) throw await refused(res, 'act')
-	return ((await res.json()) as { id: string }).id
+	const { id, ask } = (await res.json()) as { id: string; ask?: string | null }
+	return { id, ask: ask ?? null }
 }
 
 export async function getNumbers(f: typeof fetch, posts: string[]): Promise<Record<string, Numbers>> {
@@ -597,9 +599,11 @@ export const saveResponseSettings = (f: typeof fetch, b: ResponsesBase, body: { 
 // Each needs what lib/server/unlock.ts adds, but for the first step of connecting.
 
 export const getConnections = (f: typeof fetch) => call<Connections>(f, 'GET', '/me/networks')
-export const startConnecting = (f: typeof fetch, network: Network, who: { server: string } | { handle: string }) => call<{ url: string; state: string }>(f, 'POST', `/me/networks/${network}/start`, who)
+export const startConnecting = (f: typeof fetch, network: Network, who: { server: string } | { handle: string } | { website: string }) => call<{ url: string; state: string }>(f, 'POST', `/me/networks/${network}/start`, who)
 export const finishConnecting = (f: typeof fetch, network: Network, body: Record<string, unknown>) => call(f, 'POST', `/me/networks/${network}/finish`, body)
 export const disconnectNetwork = (f: typeof fetch, network: Network) => call(f, 'DELETE', `/me/networks/${network}`)
+// Whether likes, reposts and bookmarks go to the own website too. post: the one that was asked about.
+export const chooseActs = (f: typeof fetch, on: boolean, post?: string) => call(f, 'PUT', '/me/networks/acts', { on, post })
 // A code that lets another device of the same member share the connections of this one.
 export const newDeviceCode = (f: typeof fetch) => call<{ code: string; until: string }>(f, 'POST', '/me/networks/devices/code')
 export const addDevice = (f: typeof fetch, code: string) => call(f, 'POST', '/me/networks/devices', { code })

@@ -75,5 +75,8 @@ export function applyLiveEvent(state: LiveState, ev: LiveEvent, ctx: LiveCtx): L
 		return { ...state, edited: { ...state.edited, [entry.id]: entry } }
 	}
 	if (!ctx.keep) return state
+	// It came back from its author's own site, and the post stands here already.
+	const { sameAs } = ev.entry
+	if (sameAs && (ctx.pageIds.has(sameAs) || state.live.some((p) => p.id === sameAs))) return state
 	return { ...state, live: insertSorted(state.live, ev.entry) }
 }

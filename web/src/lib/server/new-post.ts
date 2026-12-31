@@ -24,9 +24,9 @@ export async function publishNew(event: RequestEvent, form: FormData): Promise<C
 	if (type === 'photo' && !pictures?.length) throw Object.assign(new Error('Add a picture first.'), { status: 400, picture: true })
 	const target = ['post', 'card', 'url'].flatMap((n) => (form.get(n) ? [[n, String(form.get(n))]] : []))[0]
 	const to = Object.fromEntries(target ? [target] : []) as { post: string } | { card: string } | { url: string }
-	const all = { content, pictures, copies: about && type !== 'reply' && type !== 'quote' ? undefined : readCopies(form) }
+	const all = { content, pictures, copies: readCopies(form) }
 	if (!about) return createPost(own, { ...all, ...(type === 'article' && { title }) })
 	if (type === 'reply') return createPost(own, { ...all, ...('post' in to ? { inReplyTo: to.post } : { replyPage: to }) })
 	if (content) return createPost(own, { ...all, act: { does: type as 'quote', ...to } })
-	return { held: false, id: await act(own, type as 'like', to), missed: [] }
+	return { held: false, id: (await act(own, type as 'like', to, all.copies)).id, missed: [] }
 }

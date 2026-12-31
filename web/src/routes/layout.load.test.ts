@@ -136,7 +136,7 @@ test('the connections of this browser: asked for only with the unlock cookie, an
 	}
 	for (const path of ['/', '/?tab=local', '/reply?to=x', '/post/p1', '/settings', '/u/ann']) {
 		const { copies, asked } = await at(path)
-		expect(copies, path).toEqual({ form: expect.stringMatching(/^[0-9a-f-]{36}$/), member: 'u1', networks: [{ network: 'mastodon', ticked: true }, { network: 'bluesky', ticked: false }] })
+		expect(copies, path).toEqual({ form: expect.stringMatching(/^[0-9a-f-]{36}$/), member: 'u1', acts: null, networks: [{ network: 'mastodon', ticked: true, address: 'ann@garden.example' }, { network: 'bluesky', ticked: false, address: 'ann.example' }] })
 		expect(new Headers(asked![1]!.headers).get('x-rsc-unlock')).toBe('k'.repeat(43))
 	}
 	// a new id each time: the page asks again after a form went out

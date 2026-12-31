@@ -143,6 +143,24 @@ go along. Otherwise a link in your post gets its card there too.
 - **A copy fails:** you see it below your post and in those settings, with **Try again**.
   If a change does not reach a copy, your post says so.
 
+### Your own website
+
+If your website takes posts from other apps (Micropub, as Indiekit, micro.blog and WordPress with a plugin do), RSC can post there too.
+
+1. Open **Settings > Other networks**. Under **Your website** enter its address and press **Connect**.
+2. Your website asks whether RSC may write, change and delete posts and add pictures. Allow it, and you come back.
+
+From then on it is a third box under **Also post to**. A post goes there as what it is: an article with its title, a reply, a quote, a photo. The first time
+you press **Repost**, **Like** or **Bookmark**, RSC asks whether these go to your website too, and then keeps to your answer. You can change it in
+the same settings. Edit or remove a post on RSC, and the one on your website changes as well.
+
+You see nothing twice: if you or others also read the feed of your website, the copy is left out wherever your post on RSC stands. Your website tells
+the pages you link to; RSC does that itself only if your website refused the post.
+
+**Settings > Your website** is something else: it is for logging in to RSC.
+
+### Your devices
+
 Connect on any device, also on a phone that is your only one. To post from another device too, open these settings on the
 connected one, press **Add a device**, and scan the code with the other device, or type it there. Log in there to the same
 account first. The code works once, for ten minutes. From then on both have the same connections, also those you add later.

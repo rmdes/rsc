@@ -40,6 +40,7 @@ export interface TimelineEntry {
 	// envelope missing it); optional here only because placeholder thread nodes
 	// (placeholderToEntry) never render through a lens.
 	classification?: { personal: boolean; federated: boolean }
+	sameAs?: string // the post here that this one from its author's own site is the copy of
 	// Thread reads only: an unavailable/tombstoned ancestor, carried through the
 	// flat tree as a neutral connective marker (D11) — id + inReplyToPostId let the
 	// tree nest its reply subtree; the renderer shows a marker, never a card.

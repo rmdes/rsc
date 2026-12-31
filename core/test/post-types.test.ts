@@ -106,3 +106,18 @@ test('somebody who waits for approval: the title waits too, acts are refused', a
   expect(s.repo.people.approve({ userId: eve.id, handle: eve.handle, displayName: eve.displayName, postIds: s.repo.people.listHeld(eve.id).map((h) => h.id), profileUpdatedAt: updatedAt, now: new Date().toISOString(), publicUrl: PUB })).toMatchObject({ kind: 'approved', published: 1 })
   expect(s.repo.raw.prepare(`SELECT title FROM posts WHERE author_id = ?`).pluck().get(eve.id)).toBe('First')
 })
+
+test('words for one that was made by a press are added to it', async () => {
+  const s = await setup(), far = (await s.post({ content: 'a post' })).body.post.id, { body: { id } } = await s.act({ does: 'like', post: far })
+  expect(await s.post({ content: 'Ferns!', act: { does: 'like', post: far } })).toMatchObject({ status: 200, body: { post: { id, content: 'Ferns!' } } })
+  expect(s.item(id)).toMatchObject({ content: 'Ferns!', act: { does: 'like', words: true }, updatedAt: expect.any(String) })
+  expect((await (await s.app.request('/timeline?origin=local')).json() as any).timeline.map((x: any) => x.id)).toContain(id)
+  expect((await s.post({ content: 'more', act: { does: 'like', post: far } })).status).toBe(409)
+})
+
+test('a press on a page elsewhere counts as a post, on a post here it does not', async () => {
+  const s = await setup(), far = (await s.post({ content: 'a post' })).body.post.id
+  for (let i = 0; i < 29; i++) expect((await s.act({ does: 'like', url: `https://far.example/${i}` })).status).toBe(201)
+  expect((await s.act({ does: 'like', url: 'https://far.example/30' })).status).toBe(429)
+  expect((await s.act({ does: 'like', post: far })).status).toBe(201)
+})

@@ -14,7 +14,7 @@
 <div class="trouble">
 	<p id="{uid}-said">{troubleText(copy)}{#if isWeb(copy.url)}{' '}<a href={copy.url} rel="nofollow noopener">{linkText(copy.url)}</a>{/if}</p>
 	{#if what && !copy.here}
-		<p class="field-hint"><a href="/settings/networks">Connect this {name} account</a> in this browser to {what === 'again' ? 'try again' : 'delete it there'}.</p>
+		<p class="field-hint"><a href="/settings/networks">Connect {copy.network === 'site' ? name : `this ${name} account`}</a> on this device to {what === 'again' ? 'try again' : 'delete it there'}.</p>
 	{/if}
 	<form method="POST" {action} class="do" use:enhance={reloadAfter} aria-describedby="{uid}-said">
 		<input type="hidden" name="id" value={copy.postId} />

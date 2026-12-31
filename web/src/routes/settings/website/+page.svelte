@@ -10,6 +10,7 @@
 <svelte:head><title>Your website — Settings — RSC</title></svelte:head>
 
 <h2>Your website</h2>
+<p>This is only for logging in. To post on your website from RSC, connect it under <a href="/settings/networks">Other networks</a>.</p>
 
 	{#if data.website}
 		{#if data.added}<p class="notice confirm" role="status">Added. From now on you can log in with {data.website.label}.</p>{/if}

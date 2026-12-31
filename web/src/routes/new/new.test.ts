@@ -155,7 +155,7 @@ describe('the other types', () => {
 		[{ type: 'note', title: 'not sent', content: 'x' }, '/posts', { content: 'x' }],
 		[{ type: 'like', card: 'c1' }, '/acts', { does: 'like', card: 'c1' }],
 		[{ type: 'bookmark', post: 'p9' }, '/acts', { does: 'bookmark', post: 'p9' }],
-		[{ type: 'bookmark', url: 'https://a.example/', content: 'For May', copies: 'f', copy: 'mastodon' }, '/posts', { content: 'For May', act: { does: 'bookmark', url: 'https://a.example/' } }],
+		[{ type: 'bookmark', url: 'https://a.example/', content: 'For May', copies: 'f', copy: 'mastodon' }, '/posts', { content: 'For May', act: { does: 'bookmark', url: 'https://a.example/' }, copies: { to: ['mastodon'], form: 'f', member: '' } }],
 		[{ type: 'quote', post: 'p9', content: 'Look' }, '/posts', { content: 'Look', act: { does: 'quote', post: 'p9' } }],
 		[{ type: 'reply', post: 'p9', content: 'Yes' }, '/posts', { content: 'Yes', inReplyTo: 'p9' }]
 	])('%o', async (fields, path, body) => {

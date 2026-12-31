@@ -286,12 +286,12 @@ what it is about.
 | Status | Meaning |
 |---|---|
 | `201` / `200` | `{id}`: a new one / the one the member had already. With words it answers as any post |
-| `409` | `code: "had"`, `id`: the member has one with or without words already; or the page has to be read again |
+| `409` | `code: "had"`, `id`: the member has one with words already. Words for one that has none are added to it: `200`; or the page has to be read again |
 | `400` | A field is wrong, or a quote has no words |
 | `401` | No session |
 | `403` | `{error, code}`: `code` is `guest` or `waiting` (for approval) |
 | `404` | The post is unknown, hidden or gone, or has no address |
-| `429` | More than 300 likes, reposts and bookmarks, made or taken back, in 10 minutes. With words they count as posts |
+| `429` | More than 300 likes, reposts and bookmarks, made or taken back, in 10 minutes. With words, or about a page elsewhere, they count as posts |
 
 A like, repost or bookmark without words cannot be edited, by session or key: `403`. An edit of a quote changes its words.
 

@@ -2,7 +2,7 @@
 	import { applyAction, enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
 	import { goto } from '$app/navigation'
-	import { untrack } from 'svelte'
+	import { tick, untrack } from 'svelte'
 	import Icon from './Icon.svelte'
 	import NewFields from './NewFields.svelte'
 	import PageCard from './PageCard.svelte'
@@ -64,6 +64,12 @@
 		picked = next
 		error = had = ''
 	}
+	// The button that was pressed is gone, or says nothing: on to what is new.
+	const attend = (id: string) => tick().then(() => document.getElementById(`${uid}-${id}`)?.focus())
+	function closed() {
+		isOpen = feed = false
+		error = had = ''
+	}
 	const failed = (data: Record<string, unknown> | undefined) => (typeof data?.error === 'string' ? data.error : 'Something went wrong')
 
 	const look: SubmitFunction = ({ cancel }) => {
@@ -79,6 +85,7 @@
 			} else if (looked?.kind === 'refused') error = looked.why
 			else if (looked) found = looked
 			else error = failed(result.type === 'failure' ? result.data : undefined)
+			if (error || found) attend(error ? 'why' : 'found')
 		}
 	}
 
@@ -92,6 +99,7 @@
 				// Confirmed success: only now does the draft die.
 				content = title = to = ''
 				found = null
+				picked = 'note'
 				formElement.reset() // the pictures, and the copies' form id
 				dialog?.close()
 				await applyAction(result)
@@ -101,6 +109,7 @@
 			error = failed(data)
 			had = typeof data?.had === 'string' ? data.had : ''
 			if (data?.again) found = null
+			attend('why')
 		}
 	}
 </script>
@@ -116,7 +125,7 @@
 		onclick={(e) => {
 			if (e.target === dialog) dialog?.close()
 		}}
-		onclose={() => (isOpen = false)}
+		onclose={closed}
 	>
 		<div class="composer-dialog-body">
 			<header>
@@ -129,7 +138,7 @@
 			<!-- Both stay while one is hidden: chosen pictures and ticks are kept. -->
 			<div class="panel" hidden={feed}>
 				<TypePicker {types} {type} {pick} />
-				{#if error}<p id="{uid}-why" class="error" role="alert">{error}{#if had}{' '}<a href="/post/{encodeURIComponent(had)}" onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}
+				{#if error}<p id="{uid}-why" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href="/post/{encodeURIComponent(had)}" onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}
 				{#if t.about && !found}
 					<form method="POST" action="/new?/look" class="ask" use:enhance={look}>
 						<label for="{uid}-to">Address of the page</label>
@@ -140,7 +149,7 @@
 						<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your text is kept.{/if}</p>
 					</form>
 				{:else if t.about && found}
-					<div class="answered">
+					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
 						{#if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
 						{:else}<PageCard {url} answers={type === 'reply'} card={found.kind === 'card' ? found.card : null} authorSrc={found.kind === 'card' ? found.authorPhoto : null} pictureSrc={found.kind === 'card' ? found.picture : null} />{/if}
 						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>{/if}

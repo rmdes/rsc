@@ -54,7 +54,8 @@ test('the form of a new post has them, but not that of a like', () => {
 	at.page.data = { copies }
 	for (const type of ['note', 'article', 'reply', 'quote']) expect(html(NewFields, { type })).toMatch(/name="copy"[\s\S]*<\/button>/)
 	// The two networks get none of these.
-	for (const type of ['repost', 'like', 'bookmark']) expect(html(NewFields, { type })).not.toContain('name="copy"')
+	for (const type of ['repost', 'like', 'bookmark']) expect(html(NewFields, { type })).toMatch(/<fieldset disabled[^>]* hidden[^>]*>\s*<div class="copies/)
+	expect(html(NewFields, { type: 'reply' })).not.toMatch(/<fieldset disabled[^>]*>\s*<div class="copies/)
 })
 
 test('the author reads that a change did not reach a copy', () => {
@@ -116,4 +117,18 @@ test('Remove says beside it that the copies go too, only where there are some an
 	expect(out).toMatch(new RegExp(`id="${id}"[^>]*>Also deletes its copies on Mastodon and Bluesky\\.`))
 	expect(words(button(post({ copies: [both![0]] })))).toContain('Also deletes its copy on Mastodon.')
 	expect(button(post({ copies: both }), { user: { id: 'u2' }, isAdmin: true })).not.toContain('Also deletes')
+})
+
+test('the own website: a box named by its address, alone for a like, and named to everybody by its address', () => {
+	const site = { network: 'site', ticked: false, address: 'ann.example' }
+	at.page.data = { copies: { ...copies, acts: null, networks: [site, ...copies.networks] } }
+	expect(words(html(CopyTicks))).toMatch(/^Also post to ann\.example Mastodon Bluesky/)
+	const like = (acts: boolean | null) => { at.page.data = { copies: { ...copies, acts, networks: [site, ...copies.networks] } }; return html(CopyTicks, { acts: true }) }
+	expect(words(like(true))).toBe('Also post to ann.example')
+	// Not chosen yet: shown ticked, and what is sent is the choice.
+	expect([like(null), like(true), like(false)].map((h) => /value="site" checked/.test(h))).toEqual([true, true, false])
+	at.page.data = { me: { networks: ['site', 'mastodon'] } }
+	expect(words(html(CopyTicks))).toMatch(/^Your website and Mastodon are not connected on this device/)
+	expect(words(html(CopyTicks, { acts: true }))).toMatch(/^Your website is not connected/)
+	expect(words(html(CopiesLine, { post: post({ copies: [{ network: 'site', url: 'https://www.ann.example/1' }, ...both!] as never }) }))).toBe('Also on ann.example, Mastodon and Bluesky')
 })

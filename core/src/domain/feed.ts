@@ -312,12 +312,13 @@ export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto
   const body = item.content ?? '' // load-bearing ?? '': Array.from(null) would throw
   const chars = Array.from(body) // code-point safe: .length/.slice on a string split surrogate pairs
   const label = item.title ?? (chars.length > 60 ? `${chars.slice(0, 60).join('')}…` : body)
+  const named = label ? `"${label}"` : 'a post without words'
   const self = ctx.publicUrl ? commentsFeedUrl(ctx.publicUrl, item.id) : null
   return finalizeRss(generateRssFeed(
     {
-      title: `Comments on "${label}"`,
+      title: `Comments on ${named}`,
       link: item.permalink ?? ctx.publicUrl ?? 'https://rsc.invalid',
-      description: `Replies to "${label}"`,
+      description: `Replies to ${named}`,
       ...(self ? { atom: { links: [{ href: self, rel: 'self', type: 'application/rss+xml' }] } } : {}),
       ...(self ? { sourceNs: { self } } : {}),
       items: replies.map((d) => {

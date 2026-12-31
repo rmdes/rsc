@@ -15,12 +15,12 @@ test('a form is answered with the page it stands on, a script with the id', asyn
 	const { answer, calls } = await press({ does: 'like', post: 'p1', to: '/?tab=local' })
 	expect(answer).toMatchObject({ status: 303, location: '/?tab=local' })
 	expect(calls).toEqual([['POST', '/acts', { does: 'like', post: 'p1' }]])
-	expect((await press({ does: 'repost', post: 'p1' }, { json: true })).answer).toEqual({ status: 200, id: 'l1' })
+	expect((await press({ does: 'repost', post: 'p1' }, { json: true })).answer).toEqual({ status: 200, id: 'l1', ask: null })
 })
 
 test('taking back deletes that post; one that is gone already is taken back', async () => {
 	expect((await press({ undo: 'l1', post: 'p1', to: '/' }, { fetch: core(200, { left: [] }) })).calls).toEqual([['DELETE', '/posts/l1', undefined]])
-	expect((await press({ undo: 'l1', post: 'p1' }, { fetch: core(404, { error: 'unknown post' }), json: true })).answer).toEqual({ status: 200, id: null })
+	expect((await press({ undo: 'l1', post: 'p1' }, { fetch: core(404, { error: 'unknown post' }), json: true })).answer).toEqual({ status: 200, id: null, ask: null })
 })
 
 test('the way back never leaves this site', async () => {
@@ -48,4 +48,10 @@ test('nothing but the three goes to core', async () => {
 test('too many at once, and a server that is away, are said in words', async () => {
 	expect((await press({ does: 'like', post: 'p1' }, { fetch: core(429, { error: 'x' }), json: true })).answer.error).toMatch(/a lot at once/)
 	expect((await press({ does: 'like', post: 'p1' }, { fetch: vi.fn(async () => { throw new TypeError('fetch failed') }) as never, json: true })).answer).toMatchObject({ status: 503, error: 'That did not work. Try again in a moment.' })
+})
+
+test('the first press may be asked about, and the answer goes to core with that post', async () => {
+	expect((await press({ does: 'like', post: 'p1' }, { fetch: core(201, { id: 'l1', ask: 'ann.example' }), json: true })).answer).toEqual({ status: 200, id: 'l1', ask: 'ann.example' })
+	expect((await press({ site: 'yes', about: 'l1' }, { fetch: core(200, { ok: true }), json: true })).calls).toEqual([['PUT', '/me/networks/acts', { on: true, post: 'l1' }]])
+	expect((await press({ site: 'no', about: 'l1' }, { fetch: core(200, { ok: true }), json: true })).calls).toEqual([['PUT', '/me/networks/acts', { on: false, post: 'l1' }]])
 })

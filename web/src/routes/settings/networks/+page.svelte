@@ -22,6 +22,7 @@
 	}
 
 	const ASK = {
+		site: { label: 'Address of your website', example: 'ann.example', autocomplete: 'url' },
 		mastodon: { label: 'Your server', example: 'mastodon.social', autocomplete: 'off' },
 		bluesky: { label: 'Your handle', example: 'ann.bsky.social', autocomplete: 'username' }
 	} as const
@@ -30,6 +31,7 @@
 	// For the account that another device is connected to, the field is filled in.
 	const typed = ({ network, elsewhere }: Connection) =>
 		form && 'typed' in form && form.network === network ? form.typed
+			: !elsewhere && network === 'site' && data.who === 'member' ? (data.knownSite?.replace(/^https:\/\/|\/$/g, '') ?? '')
 			: !elsewhere || elsewhere.startsWith('did:') ? ''
 			: network === 'mastodon' ? elsewhere.slice(elsewhere.lastIndexOf('@') + 1) : elsewhere
 </script>
@@ -42,9 +44,9 @@
 {:else if data.who === 'waiting'}
 	<p>You can connect Mastodon and Bluesky here once your account is approved.</p>
 {:else if !data.available}
-	<p>This site has no public address yet. Mastodon and Bluesky need one to send you back here, so nothing can be connected.</p>
+	<p>This site has no public address yet. Mastodon, Bluesky and your website need one to send you back here, so nothing can be connected.</p>
 {:else}
-	<p>Connect your own accounts, and you can tick a box to post a copy there too. Nothing goes out without a tick.</p>
+	<p>Connect your website and your accounts, and you can tick a box to post there too. Nothing goes out without a tick.</p>
 	{#if data.done && !form}<p class="notice confirm" role="status">{data.done}</p>{/if}
 
 	{#if form && 'removed' in form}<p class="notice confirm" role="status">Removed, and logged out.</p>{/if}
@@ -70,11 +72,11 @@
 			{@const ask = ASK[n.network]}
 			{@const problem = problemOf(n)}
 			<li>
-				<h3>{name}</h3>
+				<h3>{n.network === 'site' ? 'Your website' : name}</h3>
 				{#if n.here}
-					<p class="account">Connected on this device as {accountName(n.here.address)}.</p>
+					<p class="account">Connected on this device as {accountName(n.here.address, n.network)}.</p>
 				{:else if n.elsewhere}
-					<p class="account"><strong>Not connected on this device.</strong> Another device is connected as {accountName(n.elsewhere)}.</p>
+					<p class="account"><strong>Not connected on this device.</strong> Another device is connected as {accountName(n.elsewhere, n.network)}.</p>
 				{/if}
 				{#if problem}<p id="{n.network}-problem" class="error" role="alert">{problem}</p>{/if}
 				{#if !n.here}
@@ -85,6 +87,14 @@
 							<input id={n.network} name="address" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete={ask.autocomplete} value={typed(n)} required aria-invalid={problem ? 'true' : undefined} aria-describedby={problem ? `${n.network}-problem` : undefined} />
 						</div>
 						<button aria-label="{n.elsewhere ? 'Connect this device' : 'Connect'}: {name}">{n.elsewhere ? 'Connect this device' : 'Connect'}</button>
+					</form>
+				{/if}
+				{#if n.network === 'site' && !n.here}<p class="field-hint">For a website of your own that takes posts by Micropub. This is not the login under <a href="/settings/website">Your website</a>: here you also allow RSC to post there.</p>{/if}
+				{#if n.network === 'site' && n.here}
+					<form method="POST" action="?/acts#acts" class="auth-form" id="acts">
+						<label class="check"><input type="checkbox" name="on" checked={data.acts === true} /> Likes, reposts and bookmarks go there too</label>
+						<button class="outline">Save</button>
+						{#if form && 'acts' in form}<p class="field-hint" role="status">Saved.</p>{/if}
 					</form>
 				{/if}
 				{#if n.here || n.elsewhere}
@@ -101,7 +111,7 @@
 		{/each}
 	</ul>
 
-	<p class="field-hint">You approve on their page, then you come back here. RSC never sees your password.</p>
+	<p class="field-hint">You approve on their page or on your own website, then you come back here. RSC never sees your password.</p>
 	<p class="field-hint">You allow RSC to write, change and delete posts there and to add pictures, and on Mastodon also to search, to find the post you reply to. It can never read your direct messages.</p>
 
 	{#if devices.length}
@@ -210,6 +220,7 @@
 	.networks li { display: grid; gap: var(--space-sm); border-top: 1px solid var(--color-border); padding: var(--space-md) 0; }
 	.networks li:last-child { border-bottom: 1px solid var(--color-border); }
 	h3, .account { margin: 0; }
+	.check { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; }
 	.join { border: 0; border-radius: var(--radius-lg); background: var(--color-surface); padding: var(--space-md); }
 	.code { font-family: var(--font-mono, monospace); letter-spacing: .12em; text-transform: uppercase; }
 	p.code { margin: 0; font-size: var(--text-xl); font-weight: 700; }

@@ -52,6 +52,7 @@
 						<!-- Plain text, never markdown: rendering unvetted posts here could block the
 						     server, load a stranger's images, or hide where a link goes. -->
 						<!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls, so the keyboard must reach it) -->
+						{#if p.title}<strong class="held-title">{p.title}</strong>{/if}
 						<pre class="held-text" tabindex="0" role="region" aria-label="Waiting post {i + 1} by @{e.handle}">{p.content}</pre>
 						<HeldPictures pictures={p.pictures} />
 						{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}

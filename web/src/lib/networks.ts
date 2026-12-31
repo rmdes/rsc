@@ -1,6 +1,9 @@
 // Copies of posts on other networks (core/src/networks): what web knows of them, and the words.
-export type Network = 'mastodon' | 'bluesky'
-export const NETWORK_NAMES: Record<Network, string> = { mastodon: 'Mastodon', bluesky: 'Bluesky' }
+// site: the member's own website.
+export type Network = 'site' | 'mastodon' | 'bluesky'
+export const NETWORK_NAMES: Record<Network, string> = { site: 'your website', mastodon: 'Mastodon', bluesky: 'Bluesky' }
+// Everybody sees where a post is as well: there it is named by its address.
+export const placeOf = ({ network, url }: { network: Network; url: string | null }): string => (network === 'site' ? (URL.parse(url ?? '')?.hostname.replace(/^www\./, '') ?? 'their website') : NETWORK_NAMES[network])
 export const isNetwork = (v: unknown): v is Network => typeof v === 'string' && Object.hasOwn(NETWORK_NAMES, v)
 
 // here: connected in this browser. elsewhere: the address, if only another browser is.
@@ -10,20 +13,32 @@ type State = 'waiting' | 'sending' | 'sent' | 'refused' | 'unclear'
 export interface Trouble { postId: string; network: Network; url: string | null; state: State; why: string | null; postGone: boolean; here: boolean }
 // here: this one. together: it shares the connections of this one. connected: it has any.
 export interface Device { id: string; name: string; here: boolean; together: boolean; connected: boolean; addedAt: string; usedAt: string }
-export interface Connections { available: boolean; networks: Connection[]; devices?: Device[]; open: (Trouble & { text: string | null })[] }
+// acts: whether likes, reposts and bookmarks go to the own website too; null: not chosen yet. knownSite: the website
+// the member logs in with, or that is verified on the profile.
+export interface Connections { available: boolean; networks: Connection[]; acts?: boolean | null; knownSite?: string | null; devices?: Device[]; open: (Trouble & { text: string | null })[] }
 // For the author of the post. edit: what a change of the post now does to the copy.
 export interface OwnCopy { network: Network; state: State; why: string | null; url: string | null; here: boolean; edit: 'follows' | 'no' | 'not-connected' }
 export interface LeftCopy { network: Network; url: string | null; state: State }
 // What the boxes below an editor need.
-export interface CopyChoice { form: string; member: string; networks: { network: Network; ticked: boolean }[] }
+export interface CopyChoice { form: string; member: string; networks: { network: Network; ticked: boolean; address: string }[]; acts: boolean | null }
 
-export const named = (list: { network: Network }[]): string => list.map((c) => NETWORK_NAMES[c.network]).join(' and ')
+export const named = (list: { network: Network }[]): string => list.map((c) => NETWORK_NAMES[c.network]).join(', ').replace(/, ([^,]*)$/, ' and $1')
 // An account whose name Bluesky could not confirm has only its id.
-export const accountName = (address: string): string => (address.startsWith('did:') ? address : `@${address}`)
+export const accountName = (address: string, network?: Network): string => (network === 'site' || address.startsWith('did:') ? address : `@${address}`)
 
 const TRY_LATER = 'That did not work. Try again later.'
+const SITE_PROBLEMS: Record<string, string> = {
+	address: 'Enter the address of your website, for example ann.example.',
+	unreachable: 'Your website could not be reached. Try again later.',
+	'no-login': 'RSC found no login on that website (IndieAuth, with its indieauth-metadata). Without one it cannot ask you.',
+	'no-micropub': 'That website does not say that it takes posts from other apps (Micropub).',
+	refused: 'RSC got no permission from your website. Nothing has changed.',
+	'no-create': 'Your website did not allow RSC to write posts. Connect again and allow it.',
+	'other-account': 'You are connected to another website. Disconnect it first.'
+}
 export function connectProblem(network: Network, code: string): string {
 	const name = NETWORK_NAMES[network]
+	if (network === 'site' && Object.hasOwn(SITE_PROBLEMS, code)) return SITE_PROBLEMS[code]
 	const texts: Record<string, string> = {
 		address: network === 'mastodon' ? 'Enter the address of your server, for example mastodon.social.' : 'RSC found no account with that handle. Enter all of it, for example ann.bsky.social.',
 		unreachable: `${network === 'mastodon' ? 'Your server' : name} could not be reached. Try again later.`,
@@ -69,7 +84,7 @@ export function editNote({ network, state, edit }: OwnCopy): string {
 	if (state === 'unclear') return `RSC does not know whether there is a copy on ${name}. This change does not go there.`
 	if (edit === 'not-connected') return `The copy on ${name} stays as it is: this browser is not connected to that account.`
 	if (edit === 'no') return `The copy on ${name} can no longer be changed. It links to this post, where your new text will be.`
-	return network === 'mastodon' ? `The copy on ${name} changes too.` : `The text of the copy on ${name} changes too, once, if you save within five minutes of posting. Its pictures stay.`
+	return network !== 'bluesky' ? `The copy on ${name} changes too.` : `The text of the copy on ${name} changes too, once, if you save within five minutes of posting. Its pictures stay.`
 }
 
 // What came back to the copies. Every word and address is a stranger's: text only, links through isWeb.

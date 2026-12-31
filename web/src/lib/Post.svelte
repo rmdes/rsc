@@ -180,6 +180,7 @@
 					{#if js}<button type="button" onclick={copy}>{copied || 'Copy the link'}</button>{/if}
 					{#if mine && !isWordless(post)}<a href="{href}/edit">Edit</a>{/if}
 					{#if feed}<a href={feed}>Feed of {post.author.displayName}</a>{/if}
+					{#if page.data?.copies?.networks.some((n: { network: string }) => n.network === 'site')}<a href="/settings/networks#acts">Where your likes go</a>{/if}
 					{#if remove}<RemovePost {post} {me} action={remove} />{/if}
 					{#if remote && me?.isAdmin}<a href="/admin/items/{encodeURIComponent(post.id)}">Hide for everybody</a>{/if}
 				</div>

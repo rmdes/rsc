@@ -20,6 +20,9 @@
 	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
 	const target = $derived(!t.about ? null : found?.kind === 'card' && found.card.id ? { card: found.card.id } : found ? { url } : nowPost && type !== 'reply' ? { post: nowPost } : null)
+	const types = $derived(typesFor(data.me))
+	const may = $derived(types.includes(type) || (t.about && data.who !== 'member')) // those are told what to do below
+	const shown = $derived(may && (t.about ? data.who === 'member' && !!target : !data.mustLogInToPost))
 	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}`
 
 	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
@@ -57,18 +60,21 @@
 	<header class="page-head"><h1>New</h1></header>
 
 	<div class="page">
-		<TypePicker types={typesFor(data.me)} {type} href={here} />
+		<TypePicker {types} {type} href={here} />
 		{#if answer?.error}<p id="new-error" class="error" role="alert">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
-		{#if answer?.content && t.about && !target}
+		{#if (answer?.content || answer?.title) && !shown}
 			<!-- The session or the server went away: no form here, but the text must not be lost. -->
 			<div class="field">
 				<label for="kept">Your text, not published. Copy it before you leave this page.</label>
-				<textarea id="kept" rows="6" readonly>{answer.content}</textarea>
+				<textarea id="kept" rows="6" readonly>{[answer.title, answer.content].filter(Boolean).join('\n\n')}</textarea>
 			</div>
 		{/if}
 
 		{#if !t.about && data.mustLogInToPost}
 			<p><a class="btn" href="/login">Log in</a></p>
+		{:else if !may}
+			<p>{data.me?.isWaiting ? 'This comes with your approval.' : 'Register to do that.'}</p>
+			{#if !data.me?.isWaiting}<p><a class="btn" href="/register">Register</a></p>{/if}
 		{:else if data.who === 'out'}
 			<p>Log in first, then open this page again.</p>
 			<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>

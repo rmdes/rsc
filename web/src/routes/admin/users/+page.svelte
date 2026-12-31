@@ -124,7 +124,7 @@
 				<ul class="rows">{#each d.otherFeeds as o (o.id)}<li><a href="/admin/feeds?open={o.id}">{o.name}</a><span>{count(o.followers, 'follower')}</span></li>{/each}</ul>
 			{/if}
 			<h3 class="label">Posts · {d.postCount}</h3>
-			<ul class="rows">{#each d.posts as p (p.id)}<li><a href="/post/{p.id}">{p.content}</a><RelativeTime datetime={p.createdAt} /></li>{:else}<li>None.</li>{/each}</ul>
+			<ul class="rows">{#each d.posts as p (p.id)}<li><a href="/post/{p.id}">{p.content || 'A post without words'}</a><RelativeTime datetime={p.createdAt} /></li>{:else}<li>None.</li>{/each}</ul>
 		{:else}
 			<p>Choose a user from the list.</p>
 		{/if}

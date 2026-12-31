@@ -6,9 +6,17 @@
 
 	// "Also post to", for the post of the surrounding form; read by lib/server/networks.ts. Boxes only for the
 	// networks connected in this browser (routes/+layout.server.ts); for the others it says so. Plain boxes, also without JavaScript.
+	// acts: for a like, repost or bookmark, which goes to the member's own website only, as they chose once.
+	let { acts = false }: { acts?: boolean } = $props()
 	const uid = $props.id()
-	const choice = $derived(page.data?.copies as CopyChoice | undefined)
-	const missing = $derived(((page.data?.me?.networks ?? []) as Network[]).filter((n) => !choice?.networks.some((c) => c.network === n)).map((network) => ({ network })))
+	const all = $derived(page.data?.copies as CopyChoice | undefined)
+	const choice = $derived.by(() => {
+		if (!all || !acts) return all
+		const site = all.networks.filter((n) => n.network === 'site')
+		return site.length ? { ...all, networks: site.map((n) => ({ ...n, ticked: all.acts !== false })) } : undefined
+	})
+	const missing = $derived(((page.data?.me?.networks ?? []) as Network[])
+		.filter((n) => (!acts || n === 'site') && !all?.networks.some((c) => c.network === n)).map((network) => ({ network })))
 	const ticks = copyTicks(() => choice, uid)
 
 	// Whoever sent the form empties it once the post is out (ComposerDialog.svelte).
@@ -26,15 +34,16 @@
 		{#key ticks.form}
 			<input type="hidden" name="copies" value={ticks.form} />
 			<input type="hidden" name="copiesFor" value={choice.member} />
-			{#each choice.networks as { network } (network)}
-				<label><input type="checkbox" name="copy" value={network} checked={ticks.on(network)} onchange={(e) => ticks.set(network, e.currentTarget.checked)} /> {NETWORK_NAMES[network]}</label>
+			{#each choice.networks as { network, address } (network)}
+				<label><input type="checkbox" name="copy" value={network} checked={ticks.on(network)} onchange={(e) => ticks.set(network, e.currentTarget.checked)} /> {network === 'site' ? address : NETWORK_NAMES[network]}</label>
 			{/each}
 		{/key}
-		<span class="public">Copies are public</span>
+		{#if !acts}<span class="public">Copies are public</span>{/if}
 	</div>
 {/if}
 {#if missing.length}
-	<p class="missing">{named(missing)} {missing.length > 1 ? 'are' : 'is'} not connected on this device. <a href="/settings/networks">Connect here to post there too</a></p>
+	{@const names = named(missing)}
+	<p class="missing">{names[0].toUpperCase() + names.slice(1)} {missing.length > 1 ? 'are' : 'is'} not connected on this device. <a href="/settings/networks">Connect here to post there too</a></p>
 {/if}
 
 <style>

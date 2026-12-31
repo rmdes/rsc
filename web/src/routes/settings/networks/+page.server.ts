@@ -1,6 +1,6 @@
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { addDevice, disconnectNetwork, getMyAnswers, newDeviceCode, removeDevice, startConnecting } from '#lib/api.ts'
+import { addDevice, chooseActs, disconnectNetwork, getMyAnswers, newDeviceCode, removeDevice, startConnecting } from '#lib/api.ts'
 import { NETWORK_NAMES, accountName, connectProblem, isNetwork } from '#lib/networks.ts'
 import { PAGE, STATE, actOnCopy, connections, liftBlock, onAnswer, saveMode, statePath } from '#lib/server/networks.ts'
 import { qr } from '#lib/server/qr.ts'
@@ -26,7 +26,7 @@ export const load: PageServerLoad = async (event) => {
 		// Null for a member who has nothing to do with this.
 		answers: answers.mode !== 'show' || answers.waiting.length || answers.shown.length || answers.removed.length || answers.blocked.length || found.networks.some((n) => n.here || n.elsewhere) ? answers : null,
 		done: event.url.searchParams.has('added') && found.networks.some((n) => n.here) ? 'This device is added.'
-			: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address)}.`
+			: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address, connected.network)}.`
 			: gone?.now && !gone.now.here && !gone.now.elsewhere ? `Disconnected from ${NETWORK_NAMES[gone.network]}.`
 			: null,
 		problem: failed && problem ? { network: failed.network, text: connectProblem(failed.network, problem) } : null
@@ -47,7 +47,7 @@ export const actions = {
 		let started: { url: string; state: string }
 		try {
 			// People also give their whole name there: @ann@garden.social.
-			started = await startConnecting(fetcher(event), network, network === 'mastodon' ? { server: typed.replace(/^@?[^@/]+@/, '') } : { handle: typed })
+			started = await startConnecting(fetcher(event), network, network === 'site' ? { website: typed } : network === 'mastodon' ? { server: typed.replace(/^@?[^@/]+@/, '') } : { handle: typed })
 		} catch (err) {
 			const { status, message } = err as Error & { status?: number }
 			if (status === 401) redirect(303, '/login')
@@ -98,6 +98,14 @@ export const actions = {
 			return deviceFailed(err, 'That did not work. Try again later.')
 		}
 		return { removed: true as const }
+	},
+	acts: async (event) => {
+		try {
+			await chooseActs(fetcher(event), (await event.request.formData()).has('on'))
+		} catch (err) {
+			return deviceFailed(err, 'That did not work. Try again later.')
+		}
+		return { acts: true as const }
 	},
 	copy: actOnCopy,
 	answer: onAnswer,

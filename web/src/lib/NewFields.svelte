@@ -33,13 +33,14 @@
 		<input id="{uid}-title" name="title" maxlength="1000" autocomplete="off" required bind:value={title} />
 	</div>
 {/if}
-{#snippet pics()}{#if limits && t.pictures}<PictureFields {limits} />{/if}{/snippet}
-<!-- One block for all types: chosen pictures stay when the type changes. -->
+<!-- One block for all types. What a type does not take stays there, out of sight and not sent: chosen pictures and
+     ticks are the same as before when the type changes back. -->
 <div class="fields" class:first={type === 'photo'}>
 	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={t.placeholder} required={t.words} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
-	{@render pics()}
+	{#if limits}<fieldset disabled={!t.pictures} hidden={!t.pictures}><PictureFields {limits} /></fieldset>{/if}
 </div>
-{#if copied}<CopyTicks />{/if}
+<fieldset disabled={!copied} hidden={!copied}><CopyTicks /></fieldset>
+<fieldset disabled={copied} hidden={copied}><CopyTicks acts /></fieldset>
 <button disabled={busy}>{busy ? 'One moment…' : t.send}</button>
 
 <style>
@@ -50,5 +51,6 @@
 	.fields.first { flex-direction: column-reverse; justify-content: flex-end; }
 	.words { display: flex; flex: 1 0 11rem; flex-direction: column; }
 	.first .words { flex: 0 0 11rem; }
+	fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 	button { align-self: start; }
 </style>

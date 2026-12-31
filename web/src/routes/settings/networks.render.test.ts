@@ -81,3 +81,16 @@ test('devices: this one is not removed here, others are, and only a connected on
 	expect(other).not.toContain('action="?/code')
 	expect(page(member)).not.toContain('Your devices')
 })
+
+test('the own website: offered if it is known, not mistaken for the login, and where likes go', () => {
+	const with_ = (over: object, more: object = {}) => page({ ...member, knownSite: 'https://ann.example/', acts: null, networks: [{ ...net('site'), ...over }, net('mastodon')], ...more })
+	const html = with_({})
+	expect(html).toMatch(/<h3[^>]*>Your website<\/h3>/)
+	expect(html).toMatch(/<input id="site"[^>]*value="ann\.example"/)
+	expect(words(html)).toContain('This is not the login under')
+	expect(html).not.toContain('?/acts')
+	const on = with_({ here: { address: 'ann.example', ticked: true } }, { acts: true })
+	expect(words(on)).toContain('Connected on this device as ann.example.')
+	expect(on).toMatch(/action="\?\/acts#acts"[\s\S]*name="on" checked/)
+	expect(with_({ here: { address: 'ann.example', ticked: true } }, { acts: false })).not.toMatch(/name="on" checked/)
+})

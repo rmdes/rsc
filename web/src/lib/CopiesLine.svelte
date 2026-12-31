@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { TimelineEntry } from './types'
 	import { isWeb } from './link'
-	import { NETWORK_NAMES } from './networks.ts'
+	import { placeOf } from './networks.ts'
 
 	// Where else the post is. `mf`: where the post carries microformats, these are its syndication links.
 	let { post, mf = false }: { post: TimelineEntry; mf?: boolean } = $props()
@@ -9,7 +9,7 @@
 </script>
 
 {#if copies.length}
-	<p class="also">Also on {#each copies as c, i (c.network)}{i ? ' and ' : ''}<a class={[mf && 'u-syndication']} href={c.url} rel="nofollow noopener">{NETWORK_NAMES[c.network]}</a>{/each}</p>
+	<p class="also">Also on {#each copies as c, i (c.network)}{i ? (i === copies.length - 1 ? ' and ' : ', ') : ''}<a class={[mf && 'u-syndication']} href={c.url} rel="nofollow noopener">{placeOf(c)}</a>{/each}</p>
 {/if}
 
 <style>

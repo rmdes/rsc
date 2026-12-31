@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest'
 import { actions, load } from './settings/networks/+page.server.ts'
 import { GET as mastodonBack } from './connect/mastodon/[server]/+server.ts'
 import { GET as blueskyBack } from './connect/bluesky/+server.ts'
+import { GET as siteBack } from './connect/site/[server]/+server.ts'
 import { GET as client } from './bluesky-client.json/+server.ts'
 
 const KEY = 'k'.repeat(43)
@@ -159,4 +160,18 @@ test('devices: a code with something to scan, typed on the other one, and removi
 	expect(await actions.remove(gone as never)).toEqual({ removed: true })
 	expect(sent(gone)).toMatchObject({ path: '/me/networks/devices/a%2F..%2Fb', method: 'DELETE' })
 	expect(await goes(actions.code(event({ answer: () => new Response('{}', { status: 401 }) }) as never))).toBe('/login')
+})
+
+test('the own website: there with its address, back with the state of this browser and the name of the server', async () => {
+	const go = event({ fields: { network: 'site', address: ' ann.example ' }, answer: () => Response.json({ url: 'https://ann.example/auth?x', state: 'st' }) })
+	expect(await goes(actions.connect(go as never))).toBe('https://ann.example/auth?x')
+	expect(sent(go)).toMatchObject({ path: '/me/networks/site/start', body: { website: 'ann.example' } })
+	expect(go.cookies.set).toHaveBeenCalledWith('rsc.connect', 'st', expect.objectContaining({ path: '/connect/site', httpOnly: true }))
+	const back = (state: string) => event({ url: `http://x/connect/site/abc?code=c0de&state=${state}&iss=https%3A%2F%2Fann.example`, params: { server: 'abc' }, jar: { 'rsc.session_token': 's', 'rsc.unlock': KEY, 'rsc.connect': 'st' }, answer: () => Response.json({ address: 'ann.example' }) })
+	const ok = back('st')
+	expect(await goes(siteBack(ok as never))).toBe('/settings/networks?connected=site')
+	expect(sent(ok)).toMatchObject({ path: '/me/networks/site/finish', unlock: KEY, body: { server: 'abc', state: 'st', returned: 'st', code: 'c0de', iss: 'https://ann.example' } })
+	const other = back('theirs')
+	expect(await goes(siteBack(other as never))).toBe('/settings/networks?network=site&problem=expired')
+	expect(other.fetch).not.toHaveBeenCalled()
 })

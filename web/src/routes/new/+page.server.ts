@@ -17,6 +17,7 @@ function sentence(status: number | undefined, message: string, picture = false):
 	if (status >= 500) return 'Something went wrong on the server. Try again in a moment.'
 	if (status === 401) return 'You are no longer logged in. Log in in another tab, then publish again.'
 	if (status === 413 || message === 'content invalid') return TOO_LONG
+	if (message === 'unknown post' || message === 'post invalid') return refusal(404)
 	if (message === 'replyPage invalid') return 'RSC cannot use that address. Use another one.'
 	if (message === 'registration required') return 'Register to answer pages on other sites.'
 	return message
@@ -80,7 +81,7 @@ export const actions = {
 			// 409 also says that ten posts wait already. The form is a plain one, so this load
 			// runs again and reads the page anew; what comes next depends on what it finds.
 			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', ...kept, again: true })
-			if (code === 'had') return fail(409, { error: `You have a ${type} of that already. You can add your words there.`, ...kept, had: id })
+			if (code === 'had') return fail(409, { error: `You have a ${type} of that already, with words. You can change them there.`, ...kept, had: id })
 			return fail(status && status < 500 ? 400 : 500, { error: code ? refusal(status, code) : sentence(status, message, picture), ...kept })
 		}
 		// The mark lets the layout forget the draft.

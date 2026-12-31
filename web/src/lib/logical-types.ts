@@ -56,6 +56,7 @@ export type LogicalItemDto = {
 	directReplyCount: number
 	conversationReplyCount: number
 	classification: { personal: boolean; federated: boolean }
+	sameAs?: string
 }
 
 export type PublicLocalAccount = { id: string; handle: string; displayName: string }
@@ -292,6 +293,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		// Carried through for the live lens (D2/D3): the federated/personal tabs
 		// filter on this.
 		classification: dto.classification,
+		...(dto.sameAs && { sameAs: dto.sameAs }),
 		enclosures: dto.enclosures
 	}
 }

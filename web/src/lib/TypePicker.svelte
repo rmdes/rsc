@@ -9,7 +9,7 @@
 <div class="types" role="group" aria-label="Type of post">
 	{#each types as name (name)}
 		{#snippet what()}<Icon name={POST_TYPES[name].icon} /><span>{POST_TYPES[name].label}</span>{/snippet}
-		{#if pick}<button type="button" aria-pressed={name === type} onclick={() => pick(name)}>{@render what()}</button>
+		{#if pick}<!-- svelte-ignore a11y_autofocus (only the window's first focus) --><button type="button" aria-pressed={name === type} autofocus={name === type} onclick={() => pick(name)}>{@render what()}</button>
 		{:else}<a href={href?.(name)} aria-current={name === type ? 'true' : undefined}>{@render what()}</a>{/if}
 	{/each}
 </div>

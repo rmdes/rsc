@@ -36,6 +36,8 @@
 	const now = $derived<Numbers>(pressed && pressed.of === post.numbers ? pressed.now : (post.numbers ?? { reposts: 0, likes: 0, mine: null }))
 	let under = $state<ActName[]>([]) // on their way
 	let said = $state('')
+	// Asked once, after the first press: does it go to the member's own website as well?
+	let asked = $state<{ site: string; post: string }>()
 
 	const NAMES: Record<ActName, string> = { repost: 'Repost', like: 'Like', bookmark: 'Bookmark (public)' }
 	const count = (a: ActName) => (a === 'repost' ? now.reposts : a === 'like' ? now.likes : 0)
@@ -63,10 +65,11 @@
 		show(mine ? null : '…') // at once; its id is not known yet
 		try {
 			const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body })
-			const answer = (await res.json()) as { id?: string | null; error?: string }
+			const answer = (await res.json()) as { id?: string | null; ask?: string | null; error?: string }
 			if (!res.ok) throw new Error(answer.error)
 			show(mine ? null : (answer.id ?? null))
 			said = `${NAMES[a]}: ${mine ? 'taken back' : 'done'}`
+			asked = answer.ask && answer.id ? { site: answer.ask, post: answer.id } : undefined
 			left ||= mine === post.id && !post.act?.item
 		} catch (err) {
 			show(mine)
@@ -74,6 +77,15 @@
 		} finally {
 			under = under.filter((x) => x !== a)
 		}
+	}
+	async function choose(yes: boolean) {
+		const { site, post: about } = asked!
+		asked = undefined
+		const body = new FormData()
+		body.set('site', yes ? 'yes' : 'no')
+		body.set('about', about)
+		const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body }).catch(() => null)
+		said = !res?.ok ? refusal(res?.status) : yes ? `From now on also on ${site}` : 'Only here from now on'
 	}
 	const failed = $derived(said !== '' && !/: (done|taken back)$/.test(said))
 </script>
@@ -133,12 +145,21 @@
 	{/if}
 	{@render more?.()}
 </div>
+{#if asked}
+	<div class="asked" role="group" aria-label="Your website">
+		<span>Also on <strong>{asked.site}</strong>, from now on?</span>
+		<button type="button" onclick={() => choose(true)}>Yes</button>
+		<button type="button" class="outline" onclick={() => choose(false)}>Only here</button>
+	</div>
+{/if}
 <p class={failed ? 'refused' : 'visually-hidden'} role="status">{said}</p>
 
 <style>
 	form { display: contents; }
 	.on { color: var(--color-accent); font-weight: 700; }
 	.on:is([data-act='like'], [data-act='bookmark']) :global(.icon) { fill: currentColor; }
+	.asked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); margin-top: var(--space-sm); padding: 10px var(--space-md); border-radius: var(--radius); background: var(--color-surface); font-size: var(--text-sm); }
+	.asked button { min-height: 44px; }
 	.refused { margin: 0; color: var(--color-destructive); font-size: var(--text-sm); }
 	p.post-menu { padding: 12px var(--space-md); }
 </style>

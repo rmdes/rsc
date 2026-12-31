@@ -151,12 +151,14 @@ Load-bearing invariants — don't break these without understanding why:
   it is visible, its source allowed, or while it has `hidden_at` (`SEEN_BY_FEED` in `store.ts`);
   another site's copy never does. Nothing received by webmention enters a timeline, a feed, the
   firehose or a reply count.
-- **Nothing on the server can open a member's Mastodon or Bluesky keys** (`core/src/networks/`). What opens
+- **Nothing on the server can open a member's Mastodon, Bluesky or website keys** (`core/src/networks/`). What opens
   them is only on the member's devices, which share one random key: each has it sealed with its own cookie `rsc.unlock` (`devices.ts`), which web hands to core as `x-rsc-unlock` on the calls
   that need it and on no others (`web/src/lib/server/unlock.ts`; `cookieHeader` and `handleFetch` keep it out).
   What comes back to the copies is therefore read in public, without any key (`answers.ts`), and is a stranger's plain text.
   Its moderation is separate from webmentions, feeds and bans; what may be seen is decided in `networks/shown.ts` only.
   Never store or log the cookie, an opened key, or an error of the OAuth package, which holds the request with its key.
+- **A post on its author's own site (Micropub, `core/src/networks/site.ts`) is known only by the address the site gave for it** (`own-site.ts`): that alone leaves its feed entry out where the post here
+  stands, counts its like once and keeps webmentions single. The entry stays a post of its own in the database. Never a title, text or other link.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
   following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`). Everything else reaches
