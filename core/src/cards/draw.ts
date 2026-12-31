@@ -39,61 +39,21 @@ const isPng = (head: string): boolean => head.startsWith('\x89PNG\r\n\x1a\n')
 const isGif = (head: string): boolean => head.startsWith('GIF8')
 const headOf = (b: Buffer): string => b.toString('latin1', 0, 12)
 
-// How a camera was held: 1 (upright) to 8, from the EXIF part of a JPEG. The file is a
-// stranger's: a few parts are looked at, and anything odd or out of range means upright.
-// ponytail: JPEG only. PNG and WebP can carry the same note; cameras write JPEG.
-function orientationOf(b: Buffer): number {
-  if (!headOf(b).startsWith('\xff\xd8\xff')) return 1
-  try {
-    for (let at = 2, parts = 0; parts < 32 && b[at] === 0xff && b[at + 1] !== 0xda; parts++) {
-      const end = at + 2 + b.readUInt16BE(at + 2)
-      if (b[at + 1] === 0xe1 && b.toString('latin1', at + 4, at + 10) === 'Exif\0\0') {
-        const tiff = b.subarray(at + 10, end)
-        const order = tiff.toString('latin1', 0, 2)
-        if (order !== 'II' && order !== 'MM') return 1
-        const u16 = (i: number): number => order === 'II' ? tiff.readUInt16LE(i) : tiff.readUInt16BE(i)
-        const u32 = (i: number): number => order === 'II' ? tiff.readUInt32LE(i) : tiff.readUInt32BE(i)
-        const list = u32(4)
-        for (let i = 0, n = u16(list); i < n; i++) {
-          const entry = list + 2 + i * 12
-          if (u16(entry) !== 0x0112) continue
-          const value = u16(entry + 8)
-          return u16(entry + 2) === 3 && u32(entry + 4) === 1 && value >= 1 && value <= 8 ? value : 1
-        }
-        return 1
-      }
-      at = end
-    }
-  } catch { /* a read past the end */ }
-  return 1
-}
-
-// What makes each orientation upright; 5 to 8 lie on their side.
-const TURNS = ['', 'scaleX(-1)', 'rotate(180deg)', 'scaleY(-1)', 'rotate(270deg) scaleX(-1)', 'rotate(90deg)', 'rotate(90deg) scaleX(-1)', 'rotate(270deg)']
-
-// The photo upright, filling width × height. Takumi ignores the orientation, so the picture
-// is laid out as stored around the same centre, then turned.
-const upright = (photo: Buffer, width: number, height: number) => {
-  const n = orientationOf(photo)
-  if (n === 1) return image({ src: PHOTO, width, height, style: { flexShrink: 0, objectFit: 'cover' } })
-  const [w, h] = n >= 5 ? [height, width] : [width, height]
-  return container({
-    style: { width, height, flexShrink: 0, position: 'relative', overflow: 'hidden', display: 'flex' },
-    children: [image({ src: PHOTO, width: w, height: h, style: { position: 'absolute', left: (width - w) / 2, top: (height - h) / 2, objectFit: 'cover', transform: TURNS[n - 1] } })],
-  })
-}
+// The photo, filling width × height. Takumi turns it upright, as the camera noted it (since 2.24).
+const upright = (width: number, height: number) =>
+  image({ src: PHOTO, width, height, style: { flexShrink: 0, objectFit: 'cover' } })
 
 // Comics, charts and screenshots come as PNG or GIF and lose their point when cropped:
 // shown whole, on white. Photos (JPEG, WebP) fill their side of the card.
 // ponytail: told by file type; a WebP screenshot is still cropped.
 const picture = (photo: Buffer) => isPng(headOf(photo)) || isGif(headOf(photo))
   ? image({ src: PHOTO, width: 560, height: 630, style: { flexShrink: 0, objectFit: 'contain', padding: 36, backgroundColor: '#ffffff' } })
-  : upright(photo, 430, 630)
+  : upright(430, 630)
 
 // A profile picture: the middle of the photo, drawn anew, so nothing else in the file
 // (where it was taken, for one) is kept. Photo bytes must have passed isReadable.
 export async function squarePicture(photo: Buffer): Promise<Buffer> {
-  const node = container({ style: { width: 256, height: 256, display: 'flex', backgroundColor: GROUND }, children: [upright(photo, 256, 256)] })
+  const node = container({ style: { width: 256, height: 256, display: 'flex', backgroundColor: GROUND }, children: [upright(256, 256)] })
   return Buffer.from(await onePhoto(() => render(node, {
     width: 256, height: 256, format: 'jpeg', quality: 82, emoji: false,
     images: [{ src: PHOTO, data: photo, cache: 'none' as const }],
@@ -108,11 +68,10 @@ export async function fitPicture(photo: Buffer, maxBytes = Infinity): Promise<Bu
   const images = [{ src: PHOTO, data: photo, cache: 'none' as const }]
   for (let longest = LONGEST; ;) {
     const [jpeg, long] = await onePhoto(async () => {
-      const stored = await measure(image({ src: PHOTO }), { emoji: false, images })
-      const [w, h] = orientationOf(photo) >= 5 ? [stored.height, stored.width] : [stored.width, stored.height]
+      const { width: w, height: h } = await measure(image({ src: PHOTO }), { emoji: false, images })
       const scale = Math.min(1, longest / Math.max(w, h))
       const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale))
-      const node = container({ style: { width, height, display: 'flex', backgroundColor: '#ffffff' }, children: [upright(photo, width, height)] })
+      const node = container({ style: { width, height, display: 'flex', backgroundColor: '#ffffff' }, children: [upright(width, height)] })
       return [Buffer.from(await render(node, { width, height, format: 'jpeg', quality: 85, emoji: false, images })), Math.max(width, height)] as const
     })
     if (jpeg.length <= maxBytes) return jpeg

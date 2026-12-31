@@ -22,7 +22,7 @@
     "microformats-parser": "^2.0.6",
     "nodemailer": "11.4.1",
     "parse5": "8.1.1",
-    "takumi-js": "2.23.2"
+    "takumi-js": "2.24.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.0.0",

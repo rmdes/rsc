@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { render } from 'takumi-js'
 import { container, image } from 'takumi-js/helpers'
-import { drawCard, isReadable, squarePicture } from '../src/cards/draw.ts'
+import { drawCard, isReadable, squarePicture, fitPicture } from '../src/cards/draw.ts'
 
 const photo = readFileSync(new URL('./fixtures/photo.jpg', import.meta.url))
 
@@ -131,6 +131,14 @@ test.each([[1, 'RGBW'], [2, 'GRWB'], [3, 'WBGR'], [4, 'BWRG'], [5, 'RBGW'], [6, 
     expect(await corners(await squarePicture(turned), 0, 256, 256)).toBe(upright)
     expect(await corners(await drawCard(content, turned), 770, 430, 630)).toBe(upright)
   }
+})
+
+test('a picture of a post that was taken sideways is as high as it was wide', async () => {
+  const wide = await gridJpeg([[COLOURS.R, COLOURS.G, COLOURS.B]], 60)
+  expect(jpegSize(await fitPicture(wide))).toEqual([180, 60])
+  const turned = await fitPicture(withParts(wide, exif(6)))
+  expect(jpegSize(turned)).toEqual([60, 180])
+  expect(letter(await pixel(turned, 30, 10)) + letter(await pixel(turned, 30, 90))).toBe('RG') // was left, then middle
 })
 
 test('the orientation is found behind other parts', async () => {
