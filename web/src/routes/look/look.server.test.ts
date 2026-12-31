@@ -43,6 +43,5 @@ test('the way back never leaves the site', async () => {
 		const at = await back(to)
 		expect(new URL(at, 'https://rsc.test/look').origin, `${JSON.stringify(to)} → ${at}`).toBe('https://rsc.test')
 	}
-	// Of this site only at first sight: SvelteKit refuses to send anybody there.
-	for (const to of ['blob:https://rsc.test/x', 'https://rsc.test//evil.example', '/.//evil.example', '/x/..//evil.example']) await expect(back(to), to).rejects.not.toHaveProperty('location')
+	for (const to of ['blob:https://rsc.test/x', 'https://rsc.test//evil.example', '/.//evil.example', '/x/..//evil.example']) expect(await back(to), to).toBe('/')
 })
