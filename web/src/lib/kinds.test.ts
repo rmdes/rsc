@@ -53,7 +53,7 @@ test('a post that is here is shown as core gives it, and leads there', () => {
 
 test('one that may not be shown says only that', () => {
 	for (const view of VIEWS) {
-		const h = words(html(post({ act: act({ gone: true }), linkCard: null }), { view }))
+		const h = words(html(post({ act: act({ gone: true, url: null }), linkCard: null }), { view }))
 		expect(h).toContain('a post that is no longer here')
 		expect(h).not.toContain('fern')
 	}
@@ -93,4 +93,16 @@ test('likes and bookmarks without words stay out of all tabs but Following, also
 test('what was liked stays small in Rich cards, a repost has the large picture', () => {
 	const large = (does: Act['does']) => /<img class="picture[^>]*og\.jpg/.test(html(post({ postKind: does, act: act({ does }) }), { view: 'rich' }))
 	expect([large('like'), large('bookmark'), large('repost')]).toEqual([false, false, true])
+})
+
+test('its own page says what kind a post is, the start of another conversation does not', () => {
+	expect(words(html(post(), { at: 'page', here: true }))).toContain('liked')
+	expect(html(post(), { at: 'page', here: false })).not.toContain('class="did')
+})
+
+test('in a list the kind is said in words too, once', () => {
+	const row = (p: object, props: object = {}) => words(html(post(p), { view: 'list', ...props }).split('</summary>')[0])
+	expect(row({}).match(/liked/g)).toHaveLength(1)
+	expect(row({ act: act({ words: true }), contentHtml: '<p>So good</p>' })).toMatch(/liked: So good/)
+	expect(row({ postKind: 'reply', act: null, contentHtml: '' }, { why: { text: 'Replied to you', isNew: false } })).toContain('Replied to you')
 })

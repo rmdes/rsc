@@ -54,7 +54,7 @@ export type PostKind = 'reply' | 'repost' | 'like' | 'bookmark' | 'quote' | 'vid
 // What a post does with another post or page. item: that post, if RSC has it and shows it; gone: it may not be shown.
 export interface Act {
 	does: 'reply' | 'repost' | 'like' | 'bookmark' | 'quote'
-	url: string
+	url: string | null // null when gone: an address can hold the words of a title
 	words: boolean // has words of its own
 	gone: boolean
 	item: { id: string; author: string; person: boolean; title: string | null; text: string; picture: string | null } | null
