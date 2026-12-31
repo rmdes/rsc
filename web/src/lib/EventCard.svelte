@@ -34,5 +34,11 @@
 	.day b { font-size: var(--text-xl); }
 	.said { display: grid; gap: 3px; min-width: 0; }
 	strong { line-height: 1.3; }
+	/* In New on a phone, as in PageCard. */
+	@media (max-width: 767px) {
+		:global(.answered) a { padding-block: 10px var(--space-sm); }
+		:global(.answered) strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+		:global(.answered) time { font-size: var(--text-sm); }
+	}
 	small { color: var(--color-secondary); font-size: var(--text-sm); }
 </style>

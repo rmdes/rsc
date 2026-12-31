@@ -28,6 +28,9 @@ test('what was shared stands in the page, and stays on every way without script'
 	const note = show({ type: 'note', to: '', looked: null, text: 'One two', cut: true })
 	expect(note).toContain('One two')
 	expect(note).toContain('too long')
+	expect(note).toMatch(/href="\/new\?type=article&amp;shared=1&amp;text=One%20two"/)
+	expect(html).not.toContain('text=')
+	expect(html.match(/Use another address/g)).toHaveLength(1)
 })
 
 test('a page that had to be read again keeps the words here, also when RSC has it as a post by now', async () => {

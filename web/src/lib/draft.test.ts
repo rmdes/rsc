@@ -1,5 +1,5 @@
 import { test, expect, beforeEach } from 'vitest'
-import { loadDraft, restoredText, saveDraft } from './draft.ts'
+import { loadDraft, moveDraft, restoredText, saveDraft, shareKey } from './draft.ts'
 
 const store = new Map<string, string>()
 globalThis.localStorage = {
@@ -76,4 +76,39 @@ test('what stands in the field once the scripts run: typed early, then refused, 
 	expect(restoredText('none', 'typed', undefined)).toBe('typed')
 	expect(restoredText('k', 'refused and more', 'refused')).toBe('refused and more')
 	expect(restoredText('none', '', undefined)).toBe('')
+})
+
+test('what was shared has a draft of its own, which comes in place of the shared text', () => {
+	Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: tab() })
+	const open = (to: string, text = '', refused?: string) => restoredText(shareKey(to, text), refused ?? text, refused, 'tab', text)
+	const write = (to: string, text: string, content: string) => saveDraft(shareKey(to, text), { content }, 'tab')
+	expect(open('', 'First')).toBe('First')
+	write('', 'First', 'Fir, shorter')
+	expect(open('', 'Second')).toBe('Second') // not the words of the one before
+	write('', 'Second', 'Second, longer')
+	expect(open('', 'First')).toBe('Fir, shorter')
+	expect(open('', 'First', 'refused')).toBe('refused')
+	expect(restoredText(shareKey('', 'First'), 'First typed early', undefined, 'tab', 'First')).toBe('Fir, shorter\n\nFirst typed early')
+	// Neither an address nor a text: nobody's words.
+	expect(shareKey('')).toBe('')
+	expect(open('')).toBe('')
+})
+
+test('words go along to another address, and are lost nowhere', () => {
+	Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: tab() })
+	const [A, B, C] = ['https://a.example/', 'https://b.example/', 'https://c.example/'].map((u) => shareKey(u))
+	const at = (key: string) => loadDraft(key, 'tab')
+	saveDraft(A, { content: 'words', title: '' }, 'tab')
+	expect(moveDraft(A, A, { content: 'words', title: '' })).toBe(false)
+	expect(at(A).content).toBe('words')
+	expect(moveDraft(A, B, { content: 'words', title: 'T' })).toBe(true)
+	expect(at(A)).toEqual({}) // B is posted, A is shared again: empty
+	expect(at(B)).toEqual({ content: 'words', title: 'T' })
+	saveDraft(C, { content: 'older', title: 'Older' }, 'tab')
+	moveDraft(B, C, { content: 'words', title: 'T' })
+	expect(at(C)).toEqual({ content: 'older\n\nwords', title: 'Older' })
+	expect(moveDraft(A, C, { content: ' ', title: '' })).toBe(false)
+	expect(at(C).content).toBe('older\n\nwords')
+	expect(moveDraft(C, shareKey(''), { content: 'x', title: '' })).toBe(false) // no address was typed
+	expect(at(C).content).toBe('older\n\nwords')
 })

@@ -58,8 +58,10 @@
 	.first .words { flex: 0 0 11rem; }
 	/* With the card of a page above, the button must still be in sight. */
 	@media (max-width: 767px) {
-		.about .words { flex: 0 0 8rem; }
-		.about .words :global(.carta-input) { min-height: 4rem; } /* app.css gives it 7 */
+		.about { gap: var(--space-sm); }
+		fieldset:not(:has(*)) { display: none; } /* no networks: its gap would stay */
+		.about .words { flex: 0 0 7rem; }
+		.about .words :global(.carta-input) { min-height: 3rem; } /* app.css gives it 7 */
 	}
 	fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 	button { align-self: start; }

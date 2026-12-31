@@ -28,11 +28,24 @@ export function saveDraft(key: string, draft: Draft, where: Where = 'browser'): 
 	}
 }
 
-// For the field once the scripts run. `now` is what it holds and `refused` the text the server
-// sent back in it: if they differ, somebody typed before the scripts were there. That stays,
-// below an older draft.
-export function restoredText(key: string, now: string, refused: string | undefined, where: Where = 'browser'): string {
+// For the field once the scripts run. `now` is what it holds, `refused` the text the server sent
+// back in it, `given` a text that was shared: if they differ, somebody typed before the scripts were
+// there. That stays, below an older draft. A draft comes in place of what was only given.
+export function restoredText(key: string, now: string, refused: string | undefined, where: Where = 'browser', given = ''): string {
 	if (refused !== undefined) return now
-	const draft = loadDraft(key, where).content ?? ''
-	return now.includes(draft) ? now : [draft, now].filter(Boolean).join('\n\n')
+	const draft = loadDraft(key, where).content
+	if (now === given) return draft ?? now
+	return now.includes(draft ?? '') ? now : [draft, now].join('\n\n')
+}
+
+// The draft of what was shared: of its page, or else of its text. '' for neither, which has none.
+export const shareKey = (to: string, text = '') => (to || text ? `share:${to || text}` : '')
+
+// Takes the words along to the draft of another address; what that one has stays. Says whether it did.
+export function moveDraft(from: string, to: string, { content, title }: { content: string; title: string }): boolean {
+	if (!to || to === from || !(content.trim() || title.trim())) return false
+	const there = loadDraft(to, 'tab').title
+	saveDraft(to, { content: restoredText(to, content, undefined, 'tab'), title: there?.trim() ? there : title }, 'tab')
+	saveDraft(from, {}, 'tab')
+	return true
 }

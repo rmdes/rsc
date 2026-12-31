@@ -23,5 +23,6 @@
 	}
 	.types > :is(:hover, :active) { background: none; color: var(--color-foreground); }
 	.types > :is([aria-pressed='true'], [aria-current]) { background: var(--color-background); color: var(--color-foreground); font-weight: 700; box-shadow: 0 1px 4px rgb(0 0 0 / 0.13); }
+	@media (max-width: 767px) { .types > * { min-height: 52px; } }
 	@media (min-width: 768px) { .types { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; } }
 </style>
