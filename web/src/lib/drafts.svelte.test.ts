@@ -242,3 +242,29 @@ test('what went out by itself is said by every page, whoever sent it', async () 
 	hear({ data: [{ ok: true, id: 'q', held: false, location: '/post/q' }] }) // the worker
 	expect(drafts.went[0].id).toBe('q')
 })
+
+test('the draft for a reply: the newest of this member that does not wait, with its pictures, else a new one', async () => {
+	await drafts.begin('u1')
+	const of = (content: string, over: Partial<Draft>) => newDraft('u1', { type: 'reply', about: { post: 'p1' }, content, ...over })
+	const older = of('older', { written: 1 }), newer = of('newer', { written: 2, state: 'refused' })
+	for (const d of [of('waits', { written: 9, state: 'waiting' }), of('not theirs', { member: 'u2', written: 8 }), of('a quote', { type: 'quote', written: 7 }), of('elsewhere', { about: { post: 'p2' }, written: 6 }), older]) await box.store.put(d)
+	void drafts.save(newer, [picture]) // still on its way to the store
+	expect(await drafts.openFor('u1', 'reply', 'p1')).toMatchObject({ draft: { id: newer.id, content: 'newer' }, pictures: [{ name: 'a.jpg' }] })
+	expect((await drafts.openFor('', 'reply', 'p1')).draft).toMatchObject({ content: '', member: '' })
+	await box.store.put({ ...newer, state: 'waiting' }) // by another tab, and this one does not know yet
+	const none = await drafts.openFor('u1', 'reply', 'p1')
+	expect(none.draft).toMatchObject({ content: '', member: 'u1', type: 'reply', about: { post: 'p1' }, state: 'open' })
+	expect(await kept(none.draft.id)).toBeUndefined()
+	box.fails.add('change')
+	expect((await drafts.openFor('u1', 'quote', 'p1')).draft.content).toBe('')
+})
+
+test('the draft of a page by its id, unless it waits or is another member’s', async () => {
+	await drafts.begin('u1')
+	const mine = newDraft('u1', { content: 'mine' }), theirs = newDraft('u2', { content: 'theirs' }), waits = newDraft('u1', { content: 'x', state: 'waiting' }), fresh = newDraft('u1')
+	for (const d of [mine, theirs, waits]) await box.store.put(d)
+	await drafts.save(mine)
+	expect((await drafts.openHere(mine.id, fresh)).draft.content).toBe('mine')
+	for (const id of [theirs.id, waits.id, 'gone', null]) expect((await drafts.openHere(id, fresh)).draft).toBe(fresh)
+	expect([drafts.waits(waits.id), drafts.waits(mine.id)]).toEqual([true, false])
+})

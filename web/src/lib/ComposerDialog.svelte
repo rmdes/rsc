@@ -13,9 +13,9 @@
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
 	import { composer, type Ask } from './composer.svelte.ts'
-	import { drafts, keepDraft } from './drafts.svelte.ts'
-	import { newDraft, type About, type Draft, type DraftPicture } from './drafts.ts'
-	import { noWhen, takesAnswers, zoneAt, type Rsvp } from './events'
+	import { drafts, keepDraft, keepPictures, wordsOf } from './drafts.svelte.ts'
+	import { lacks, newDraft, zonesOf, type About, type Draft, type DraftPicture } from './drafts.ts'
+	import { noWhen, takesAnswers, type Rsvp } from './events'
 	import { isWeb } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
@@ -51,32 +51,17 @@
 
 	// Every edit is kept in Drafts; dismissing the dialog can never lose writing.
 	const keep = keepDraft(() => {
-		const was = untrack(() => keep.draft), { day, time, endDay, endTime } = when, last = endDay || day
 		return {
 			type, title, content, when: $state.snapshot(when), goes, copies,
 			about: here ?? { url: url || to.trim() || undefined, looked: unread ? undefined : (found ?? undefined), words: (found?.kind === 'card' && found.card.title) || undefined },
-			// Of the clock it was written on, which may be another one by now.
-			zone: was && was.when.day === day && was.when.time === time ? was.zone : zoneAt(day, time),
-			endZone: was && (was.when.endDay || was.when.day) === last && was.when.endTime === endTime ? was.endZone : zoneAt(last, endTime)
+			...zonesOf(when, untrack(() => keep.draft))
 		}
 	})
 	const busy = $derived(reading || keep.busy)
 	let round = $state(0) // the form is made anew for each draft
-	let pictures: DraftPicture[] = []
+	const pictures = keepPictures(keep)
 	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
 	let working = $state(0) // pictures still being made smaller: until then the form stays
-	let late: ReturnType<typeof setTimeout> | undefined // a description is typed: not the whole picture with each letter
-	function savePictures() {
-		if (!late || keep.busy) return
-		clearTimeout(late)
-		late = undefined
-		keep.pictures(pictures)
-	}
-	function pictured(list: DraftPicture[]) {
-		pictures = list
-		clearTimeout(late)
-		late = setTimeout(savePictures, 300)
-	}
 	function ticked(list: string[] | null, byHand: boolean) {
 		copies = list
 		if (!byHand) keep.known({ copies: list })
@@ -126,8 +111,6 @@
 	}
 
 	function fill(d: Draft, list: DraftPicture[]) {
-		clearTimeout(late)
-		late = undefined
 		picked = d.type
 		;({ title, content, goes, copies } = d)
 		when = { ...d.when }
@@ -135,7 +118,7 @@
 		here = post ? d.about : null
 		to = url
 		found = looked ?? (isPage(url) ? { kind: 'bare', url, why: LATER } : null)
-		pictures = list
+		pictures.begin(list)
 		kept = { pictures: list, copies }
 		pane = 'post'
 		error = had = ''
@@ -172,7 +155,7 @@
 	// The button that was pressed is gone, or says nothing: on to what is new.
 	const attend = (id: string) => tick().then(() => document.getElementById(`${uid}-${id}`)?.focus())
 	function show(next: typeof pane) {
-		savePictures()
+		pictures.save()
 		pane = next
 		error = had = ''
 		attend('h')
@@ -182,7 +165,7 @@
 		attend('why')
 	}
 	function closed() {
-		savePictures()
+		pictures.save()
 		isOpen = false
 		pane = 'post'
 		error = had = ''
@@ -242,39 +225,30 @@
 		}
 	}
 
-	// What the server would refuse. Without a connection that would come too late.
-	const lacks = () =>
-		type === 'photo' && !pictures.length ? 'Add a picture first.'
-		: type === 'rsvp' && !goes ? 'Choose an answer.'
-		: goes && (type === 'rsvp' || event) ? ''
-		: t.words && !content.trim() ? (event ? 'Choose an answer or write something.' : 'Write something first.') : ''
-
 	async function submit(e: SubmitEvent) {
 		e.preventDefault()
 		if (busy || !keep.draft) return // a double tap would publish twice
 		error = had = ''
-		const missing = lacks(), own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
+		const missing = lacks({ type, content, goes }, pictures.list.length, event), own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
 		if (missing) return say(missing)
-		clearTimeout(late)
-		late = undefined
-		const out = await keep.send(pictures)
+		pictures.stop()
+		const out = await keep.send(pictures.list)
 		if ('why' in out) {
 			if (here) here = keep.draft?.about ?? here // the response it answered may be gone
-			savePictures()
+			pictures.save()
 			if (isOpen) {
 				had = out.link ?? ''
 				return say(out.why)
 			}
-			drafts.note = `Couldn't be sent: ${out.why}`
+			drafts.note = wordsOf(out)
 			return
 		}
-		clearTimeout(late)
-		late = undefined
+		pictures.stop()
 		dialog?.close()
-		if ('waits' in out) return void (drafts.note = out.waits ? `Saved in Drafts. ${out.waits}` : "Saved in Drafts. It goes out when you're connected.")
+		if ('waits' in out) return void (drafts.note = wordsOf(out))
 		if (!out.sent) {
 			await invalidateAll()
-			return void (drafts.note = 'Your post is out.')
+			return void (drafts.note = wordsOf(out))
 		}
 		// Back to the timeline it was opened on, with what the answer says of it.
 		const said = new URL(out.sent.location, location.href).searchParams, back = new URLSearchParams([...(from ? [['tab', from]] : []), ...(out.sent.held ? [['held', '1']] : []), ...said.getAll('missed').map((n) => ['missed', n])])
@@ -333,7 +307,7 @@
 						<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your text is kept.{/if}</p>
 					</form>
 				{:else if t.about && here}
-					<p class="here">About <a href="/post/{encodeURIComponent(here.post!)}" onclick={() => dialog?.close()}>{here.words || 'a post on RSC'}</a></p>
+					<p class="here">{here.words ? '' : 'About '}<a href="/post/{encodeURIComponent(here.post!)}" onclick={() => dialog?.close()}>{here.words || 'a post on RSC'}</a></p>
 				{:else if t.about && found}
 					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
 						{#if type === 'rsvp' || event}
@@ -348,7 +322,7 @@
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				{#key round}
 					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
-						<NewFields {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
+						<NewFields {type} {target} {busy} event={answerable} {goes} {kept} pictured={pictures.changed} bind:working {ticked} shown={isOpen && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 					</form>
 				{/key}
 			</div>

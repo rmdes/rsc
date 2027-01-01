@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	// Set by routes/share, but anybody can write such a link: the page says of its text that it was shared, or it would look like one's own.
 	const shared = url.searchParams.get('shared') === '1'
 	const page = {
-		type, to, origin: url.origin, looked: null as LookedUp | null, shared, again: shared && url.searchParams.has('again'),
+		type, to, origin: url.origin, looked: null as LookedUp | null, shared,
 		text: shared && !POST_TYPES[type].about ? (url.searchParams.get('text') ?? '') : '', cut: shared && url.searchParams.has('cut')
 	}
 	// One's own words need no page and no account: the page says itself who may write.
@@ -48,8 +48,8 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	if (!to || !real) return { ...page, who: 'member' as const }
 	const looked = await lookUpPage(authed, to)
 		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
-	// After a refused reply its text is only in the answer to this request, or in the draft of the page that was shared.
-	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST' && !page.again) redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
+	// After a refused reply its text is only in the answer to this request.
+	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
 	return { ...page, who: 'member' as const, looked }
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { adopted, edited, following, formOf, fromOld, isEmpty, memory, newDraft, published, restoredText, settle, type Draft } from './drafts.ts'
+import { adopted, edited, following, formOf, fromOld, isEmpty, lacks, marksOf, memory, newDraft, published, restoredText, settle, type Draft } from './drafts.ts'
 import { noWhen, zoneAt } from './events.ts'
 
 const d = (over: Partial<Draft> = {}) => newDraft('u1', { content: 'hi', ...over })
@@ -138,4 +138,15 @@ test('what is kept in memory is a copy, and goes with its pictures', async () =>
 	expect(await store.change('none', (d) => d, [picture])).toBeUndefined()
 	await store.remove(one.id)
 	expect([await store.all(), await store.get(one.id), await pictures()]).toEqual([[], undefined, 0])
+})
+
+test('what the server would refuse is said before sending', () => {
+	const at = (type: Draft['type'], content = '', goes = '', event = false, pictures = 0) => lacks({ type, content, goes }, pictures, event)
+	expect([at('photo'), at('photo', '', '', false, 1), at('rsvp'), at('rsvp', '', 'yes'), at('like'), at('note', ' ')]).toEqual(['Add a picture first.', '', 'Choose an answer.', '', '', 'Write something first.'])
+	expect([at('reply', '', 'yes', true), at('reply', '', 'yes'), at('reply', '', '', true)]).toEqual(['', 'Write something first.', 'Choose an answer or write something.'])
+})
+
+test('a page that stays says what the answer says', () => {
+	const sent = (held: boolean, location: string) => marksOf({ ok: true, id: 'p', held, location })
+	expect([sent(false, '/post/p'), sent(true, '/?held=1'), sent(false, '/post/p?missed=site&missed=bluesky')]).toEqual(['', '?held=1', '?missed=site&missed=bluesky'])
 })

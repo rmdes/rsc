@@ -9,7 +9,6 @@ vi.mock('$app/state', () => ({ page: { route, url: new URL('http://web.test/'), 
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }));
 vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afterNavigate: (f: (n: object) => void) => void nav.arrivals.push(f), beforeNavigate: vi.fn() }));
-import { loadDraft, saveDraft } from '#lib/draft.ts';
 const { default: Layout } = await import('./+layout.svelte');
 
 const layout = (id: string, me: unknown = null, over: object = {}) => {
@@ -67,27 +66,16 @@ describe('"responses" in the menu', () => {
 	});
 });
 
-it('the draft of a reply to a web page goes only when it was sent and has arrived', () => {
-	const store = new Map<string, string>();
-	vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+it('the mark of a post that arrived goes out of the address', () => {
 	nav.arrivals = [];
+	nav.goto.mockClear();
 	void layout('/').body; // nothing is rendered before it is read
 	const arrive = (path: string) => nav.arrivals[0]({ to: { url: new URL(path, 'http://web.test') } });
-
-	saveDraft('reply-page', { content: 'words', sent: '1' }, 'tab');
-	arrive('/post/p1'); // the request may have failed
-	expect(loadDraft('reply-page', 'tab').content).toBe('words');
-
-	saveDraft('reply-page', { content: 'words' }, 'tab');
-	arrive('/post/p1?replied=1'); // anybody can write such a link
-	expect(loadDraft('reply-page', 'tab').content).toBe('words');
-
-	saveDraft('reply-page', { content: 'words', sent: '1' }, 'tab');
+	arrive('/post/p1');
+	expect(nav.goto).not.toHaveBeenCalled();
 	arrive('/?held=1&replied=1');
-	expect(loadDraft('reply-page', 'tab')).toEqual({});
 	expect(String(nav.goto.mock.lastCall![0])).toBe('http://web.test/?held=1');
 	expect(nav.goto).toHaveBeenLastCalledWith(expect.anything(), { shallow: true, replace: true });
-	vi.unstubAllGlobals();
 });
 
 describe('the notice of a new version', () => {

@@ -3,7 +3,7 @@ import { render } from 'svelte/server'
 import { newDraft, type Draft } from './drafts.ts'
 
 const box = vi.hoisted(() => ({ drafts: { list: [] as unknown[], works: true, note: '', busy: false } }))
-vi.mock('./drafts.svelte.ts', () => ({ drafts: box.drafts, keepDraft: () => ({ draft: null, busy: false, safe: true }) }))
+vi.mock('./drafts.svelte.ts', () => ({ drafts: box.drafts, keepDraft: () => ({ draft: null, busy: false, safe: true }), keepPictures: () => ({ list: [] }) }))
 vi.mock('$app/state', () => ({ page: { data: {} } }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ goto: () => {}, invalidateAll: () => {} }))

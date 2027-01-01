@@ -157,3 +157,10 @@ test('RSVP is a type of its own: the four answers whatever RSC sees at the addre
 	expect(page({ type: 'rsvp' })).toContain('Address of the event')
 	expect(page({ type: 'note' })).toContain('>RSVP<')
 })
+
+test('without storage and without JavaScript the page is whole; its form can wait', () => {
+	expect(globalThis.indexedDB).toBeUndefined()
+	const html = page({ type: 'note' })
+	expect(html).toMatch(/<form id="new-form" method="POST" action="\?type=note&amp;\/publish"[^>]* data-waits/)
+	expect(html).not.toContain('Drafts (')
+})

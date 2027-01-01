@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import { adopted, edited, following, fromOld, idb, isEmpty, memory, published, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
+import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
 import { byFetch, flush, held, sendOne, type Sent } from './outbox.ts'
 
 // The drafts as the pages see them. Every change goes to the store first; then this page, the other tabs and the
@@ -71,6 +71,18 @@ async function alone<T>(work: (locked: boolean) => Promise<T | undefined>): Prom
 		onTheWay--
 	}
 }
+// To go on writing where one was: the newest that fits and does not wait, with its pictures, or `fresh`. In turn, so
+// that what was just typed elsewhere on the page is in it.
+const unfinished = (fits: (d: Draft) => boolean, fresh: Draft) => inTurn(async (): Promise<{ draft: Draft; pictures: DraftPicture[] }> => {
+	await ready
+	let pictures: DraftPicture[] = []
+	const found = list.find((d) => d.state !== 'waiting' && fits(d))
+	const draft = found && (await store.change(found.id, (d, all) => {
+		pictures = all
+		return d
+	}).catch(() => undefined))
+	return draft && draft.state !== 'waiting' ? { draft, pictures } : { draft: fresh, pictures: [] }
+})
 
 // The drafts of before, once. A key goes only when its draft is kept.
 const PREFIX = 'rsc:draft:'
@@ -161,6 +173,10 @@ export const drafts = {
 		await changed()
 		return was ? 'removed' : 'gone'
 	}),
+
+	waits: (id: string): boolean => list.some((d) => d.id === id && d.state === 'waiting'),
+	openFor: (member: string, type: 'reply' | 'quote', post: string) => unfinished((d) => d.member === member && d.type === type && d.about.post === post, newDraft(member, { type, about: { post } })),
+	openHere: (id: string | null, fresh: Draft) => unfinished((d) => d.id === id, fresh),
 
 	// To go on writing. One that waits does not go out meanwhile; its number stays until something is changed. null: it is gone.
 	take: (id: string): Promise<{ draft: Draft; pictures: DraftPicture[] } | null> => alone(async (locked) => {
@@ -262,8 +278,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 		known(over: Partial<Draft>) { saved = { ...saved, ...over } },
 		pictures(list: DraftPicture[]) {
 			if (!draft || busy) return
-			saved = untrack(get)
-			draft = edited(draft, saved)
+			draft = edited(draft, {}) // not the fields: the page may be gone already, and they have a save of their own
 			keep(list)
 		},
 		// sent null: another tab or the worker was faster. waits: '' or why. why: it is here still, to go on with.
@@ -296,3 +311,35 @@ export function keepDraft(get: () => Partial<Draft>) {
 		}
 	}
 }
+
+// The pictures of a form, saved a moment after the last change: not the whole picture with each letter of its description.
+export function keepPictures(keep: ReturnType<typeof keepDraft>) {
+	let list: DraftPicture[] = [], late: ReturnType<typeof setTimeout> | undefined
+	const stop = () => {
+		clearTimeout(late)
+		late = undefined
+	}
+	const save = () => {
+		if (!late || keep.busy) return
+		stop()
+		keep.pictures(list)
+	}
+	return {
+		get list() { return list },
+		begin(pictures: DraftPicture[]) {
+			stop()
+			list = pictures
+		},
+		changed(pictures: DraftPicture[]) {
+			list = pictures
+			clearTimeout(late)
+			late = setTimeout(save, 300)
+		},
+		save, // now, if there is something to save
+		stop
+	}
+}
+
+// What became of it, in words.
+export const wordsOf = (out: Outcome): string =>
+	'why' in out ? `Couldn't be sent: ${out.why}` : !('waits' in out) ? 'Your post is out.' : out.waits ? `Saved in Drafts. ${out.waits}` : "Saved in Drafts. It goes out when you're connected."

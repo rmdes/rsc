@@ -53,7 +53,7 @@ or a phone zooms in.
 The name of the site, the tabs, **New** (a + on phones), the account's picture. Nothing else. On phones the tabs have a line of their own that scrolls
 sideways. The tab that is open is bold ink. An administrator's text for a tab is its description.
 
-**New** opens one window on every page. The type comes first (three rows of three on a phone, one row from 768px) and decides the fields; "Add a feed" is a link beside the title, as it is no post. On a phone the window is the whole screen. A dot on it: there are drafts. It opens empty; "Drafts (3)" beside the title shows
+**New** opens one window on every page. The type comes first (three rows of three on a phone, one row from 768px) and decides the fields; "Add a feed" is a link beside the title, as it is no post. On a phone the window is the whole screen. A dot on it: there are drafts. It opens empty; "Drafts (3)" beside the title, as on the page `/new`, shows
 the list of what did not go out (`DraftList.svelte`): rows with a line between them, type and time, first words in bold, below them in the secondary colour what it waits for, in `--color-destructive` why it was refused. Without JavaScript it leads to
 the same as a page, `/new`.
 

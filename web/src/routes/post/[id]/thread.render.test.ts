@@ -262,6 +262,10 @@ test('the form answers a response when asked, else the post', () => {
 	expect(plain).not.toContain('name="answers"')
 	expect(plain).not.toContain('Answering')
 	expect(plain).toContain('action="?/reply"')
+	const there = show('root', { answerThere: { key: 'mastodon:9', network: 'mastodon', name: 'Jo', text: 'hi' } }).body
+	expect(words(there)).toContain('Answering Jo on Mastodon')
+	expect(there).toContain('<input type="hidden" name="answerThere" value="mastodon:9"')
+	expect(there).toContain('action="?answer=mastodon%3A9&amp;/reply"')
 })
 
 test('the webmention address: a link in the head and a plain form, or neither', () => {

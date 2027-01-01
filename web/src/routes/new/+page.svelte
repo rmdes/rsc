@@ -1,19 +1,21 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte'
-	import { applyAction, enhance, type SubmitFunction } from '$app/forms'
 	import { goto } from '$app/navigation'
 	import EventChoice from '#lib/EventChoice.svelte'
 	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
 	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
+	import { composer } from '#lib/composer.svelte.ts'
+	import { drafts, keepDraft, keepPictures, wordsOf } from '#lib/drafts.svelte.ts'
+	import { lacks, newDraft, restoredText, zonesOf, type DraftPicture } from '#lib/drafts.ts'
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
-	import { loadDraft, moveDraft, putBack, restoredText, saveDraft, shareKey, type Moved } from '#lib/draft.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
+	import { shareKey } from '#lib/share.ts'
 	import type { PageData, ActionData } from './$types'
 
-	// The "New" window as a page (lib/ComposerDialog.svelte): without JavaScript, and for the bookmark.
+	// The "New" window as a page (lib/ComposerDialog.svelte): without JavaScript, for the bookmark, and for what is shared.
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
 	// Only the answers of `publish` come to this page.
@@ -36,112 +38,186 @@
 	const shown = $derived(may && (t.about ? data.who === 'member' && !!target : !data.mustLogInToPost))
 	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}${mark}`
 
-	const next = $derived(!(answer?.again || data.again) || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
+	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
 
-	// One draft for this tab, whatever the type and address; what was shared has one of its own, for its address.
 	// A refused text comes back, and goes first.
-	const draft = untrack(() => (data.shared ? shareKey(data.to, data.text) : 'reply-page'))
-	let left = $state(false) // posted, or on the way to another address: not saved here again
-	const refusedText = untrack(() => answer?.content)
+	let back = untrack(() => answer)
 	const given = untrack(() => data.text) ?? ''
-	let content = $state(refusedText ?? given)
+	let content = $state(untrack(() => back?.content) ?? given)
 	let title = $state(untrack(() => answer?.title) ?? '')
 	let when = $state(untrack(() => answer?.when) ?? noWhen())
+	let copies = $state.raw<string[] | null>(null)
+	let error = $state(''), had = $state('') // had: where that leads
+	let past = $state(false) // what was refused without JavaScript is no longer true of another type, or once it is sent again
+	let sending = $state(false)
+	let over = $state.raw<{ said: string; draft?: string }>() // in place of the form: it waits, or is out
+
+	let round = $state(0) // the form is made anew for a draft with pictures or ticks
+	const keep = keepDraft(() => {
+		void round
+		return {
+			type, title, content, when: $state.snapshot(when), goes, copies, shared: data.shared || undefined,
+			about: { url: url || data.to || undefined, looked: data.looked && data.looked.kind !== 'refused' ? data.looked : undefined, words: (found?.kind === 'card' && found.card.title) || undefined },
+			...zonesOf(when, untrack(() => keep.draft))
+		}
+	})
+	const pictures = keepPictures(keep)
+	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
+	let chosen = false // by hand, before the draft was there
+	function ticked(list: string[] | null, byHand: boolean) {
+		copies = list
+		if (byHand) chosen = true
+		else keep.known({ copies: list })
+	}
+
+	// Which draft this tab has here, for a reload: one whatever the type and address, and what was shared has one of its
+	// own for its address. The words go along to another address, whose own draft then stays in the list.
+	const HERE = 'rsc:here:'
+	const placeOf = (to: string) => HERE + ((data.shared && shareKey(to, data.text)) || 'new')
+	const place = $derived(placeOf(data.to))
+	const worded = () => !!(content.trim() || title.trim() || pictures.list.length)
+	function hold(at: string, always = false) {
+		try {
+			if (keep.draft && (always || worded() || !sessionStorage.getItem(at))) sessionStorage.setItem(at, keep.draft.id)
+		} catch {} // no storage: a reload begins anew
+	}
+	// but: the place that stays.
+	function release(id: string, but = '') {
+		try {
+			for (const k of Object.keys(sessionStorage)) if (k !== but && k.startsWith(HERE) && sessionStorage.getItem(k) === id) sessionStorage.removeItem(k)
+		} catch {}
+	}
+
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
+	let gone = false
+	async function open(id: string | null) {
+		const member = data.me && !data.me.isAnonymous ? data.me.user.id : ''
+		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }))
+		if (gone) return
+		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures.list], own = pictures.list.length > 0
+		;({ title, goes } = d)
+		content = d.content || given // what was only shared is no edit
+		when = { ...d.when }
+		if (!chosen && d.copies) ({ copies } = d)
+		if (list.length || (d.copies && !chosen)) kept = { pictures: all, copies }
+		keep.begin(d)
+		if (d.id === id) {
+			if (d.type !== type || d.about.url !== (url || data.to || undefined)) keep.known({ type: d.type, about: d.about }) // it came along to here, which is an edit
+			round++
+		}
+		// Typed meanwhile, or refused without JavaScript.
+		content = restoredText(now.content, d.content, back?.content, given)
+		title = now.title || d.title
+		when = back ? now.when : whenIn((k) => d.when[k as 'day'] || now.when[k as 'day'])
+		goes = now.goes || d.goes
+		if (own) pictures.changed(all)
+		else pictures.begin(all)
+		hold(place, true)
+		release(d.id, place)
+	}
+	// Begins anew with this draft, whatever the fields hold.
+	function reopen(id: string | null, text = '') {
+		back = null
+		kept = undefined
+		content = text
+		title = goes = ''
+		when = noWhen()
+		pictures.begin([])
+		opened = open(id)
+	}
+	let opened: Promise<void>
 	$effect(() => {
-		// Once: what is read in here must not run it again with every letter.
-		untrack(() => {
-			content = restoredText(draft, content, refusedText, 'tab', given)
-			const kept = loadDraft(draft, 'tab')
-			title ||= kept.title ?? ''
-			if (!answer) when = whenIn((k) => kept[k] || when[k as 'day'])
-		})
 		js = true
+		opened = untrack(() => {
+			let id: string | null = null
+			try {
+				id = sessionStorage.getItem(place)
+			} catch {}
+			return open(id)
+		})
+		return () => {
+			gone = true
+			pictures.save()
+		}
 	})
+	// "Use another address" and another type are links: this page stays, and goes on with the draft or begins one.
 	$effect(() => {
-		if (js && draft && !left) saveDraft(draft, { content, title, ...when }, 'tab')
+		void type
+		const at = place
+		untrack(() => {
+			if (!over) return hold(at)
+			over = undefined
+			reopen(null)
+		})
 	})
-	// The layout forgets a draft that was sent, once the post is out: this form gives no answer here.
-	let sending = $state(false), broke = $state(false)
-	const sent = (event: SubmitEvent) => {
-		if (sending) return event.preventDefault() // a double click would publish twice
-		sending = true
-		saveDraft(draft, { content, title, ...when, sent: '1' }, 'tab')
-	}
-	// "Use another address": the words go along. Its page may be stopped, and this one stays.
-	let went: Moved | null = null
-	const moved = (event: SubmitEvent & { currentTarget: HTMLFormElement }) => {
-		const to = shareKey(String(new FormData(event.currentTarget).get('to')).trim())
-		went = moveDraft(draft, to, { content, title }, went)
-		left = !!went
-	}
-	// Back may show this very page again, as it was when left.
-	const again = (event: PageTransitionEvent) => {
-		if (!event.persisted) return
-		sending = false
-		if (!went) return
-		;({ content = '', title = '' } = loadDraft(went.to, 'tab')) // the words come back, if they are not out yet
-		if (draft) saveDraft(went.to, {}, 'tab') // else they would stand nowhere but in the field
-		went = null
-		left = false
-	}
-	// What was refused is no longer true of another type, or while it is sent again.
-	let past = $state(false)
+
 	const pick = (to: TypeName) => {
 		if (sending) return
 		picked = to
 		past = true
-		broke = false
+		error = had = ''
 	}
-	// After a share the confirmation takes the place of this page: one step back then leads to the app one came from.
-	const publish: SubmitFunction = ({ cancel }) => {
-		if (sending) return cancel()
+	const attend = (id: string) => void tick().then(() => document.getElementById(id)?.focus())
+	function say(why: string) {
+		error = why
+		attend('new-error')
+	}
+	async function publish(e: SubmitEvent) {
+		e.preventDefault()
+		if (sending) return // a double click would publish twice
 		sending = past = true
-		broke = false
-		return async ({ result }) => {
-			if (result.type === 'redirect') {
-				left = true
-				saveDraft(draft, {}, 'tab')
-				putBack(went)
-				return goto(result.location, { replace: true })
+		error = had = ''
+		try {
+			await opened
+			const missing = lacks({ type, content, goes }, pictures.list.length, event), draft = keep.draft?.id
+			if (missing || !draft) return say(missing)
+			pictures.stop()
+			const out = await keep.send(pictures.list)
+			if ('why' in out) pictures.save()
+			else release(draft)
+			if (gone) return void (drafts.note = wordsOf(out))
+			if ('why' in out) {
+				had = out.link ?? ''
+				return say(out.why)
 			}
+			// After a share the confirmation takes the place of this page: one step back then leads to the app one came from.
+			if ('sent' in out && out.sent) return await goto(out.sent.location, { refreshAll: true, replace: data.shared })
+			over = { said: wordsOf(out), draft: 'waits' in out ? draft : undefined }
+			attend('new-over')
+		} finally {
 			sending = false
-			// The page has to be read anew, which only a real load does. The words come back from the draft.
-			if (result.type === 'failure' && result.data?.again) return location.replace(`${here(type)}&again=1`)
-			// applyAction would put the error page here, and chosen pictures would be gone.
-			if (result.type === 'error') broke = true
-			else {
-				await applyAction(result)
-				past = false
-			}
-			await tick()
-			document.getElementById(broke ? 'new-broke' : 'new-error')?.focus()
 		}
 	}
 	// Without a form there is no field to show them in.
-	const kept = $derived(answer || data.again || (nowPost && type === 'reply') ? [title, content].filter((s) => s.trim()).join('\n\n') : '')
+	const copied = $derived(answer || (nowPost && type === 'reply') ? [title, content].filter((s) => s.trim()).join('\n\n') : '')
 
 	let told = $state(false)
 </script>
 
-<svelte:window onpageshow={again} />
+<!-- Back may show this very page again, as it was when left: the draft may have gone on elsewhere. -->
+<svelte:window onpageshow={(e) => { if (e.persisted && keep.draft && keep.safe) reopen(keep.draft.id, given) }} />
 <svelte:head><title>New {type === 'rsvp' ? t.label : t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
 
 <div class="lens talk">
-	<header class="page-head"><h1>New</h1></header>
+	<header class="page-head">
+		<h1>New</h1>
+		{#if js && drafts.works && drafts.list.length && !data.mustLogInToPost}<button type="button" class="drafts" onclick={() => (composer.ask = { list: true })}>Drafts ({drafts.list.length})</button>{/if}
+	</header>
 
+	{#if over}
+		<div class="page"><p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.draft && !drafts.waits(over.draft) && drafts.went.length ? 'Your post is out.' : over.said}</p></div>
+	{:else}
 	<div class="page">
 		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
-		{#if data.again && !answer}<p class="notice" role="status">That page had to be read again. {next}</p>{/if}
-		{#if broke}<p id="new-broke" class="error" role="alert" tabindex="-1">RSC did not answer. Look whether your post is there before you try again.</p>{/if}
 		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
-		{#if answer?.error && !past}<p id="new-error" class="error" role="alert" tabindex="-1">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
-		{#if kept && !shown}
+		{#if error}<p id="new-error" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href={had}>Look at it</a>{/if}</p>
+		{:else if answer?.error && !past}<p id="new-error" class="error" role="alert" tabindex="-1">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
+		{#if copied && !shown}
 			<!-- The session or the server went away: no form here, but the text must not be lost. -->
 			<div class="field">
 				<label for="kept">Your text, not published. Copy it before you leave this page.</label>
-				<textarea id="kept" rows="6" readonly>{kept}</textarea>
+				<textarea id="kept" rows="6" readonly>{copied}</textarea>
 			</div>
 		{/if}
 
@@ -189,16 +265,17 @@
 				</p>
 			{/if}
 
-			<!-- By script only what was shared (publish, above). Else after a refusal load has to run again, or the page keeps a card that is gone. -->
-			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} onsubmit={data.shared ? undefined : sent} {@attach data.shared ? enhance(publish) : undefined}>
+			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
 				{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
-				<NewFields {type} {target} event={answerable} {goes} pictures={data.me?.pictures} busy={data.shared && sending} describedby={answer?.error && !past ? 'new-error' : undefined} bind:title bind:content bind:when />
+				{#key round}
+					<NewFields {type} {target} event={answerable} {goes} {kept} pictured={pictures.changed} {ticked} pictures={data.me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
+				{/key}
 				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 			</form>
 		{:else}
 			{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
 			<!-- Reload: only a real page load reads the page, see load. -->
-			<form method="GET" action="/new" data-sveltekit-reload class="ask" onsubmit={data.shared ? moved : undefined}>
+			<form method="GET" action="/new" data-sveltekit-reload class="ask" onsubmit={(e) => hold(placeOf(String(new FormData(e.currentTarget).get('to')).trim()))}>
 				<input type="hidden" name="type" value={type} />
 				{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}
 				<div class="row">
@@ -223,10 +300,13 @@
 			{/if}
 		{/if}
 	</div>
+	{/if}
 </div>
 
 <style>
 	.lens h1 { font-size: var(--text-3xl); }
+	.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-md); }
+	.drafts { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 	.page { display: grid; grid-template-columns: minmax(0, 47.5rem); gap: var(--space-lg); padding-block: var(--space-lg) var(--space-xl); }
 	.page p { margin: 0; }
 	.name { font-size: var(--text-sm); font-weight: 700; }

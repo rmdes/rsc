@@ -6,7 +6,8 @@
 	import { tick } from 'svelte'
 	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
-	import { cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
+	import { drafts } from './drafts.svelte.ts'
+	import { aboutWords, cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
 	import { isWordless, saidOf } from './kinds'
@@ -99,7 +100,7 @@
 	const picture = $derived(own ?? (same || (view === 'rich' && (!post.act || post.act.does === 'repost') && (card?.title || card?.summary)) ? loads(cardPicture(card)) : null))
 	// The editor opens below the post, together with its replies. In cards there is no room for either.
 	let writing = $state<'reply' | 'quote' | null>(null)
-	let sent = $state<{ kind: 'reply' | 'quote'; to: string }>()
+	let sent = $state<{ to: string } | { said: string; draft: string }>() // or it waits in Drafts
 	let opener: Element | null = null
 	let js = $state(false)
 	$effect(() => void (js = true))
@@ -115,10 +116,10 @@
 	}
 	// The button that had the focus is gone with the editor.
 	const back = () => tick().then(() => opener instanceof HTMLElement && opener.focus())
-	function done(kind: 'reply' | 'quote', to: string) {
-		sent = { kind, to }
+	function done(how: NonNullable<typeof sent>, kind = writing) {
+		sent = how
 		writing = null
-		if (kind === 'reply') replies?.reload?.()
+		if (kind === 'reply' && 'to' in how) replies?.reload?.()
 		back()
 	}
 	let copied = $state('')
@@ -217,9 +218,19 @@
 		{/snippet}
 	</ActionBar>
 	{#if writing}
-		<InlineEditor id={writing === 'quote' && isWordless(post) ? (post.act?.item?.id ?? post.id) : post.id} kind={writing} sent={(to) => done(writing!, to)} close={() => write(null)} />
-	{:else if sent}
-		<p class="sent" role="status">Sent. {#if sent.kind === 'quote'}<a href={sent.to}>Look at it</a>{/if}</p>
+		{@const item = writing === 'quote' && isWordless(post) ? post.act?.item : null}
+		<InlineEditor
+			id={item?.id ?? post.id}
+			kind={writing}
+			words={item ? aboutWords(writing, item.author, item.title ?? item.text) : aboutWords(writing, post.author.displayName, post.title ?? excerpt(post))}
+			sent={(to) => done({ to: writing === 'quote' ? to : '' })}
+			waits={(said, draft) => done({ said, draft })}
+			close={() => write(null)}
+		/>
+	{:else if sent && 'to' in sent}
+		<p class="sent" role="status">Sent. {#if sent.to}<a href={sent.to}>Look at it</a>{/if}</p>
+	{:else if sent && drafts.waits(sent.draft)}
+		<p class="sent" role="status">{sent.said}</p>
 	{/if}
 {/snippet}
 

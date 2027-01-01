@@ -57,6 +57,24 @@ export const published = (sent: Pick<Draft, 'number' | 'written'>) => (d: Draft 
 // Not meant to appear under that name, so it does not go out by itself.
 export const adopted = (d: Draft, member: string): Draft => ({ ...d, member, state: d.state === 'waiting' ? 'open' : d.state, copies: null })
 
+// Of the clock an event was written on, which may be another one by now. was: the draft so far.
+export const zonesOf = ({ day, time, endDay, endTime }: When, was: Draft | null): Pick<Draft, 'zone' | 'endZone'> => ({
+	zone: was && was.when.day === day && was.when.time === time ? was.zone : zoneAt(day, time),
+	endZone: was && (was.when.endDay || was.when.day) === (endDay || day) && was.when.endTime === endTime ? was.endZone : zoneAt(endDay || day, endTime)
+})
+// What the server would refuse. Without a connection that would come too late. event: it answers one.
+export const lacks = ({ type, content, goes = '' }: { type: TypeName; content: string; goes?: string }, pictures: number, event = false): string =>
+	type === 'photo' && !pictures ? 'Add a picture first.'
+	: type === 'rsvp' && !goes ? 'Choose an answer.'
+	: goes && (type === 'rsvp' || event) ? ''
+	: POST_TYPES[type].words && !content.trim() ? (event ? 'Choose an answer or write something.' : 'Write something first.') : ''
+
+// For a page that stays where it is: that it waits for review, and which copies did not go out.
+export function marksOf({ held, location }: Extract<Said, { ok: true }>): string {
+	const marks = String(new URLSearchParams([...(held ? [['held', '1']] : []), ...new URL(location, 'http://here').searchParams.getAll('missed').map((n) => ['missed', n])]))
+	return marks && `?${marks}`
+}
+
 // The fields that POST /drafts reads, which are those of New.
 export function formOf(d: Draft, pictures: DraftPicture[]): FormData {
 	const f = new FormData(), { about, when } = d, kind = POST_TYPES[d.type], { looked } = about

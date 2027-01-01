@@ -11,7 +11,6 @@
 	import MetaTags from '#lib/MetaTags.svelte'
 	import { page } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
-	import { loadDraft, saveDraft } from '#lib/draft.ts'
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 
@@ -20,11 +19,9 @@
 	const forYouNew = $derived(upTo99(data.me?.forYouNew));
 	const waiting = $derived(upTo99(data.me?.waitingResponses));
 
-	// A reply to a web page was published (reply/+page.server.ts). Anybody can write a link with
-	// the mark, so only a draft that was sent goes.
+	// A mark of before, and of the page /new without JavaScript.
 	afterNavigate(({ to }) => {
 		if (!to?.url.searchParams.has('replied')) return;
-		if (loadDraft('reply-page', 'tab').sent) saveDraft('reply-page', {}, 'tab');
 		const url = new URL(to.url);
 		url.searchParams.delete('replied');
 		goto(url, { shallow: true, replace: true });

@@ -9,6 +9,12 @@ type Words = Pick<TimelineEntry, 'content' | 'contentHtml'>
 // The beginning of a post as plain text, for the views that show no more.
 export const excerpt = (post: Words): string => plaintext(post.contentHtml ?? post.content).slice(0, 600)
 
+// What an answer to it is called in Drafts.
+export function aboutWords(kind: 'reply' | 'quote', name: string, text: string): string {
+	const first = text.trim().slice(0, 80)
+	return `${kind === 'reply' ? 'Reply to' : 'Quote of'} ${name}${first && `: ${first}`}`
+}
+
 // The same words with the links that stand in them.
 export interface Piece { text: string; href?: string; tag?: true } // tag: one of ours, see TagMenu.svelte
 export function pieces(post: Words): Piece[] {

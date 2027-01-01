@@ -2,7 +2,7 @@
 import { flushSync } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { newDraft, type Draft, type DraftPicture } from './drafts.ts'
-import { drafts, keepDraft } from './drafts.svelte.ts'
+import { drafts, keepDraft, keepPictures, wordsOf } from './drafts.svelte.ts'
 
 let saved: [string, DraftPicture[] | undefined][], keeps: boolean
 beforeEach(() => {
@@ -88,3 +88,28 @@ test('Post: what is not out and not kept stays open, and goes on with what came 
 	expect(broke.store()!.state).toBe('open')
 })
 
+test('pictures are saved a moment after the last change, or at once if the page goes', async () => {
+	vi.useFakeTimers()
+	try {
+		const p = page(newDraft('u1')), shots = keepPictures(p.keep), a = { file: new Blob(['x']), name: 'a', alt: '' }
+		for (const alt of ['h', 'hi']) shots.changed([{ ...a, alt }])
+		await vi.advanceTimersByTimeAsync(299)
+		expect(saved).toEqual([])
+		await vi.advanceTimersByTimeAsync(1)
+		expect(saved.map(([, l]) => l!.map((x) => x.alt))).toEqual([['hi']])
+		shots.save() // nothing new
+		shots.changed([])
+		shots.save()
+		await vi.advanceTimersByTimeAsync(500)
+		expect(saved.map(([, l]) => l!.length)).toEqual([1, 0])
+		shots.changed([a])
+		shots.stop() // Post has them
+		await vi.advanceTimersByTimeAsync(500)
+		expect([saved.length, shots.list.length]).toEqual([2, 1])
+	} finally {
+		vi.useRealTimers()
+	}
+})
+
+test('what became of it, in words', () =>
+	expect([{ sent: null }, { waits: '' }, { waits: 'No room.' }, { why: 'No.' }].map(wordsOf)).toEqual(['Your post is out.', "Saved in Drafts. It goes out when you're connected.", 'Saved in Drafts. No room.', "Couldn't be sent: No."]))

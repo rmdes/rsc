@@ -4,9 +4,7 @@
 	import ReplyTree from '#lib/ReplyTree.svelte'
 	import ResponseLines from '#lib/ResponseLines.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
-	import MarkdownComposer from '#lib/MarkdownComposer.svelte'
-	import PictureFields from '#lib/PictureFields.svelte'
-	import CopyTicks from '#lib/CopyTicks.svelte'
+	import AnswerForm from '#lib/AnswerForm.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
@@ -16,46 +14,30 @@
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { isWordless } from '#lib/kinds.ts'
 	import { isWeb, linkText } from '#lib/link.ts'
-	import { untrack } from 'svelte'
-	import { enhance } from '$app/forms'
-	import { invalidateAll } from '$app/navigation'
-	import type { SubmitFunction } from '$app/forms'
-	import { restoredText, saveDraft } from '#lib/draft.ts'
+	import { tick } from 'svelte'
+	import { goto, invalidateAll } from '$app/navigation'
+	import { drafts, wordsOf, type Outcome } from '#lib/drafts.svelte.ts'
+	import { marksOf } from '#lib/drafts.ts'
+	import { aboutWords, excerpt } from '#lib/excerpt.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
-	// Reply draft, keyed per post: navigating away and back resumes the reply.
-	// Cleared only on confirmed submit success.
-	const draftKey = $derived(`reply:${data.postId}`)
 	// Without JavaScript a refused reply comes back with its text.
-	const refused = () => untrack(() => (form && 'content' in form && typeof form.content === 'string' ? form.content : undefined))
-	let content = $state(refused() ?? '')
-	let replyError = $state('')
-	let restored = $state(false)
-	$effect(() => {
-		// Later runs are for another post: what the field holds then belongs to the last one.
-		const now = untrack(() => (restored ? (refused() ?? '') : content))
-		content = restoredText(draftKey, now, refused())
-		restored = true
-	})
-	$effect(() => {
-		if (restored) saveDraft(draftKey, { content })
-	})
-	const submitReply: SubmitFunction = ({ formElement }) =>
-		async ({ result, update }) => {
-			if (result.type === 'failure') {
-				replyError = typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
-				// The response is gone: read the thread anew, which leaves the ordinary form.
-				if (result.status === 409) await invalidateAll()
-			} else if (result.type === 'error') {
-				replyError = 'Something went wrong'
-			} else {
-				replyError = ''
-				content = ''
-				formElement.reset() // the pictures too
-			}
-			await update()
+	const refused = $derived(form && 'content' in form && typeof form.content === 'string' ? form.content : undefined)
+	let waiting = $state.raw<{ id: string; post: string; said: string }>() // the last one, in Drafts
+	async function answered(out: Exclude<Outcome, { why: string }>, id: string) {
+		if ('waits' in out) {
+			waiting = { id, post: data.postId, said: wordsOf(out) }
+			return void tick().then(() => document.getElementById('reply-waits')?.focus())
 		}
+		waiting = undefined
+		const marks = out.sent ? marksOf(out.sent) : ''
+		// It waits for review, a copy did not go out, or it answered one response: the address says so.
+		if (marks || data.answerTo || data.answerThere) await goto(`/post/${encodeURIComponent(data.postId)}${marks}`, { refreshAll: true, reset: !!marks })
+		else await invalidateAll()
+		// The button was disabled while it was sent, which took the focus away.
+		if (!marks) document.querySelector<HTMLElement>('#reply .end button')?.focus({ preventScroll: true })
+	}
 	// Somebody may have closed it before choosing "Reply" on a response.
 	let replyOpen = $state(true)
 	$effect(() => {
@@ -78,6 +60,7 @@
 	)
 	// The author decides as a member, also when that is an administrator: the admin's own page is for everybody.
 	const moderates = $derived(!data.me || data.me.isAnonymous || !viewed ? null : viewed.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null)
+	const words = $derived(data.answerTo ? aboutWords('reply', data.answerTo.authorName, excerpt(data.answerTo)) : data.answerThere ? aboutWords('reply', data.answerThere.name, data.answerThere.text) : viewed && aboutWords('reply', viewed.author.displayName, viewed.title ?? excerpt(viewed)))
 	const replyAction = $derived(data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : data.answerThere ? `?answer=${encodeURIComponent(data.answerThere.key)}&/reply` : '?/reply')
 	// "Jane (jane.example)": anybody can claim a name, so the site stands beside it.
 	const named = (r: { authorName: string; site: string }) => `${r.authorName} (${linkText(`https://${r.site}`)})`
@@ -146,20 +129,18 @@
 		{:else}
 			<details class="panel" id="reply" bind:open={replyOpen}>
 				<summary>Reply</summary>
-				{#if replyError}<p class="error" role="alert">{replyError}</p>{/if}
-				<form method="POST" action={replyAction} class="composer" enctype={data.me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submitReply}>
-					{#if data.answerTo}
-						<p class="reply-context">Answering {named(data.answerTo)} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
-						<input type="hidden" name="answers" value={data.answerTo.id} />
-					{:else if data.answerThere}
-						<p class="reply-context">Answering {data.answerThere.name} on {NETWORK_NAMES[data.answerThere.network]} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
-						<input type="hidden" name="answerThere" value={data.answerThere.key} />
-					{/if}
-					<MarkdownComposer placeholder="write a reply" bind:value={content} />
-					{#if data.me?.pictures}<PictureFields limits={data.me.pictures} />{/if}
-					<CopyTicks />
-					<button>Reply</button>
-				</form>
+				{#if waiting?.post === data.postId && drafts.waits(waiting.id)}<p id="reply-waits" class="notice" role="status" tabindex="-1">{waiting.said}</p>{/if}
+				{#key data.postId}
+					<AnswerForm id={data.postId} kind="reply" action={replyAction} {refused} {words} answers={data.answerTo?.id} answerThere={data.answerTo ? undefined : data.answerThere?.key} done={answered}>
+						{#snippet above()}
+							{#if data.answerTo}
+								<p class="reply-context">Answering {named(data.answerTo)} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
+							{:else if data.answerThere}
+								<p class="reply-context">Answering {data.answerThere.name} on {NETWORK_NAMES[data.answerThere.network]} <a class="cancel" href="/post/{data.postId}#reply">Cancel</a></p>
+							{/if}
+						{/snippet}
+					</AnswerForm>
+				{/key}
 			</details>
 		{/if}
 	{/if}

@@ -14,7 +14,7 @@ const open = (q: string) => (load as unknown as (e: object) => Promise<any>)({
 	url: new URL(`http://x/new?${q}`), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }, isDataRequest: false, request: new Request('http://x/'),
 	parent: async () => ({ me: { isAnonymous: false } }), fetch: async () => Response.json({ kind: 'bare', url: ICE, why: 'x' })
 })
-const show = (over: object) => render(Page, { props: { data: { type: 'bookmark', me: { isAnonymous: false }, site: { name: 'RSC' }, origin: 'http://x', who: 'member', to: ICE, looked: { kind: 'bare', url: ICE, why: 'x' }, shared: true, text: '', cut: false, again: false, ...over }, form: null } } as never).body.replace(/<!--.*?-->/g, '')
+const show = (over: object) => render(Page, { props: { data: { type: 'bookmark', me: { isAnonymous: false }, site: { name: 'RSC' }, origin: 'http://x', who: 'member', to: ICE, looked: { kind: 'bare', url: ICE, why: 'x' }, shared: true, text: '', cut: false, ...over }, form: null } } as never).body.replace(/<!--.*?-->/g, '')
 
 test('what was shared stands in the page, and stays on every way without script', async () => {
 	expect(await open(`type=like&to=${encodeURIComponent(ICE)}&shared=1`)).toMatchObject({ shared: true, text: '', cut: false })
@@ -32,19 +32,6 @@ test('what was shared stands in the page, and stays on every way without script'
 	expect(note).toMatch(/href="\/new\?type=article&amp;shared=1&amp;text=One%20two"/)
 	expect(html).not.toContain('text=')
 	expect(html.match(/Use another address/g)).toHaveLength(1)
-})
-
-test('a page that had to be read again keeps the words here, also when RSC has it as a post by now', async () => {
-	const post = (q: string) => (load as unknown as (e: object) => Promise<any>)({
-		url: new URL(`http://x/new?type=reply&to=${encodeURIComponent(ICE)}${q}`), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }, isDataRequest: false, request: new Request('http://x/'),
-		parent: async () => ({ me: { isAnonymous: false } }), fetch: async () => Response.json({ kind: 'post', id: 'p1' })
-	}).then((r) => r.again, (e) => (isRedirect(e) ? e.location : Promise.reject(e)))
-	expect(await post('&shared=1')).toBe('/post/p1#reply')
-	expect(await post('&again=1')).toBe('/post/p1#reply') // only after a share
-	expect(await post('&shared=1&again=1')).toBe(true)
-	expect(show({ again: true })).toContain('That page had to be read again. You can still publish: the address is shown.')
-	expect(show({ type: 'reply', again: true, looked: { kind: 'post', id: 'p1' }, text: 'My words' })).toMatch(/<textarea[^>]*readonly[^>]*>My words</)
-	expect(show({})).not.toContain('read again')
 })
 
 test('a guest, or somebody whose session has ended, logs in and comes back to what was shared', async () => {
