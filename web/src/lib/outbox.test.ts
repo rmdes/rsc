@@ -162,3 +162,10 @@ test('an answer that broke off is none; a refusal without words is one', async (
 	const post = byFetch({ text: 1000, pictures: 1000 }), go = () => post(new FormData(), false)
 	expect([await go(), await go(), await go(), await go()]).toEqual([null, { status: 413, said: null }, { status: 409, said: { code: 'had', error: 'x' } }, null])
 })
+
+test('each one that is out is told before the next goes', async () => {
+	const told: (string | null)[] = [], seen: number[] = []
+	const o = await setup([waiting('1', { written: 1 }), waiting('2', { written: 2 }), waiting('3', { written: 3 })], [ok('a'), ok('b')], async () => seen.push(told.length))
+	await flush({ ...o, each: (s) => void told.push(s.id) }, 'u1')
+	expect([told, seen]).toEqual([['a', 'b'], [0, 1, 2]])
+})

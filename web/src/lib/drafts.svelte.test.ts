@@ -12,6 +12,7 @@ vi.mock('./drafts.ts', async (real) => {
 	return { ...(await real<typeof import('./drafts.ts')>()), idb: { all: on('all'), get: on('get'), put: on('put'), change: on('change'), remove: on('remove') } }
 })
 const { memory, newDraft } = await import('./drafts.ts')
+const { SAVED } = await import('./acts.ts')
 
 const picture = { file: new Blob(['x']), name: 'a.jpg', alt: '' }
 const ok = () => Response.json({ ok: true, id: 'p', held: false, location: '/post/p' })
@@ -235,12 +236,14 @@ test('what went out by itself is said by every page, whoever sent it', async () 
 	answers = [ok]
 	drafts.note = 'Saved in Drafts.'
 	await drafts.flush()
-	expect([drafts.went.map((s) => s.id), drafts.note, told.at(-1)]).toEqual([['p'], '', drafts.went])
+	expect([drafts.went.map((s) => s.id), drafts.note, told.flat()]).toEqual([['p'], '', drafts.went]) // and no tab hears of it twice
 	drafts.went = []
 	hear({ data: '' })
 	expect(drafts.went).toEqual([])
 	hear({ data: [{ ok: true, id: 'q', held: false, location: '/post/q' }] }) // the worker
 	expect(drafts.went[0].id).toBe('q')
+	hear({ data: [{ ok: true, id: 'r', held: false, location: '/post/r' }] })
+	expect(drafts.went.map((s) => s.id)).toEqual(['q', 'r'])
 })
 
 test('the draft for a reply: the newest of this member that does not wait, with its pictures, else a new one', async () => {
@@ -391,4 +394,49 @@ test('what went out is called what it is', async () => {
 	answers = [ok]
 	await drafts.flush()
 	expect(drafts.went[0].did?.does).toBe('bookmark') // also where it is no post here
+})
+
+test('what was tried under an earlier number may be out too', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('e1', 'rsvp', 'x', 'yes')
+	await drafts.flush()
+	await drafts.waitAct('e1', 'rsvp', 'x', 'maybe')
+	expect([drafts.list[0].tried, await drafts.takeBack('e1', 'rsvp'), drafts.list.length]).toEqual([0, 'sent', 1])
+})
+
+test('one whose answer was lost on the way to /act counts as tried, also in place of another', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('e1', 'rsvp', 'x', 'yes')
+	await drafts.waitAct('e1', 'rsvp', 'x', 'yes', true)
+	expect(drafts.list[0].tried).toBeGreaterThan(0)
+	await drafts.waitAct('e1', 'rsvp', 'x', 'no', true)
+	expect([drafts.list.length, drafts.list[0].tried > 0, await drafts.takeBack('e1', 'rsvp')]).toEqual([1, true, 'sent'])
+})
+
+test('each that goes out is told at once, not when the round ends', async () => {
+	const told: unknown[] = []
+	vi.stubGlobal('BroadcastChannel', class { postMessage(m: unknown) { told.push(m) } })
+	await drafts.begin('u1')
+	await drafts.waitAct('p1', 'like', 'x')
+	await drafts.waitAct('p2', 'like', 'x')
+	let during: unknown
+	answers = [ok, async () => {
+		await new Promise((r) => setTimeout(r, 5))
+		during = [drafts.went.map((w) => w.did?.post), (told.flat() as typeof drafts.went).map((w) => w.did?.post), drafts.list.length]
+		return ok()
+	}]
+	await drafts.flush()
+	expect(during).toEqual([[went[0].get('post')], [went[0].get('post')], 1])
+	expect([drafts.went.length, told.flat().length]).toEqual([2, 2])
+})
+
+test('"Saved" does not stay once nothing waits for a connection any more', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('p1', 'like', 'x')
+	drafts.note = SAVED
+	await drafts.flush()
+	expect(drafts.note).toBe(SAVED)
+	answers = [() => Response.json({ error: 'gone' }, { status: 404 })]
+	await drafts.flush()
+	expect(drafts.note).toBe('')
 })

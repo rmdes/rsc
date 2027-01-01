@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte'
+	import type { Snippet } from 'svelte'
 	import { page } from '$app/state'
 	import { ACTS, NEEDS, refusal, SAVED, sendAct, WAITS, WITH_WORDS, type ActName, type Numbers } from './acts'
-	import { drafts } from './drafts.svelte.ts'
+	import { drafts, whenOut } from './drafts.svelte.ts'
 	import { aboutWords, excerpt } from './excerpt'
 	import { isWordless } from './kinds'
 	import { linkText } from './link'
@@ -43,19 +43,11 @@
 	const waits = (a: ActName) => (who === 'member' && !known.mine?.[a] ? drafts.waitingAct(on, a) : undefined)
 	const now = $derived(ACTS.reduce((n, a) => (waits(a) ? changed(n, a, 'waiting') : n), known))
 	// It went out, from here, from another tab or from the worker.
-	let heard = drafts.went
-	$effect(() => {
-		const went = drafts.went
-		if (went === heard) return
-		heard = went
-		untrack(() => {
-			for (const { id, did } of went) {
-				const a = ACTS.find((x) => x === did?.does)
-				if (!id || !a || did?.post !== on) continue
-				const next = changed(known, a, id)
-				pressed = { of: post.numbers, now: did.words ? { ...next, written: [...(next.written ?? []), a] } : next }
-			}
-		})
+	whenOut((id, did) => {
+		const a = ACTS.find((x) => x === did.does)
+		if (!a || did.post !== on) return
+		const next = changed(known, a, id)
+		pressed = { of: post.numbers, now: did.words ? { ...next, written: [...(next.written ?? []), a] } : next }
 	})
 	let under = $state<ActName[]>([]) // on their way
 	let said = $state('')
@@ -90,17 +82,23 @@
 		const body = new FormData(e.currentTarget as HTMLFormElement, button)
 		under = [...under, a]
 		said = ''
+		if (drafts.note === SAVED) drafts.note = ''
 		try {
 			if (waiting) {
 				said = waiting.content.trim() ? WITH_WORDS : { removed: `${NAMES[a]}: taken back`, sent: NEEDS, none: 'It went out just now.' }[await drafts.takeBack(on, a)]
 				return
 			}
+			// Out, but its answer was lost: the draft would publish it again.
+			const old = mine && drafts.waitingAct(on, a)
+			if (old && !old.content.trim()) await drafts.remove(old.id).catch(() => { throw new Error(refusal(undefined)) })
 			show(mine ? null : '…') // at once; its id is not known yet
+			const sent = navigator.onLine // its answer may be lost, and not the like
 			const answer = await sendAct(body)
 			if (!answer) {
-				const kept = !mine && (await drafts.waitAct(on, a, words()).then(() => true, () => false))
+				const kept = !mine && (await drafts.waitAct(on, a, words(), '', sent).then(() => true, () => false))
 				show(mine)
-				said = kept ? SAVED : NEEDS
+				if (kept) drafts.note = SAVED
+				else said = NEEDS
 				return
 			}
 			show(mine ? null : (answer.id ?? null))
@@ -114,7 +112,7 @@
 			under = under.filter((x) => x !== a)
 		}
 	}
-	const failed = $derived(said !== '' && said !== SAVED && !/: (done|taken back)$/.test(said))
+	const failed = $derived(said !== '' && !/: (done|taken back)$/.test(said))
 </script>
 
 <div class="actions">

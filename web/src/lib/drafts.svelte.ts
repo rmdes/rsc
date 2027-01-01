@@ -1,5 +1,5 @@
 import { tick, untrack } from 'svelte'
-import { refusal, type ActName } from './acts.ts'
+import { refusal, SAVED, type ActName } from './acts.ts'
 import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type About, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
 import type { Rsvp } from './events.ts'
 import type { TypeName } from './post-types.ts'
@@ -53,13 +53,22 @@ async function read() {
 // Whoever sent them, the worker or another tab: each page says so.
 function tell(sent?: Went[]) {
 	if (!sent?.length) return
-	went = sent
+	went = [...went, ...sent]
 	note = ''
 }
 async function changed(sent: Went[] = [], here = true) {
 	await read()
 	if (here) tell(sent)
 	others().postMessage(sent)
+}
+// For the buttons of a post: what goes out from now on, each once, or an older one would press again what was taken back since.
+export function whenOut(each: (id: string, did: NonNullable<Went['did']>) => void) {
+	let heard = went
+	$effect(() => {
+		const fresh = went.filter((w) => !heard.includes(w))
+		heard = went
+		untrack(() => fresh.forEach(({ id, did }) => id && did && each(id, did)))
+	})
 }
 // Letters are saved without waiting, and must arrive in the order they were typed.
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -252,21 +261,22 @@ export const drafts = {
 
 	// A like, repost, bookmark or answer to an event that was pressed without a connection.
 	waitingAct: (post: string, does: ActName | 'rsvp'): Draft | undefined => list.find((d) => d.state === 'waiting' && d.type === does && d.about.post === post),
-	// A second answer takes the place of the first. It fails where nobody would send it later.
-	async waitAct(post: string, does: ActName | 'rsvp', words: string, goes: Rsvp | '' = ''): Promise<void> {
+	// A second answer takes the place of the first. It fails where nobody would send it later. sent: it may have arrived already.
+	async waitAct(post: string, does: ActName | 'rsvp', words: string, goes: Rsvp | '' = '', sent = false): Promise<void> {
 		if (!nobody && member) await ready
 		if (nobody || !works || !member) throw new Error('it cannot wait here')
 		const had = drafts.waitingAct(post, does)
-		if (had && had.goes === goes) return
-		const kept = await drafts.save(had ? { ...edited(had, { goes }), state: 'waiting' } : newDraft(member, { type: does, state: 'waiting', goes, about: { post, words } }))
+		if (had && had.goes === goes && (had.tried || !sent)) return
+		const tried = sent ? Date.now() : 0
+		const kept = await drafts.save(had ? { ...edited(had, { goes, tried }), state: 'waiting' } : newDraft(member, { type: does, state: 'waiting', goes, tried, about: { post, words } }))
 		if (!kept) throw new Error('the device did not keep it')
 	},
-	// sent: it was tried, so it may be out. No lock: `tried` is written before it goes, in one step as this is.
+	// sent: it was tried, perhaps under an earlier number, so it may be out. No lock: `tried` is written before it goes, in one step as this is.
 	async takeBack(post: string, does: ActName | 'rsvp'): Promise<'removed' | 'sent' | 'none'> {
 		const had = drafts.waitingAct(post, does)
 		if (!had) return 'none'
 		let was: Draft | undefined
-		const left = await store.change(had.id, (d) => ((was = d)?.state === 'waiting' && !d!.tried ? null : d)).catch(() => { throw new Error(refusal(undefined)) })
+		const left = await store.change(had.id, (d) => ((was = d)?.state === 'waiting' && !d!.tried && !d!.was.length ? null : d)).catch(() => { throw new Error(refusal(undefined)) })
 		await changed()
 		if (left?.state === 'waiting') void drafts.flush() // perhaps there is a connection: then the next press can
 		return left?.state === 'waiting' ? 'sent' : was?.state === 'waiting' ? 'removed' : 'none'
@@ -321,8 +331,9 @@ export const drafts = {
 		// Surely no connection: one that was tried for nothing could not be taken back any more.
 		if (nobody || globalThis.navigator?.onLine === false) return { sent: [], stopped: true }
 		await ready
-		const out = await flush({ store, lock: held, post }, member).catch(() => ({ sent: [], stopped: false }))
-		await changed(out.sent)
+		const out = await flush({ store, lock: held, post, each: (sent) => void changed([sent]) }, member).catch(() => ({ sent: [], stopped: false }))
+		await changed()
+		if (note === SAVED && !out.stopped) note = '' // it may have been refused
 		return out
 	},
 

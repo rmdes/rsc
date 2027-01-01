@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { untrack } from 'svelte'
 	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
 	import { NEEDS, refusal, SAVED, sendAct, WAITS, WITH_WORDS, type Numbers } from './acts'
 	import AskSite from './AskSite.svelte'
-	import { drafts } from './drafts.svelte.ts'
+	import { drafts, whenOut } from './drafts.svelte.ts'
 	import { ANSWERS, type Rsvp } from './events'
 	import { aboutWords, excerpt } from './excerpt'
 	import type { TimelineEntry } from './types'
@@ -23,25 +22,17 @@
 	const waiting = $derived(who === 'member' ? drafts.waitingAct(post.id, 'rsvp') : undefined)
 	const now = $derived<Answer>(waiting?.goes ? { id: 'waiting', is: waiting.goes, words: false } : known)
 	// It went out, from here, from another tab or from the worker.
-	let heard = drafts.went
-	$effect(() => {
-		const went = drafts.went
-		if (went === heard) return
-		heard = went
-		untrack(() => {
-			for (const { id, did } of went) {
-				if (!id || did?.does !== 'rsvp' || !did.goes || did.post !== post.id) continue
-				pressed = { of: post.numbers, now: { id, is: did.goes, words: did.words } }
-				if (list) void invalidateAll()
-			}
-		})
+	whenOut((id, did) => {
+		if (did.does !== 'rsvp' || !did.goes || did.post !== post.id) return
+		pressed = { of: post.numbers, now: { id, is: did.goes, words: did.words || (known?.id === id && known.words) } } // the same post keeps its words
+		if (list) void invalidateAll()
 	})
 	let busy = $state(false), said = $state(''), failed = $state(false)
 	let asked = $state<{ site: string; post: string }>()
 
 	const label = (is: Rsvp) => ANSWERS.find((a) => a.is === is)!.label
 	// It waits, and the last one counts. false: it cannot.
-	const wait = (is: Rsvp) => drafts.waitAct(post.id, 'rsvp', aboutWords('act', post.author.displayName, post.title ?? excerpt(post)), is).then(() => true, () => false)
+	const wait = (is: Rsvp, sent = false) => drafts.waitAct(post.id, 'rsvp', aboutWords('act', post.author.displayName, post.title ?? excerpt(post)), is, sent).then(() => (drafts.note = SAVED, true), () => false)
 	// Something waits already: what goes to /act now would be overwritten by it later.
 	async function instead(is: Rsvp, undo: boolean): Promise<string> {
 		if (undo && waiting!.content.trim()) return WITH_WORDS
@@ -52,7 +43,7 @@
 		}
 		if (!(await wait(is))) return NEEDS
 		void drafts.flush()
-		return SAVED
+		return ''
 	}
 	async function press(e: SubmitEvent) {
 		e.preventDefault()
@@ -62,19 +53,21 @@
 		busy = true
 		said = ''
 		failed = false
+		if (drafts.note === SAVED) drafts.note = ''
 		const body = new FormData(e.currentTarget as HTMLFormElement, button)
 		try {
 			if (waiting) {
 				said = await instead(is, undo)
-				failed = ![SAVED, 'Taken back', `Your answer: ${label(is)}`].includes(said)
+				failed = !['', 'Taken back', `Your answer: ${label(is)}`].includes(said)
 				return
 			}
 			show(undo ? undefined : { id: was?.id ?? '…', is, words: was?.words ?? false })
+			const sent = navigator.onLine // its answer may be lost, and not what was sent
 			const answer = await sendAct(body)
 			if (!answer) {
-				failed = undo || !(await wait(is))
+				failed = undo || !(await wait(is, sent))
 				show(was)
-				said = failed ? NEEDS : SAVED
+				if (failed) said = NEEDS
 				return
 			}
 			if (!undo) show({ id: answer.id!, is, words: was?.words ?? false })

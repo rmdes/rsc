@@ -18,9 +18,10 @@ export const byFetch = (limitMs: { text: number; pictures: number }): Post => as
 	}
 }
 
-type Out = { store: DraftStore; lock: Lock; post: Post }
 // did: what it did, and with which post here, for the buttons of that post.
 export type Went = Extract<Said, { ok: true }> & { did?: { post?: string; does: TypeName; goes: Rsvp | ''; words: boolean } }
+// each: told as soon as one is out. The round may take minutes, or be ended by the phone.
+type Out = { store: DraftStore; lock: Lock; post: Post; each?: (sent: Went) => void }
 // kept: false where only the page that sent it still has it.
 export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop'; kept?: false } | null
 
@@ -57,7 +58,10 @@ export async function flush(out: Out, member: string): Promise<{ sent: Went[]; s
 	const waiting = (await out.store.all()).filter((d) => d.state === 'waiting' && d.member === member).sort((a, b) => a.written - b.written)
 	for (const { id } of waiting) {
 		const { got, round } = await one(out, id).catch(() => ({ got: null, round: 'go' as const })) // one that cannot be read does not hold up the rest
-		if (got && 'sent' in got) sent.push(got.sent)
+		if (got && 'sent' in got) {
+			sent.push(got.sent)
+			out.each?.(got.sent)
+		}
 		if (round === 'stop') return { sent, stopped: true }
 	}
 	return { sent, stopped: false }
