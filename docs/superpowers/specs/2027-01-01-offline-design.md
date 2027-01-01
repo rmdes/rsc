@@ -58,7 +58,7 @@ and the first row applies. So only whole pages are saved. Two cases need help:
 - **A file goes** when neither a saved page nor the current version names it.
 - **A picture of another site** is saved once and not replaced, at most 50 of them: the worker cannot see whether such an answer is an error, and Chrome counts each as several MB.
 
-`/` takes the cookie that brings somebody back after a login (`takeAfter`). The quiet second fetch must not: it takes it only if `sec-fetch-dest` is `document` or missing, as `/new` does already.
+`/` takes the cookie that brings somebody back after a login (`takeAfter`). The quiet second fetch must not: it takes only if somebody opened the page (`isOpened`, also for `/share` and `/new`: a page that goes through the worker comes with other headers).
 
 ### Whose pages
 
@@ -170,7 +170,7 @@ The JSON has a `code` where the draft does not simply go out.
 
 Refused while New is open: it stays open with the reason, and the draft is `open`.
 
-After Post without a connection: "Saved in Drafts. It goes out when you're connected." and the window closes. After a share, the page that confirms says this.
+After Post without a connection: "Saved in Drafts. It goes out when you're connected." and the window closes. After a share, this stands in place of the form.
 
 ### Never twice
 
@@ -225,5 +225,4 @@ Two would have been serious: a restart of core looked like a logout and deleted 
 uploads, a changed draft gets a new number, longer time for pictures, whom a reply answers, files are read out of the page, an address without "Next", the offline page as a redirect, nothing reloads under
 somebody who writes, one lock for each draft, the draft of a share, back to an address with `#`, the cookie of `/`, pictures of other sites, codes instead of bare numbers. Approved behaviour did not change.
 
-Not checked yet, because only a real browser can tell: how long Android lets a `sync` run, how Chrome counts pictures of other sites, and that an installed iPhone app has its own storage. The plan puts these before the work that
-depends on them.
+Not checked yet, because only a real browser can tell: how long Android lets a `sync` run, how Chrome counts pictures of other sites, and that an installed iPhone app has its own storage. They are measured as soon as the worker stands; only three numbers depend on them.
