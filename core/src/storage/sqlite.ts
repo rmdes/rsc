@@ -1342,8 +1342,8 @@ export const MIGRATIONS: string[][] = [
        json_each(tags_of(CAST(v.canonical_material AS TEXT), 'remote')) t
      WHERE li.origin = 'remote' AND li.structural_tombstone = 0`,
   ],
-  // 53: a post that is sent twice, because the first answer was lost, is made once. post_id: null while it waits for
-  // review; no foreign key, or a late repetition would publish a deleted post again.
+  // 53: a post that is sent twice, because the first answer was lost, is made once. post_id: null if it went to
+  // review, also once it is out; no foreign key, or a late repetition would publish a deleted post again.
   [
     `CREATE TABLE IF NOT EXISTS posted_once (
       author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

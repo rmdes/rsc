@@ -89,6 +89,14 @@ describe('a number is for one post', () => {
   // Two at the same moment can both pass the first look. Here the second one's finds nothing, so it runs on into
   // what the first one did.
   const late = (t: Awaited<ReturnType<typeof setup>>) => vi.spyOn(t.service, 'byNumber').mockReturnValueOnce(undefined)
+  test('too late for the first look: the post is out', async () => {
+    const t = await setup()
+    const { body } = await t.post({ content: 'x', once: KEY })
+    late(t)
+    const again = await t.post({ content: 'x', once: KEY })
+    expect([again.status, again.body]).toEqual([200, { before: true, post: { id: body.post!.id }, held: false }])
+    expect(t.count()).toBe(1)
+  })
   test('too late for the first look: the last place in the waiting list is taken', async () => {
     const t = await setup()
     const new_ = await t.register('new@x.test')
