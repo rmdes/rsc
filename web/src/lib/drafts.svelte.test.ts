@@ -1,24 +1,195 @@
-import { afterEach, expect, test, vi } from 'vitest'
-import { newDraft } from './drafts.ts'
-import { drafts } from './drafts.svelte.ts'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { Draft, DraftStore } from './drafts.ts'
 
-afterEach(() => vi.unstubAllGlobals())
+// The browser's storage: in memory, and failing where a test says so ('change' or 'change:<id>').
+const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, fails: new Set<string>() }))
+vi.mock('./drafts.ts', async (real) => {
+	const on = (name: 'all' | 'get' | 'put' | 'change' | 'remove') => async (...a: unknown[]) => {
+		const id = typeof a[0] === 'object' ? (a[0] as Draft).id : a[0]
+		if (box.fails.has(name) || box.fails.has(`${name}:${id}`)) throw new Error('disk')
+		return (box.store[name] as (...a: unknown[]) => unknown)(...a)
+	}
+	return { ...(await real<typeof import('./drafts.ts')>()), idb: { all: on('all'), get: on('get'), put: on('put'), change: on('change'), remove: on('remove') } }
+})
+const { memory, newDraft } = await import('./drafts.ts')
 
-// There is no IndexedDB here, as in a browser that refuses it.
-test('a browser without the storage: a draft goes out from memory, with its pictures, also after a letter more', async () => {
-	const went: FormData[] = []
+const picture = { file: new Blob(['x']), name: 'a.jpg', alt: '' }
+const ok = () => Response.json({ ok: true, id: 'p', held: false, location: '/post/p' })
+let went: FormData[], answers: (() => Response | Promise<Response>)[], drafts: typeof import('./drafts.svelte.ts').drafts, told: number
+const words = () => went.map((f) => [f.get('content'), f.has('p0.file')])
+const kept = (id: string) => box.store.get(id)
+
+beforeEach(async () => {
+	box.store = memory()
+	box.fails.clear()
+	went = []
+	answers = []
+	told = 0
 	vi.stubGlobal('fetch', async (_: string, { body }: { body: FormData }) => {
 		went.push(body)
-		return went.length > 1 ? Response.json({ ok: true, id: 'p', held: false, location: '/post/p' }) : Response.json({ error: 'no' }, { status: 400 })
+		const a = answers.shift()
+		if (!a) throw new TypeError('no connection')
+		return a()
 	})
+	vi.stubGlobal('BroadcastChannel', class { postMessage() { told++ } })
+	vi.resetModules()
+	;({ drafts } = await import('./drafts.svelte.ts'))
+})
+
+test('no storage at all: the page keeps them itself, and says so', async () => {
+	box.fails.add('all')
 	await drafts.begin('u1')
-	expect([drafts.works, drafts.list]).toEqual([false, []])
+	expect([drafts.works, drafts.list, told]).toEqual([false, [], 1])
 	const d = newDraft('u1', { content: 'a' })
-	await drafts.save(d, [{ file: new Blob(['x']), name: 'a.jpg', alt: '' }])
+	expect(await drafts.save(d, [picture])).toBe(true)
+	expect(told).toBe(2)
 	await drafts.save({ ...d, content: 'ab', state: 'waiting' })
-	expect(await drafts.send(d.id)).toMatchObject({ left: { state: 'refused', why: 'no' } })
+	expect(await drafts.send(d.id)).toMatchObject({ left: { state: 'waiting' }, kept: false })
+	await drafts.flush()
+	expect(went.length).toBe(1) // the page shows it, so only a person sends it again
+	expect((await drafts.take(d.id))?.pictures.length).toBe(1)
+	answers = [ok]
 	await drafts.save({ ...d, content: 'abc', state: 'waiting' })
 	expect(await drafts.send(d.id)).toMatchObject({ sent: { id: 'p' } })
-	expect(went.map((f) => [f.get('content'), f.has('p0.file')])).toEqual([['ab', true], ['abc', true]])
-	expect(await drafts.flush()).toEqual({ sent: [], stopped: false })
+	expect(words()).toEqual([['ab', true], ['abc', true]])
+	expect([await drafts.send(d.id), drafts.list, await box.store.all()]).toEqual([null, [], []])
+})
+
+test('a write that fails changes nothing, and the page’s copy goes out with its pictures', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { type: 'photo', content: 'a' })
+	await drafts.save(d, [picture])
+	box.fails.add('change')
+	expect(await drafts.save({ ...d, content: 'ab', written: d.written + 1 })).toBe(false)
+	const last: Draft = { ...d, content: 'abc', state: 'waiting', written: d.written + 2 }
+	expect(await drafts.save(last, [picture])).toBe(false)
+	expect([drafts.works, (await kept(d.id))!.content]).toEqual([true, 'a'])
+	box.fails.clear()
+	const got = await drafts.send(d.id, { draft: last, pictures: [picture] })
+	expect(got).toMatchObject({ left: { state: 'waiting', number: d.number }, kept: false })
+	// Closed now, the older words would go on under the number that was sent.
+	expect((await kept(d.id))!).toMatchObject({ content: 'a', state: 'open' })
+	expect((await kept(d.id))!.tried).toBeGreaterThan(0)
+	answers = [ok]
+	expect(await drafts.send(d.id, { draft: (got as { left: Draft }).left, pictures: [picture] })).toMatchObject({ sent: { id: 'p' } })
+	expect([words(), new Set(went.map((f) => f.get('id'))).size]).toEqual([[['abc', true], ['abc', true]], 1])
+	expect(await kept(d.id)).toBeUndefined() // the older one goes too
+})
+
+test('pictures that were not kept: a letter after them does not make it whole, and it does not wait without them', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a' })
+	box.fails.add('change')
+	await drafts.save(d, [picture])
+	box.fails.clear()
+	expect(await drafts.save({ ...d, content: 'ab' })).toBe(false)
+	expect((await kept(d.id))!.content).toBe('ab')
+	expect(await drafts.save({ ...d, content: 'ab', state: 'waiting' })).toBe(false)
+	expect((await kept(d.id))!.state).toBe('open')
+	expect(await drafts.save({ ...d, content: 'ab', state: 'waiting' }, [picture])).toBe(true)
+	answers = [ok]
+	await drafts.send(d.id)
+	expect(words()).toEqual([['ab', true]])
+})
+
+test('what is saved is what it was when save was called', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a' }), list = [picture]
+	const saved = drafts.save(d, list)
+	d.content = ''
+	list.pop()
+	await saved
+	expect([(await kept(d.id))!.content, (await drafts.take(d.id))!.pictures.length]).toEqual(['a', 1])
+})
+
+test('another tab published it while this one writes: the words are kept under a new number', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a' })
+	await drafts.save(d)
+	await box.store.remove(d.id)
+	await drafts.save({ ...d, content: 'ab' })
+	expect(await kept(d.id)).toMatchObject({ content: 'ab', was: [d.number] })
+	// Emptied and written again is no such case.
+	const e = newDraft('u1', { content: 'a' })
+	for (const content of ['a', '', 'b']) await drafts.save({ ...e, content })
+	expect(await kept(e.id)).toMatchObject({ content: 'b', number: e.number, was: [] })
+	// Nor is one that is only being sent there: that has its number.
+	await box.store.put({ ...e, state: 'waiting', tried: 5 })
+	await drafts.save({ ...e, content: 'c' })
+	expect((await kept(e.id))!.was).toEqual([e.number])
+})
+
+test('logging in: each draft is taken over as it is by then; one that cannot be written does not stop the others', async () => {
+	const [gone, newer, stuck, last] = ['gone', 'newer', 'stuck', 'last'].map((content) => newDraft('', { content, state: 'waiting' }))
+	for (const d of [gone, newer, stuck, last]) await box.store.put(d)
+	box.fails.add(`change:${stuck.id}`)
+	const { all } = box.store
+	box.store.all = async () => {
+		const list = await all()
+		box.store.all = all
+		await box.store.remove(gone.id) // sent meanwhile
+		await box.store.put({ ...newer, content: 'newer still' })
+		return list
+	}
+	await drafts.begin('u1')
+	expect(drafts.works).toBe(true)
+	expect((await all()).map((d) => [d.content, d.member, d.state]).sort()).toEqual([['last', 'u1', 'open'], ['newer still', 'u1', 'open'], ['stuck', '', 'waiting']])
+})
+
+test('take and remove: one that began to wait in that moment is on its way, so they wait for the answer', async () => {
+	await drafts.begin('u1')
+	const locks: string[] = []
+	vi.stubGlobal('navigator', { locks: { request: async (name: string, work: () => unknown) => (locks.push(name), work()) } })
+	const d = newDraft('u1', { content: 'a' })
+	for (const go of [() => drafts.take(d.id), () => drafts.remove(d.id)]) {
+		await box.store.put({ ...d, state: 'open' })
+		const { change, get } = box.store
+		box.store.get = async (id) => {
+			const was = await get(id)
+			await box.store.put({ ...d, state: 'waiting' })
+			return was
+		}
+		box.store.change = async (...a) => {
+			box.store.change = change
+			await change(d.id, () => ({ ...d, state: 'waiting' }))
+			return change(...a)
+		}
+		await go()
+		box.store.get = get
+	}
+	expect([locks, await kept(d.id)]).toEqual([['rsc:drafts', 'rsc:drafts'], undefined])
+	expect([await drafts.take(d.id), await drafts.remove(d.id)]).toEqual([null, 'gone'])
+})
+
+test('take and remove that fail say so, and lose nothing', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', state: 'waiting' })
+	await drafts.save(d, [picture])
+	box.fails.add('change')
+	box.fails.add('remove')
+	await expect(drafts.take(d.id)).rejects.toThrow()
+	await expect(drafts.remove(d.id)).rejects.toThrow()
+	expect([drafts.busy, (await kept(d.id))?.state]).toEqual([false, 'waiting'])
+})
+
+test('forget: one that cannot be deleted is reported, and the others go', async () => {
+	await drafts.begin('u1')
+	const [a, b, theirs] = ['a', 'b', 'c'].map((content, n) => newDraft(n === 2 ? 'u2' : 'u1', { content }))
+	for (const d of [a, b, theirs]) await drafts.save(d)
+	box.fails.add(`remove:${a.id}`)
+	await expect(drafts.forget(['u1'])).rejects.toThrow()
+	expect((await box.store.all()).map((d) => d.content)).toEqual(['a', 'c'])
+	box.fails.clear()
+	await drafts.forget('all')
+	expect([await box.store.all(), drafts.list]).toEqual([[], []])
+})
+
+test('removed after a save that failed: nothing of it stays', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a' })
+	await drafts.save(d, [picture])
+	box.fails.add('change')
+	await drafts.save({ ...d, content: 'ab' }, [picture])
+	box.fails.clear()
+	expect([await drafts.remove(d.id), await box.store.all(), drafts.list]).toEqual(['removed', [], []])
 })

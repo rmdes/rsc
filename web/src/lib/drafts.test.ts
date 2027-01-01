@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { adopted, edited, formOf, fromOld, isEmpty, memory, newDraft, restoredText, settle, type Draft } from './drafts.ts'
+import { adopted, edited, following, formOf, fromOld, isEmpty, memory, newDraft, published, restoredText, settle, type Draft } from './drafts.ts'
 import { noWhen, zoneAt } from './events.ts'
 
 const d = (over: Partial<Draft> = {}) => newDraft('u1', { content: 'hi', ...over })
@@ -89,12 +89,44 @@ test('a draft comes in place of what was only shared', () => {
 	expect(restoredText('First typed early', 'Fir, shorter', undefined, 'First')).toBe('Fir, shorter\n\nFirst typed early')
 })
 
+test('a page saves over what another tab did: words under a number that was sent get a new one', () => {
+	const mine = d(), same = following(mine, mine)
+	expect(same).toBe(mine)
+	const sent = following({ ...mine, content: 'more' }, { ...mine, tried: 5 })
+	expect(sent).toMatchObject({ content: 'more', was: [mine.number], tried: 0 })
+	expect(sent.number).not.toBe(mine.number)
+	// The next letter still comes with the first number.
+	expect(following({ ...mine, content: 'more!' }, sent)).toMatchObject({ content: 'more!', number: sent.number, was: [mine.number], tried: 0 })
+	expect(following({ ...mine, content: 'more!' }, { ...sent, tried: 7 }).was).toEqual([mine.number, sent.number])
+	expect(following({ ...mine, tried: 5 }, { ...mine, tried: 5 }).number).toBe(mine.number) // nothing was changed
+	expect(following(mine, undefined)).toBe(mine)
+	expect(following(mine, undefined, true).was).toEqual([mine.number]) // published by another tab, perhaps
+})
+
+test('published: it goes, unless there are other words by now', () => {
+	const sent = d({ state: 'waiting', tried: 5, written: 1 }), gone = published(sent)
+	expect([gone(sent), gone(undefined)]).toEqual([null, null])
+	expect(gone({ ...sent, member: 'u2', state: 'open' })).toBeNull() // adopted, the same words
+	const more = gone({ ...sent, content: 'more', written: 2 })!
+	expect(more).toMatchObject({ content: 'more', state: 'open', tried: 0, was: [sent.number] })
+	expect(more.number).not.toBe(sent.number)
+	const other = { ...sent, number: 'n2', was: [sent.number], written: 2 }
+	expect(gone(other)).toBe(other)
+})
+
 test('what is kept in memory is a copy, and goes with its pictures', async () => {
-	const store = memory(), one = d()
-	await store.put(one)
-	await store.putPictures(one.id, [{ file: new Blob(['x']), name: 'a', alt: '' }])
+	const store = memory(), one = d(), picture = { file: new Blob(['x']), name: 'a', alt: '' }
+	const pictures = async () => {
+		let n = 0
+		await store.change(one.id, (d, all) => ((n = all.length), d))
+		return n
+	}
+	await store.put(one, [picture])
 	;(await store.get(one.id))!.about.post = 'p'
 	expect((await store.get(one.id))!.about).toEqual({})
+	await store.put({ ...one, content: 'more' })
+	expect(await pictures()).toBe(1)
+	expect(await store.change('none', (d) => d, [picture])).toBeUndefined()
 	await store.remove(one.id)
-	expect([await store.all(), await store.get(one.id), await store.pictures(one.id)]).toEqual([[], undefined, []])
+	expect([await store.all(), await store.get(one.id), await pictures()]).toEqual([[], undefined, 0])
 })

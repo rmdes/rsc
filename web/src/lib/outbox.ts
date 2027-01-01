@@ -1,4 +1,4 @@
-import { formOf, settle, type Draft, type DraftStore, type Said } from './drafts.ts'
+import { formOf, published, settle, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
 
 // Sends what waits, from a page or from the service worker. The lock is for one draft: opening and deleting one that
 // waits take it too, so nothing is changed while it is on its way.
@@ -18,36 +18,43 @@ export const byFetch = (limitMs: { text: number; pictures: number }): Post => as
 
 type Out = { store: DraftStore; lock: Lock; post: Post }
 type Went = Extract<Said, { ok: true }>
-export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop' } | null
+// kept: false where only the page that sent it still has it.
+export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop'; kept?: false } | null
 
-// null: it does not wait any more. Somebody else sent, opened or deleted it.
-export const sendOne = ({ store, lock, post }: Out, id: string): Promise<Sent> =>
-	lock<Sent>(async () => {
-		const d = await store.get(id)
-		if (d?.state !== 'waiting') return null
-		const pictures = await store.pictures(id)
-		const go = () => post(formOf(d, pictures), pictures.length > 0) // with `tried` as it was before
-		const now: Draft = { ...d, tried: d.tried || Date.now(), why: undefined }
-		await store.put(now)
+const one = ({ store, lock, post }: Out, id: string): Promise<{ got: Sent; round: 'go' | 'stop' }> =>
+	lock(async () => {
+		let tried = 0, pictures: DraftPicture[] = []
+		const now = await store.change(id, (d, all) => {
+			if (d?.state !== 'waiting') return d
+			;({ tried } = d)
+			pictures = all
+			return { ...d, tried: tried || Date.now(), why: undefined, link: undefined }
+		})
+		if (now?.state !== 'waiting') return { got: null, round: 'go' }
+		const go = () => post(formOf({ ...now, tried }, pictures), pictures.length > 0) // `tried` as it was before
 		let answer = await go()
 		if (answer?.said && 'code' in answer.said && answer.said.code === 'session') answer = await go()
 		const { draft, round } = settle(now, answer)
+		// If the store fails from here on, the draft still waits, and core knows its number.
 		if (!draft) {
-			await store.remove(id)
-			return { sent: answer!.said as Went }
+			await store.change(id, published(now)).catch(() => {})
+			return { got: { sent: answer!.said as Went }, round }
 		}
-		if ((await store.get(id))?.state !== 'waiting') return null // logging in or out does not wait for the lock
-		await store.put(draft)
-		return { left: draft, round }
+		let ours = true // logging in or out and another tab's letters do not wait for the lock
+		await store.change(id, (d) => ((ours = d?.state === 'waiting' && d.written === now.written) ? draft : d)).catch(() => {})
+		return { got: ours ? { left: draft, round } : null, round }
 	})
+
+// null: it does not wait any more. Somebody else sent, opened, changed or deleted it.
+export const sendOne = async (out: Out, id: string): Promise<Sent> => (await one(out, id)).got
 
 export async function flush(out: Out, member: string): Promise<{ sent: Went[]; stopped: boolean }> {
 	const sent: Went[] = []
 	const waiting = (await out.store.all()).filter((d) => d.state === 'waiting' && d.member === member).sort((a, b) => a.written - b.written)
 	for (const { id } of waiting) {
-		const got = await sendOne(out, id)
+		const { got, round } = await one(out, id).catch(() => ({ got: null, round: 'go' as const })) // one that cannot be read does not hold up the rest
 		if (got && 'sent' in got) sent.push(got.sent)
-		else if (got?.round === 'stop') return { sent, stopped: true }
+		if (round === 'stop') return { sent, stopped: true }
 	}
 	return { sent, stopped: false }
 }

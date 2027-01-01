@@ -6,7 +6,7 @@ const ok = (id: string): Answer => ({ status: 200, said: { ok: true, id, held: f
 const waiting = (content: string, over: Partial<Draft> = {}) => newDraft('u1', { content, state: 'waiting', ...over })
 const direct: Lock = (work) => work()
 
-async function setup(drafts: Draft[], answers: Answer[], during?: (n: number) => Promise<void>) {
+async function setup(drafts: Draft[], answers: Answer[], during?: (n: number) => Promise<unknown>) {
 	const store = memory(), went: FormData[] = []
 	for (const d of drafts) await store.put(d)
 	const post = async (body: FormData) => {
@@ -100,6 +100,53 @@ test('a guest logs in while it is on its way: it stays with the account, and ope
 	const d = waiting('x', { member: '' }), o = await setup([d], [null], () => o.store.put({ ...d, member: 'u1', state: 'open' }))
 	expect(await sendOne(o, d.id)).toBeNull()
 	expect(await o.store.get(d.id)).toMatchObject({ member: 'u1', state: 'open' })
+})
+
+test('deleted or taken over on its way, and no answer: the round stops all the same', async () => {
+	const d = waiting('1', { written: 1 }), o = await setup([d, waiting('2', { written: 2 })], [null, ok('b')], () => o.store.remove(d.id))
+	expect(await flush(o, 'u1')).toEqual({ sent: [], stopped: true })
+	expect(o.words()).toEqual(['1'])
+})
+
+test('words written while it was on its way are kept, whatever the answer', async () => {
+	const d = waiting('x'), more = { ...d, state: 'open' as const, content: 'x and more', written: d.written + 1 }
+	const o = await setup([d], [ok('a')], () => o.store.put(more))
+	expect(await sendOne(o, d.id)).toMatchObject({ sent: { id: 'a' } })
+	const kept = (await o.store.get(d.id))!
+	expect(kept).toMatchObject({ content: 'x and more', state: 'open', tried: 0, was: [d.number] })
+	expect(kept.number).not.toBe(d.number)
+	const no = await setup([d], [{ status: 404, said: { error: 'gone' } }], () => no.store.put(more))
+	expect(await sendOne(no, d.id)).toBeNull()
+	expect(await no.store.get(d.id)).toEqual(more)
+})
+
+test('logged out or in just before it is marked as tried: that is not undone', async () => {
+	const d = waiting('x', { member: '' })
+	for (const now of [null, { ...d, member: 'u1', state: 'open' as const }]) {
+		const o = await setup([d], [ok('a')]), { change } = o.store
+		// Whatever reads before the change sees the draft as it was.
+		o.store.change = async (...a) => {
+			o.store.change = change
+			await change(d.id, () => now)
+			return change(...a)
+		}
+		expect(await sendOne(o, d.id)).toBeNull()
+		expect([o.went.length, (await o.store.get(d.id))?.member]).toEqual([0, now?.member])
+	}
+})
+
+test('a new try takes away the link of the last answer', async () => {
+	const d = waiting('x', { link: '/post/old', why: 'old' }), o = await setup([d], [null])
+	expect(((await sendOne(o, d.id)) as { left: Draft }).left).toMatchObject({ link: undefined, why: undefined })
+})
+
+test('a store that fails: what was sent is said, and the rest goes out', async () => {
+	const [a, b, c] = ['1', '2', '3'].map((n) => waiting(n, { written: +n })), o = await setup([a, b, c], [ok('a'), ok('c')]), { change } = o.store
+	let n = 0
+	// The first cannot be removed after it went out, the second cannot be read.
+	o.store.change = (id, ...rest) => (id === b.id || (id === a.id && ++n > 1) ? Promise.reject(new Error('disk')) : change(id, ...rest))
+	expect((await flush(o, 'u1')).sent.map((s) => s.id)).toEqual(['a', 'c'])
+	expect((await o.store.all()).map((d) => [d.content, d.state, d.tried > 0])).toEqual([['1', 'waiting', true], ['2', 'waiting', false]])
 })
 
 afterEach(() => vi.unstubAllGlobals())

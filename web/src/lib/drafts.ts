@@ -16,10 +16,13 @@ export interface Draft {
 	written: number; tried: number
 }
 export interface DraftPicture { file: Blob; name: string; alt: string }
-// Pictures have a place of their own, so a letter typed does not write them again.
+// change: reads and writes in one go, so nobody else's change is lost in between. What it gets back is kept: null removes
+// the draft, the same one (or nothing, where there is none) leaves it. Pictures have a place of their own and are
+// written only if they are given, so a letter typed does not write them again.
+export type Change = (d: Draft | undefined, pictures: DraftPicture[]) => Draft | null | undefined
 export interface DraftStore {
-	all(): Promise<Draft[]>; get(id: string): Promise<Draft | undefined>; put(d: Draft): Promise<void>
-	pictures(id: string): Promise<DraftPicture[]>; putPictures(id: string, list: DraftPicture[]): Promise<void>; remove(id: string): Promise<void>
+	all(): Promise<Draft[]>; get(id: string): Promise<Draft | undefined>; put(d: Draft, pictures?: DraftPicture[]): Promise<unknown>
+	change(id: string, to: Change, pictures?: DraftPicture[]): Promise<Draft | undefined>; remove(id: string): Promise<unknown>
 }
 
 // What POST /drafts answers (routes/drafts).
@@ -32,9 +35,19 @@ export const newDraft = (member: string, over: Partial<Draft> = {}): Draft => ({
 })
 export const isEmpty = (d: Draft, pictures: number): boolean =>
 	d.state === 'open' && !pictures && ![d.title, d.content, d.about.url, ...Object.values(d.when)].some((v) => v?.trim()) && !(d.about.post && d.goes)
+// Other words under a number that was sent would be taken for a repetition, and dropped.
+const renumbered = (d: Draft): Draft => ({ ...d, number: crypto.randomUUID(), was: [...d.was, d.number], tried: 0 })
 export const edited = (d: Draft, over: Partial<Draft>): Draft => ({
-	...d, ...(d.tried && { number: crypto.randomUUID(), was: [...d.was, d.number], tried: 0 }), ...over, state: 'open', why: undefined, link: undefined, written: Date.now()
+	...(d.tried ? renumbered(d) : d), ...over, state: 'open', why: undefined, link: undefined, written: Date.now()
 })
+// What a page saves, over what is kept: another tab may have sent it or changed it since. gone: it was there, and is not any more.
+export function following(d: Draft, kept: Draft | undefined, gone = false): Draft {
+	if (kept?.was.includes(d.number)) d = { ...d, number: kept.number, was: kept.was, tried: 0 }
+	return !d.tried && (kept ? kept.tried && kept.number === d.number : gone) ? renumbered(d) : d
+}
+// What becomes of it once `sent` is published. Words that were written meanwhile stay.
+export const published = (sent: Pick<Draft, 'number' | 'written'>) => (d: Draft | undefined): Draft | null | undefined =>
+	!d || d.written === sent.written ? null : d.number === sent.number ? { ...renumbered(d), state: 'open' } : d
 // Not meant to appear under that name, so it does not go out by itself.
 export const adopted = (d: Draft, member: string): Draft => ({ ...d, member, state: d.state === 'waiting' ? 'open' : d.state, copies: null })
 
@@ -136,38 +149,50 @@ function open(): Promise<IDBDatabase> {
 	now.catch(() => (opened = undefined))
 	return now
 }
-async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, pictures: IDBObjectStore) => IDBRequest): Promise<T> {
+async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, pictures: IDBObjectStore) => { result: T }): Promise<T> {
 	const db = await open()
 	return new Promise((done, fail) => {
-		const t = db.transaction(['drafts', 'pictures'], mode), ask = work(t.objectStore('drafts'), t.objectStore('pictures'))
-		t.oncomplete = () => done(ask.result)
+		const t = db.transaction(['drafts', 'pictures'], mode), got = work(t.objectStore('drafts'), t.objectStore('pictures'))
+		t.oncomplete = () => done(got.result)
 		t.onabort = () => fail(t.error) // also if the device has no room
 	})
 }
 export const idb: DraftStore = {
 	all: () => run('readonly', (drafts) => drafts.getAll()),
 	get: (id) => run('readonly', (drafts) => drafts.get(id)),
-	put: (d) => run('readwrite', (drafts) => drafts.put(d)),
-	pictures: async (id) => (await run<DraftPicture[] | undefined>('readonly', (_, pictures) => pictures.get(id))) ?? [],
-	putPictures: (id, list) => run('readwrite', (_, pictures) => pictures.put(list, id)),
-	remove: (id) => run('readwrite', (drafts, pictures) => {
-		pictures.delete(id)
-		return drafts.delete(id)
-	})
+	put: (d, pictures) => idb.change(d.id, () => d, pictures),
+	change: (id, to, given) => run('readwrite', (drafts, pictures) => {
+		const out: { result: Draft | undefined } = { result: undefined }, had = drafts.get(id), files = pictures.get(id)
+		files.onsuccess = () => {
+			const now = to(had.result, given ?? files.result ?? [])
+			if (now === null) {
+				drafts.delete(id)
+				pictures.delete(id)
+			} else if (now) {
+				if (now !== had.result) drafts.put(now)
+				if (given) pictures.put(given, id)
+				out.result = now
+			}
+		}
+		return out
+	}),
+	remove: (id) => idb.change(id, () => null)
 }
 
 // For a browser that refuses the storage, and for tests.
 export function memory(): DraftStore {
-	const drafts = new Map<string, Draft>(), pictures = new Map<string, DraftPicture[]>()
-	return {
-		all: async () => structuredClone([...drafts.values()]),
-		get: async (id) => structuredClone(drafts.get(id)),
-		put: async (d) => void drafts.set(d.id, structuredClone(d)),
-		pictures: async (id) => [...(pictures.get(id) ?? [])],
-		putPictures: async (id, list) => void pictures.set(id, [...list]),
-		remove: async (id) => {
-			drafts.delete(id)
-			pictures.delete(id)
-		}
+	const kept = new Map<string, { draft: Draft; pictures: DraftPicture[] }>()
+	const store: DraftStore = {
+		all: async () => [...kept.values()].map(({ draft }) => structuredClone(draft)),
+		get: async (id) => structuredClone(kept.get(id)?.draft),
+		put: (d, pictures) => store.change(d.id, () => d, pictures),
+		change: async (id, to, given) => {
+			const had = kept.get(id), pictures = [...(given ?? had?.pictures ?? [])], now = to(structuredClone(had?.draft), pictures)
+			if (now) kept.set(id, { draft: structuredClone(now), pictures })
+			else if (now === null) kept.delete(id)
+			return now ?? undefined
+		},
+		remove: (id) => store.change(id, () => null)
 	}
+	return store
 }
