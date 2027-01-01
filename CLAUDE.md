@@ -171,6 +171,7 @@ Load-bearing invariants — don't break these without understanding why:
 - **An app that posts for a member has a key of its own** (`core/src/apps/`), of which only a hash is stored, and becomes the same `Entry` as New (`submitPost`): no rule for posts of its own.
   If it may post on, it is one of the member's devices (`devices.ts`), sealed with that key. A site that only asks who somebody is (`scope=profile`) gets name and address, no key, and nothing is stored. Only a POST from `/apps/allow` allows either; the answer goes to its own site or to an address its own page
   names, and to nobody RSC could not check. What RSC would show to everybody although the author asked for something else (drafts, private posts) is refused, never ignored.
+  Its HTML becomes markdown in `core/src/apps/markdown.ts`; an upload in its text becomes a picture of the post, or nobody could see it.
 - **A post on its author's own site (Micropub, `core/src/networks/site.ts`) is known only by the address the site gave for it** (`own-site.ts`): that alone leaves its feed entry out where the post here
   stands, counts its like once and keeps webmentions single. The entry stays a post of its own in the database. Never a title, text or other link.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s

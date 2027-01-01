@@ -125,6 +125,21 @@ function render(source: string): string {
   return sanitizeHtml(plainHtml(markdown), SANITIZE_CONFIG)
 }
 
+export interface PictureInText { url: string; alt: string; start: number; end: number }
+// The pictures in a markdown text, as its parser sees them (none in code). start and end: with what holds nothing else, as a link or a list item.
+export function picturesIn(markdown: string): PictureInText[] {
+  if (overBudget(markdown.replace(/\r\n?/g, '\n'))) return []
+  type Part = { type: string; url?: string; alt?: string | null; children?: Part[]; position?: { start: { offset?: number }; end: { offset?: number } } }
+  const found: PictureInText[] = []
+  const read = (node: Part, around: Part): void => {
+    if (node.type === 'image') found.push({ url: node.url ?? '', alt: node.alt ?? '', start: around.position!.start.offset!, end: around.position!.end.offset! })
+    for (const child of node.children ?? []) read(child, node.children!.length === 1 && node.type !== 'root' && node.type !== 'tableCell' ? around : child)
+  }
+  const root = unified().use(remarkParse).use(remarkGfm).parse(markdown) as Part
+  read(root, root)
+  return found
+}
+
 // Rendering is pure and the same posts are read over and over, so each is paid for
 // once. Bounded by total characters held; the least recently used goes first.
 const CACHE_MAX_CHARS = 5_000_000

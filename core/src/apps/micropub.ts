@@ -5,6 +5,7 @@ import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { StatusCode } from 'hono/utils/http-status'
 import { splitTags, tagKey, tagOf } from '@rsc/render/src/hashtags.ts'
+import { picturesIn } from '@rsc/render/src/render.ts'
 import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
@@ -64,12 +65,14 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const listed = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v])
 const tooLong = (): Refused => new Refused(413, 'invalid_request', 'That is too long: at most 100,000 characters.')
 // The text of a value: markdown as it stands, HTML as markdown. RSC's posts are markdown, and foreign HTML would not survive.
-function textOf(v: unknown): string {
+function textOf(v: unknown, taken?: Parameters<typeof markdownOf>[2]): string {
   if (typeof v === 'string') return v
   if (!isObject(v)) return ''
   if (typeof v.html !== 'string') return typeof v.value === 'string' ? v.value : ''
   if (v.html.length > MAX_TEXT) throw tooLong()
-  return markdownOf(v.html, MAX_TEXT)
+  const text = markdownOf(v.html, MAX_TEXT, taken)
+  if (text.length > MAX_TEXT) throw tooLong() // it stopped there
+  return text
 }
 // An address, also of a whole h-cite.
 function addressOf(v: unknown): string | null {
@@ -174,23 +177,34 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return got.id
   }
 
-  // Pictures that stand in the text, as in a visual editor (the standard, 4.1.4): an upload that no post has yet becomes a picture of this
-  // one, or nobody could see it. All others stay where they are.
-  const IMAGE = `!\\[((?:\\\\.|[^\\[\\]\\\\])*)\\]\\(<?${picturePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\w-]{1,64})\\.jpg>?(?:\\s+"[^"\\n]*")?\\s*\\)`
-  const IMAGES = new RegExp(`\\[${IMAGE}\\]\\([^()\\s]*\\)|${IMAGE}`, 'g')
-  function uploadsIn(me: User, text: string): { text: string; uploads: { value: string; alt: string }[] } {
-    const named = [...text.matchAll(IMAGES)].map((m) => m[2] ?? m[4])
-    const free = named.length ? service.pictures.freeOf(named, me.id) : null
-    if (!free?.size) return { text, uploads: [] }
-    const found = new Map<string, string>()
-    const left = text.replace(IMAGES, (whole, alt1?: string, id1?: string, alt2?: string, id2?: string) => {
-      const id = id1 ?? id2!
-      if (!free.has(id)) return whole
-      if (!found.has(id)) found.set(id, (alt1 ?? alt2 ?? '').replace(/\\(.)/g, '$1'))
-      return ''
-    })
-    return { text: left.replace(/\n{3,}/g, '\n\n').trim(), uploads: [...found].map(([id, alt]) => ({ value: pictureUrl(id), alt })) }
+  // The text of a value, and the uploads in it, as a visual editor sends them (the standard, 4.1.4). An upload that no post has yet, or that this
+  // post has, is a picture of the post and leaves the text: nobody could see the one, and would see the other twice. All others stay.
+  type Uploads = { value: string; alt: string }[]
+  function read(me: User, v: unknown, postId: string | null = null): { text: string; uploads: Uploads } {
+    const html = isObject(v) && typeof v.html === 'string' ? v.html : null, source = html ?? textOf(v)
+    const named = source.includes(picturePrefix) ? source.split(picturePrefix).slice(1).flatMap((s) => /^[\w-]{1,64}(?=\.jpg)/.exec(s)?.[0] ?? []) : []
+    const own = new Set(named.length ? service.pictures.ownOf(named, me.id, postId).map(pictureUrl) : [])
+    if (!own.size) return { text: textOf(v), uploads: [] }
+    const uploads: Uploads = []
+    const taken = (url: string, alt: string): boolean => {
+      if (own.has(url) && !uploads.some((u) => u.value === url)) uploads.push({ value: url, alt })
+      return own.has(url)
+    }
+    if (html !== null) return { text: textOf(v, taken), uploads }
+    let text = '', from = 0
+    for (const p of picturesIn(source)) {
+      if (!taken(p.url, p.alt) || p.start < from) continue
+      text += source.slice(from, p.start)
+      from = p.end
+      if (/(?:^|\n\s*)$/.test(text.slice(-20))) while (source[from] === '\n') from++
+    }
+    return { text: (text + source.slice(from)).trim(), uploads }
   }
+  // Each once, with the alternative text that was sent for it in either place.
+  const together = (values: unknown[], uploads: Uploads): unknown[] => [
+    ...values.map((v) => (isObject(v) && typeof v.alt === 'string' && v.alt ? v : uploads.find((u) => u.value === addressOf(v)) ?? v)),
+    ...uploads.filter((u) => !values.some((v) => addressOf(v) === u.value)),
+  ]
 
   // The pictures of a post: those RSC has by its own address, others are fetched and drawn anew. had: of the post that is changed.
   async function photos(me: User, values: unknown[], files: File[], alts: unknown[], had: PictureRef[] = []): Promise<PictureRef[]> {
@@ -247,7 +261,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   }
 
   async function entryOf(me: User, type: unknown, props: Props, files: File[]): Promise<Entry> {
-    const { text: written, uploads: inText } = uploadsIn(me, textOf(props.content?.[0]) || textOf(props.summary?.[0])), named = textOf(props.name?.[0])
+    const said = read(me, props.content?.[0]), { text: written, uploads: inText } = said.text || said.uploads.length ? said : read(me, props.summary?.[0]), named = textOf(props.name?.[0])
     // What cannot be shown here is still there for whoever reads: a sound or a film as a link.
     const media = [...(props.audio ?? []), ...(props.video ?? [])].flatMap((v) => addressOf(v) ?? [])
     const acts = DOES.filter(([name]) => props[name]?.length), goes = props.rsvp?.length ? rsvpOf(props.rsvp[0]) : undefined
@@ -258,9 +272,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (goes) acts.push(['in-reply-to', 'rsvp'])
     if (!goes && acts.length + (props['in-reply-to']?.length ? 1 : 0) > 1 && !(acts.length === 1 && acts[0][1] === 'quote')) throw wrong('A post is about one page: a reply, a like, a repost, a bookmark or a quote.')
     // Last, when nothing else is wrong: it fetches and stores.
-    const sent = props.photo ?? [], uploads = inText.filter((u) => !sent.some((v) => addressOf(v) === u.value))
-    const refs = () => photos(me, [...sent, ...uploads], files, [...(props['mp-photo-alt'] ?? []).slice(0, sent.length), ...uploads.map((u) => u.alt), ...(props['mp-photo-alt'] ?? []).slice(sent.length)])
-    const pictured = Boolean(sent.length || uploads.length || files.length)
+    const alts = props['mp-photo-alt'] ?? [], sent = (props.photo ?? []).map((v, i) => (!isObject(v) && typeof alts[i] === 'string' && alts[i] ? { value: v, alt: alts[i] } : v)), all = together(sent, inText)
+    const refs = () => photos(me, all, files, [...all.map(() => ''), ...alts.slice(sent.length)])
+    const pictured = Boolean(all.length || files.length)
     const [act] = acts
     const alone = !act && !props['in-reply-to']?.length
     // An app may name every post. Only a post of one's own with a text has a title here; elsewhere it is mostly the title of the page.
@@ -331,8 +345,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const now = store.snapshot((tx) => tx.editableText({ postId: post.id, authorId: me.id, publicUrl, now: new Date().toISOString() })) ?? post.content
     // The tags at the end are its categories: who changes only the words keeps them.
     const { body: words, tags } = splitTags(now)
-    let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map(textOf).some((t) => t === now || t === words)) ? '' : words
-    if (add.content !== undefined) content = [content, ...listed(add.content).map(textOf)].filter(Boolean).join('\n\n')
+    const uploads: Uploads = [], textIn = (v: unknown): string => { const got = read(me, v, post.id); uploads.push(...got.uploads); return got.text }
+    let content = replace.content !== undefined ? textIn(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map((t) => textOf(t)).some((t) => t === now || t === words)) ? '' : words
+    if (add.content !== undefined) content = [content, ...listed(add.content).map(textIn)].filter(Boolean).join('\n\n')
     const gone = removes.includes('category') ? (Array.isArray(remove) ? tags : listed(remove.category).flatMap((t) => tagOf(t) ?? [])).map(tagKey) : []
     const said = ['content', 'category'].some((n) => replace[n] !== undefined || add[n] !== undefined || removes.includes(n))
     content = !said ? now : withTags(content, [...(replace.category !== undefined ? listed(replace.category) : tags.filter((t) => !gone.includes(tagKey(t)))), ...listed(add.category)])
@@ -348,13 +363,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
       if (not) throw wrong(`RSC cannot change "${not.slice(0, 60)}".`)
       return c.body(null, 204)
     }
-    const inText = replace.content !== undefined || add.content !== undefined ? uploadsIn(me, content) : null
-    if (inText) {
-      content = inText.text
-      wanted = [...wanted, ...inText.uploads.filter((u) => !wanted.some((v) => addressOf(v) === u.value))]
-    }
+    wanted = together(wanted, uploads)
     if (content.length > MAX_TEXT) throw tooLong()
-    const refs = replace.photo !== undefined || add.photo !== undefined || removes.includes('photo') || inText?.uploads.length ? await photos(me, wanted, [], [], had) : undefined
+    const refs = replace.photo !== undefined || add.photo !== undefined || removes.includes('photo') || uploads.length ? await photos(me, wanted, [], [], had) : undefined
     const title = replace.name === undefined && add.name === undefined ? undefined : titleOf(textOf(listed(replace.name ?? add.name)[0])) ?? undefined
     if (title !== undefined && post.title === null) throw wrong('Only an article has a title.')
     let event: EventDto | undefined

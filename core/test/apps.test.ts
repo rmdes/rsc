@@ -454,10 +454,20 @@ test('pictures inside an article become its pictures; others stay where they are
   const html = await s.make(key, { name: ['T'], content: [{ html: `<p>Hello</p><p><img alt="A [wall]" src="${a}"></p><p>End</p><p><a href="${a}"><img src="${b}"></a></p><p><img alt="far" src="${far}"></p>` }], photo: [b] })
   expect(s.item(html.id)).toMatchObject({ title: 'T', content: `Hello\n\nEnd\n\n![far](${far})`, enclosures: [{ url: b }, { url: a, title: 'A [wall]' }] })
   expect((await s.app.request(new URL(a).pathname.replace('.jpg', ''))).status).toBe(200)
-  // Changed: a new one comes to those that are there. One that a post has already stays in the text, and so does a stranger's.
-  const theirs = await upload(bob)
-  expect((await s.mp(key, { action: 'update', url: html.at, replace: { content: [`New ![C](${c} "t") words ![A](${a}) ![x](${theirs})`] } })).status).toBe(204)
-  expect(s.item(html.id)).toMatchObject({ content: `New  words ![A](${a}) ![x](${theirs})`, enclosures: [{ url: b }, { url: a }, { url: c, title: 'C' }] })
+  // Changed: a new one comes to those that are there. An app that sends its own text again shows none twice. A stranger's stays in the text.
+  const theirs = await upload(bob), change = (content: unknown) => s.mp(key, { action: 'update', url: html.at, replace: { content: [content] } })
+  expect((await change(`New ![C [d]](${c} 't') words ![A](${a}) ![x](${theirs})\n\n- ![A](${a})\n\n\`\`\`\n![A](${a})\n\n\n\`\`\``)).status).toBe(204)
+  expect(s.item(html.id)).toMatchObject({ content: `New  words  ![x](${theirs})\n\n\`\`\`\n![A](${a})\n\n\n\`\`\``, enclosures: [{ url: b }, { url: a, title: 'A [wall]' }, { url: c, title: 'C [d]' }] })
+  expect((await change({ html: `<p>Hi fixed</p><p><em><img src="${a}"></em></p><ul><li>a</li><li><a href="https://far.example/1"><b><img src="${b}" alt="B"></b></a></li></ul><h2><img src="${a}"></h2><p>End</p>` })).status).toBe(204)
+  expect(s.item(html.id)).toMatchObject({ content: 'Hi fixed\n\n- a\n\nEnd', enclosures: [{ url: b, title: 'B' }, { url: a, title: 'A [wall]' }, { url: c }] })
+  // One that another post has already stays where it is.
+  expect(s.item((await s.make(key, { content: [`see ![A](${a})`] })).id)).toMatchObject({ content: `see ![A](${a})`, enclosures: [] })
+  // The words for who cannot see it, from either place.
+  const d = await upload(), e = await upload()
+  const both = await s.make(key, { content: [{ html: `<p>Hi</p><img src="${d}" alt="A red wall"><img src="${e}" alt="in the text">` }], photo: [d, e], 'mp-photo-alt': ['', 'said apart'] })
+  expect(s.item(both.id)!.enclosures).toMatchObject([{ title: 'A red wall' }, { title: 'said apart' }])
+  // Too long is refused, not cut.
+  expect((await s.make(key, { content: [{ html: `<img src="${await upload()}" alt="${'x'.repeat(500)}">${'<b>a<br>a<br>'.repeat(8300)}<p>THE END</p>` }] })).status).toBe(413)
   const start = performance.now(), prefix = a.slice(0, a.lastIndexOf('/') + 1)
   for (const text of ['![', '[![', `![](${prefix}x.jpg "`, `![](${prefix}x.jpg `, '![\\']) await s.make(key, { content: [text.repeat(99_000 / text.length)] })
   await s.make(key, { content: [`![](${prefix}x.jpg${' '.repeat(98_000)}x`] })
