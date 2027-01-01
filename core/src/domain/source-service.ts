@@ -241,7 +241,15 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       return repo.sources.unsubscribe({ command, ownerId, sourceId, now })
     },
 
-    unsubscribeAll: (ownerId: string, sourceIds: string[]): number => repo.sources.unsubscribeAll(ownerId, sourceIds, new Date().toISOString()),
+    // One after the other, with room for everybody else between them: a feed that nobody follows any more goes with all its posts.
+    async unsubscribeAll(ownerId: string, sourceIds: string[]): Promise<number> {
+      let left = 0
+      for (const id of new Set(sourceIds)) {
+        if (repo.sources.unsubscribeNow(ownerId, id, new Date().toISOString())) left++
+        await new Promise((next) => setImmediate(next))
+      }
+      return left
+    },
 
     // Administrator federation establishment (Task 6). Normalizes the URL the
     // same way subscribeByUrl does — an unparseable URL throws here rather than

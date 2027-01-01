@@ -65,13 +65,17 @@ test('Following has people, whether they come from here or from a feed, and for 
 
 test('the feeds of a channel, and the form that takes many', () => {
 	const all = show(Feeds, { feeds: [far, byte], shared: [], chosen: null, select: null }).body
-	expect(words(all)).toMatch(/All 2 Reading 1 .*News.* 1 .*Far Feed|All 2 Reading 1 /)
+	expect(words(all)).toMatch(/All 2 Reading 1 &lt;b>News&lt;\/b> 1 .*Far far\.example/)
 	expect(all).toContain('href="/u/ann/feeds?select=some"')
 	expect(all).not.toContain('type="checkbox" name="feed"')
 	const one = show(Feeds, { feeds: [far, byte], shared: [], chosen: 'c1', select: 'some' }).body
 	expect(one).toContain('action="?channel=c1&amp;/many"')
 	expect([...one.matchAll(/name="feed" value="([^"]+)"/g)].map((m) => m[1])).toEqual(['s1'])
 	expect(one).not.toContain('checked')
+	expect(/<form method="POST" action="\?channel=c1&amp;\/many"[\s\S]*?<button([^>]*)>/.exec(one)![1]).toMatch(/^ hidden/) // what Enter presses: it has no name
+	// Every form of a row keeps the channel.
+	const rows = show(Feeds, { feeds: [{ ...far, problem: { reason: 'refused', status: 403, lastReadAt: null } }], shared: [], chosen: 'c1', select: null }).body
+	for (const a of ['place', 'unsubscribe', 'find', 'import']) expect(rows).toContain(`action="?channel=c1&amp;/${a}"`)
 	expect([...one.matchAll(/<button name="(add|remove|unsubscribe)" value="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['add feeds', 'add c1', 'remove feeds', 'remove c1', 'unsubscribe 1'])
 	expect(words(one)).toContain('Unsubscribe from the ticked feeds') // without JavaScript nobody counts
 	expect(show(Feeds, { feeds: [far, byte], shared: [], chosen: null, select: 'all' }).body.match(/ checked/g)).toHaveLength(2)
@@ -80,7 +84,8 @@ test('the feeds of a channel, and the form that takes many', () => {
 test('others see the channels on the profile with their OPML feed, then the rest, and no name of another channel', () => {
 	const { body, head } = show(Feeds, { feeds: [far, byte], shared: [{ name: '<i>Tech</i>', opml: 'KEY', holds: ['s1', 'u2'] }, { name: 'Only people', opml: 'K2', holds: ['u2'] }], top: topOf(false, { channels: [{ name: 'Tech', opml: 'KEY' }] }) }, null, false)
 	expect(words(body)).toMatch(/&lt;i>Tech&lt;\/i> OPML feed of .* Far .*Other feeds .*Byte/)
-	expect(words(body)).not.toMatch(/Only people|Reading|Select|Channels/)
+	expect(words(body)).toContain('Only people: they are in the OPML feed.')
+	expect(words(body)).not.toMatch(/Reading|Select|Channels/)
 	expect(body).toContain('href="/u/ann/opml/KEY.opml"')
 	expect(head).toContain('<link rel="blogroll" type="text/xml" title="Tech" href="/u/ann/opml/KEY.opml"/>')
 	expect(words(show(Feeds, { feeds: [far], shared: [] }, null, false).body)).not.toContain('Other feeds')

@@ -26,7 +26,7 @@
 				<FollowedRow {row} isPerson own follow={row.kind === 'local' ? followOf('person', row.id) : followOf('feed', row.sourceId)} channels={data.sorted?.channels} {form} />
 			{:else}
 				<FollowedRow {row} isPerson>
-					{#snippet act()}
+					{#snippet button()}
 						{#if row.kind === 'local'}
 							{@const does = !!data.follows?.handles.includes(row.handle)}
 							{#if row.handle === data.me?.user.handle}<span class="you">You</span>

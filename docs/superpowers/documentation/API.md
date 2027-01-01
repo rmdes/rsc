@@ -300,7 +300,7 @@ PATCH  /me/channels/ID         # {name}; not 'people'
 DELETE /me/channels/ID         # only a channel of one's own; what was only there is in 'feeds' again
 PUT    /me/channels/order      # {channels: [ID, …]}
 PUT    /me/channels/links      # {kind: 'feed'|'person'|'tag', ref, channels: [ID, …]}: in these and no others
-POST   /me/channels/ID/feeds   # {add: [SOURCE_ID, …]} or {remove: […]}, at most 200: many feeds into it or out of it
+POST   /me/channels/ID/feeds   # {add: [SOURCE_ID, …]} or {remove: […]}, at most 200: many feeds into it or out of it; {moved}
 POST   /me/channels/ID/opml    # an address for its OPML feed, or another one: the old one ends
 PUT    /me/channels/ID/opml    # {isPublic}: on the member's profile or not; not 'people'
 POST   /me/subscriptions/remove  # {sourceIds: […]}, at most 200: unsubscribe from many; {removed}

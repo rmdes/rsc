@@ -18,7 +18,7 @@ Approved by rmdes on 2027-01-01 from a drawn page ("Feeds, people and channels i
 
 - Migration 55: `channel_opml (user_id, channel_id, key UNIQUE, is_public)`. No row: no address. It goes with the channel and the account.
 - `GET /users/:handle/follows` gets `isPerson`, names and logos, and `channels` (only public ones). `GET /users/:handle/stats` counts people and feeds apart.
-- New for the owner: `POST /me/channels/:id/feeds`, `POST` and `PUT /me/channels/:id/opml`, `POST /me/subscriptions/remove` (one transaction, one reset of the open pages).
+- New for the owner: `POST /me/channels/:id/feeds`, `POST` and `PUT /me/channels/:id/opml`, `POST /me/subscriptions/remove` (one feed after the other: a feed nobody else follows goes with its posts, which takes time).
 - `GET /users/:handle/opml/:key` answers 404 for a wrong key, a wrong member, and a member who is not visible. It contains only what the public list has: active subscriptions of allowed feeds, visible people.
 
 ## Tasks

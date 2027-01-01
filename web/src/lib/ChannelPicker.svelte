@@ -3,14 +3,14 @@
 	import type { Channel, Followed } from './channels'
 
 	// In which channels something one follows is, and the way to change that. Everybody one follows stays in People. `leave`: the form that unfollows.
-	let { name, follow, channels, leave }: { name: string; follow: Followed; channels: Channel[]; leave: Snippet } = $props()
+	let { name, follow, channels, leave, act = '?/' }: { name: string; follow: Followed; channels: Channel[]; leave: Snippet; act?: string } = $props()
 	const key = $props.id()
 	const there = $derived(channels.filter((c) => follow.channels.includes(c.id)))
 </script>
 
 <button type="button" class="in" popovertarget={key} aria-label="Channels of {name}: {there.map((c) => c.name).join(', ')}">{there.map((c) => c.name).join(', ')}</button>
 <div class="post-menu" id={key} popover>
-	<form method="POST" action="?/place">
+	<form method="POST" action="{act}place">
 		<input type="hidden" name="kind" value={follow.kind} />
 		<input type="hidden" name="ref" value={follow.ref} />
 		{#each channels as c (c.id)}

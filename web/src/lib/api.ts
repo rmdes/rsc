@@ -138,10 +138,15 @@ export const deleteChannel = async (f: typeof fetch, id: string): Promise<void> 
 export const orderChannels = async (f: typeof fetch, channels: string[]): Promise<void> => void (await asked(f, 'PUT', 'channels/order', { channels }))
 export const setChannels = async (f: typeof fetch, of: { kind: FollowKind; ref: string; channels: string[] }): Promise<void> => void (await asked(f, 'PUT', 'channels/links', of))
 // Many feeds at once. Core takes 200 ids in a request.
-const inParts = async (ids: string[], send: (part: string[]) => Promise<unknown>): Promise<void> => { for (let i = 0; i < ids.length; i += 200) await send(ids.slice(i, i + 200)) }
-export const sortFeeds = (f: typeof fetch, channel: string, how: 'add' | 'remove', ids: string[]): Promise<void> =>
+async function inParts(ids: string[], send: (part: string[]) => Promise<Response>): Promise<number> {
+	let n = 0
+	for (let i = 0; i < ids.length; i += 200) n += Object.values((await (await send(ids.slice(i, i + 200))).json()) as Record<string, number>)[0] ?? 0
+	return n
+}
+// How many moved, or were left.
+export const sortFeeds = (f: typeof fetch, channel: string, how: 'add' | 'remove', ids: string[]): Promise<number> =>
 	inParts(ids, (part) => asked(f, 'POST', `channels/${encodeURIComponent(channel)}/feeds`, { [how]: part }))
-export const unsubscribeAll = (f: typeof fetch, ids: string[]): Promise<void> => inParts(ids, (sourceIds) => asked(f, 'POST', 'subscriptions/remove', { sourceIds }))
+export const unsubscribeAll = (f: typeof fetch, ids: string[]): Promise<number> => inParts(ids, (sourceIds) => asked(f, 'POST', 'subscriptions/remove', { sourceIds }))
 // The OPML feed of a channel: an address, or another one; and whether the channel is on the member's profile.
 export const newAddress = async (f: typeof fetch, id: string): Promise<void> => void (await asked(f, 'POST', `channels/${encodeURIComponent(id)}/opml`))
 export const setPublic = async (f: typeof fetch, id: string, isPublic: boolean): Promise<void> => void (await asked(f, 'PUT', `channels/${encodeURIComponent(id)}/opml`, { isPublic }))

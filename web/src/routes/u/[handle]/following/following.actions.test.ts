@@ -99,7 +99,7 @@ const me = { user: { id: 'me1', handle: 'alice', displayName: 'Alice', kind: 'lo
 const STATS = { posts: 1, followers: 2, following: 2, feeds: 1, kind: 'local', displayName: 'Alice' }
 const MINE_TOO = { localFollows: [{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' }], sourceSubscriptions: [
 	{ sourceId: 's1', url: 'https://ex.com/f.xml', name: 'Ex', attributionMode: 'single_publisher', subscriptionState: 'active', availability: 'available' },
-	{ sourceId: 's2', url: 'https://peer.example/users/jo/rss.xml', attributionMode: 'aggregate', subscriptionState: 'pending', availability: 'awaiting_review' }
+	{ sourceId: 's2', url: 'https://peer.example/users/jo/rss.xml', attributionMode: 'aggregate', isPerson: true, subscriptionState: 'pending', availability: 'awaiting_review' }
 ] }
 const SORTED = { channels: [], all: 0, follows: [{ kind: 'feed', ref: 's2', isPerson: true, channels: ['people'] }, { kind: 'feed', ref: 's1', isPerson: false, channels: ['feeds'] }] }
 const PUBLIC = { channels: [{ name: 'Tech', opml: 'K', holds: ['s1'] }], following: [{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' }, { kind: 'source', sourceId: 's1', url: 'https://ex.com/f.xml', displayName: 'Ex Blog' }, { kind: 'source', sourceId: 's2', url: 'https://peer.example/users/jo/rss.xml', displayName: 'Jo', isPerson: true }] }
@@ -116,8 +116,9 @@ const names = (rows: Row[]) => rows.map((r) => (r.kind === 'local' ? r.handle : 
 const paths = (f: ReturnType<typeof core>) => f.mock.calls.map(([u]) => new URL(String(u)).pathname)
 
 test('the owner has people and feeds apart, asked with the session, whatever the case of the address', async () => {
-	const fetch = core(), people = (await load(sessionedLoad(fetch, 'Alice') as never)) as { people: Row[]; top: { isOwner: boolean } }, feeds = (await loadFeeds(sessionedLoad(fetch, 'alice') as never)) as { feeds: Row[]; commandIds: Record<string, string> }
+	const fetch = core(), people = (await load(sessionedLoad(fetch, 'Alice') as never)) as { people: Row[]; top: { isOwner: boolean; stats: { following: number; feeds: number } } }, feeds = (await loadFeeds(sessionedLoad(fetch, 'alice') as never)) as { feeds: Row[]; commandIds: Record<string, string> }
 	expect([people.top.isOwner, names(people.people), names(feeds.feeds)]).toEqual([true, ['bob', 'https://peer.example/users/jo/rss.xml waits'], ['Ex']])
+	expect(people.top.stats).toMatchObject({ following: 2, feeds: 1 }) // with what waits
 	// Neither governance nor anything else of an admin.
 	expect(JSON.stringify([people, feeds])).not.toMatch(/governance|operation|provenance|adminRetained|attributionMode|availability|subscriptionState/)
 	for (const [u, init] of fetch.mock.calls.filter(([u]) => String(u).includes('/me/'))) expect(new Headers(init?.headers).get('cookie'), String(u)).toBe('rsc.session_token=s1')
@@ -254,12 +255,14 @@ test('what somebody follows goes into every ticked channel; the words of core sh
 	expect((await change('channel', [['name', 'News']], () => Response.json({ error: 'There is a channel with this name already.' }, { status: 409 }))).res).toMatchObject({ status: 409, data: { error: 'There is a channel with this name already.' } })
 })
 
-test('the ticked feeds are sorted or left at once, 200 in a request, and the answer says how many', async () => {
-	expect(await change('many', [['feed', 's1'], ['feed', 's2'], ['feed', 's1'], ['add', 'c1']])).toEqual({ res: { ok: true, done: 'Added 2 feeds to News.' }, sent: [['POST', '/me/channels/c1/feeds', { add: ['s1', 's2'] }]] })
-	expect(await change('many', [['feed', 's1'], ['remove', 'c1']])).toEqual({ res: { ok: true, done: 'Removed 1 feed from News.' }, sent: [['POST', '/me/channels/c1/feeds', { remove: ['s1'] }]] })
-	const many = await change('many', [...Array.from({ length: 450 }, (_, i): [string, string] => ['feed', `f${i}`]), ['unsubscribe', '1']])
+test('the ticked feeds are sorted or left at once, 200 in a request, and the answer says how many moved', async () => {
+	const moved = (n: number) => () => Response.json({ moved: n })
+	expect(await change('many', [['feed', 's1'], ['feed', 's2'], ['feed', 's1'], ['add', 'c1']], moved(2))).toEqual({ res: { ok: true, done: 'Added 2 feeds to News.' }, sent: [['POST', '/me/channels/c1/feeds', { add: ['s1', 's2'] }]] })
+	expect(await change('many', [['feed', 's1'], ['remove', 'c1']], moved(1))).toEqual({ res: { ok: true, done: 'Removed 1 feed from News.' }, sent: [['POST', '/me/channels/c1/feeds', { remove: ['s1'] }]] })
+	for (const [field, id, words] of [['add', 'c1', 'What you ticked is in News already.'], ['remove', 'c1', 'Nothing changed. What you ticked is not in News.'], ['remove', 'feeds', 'Nothing changed. What is in no other channel stays in Feeds.']]) expect((await change('many', [['feed', 's1'], [field, id]], moved(0))).res).toEqual({ ok: true, done: words })
+	const many = await change('many', [...Array.from({ length: 450 }, (_, i): [string, string] => ['feed', `f${i}`]), ['unsubscribe', '1']], () => Response.json({ removed: 150 }))
 	expect([many.sent.map(([, path, body]) => [path, body.sourceIds.length]), many.res]).toEqual([[200, 200, 50].map((n) => ['/me/subscriptions/remove', n]), { ok: true, done: 'Unsubscribed from 450 feeds.' }])
-	expect(await change('many', [['unsubscribe', '1']])).toMatchObject({ res: { status: 400 }, sent: [] })
+	for (const fields of [[['unsubscribe', '1']], [['feed', 's1']]] as [string, string][][]) expect(await change('many', fields)).toMatchObject({ res: { status: 400 }, sent: [] })
 	expect((await change('many', [['feed', 's1'], ['add', 'gone']], () => Response.json({ error: 'unknown channel' }, { status: 404 }))).res).toMatchObject({ status: 404 })
 })
 

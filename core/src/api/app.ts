@@ -627,7 +627,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, unsubscribe(v2))
   app.post('/me/subscriptions/remove', authed, registeredOnly(), jsonWrite, async (c) => {
     const ids = idList((await readJsonBody(c))?.sourceIds)
-    return ids ? c.json({ removed: v2.unsubscribeAll(c.get('coreUser').id, ids) }) : c.json({ error: 'sourceIds invalid' }, 400)
+    return ids ? c.json({ removed: await v2.unsubscribeAll(c.get('coreUser').id, ids) }) : c.json({ error: 'sourceIds invalid' }, 400)
   })
 
   app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), jsonWrite, async (c) => {

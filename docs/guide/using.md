@@ -313,7 +313,7 @@ Channels sort what you follow. They stand in a row above **Following**, with the
 Each channel can have an **OPML feed**, a list of its feeds and people for other feed readers. Press **…** beside the channel and *Make an address*. A reader that can follow such a list gets every change by itself.
 
 - Whoever has the address can open the list, without a login. Nobody can guess it. *New address* ends the old one.
-- *Show on my profile* makes the channel public: its name, and the feeds and people in it. Programs that look for blogrolls find it too. If you take it off again, its address ends and it gets a new one.
+- *Show on my profile* makes the channel public: its name and its feeds. The people in it are only in the OPML feed, and tags stay private. Programs that look for blogrolls find it too. If you take it off again, its address ends and it gets a new one.
 
 ## Conversations
 

@@ -22,6 +22,8 @@
 {/snippet}
 
 <form method="POST" {action}>
+	<!-- Enter on a tick presses the first button that is not disabled. This one does nothing; without JavaScript the action says so. -->
+	<button hidden onclick={(e) => e.preventDefault()}>Nothing</button>
 	<p class="over">
 		<a href={everything} data-sveltekit-noscroll onclick={(e) => { e.preventDefault(); picked = rows.map((r) => r.sourceId) }}>Select all {rows.length}</a>
 		<a href={back} data-sveltekit-noscroll>Cancel</a>
@@ -50,6 +52,8 @@
 	.over a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 700; }
 	input { width: 20px; height: 20px; margin: 0; }
 	.bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--column); padding: 12px 0 max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--color-border); background: var(--color-background); }
+	/* Above the player. */
+	:global(body):has(:global(.player:not(.off))) .bar { bottom: 5.5rem; }
 	.bar strong { flex: 1 0 100%; font-size: var(--text-sm); }
 	.bar > button { min-height: 44px; padding: 0 15px; font-size: var(--text-sm); }
 	.confirm-gate { margin: 0; }

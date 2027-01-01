@@ -197,7 +197,9 @@ test('many feeds go into a channel and out of it at once; what was only unsorted
   const news = await ann.add('News'), tech = await ann.add('Tech'), [a, b, c] = ids
   const where = async () => { const { follows } = await ann.mine(); return ids.map((id) => follows.find((f) => f.ref === id)?.channels.map((x) => ({ [news]: 'News', [tech]: 'Tech' })[x] ?? x).sort()) }
   const sort = async (id: string, body: object, who = ann) => (await who.call('POST', `/me/channels/${id}/feeds`, body)).status
-  expect(await sort(news, { add: [a, b, 'nonsense'] })).toBe(204)
+  expect((await ann.call('POST', `/me/channels/${news}/feeds`, { add: [a, b, 'nonsense'] })).body).toEqual({ moved: 2 })
+  expect((await ann.call('POST', `/me/channels/${news}/feeds`, { add: [a] })).body).toEqual({ moved: 0 })
+  expect((await ann.call('POST', '/me/channels/feeds/feeds', { remove: [c] })).body).toEqual({ moved: 0 }) // it is in no other
   expect(await where()).toEqual([['News'], ['News'], ['feeds']])
   await sort(tech, { add: [b, c] })
   await sort('feeds', { add: [b] })
@@ -210,10 +212,13 @@ test('many feeds go into a channel and out of it at once; what was only unsorted
   expect(await where()).toEqual([['News'], ['News'], ['News']])
   for (const [id, body, status] of [['people', { add: [a] }, 404], ['nonsense', { add: [a] }, 404], [news, {}, 400], [news, { add: [a], remove: [b] }, 400], [news, { add: 'x' }, 400]] as const) expect(await sort(id, body), JSON.stringify(body)).toBe(status)
   expect(await sort(news, { add: [a] }, bob)).toBe(404)
-  // All at once again, with one reset of the open pages.
-  const head = () => s.store.snapshot((tx) => tx.getJournalMetadata().highWaterSeq), before = head()
+  // Left together: those that nobody else follows go with their posts.
+  s.say('https://a.example/feed', [{ id: 'x1' }, { id: 'x2' }]); s.say('https://c.example/feed', [{ id: 'y' }])
+  await s.read('https://a.example/feed'); await s.read('https://c.example/feed')
+  const posts = () => s.raw.prepare(`SELECT count(*) FROM logical_items_v2`).pluck().get()
+  expect(posts()).toBe(3)
   expect((await ann.call('POST', '/me/subscriptions/remove', { sourceIds: [a, b, 'nonsense'] })).body).toEqual({ removed: 2 })
-  expect([head() - before, await where()]).toEqual([1, [undefined, undefined, ['News']]])
+  expect([posts(), await where()]).toEqual([1, [undefined, undefined, ['News']]])
   expect((await bob.call('POST', '/me/subscriptions/remove', { sourceIds: [c] })).body).toEqual({ removed: 0 })
   expect(s.raw.prepare('SELECT count(*) FROM channel_links').pluck().get()).toBe(1)
   expect((await s.send('POST', '/me/subscriptions/remove', await s.guest(), { sourceIds: [] })).status).toBe(403)

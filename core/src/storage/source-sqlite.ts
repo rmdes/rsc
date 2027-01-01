@@ -694,6 +694,7 @@ export class SqliteSourceRepository {
       attributionMode: r.attribution_mode,
       subscriptionState: r.state,
       availability: r.state === 'active' ? 'available' : 'awaiting_review',
+      ...(isPersonsFeed(this.raw, r.canonical_url) && { isPerson: true }),
       ...(r.name && { name: r.name }),
       ...(r.logo && { logo: r.logo }),
       ...(r.state === 'active' && this.problemFor(r.source_id)),
@@ -745,12 +746,12 @@ export class SqliteSourceRepository {
     forgetLinks(this.raw, ownerId, 'feed', sourceId)
     return { wasActive: sub.state === 'active', sourceRemoved: reapSourceIfOrphaned(this.raw, sourceId) }
   }
-  // Many at once, with one reset. Sent again it finds nothing, so it needs no command.
-  unsubscribeAll(ownerId: string, sourceIds: string[], now: string): number {
+  // Without a command: sent again it finds nothing.
+  unsubscribeNow(ownerId: string, sourceId: string, now: string): boolean {
     return this.raw.transaction(() => {
-      const left = [...new Set(sourceIds)].flatMap((id) => this.leave(ownerId, id) ?? [])
-      if (left.some((l) => l.wasActive)) journalPolicyReset(this.raw, now)
-      return left.length
+      const left = this.leave(ownerId, sourceId)
+      if (left?.wasActive) journalPolicyReset(this.raw, now)
+      return left !== null
     }).immediate()
   }
 

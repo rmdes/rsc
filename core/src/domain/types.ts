@@ -130,6 +130,7 @@ export interface OwnerSourceFollow {
   availability: 'available' | 'awaiting_review' | 'unavailable'
   name?: string // what the feed calls itself, once it was read
   logo?: string
+  isPerson?: true // a member of a connected site
   problem?: SourceProblem
 }
 // Why a feed brings nothing. 'forwards': to another feed here. Null: failed before reasons were recorded.

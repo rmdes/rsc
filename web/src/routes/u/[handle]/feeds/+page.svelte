@@ -5,7 +5,6 @@
 	import ProfileTop from '#lib/ProfileTop.svelte'
 	import SelectFeeds from '#lib/SelectFeeds.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
-	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	const own = $derived(!!data.top?.isOwner)
@@ -15,14 +14,15 @@
 	const shown = $derived(data.chosen ? inChannel(data.chosen) : data.feeds)
 	const at = $derived(`/u/${encodeURIComponent(data.handle)}/feeds`)
 	const where = (q: Record<string, string | null | undefined>) => { const s = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1])); return s.size ? `${at}?${s}` : at }
+	// What the forms here go to, so that the channel stays chosen.
+	const act = $derived(data.chosen ? `?channel=${encodeURIComponent(data.chosen)}&/` : '?/')
 	// For others: what is in a channel on the profile, then the rest.
-	const groups = $derived(data.shared.map((c) => ({ ...c, feeds: data.feeds.filter((r) => c.holds.includes(r.sourceId)) })).filter((g) => g.feeds.length))
+	const groups = $derived(data.shared.map((c) => ({ ...c, feeds: data.feeds.filter((r) => c.holds.includes(r.sourceId)) })))
 	const rest = $derived(data.feeds.filter((r) => !groups.some((g) => g.holds.includes(r.sourceId))))
 </script>
 
 <ProfileTop top={data.top} handle={data.handle} on="feeds" title="Feeds" isWaiting={data.me?.isWaiting} {form}>
 	{#if own && data.sorted}
-		{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 		{#if form && 'result' in form && form.result}
 			{@const r = form.result}
 			<!-- unavailable and not-subscribable are one indistinguishable outcome. -->
@@ -34,7 +34,7 @@
 		</details>
 		<details class="panel">
 			<summary>Import OPML</summary>
-			<form method="POST" action="?/import" enctype="multipart/form-data" class="import-form">
+			<form method="POST" action="{act}import" enctype="multipart/form-data" class="import-form">
 				<label class="visually-hidden" for="import-opml">OPML file to import</label>
 				<input id="import-opml" type="file" name="opml" accept=".opml,.xml,text/xml" required />
 				<input type="hidden" name="commandId" value={data.commandIds?.import} />
@@ -49,12 +49,12 @@
 			</nav>
 			{#if data.select}
 				{#key `${data.chosen} ${data.select}`}
-					<SelectFeeds rows={shown} {follows} {channels} all={data.select === 'all'} action={data.chosen ? `?channel=${encodeURIComponent(data.chosen)}&/many` : '?/many'} everything={where({ channel: data.chosen, select: 'all' })} back={where({ channel: data.chosen })} />
+					<SelectFeeds rows={shown} {follows} {channels} all={data.select === 'all'} action="{act}many" everything={where({ channel: data.chosen, select: 'all' })} back={where({ channel: data.chosen })} />
 				{/key}
 			{:else}
 				{#if shown.length}<p class="over"><a href={where({ channel: data.chosen, select: 'some' })} data-sveltekit-noscroll>Select<span class="visually-hidden"> several feeds</span></a></p>{/if}
 				<ul class="followed">
-					{#each shown as row (row.sourceId)}<FollowedRow {row} isPerson={false} own follow={follows.get(row.sourceId)} {channels} {form} />{:else}<li class="timeline-empty">There is no feed in this channel.</li>{/each}
+					{#each shown as row (row.sourceId)}<FollowedRow {row} isPerson={false} own {act} follow={follows.get(row.sourceId)} {channels} {form} />{:else}<li class="timeline-empty">There is no feed in this channel.</li>{/each}
 				</ul>
 			{/if}
 		{:else}<p class="field-hint">You subscribe to no feed yet.</p>{/if}
@@ -64,7 +64,7 @@
 		{#each groups as g (g.opml)}
 			<section>
 				<h2>{g.name} <a href={opmlPath(data.handle, g.opml)} data-sveltekit-reload>OPML<span class="visually-hidden"> feed of {g.name}</span></a></h2>
-				<ul class="followed">{#each g.feeds as row (row.sourceId)}<FollowedRow {row} isPerson={false} />{/each}</ul>
+				<ul class="followed">{#each g.feeds as row (row.sourceId)}<FollowedRow {row} isPerson={false} />{:else}<li class="timeline-empty">{g.holds.length ? 'Only people: they are in the OPML feed.' : 'Nothing yet.'}</li>{/each}</ul>
 			</section>
 		{/each}
 		{#if rest.length}

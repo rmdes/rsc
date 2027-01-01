@@ -3,6 +3,7 @@ import { error, fail, isRedirect, isHttpError } from '@sveltejs/kit'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import { nameMeta } from '#lib/server/meta.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
+import { ownNumbers } from '#lib/server/profile.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
@@ -28,15 +29,17 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		stats = await getHandleStats(f, params.handle)
 		if (stats === null) throw error(404, 'No such user')
 		const member = me && !me.isAnonymous
-		const [{ lens, entries: timeline, nextCursor }, picture, following] = await Promise.all([
+		const [{ lens, entries: timeline, nextCursor }, picture, following, mine] = await Promise.all([
 			getLogicalRiverOrEmpty(f, { before, author: params.handle }),
 			// The public picture is a 404 for its owner while they wait; this one is not.
 			isOwner && member ? getOwnProfile(authed).then((p) => p.picture, () => null) : null,
 			// null: no button, for yourself, guests, visitors, and when core cannot say.
 			member && !isOwner && stats.kind === 'local'
 				? getOwnerFollowing(authed).then((v) => v.localFollows.some((l) => l.handle === asked), () => null)
-				: null
+				: null,
+			isOwner ? getOwnerFollowing(authed).catch(() => null) : null
 		])
+		if (mine && stats) stats = ownNumbers(stats, mine)
 		// /u/Alice works too: the account's own handle is the one address.
 		const account = lens?.kind === 'local_author' ? lens.account : null
 		const handle = account?.handle ?? params.handle

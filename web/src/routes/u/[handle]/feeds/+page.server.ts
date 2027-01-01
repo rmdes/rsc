@@ -13,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
 			const sorted = top.isMember ? await getChannels(authed) : null
 			const select = q.get('select')
 			return {
-				handle: top.handle, top, feeds: ownerRows(mine!, sorted).feeds, sorted, shared: [],
+				handle: top.handle, top, feeds: ownerRows(mine!).feeds, sorted, shared: [],
 				chosen: sorted?.channels.find((c) => c.id === q.get('channel'))?.id ?? null,
 				select: sorted && select ? (select === 'all' ? ('all' as const) : ('some' as const)) : null,
 				commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }

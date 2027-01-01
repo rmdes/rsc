@@ -48,7 +48,8 @@ export function mountChannelRoutes(app: Hono, { store, authed }: { store: Logica
   app.post('/me/channels/:id/feeds', ...member, jsonWrite, async (c) => {
     const { add, remove } = (await readJsonBody(c)) ?? {}, ids = idList(add ?? remove)
     if (!ids || (add !== undefined && remove !== undefined)) return c.json({ error: 'add or remove invalid' }, 400)
-    return store.sortFeeds(c.get('coreUser').id, c.req.param('id') ?? '', ids, add !== undefined) ? c.body(null, 204) : c.json(NOT_FOUND, 404)
+    const moved = store.sortFeeds(c.get('coreUser').id, c.req.param('id') ?? '', ids, add !== undefined)
+    return moved === null ? c.json(NOT_FOUND, 404) : c.json({ moved })
   })
 
   // Its OPML feed: an address, or another one.

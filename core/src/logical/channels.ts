@@ -138,12 +138,13 @@ export function setLinks(tx: WriteTx, userId: string, kind: FollowKind, ref: str
 }
 
 // Many feeds into one channel, or out of it. What stood in the first one only because it was in no other leaves it with this.
-// Out of its last one a feed is in the first one again. False: there is no such channel to choose.
-export function sortFeeds(tx: WriteTx, userId: string, id: string, refs: string[], on: boolean): boolean {
-  if (id === PEOPLE || !has(tx, userId, id)) return false
+// Out of its last one a feed is in the first one again. Answers how many moved; null: there is no such channel to choose.
+export function sortFeeds(tx: WriteTx, userId: string, id: string, refs: string[], on: boolean): number | null {
+  if (id === PEOPLE || !has(tx, userId, id)) return null
   const wanted = new Set(refs), put = tx.prepare(`INSERT OR IGNORE INTO channel_links (user_id, channel_id, kind, ref) VALUES (?, ?, 'feed', ?)`)
   const out = tx.prepare(`DELETE FROM channel_links WHERE user_id = ? AND channel_id = ? AND kind = 'feed' AND ref = ?`)
   const count = tx.prepare(`SELECT count(*) FROM channel_links WHERE user_id = ? AND kind = 'feed' AND ref = ?`).pluck()
+  const inIt = () => contentsOf(tx, userId).filter((f) => f.kind === 'feed' && f.channels.includes(id)).length, before = inIt()
   for (const f of contentsOf(tx, userId)) {
     if (f.kind !== 'feed' || !wanted.has(f.ref)) continue
     if (on) put.run(userId, id, f.ref)
@@ -151,7 +152,7 @@ export function sortFeeds(tx: WriteTx, userId: string, id: string, refs: string[
     // Only in the first one: without a row, as setLinks leaves it.
     if (!f.isPerson && count.get(userId, f.ref) === 1) out.run(userId, FEEDS, f.ref)
   }
-  return true
+  return Math.abs(inIt() - before)
 }
 
 // Where the form for a new follow said. It always names a channel, the first one if nobody chose: a person is in People and needs none for that.

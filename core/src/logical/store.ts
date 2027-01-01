@@ -459,7 +459,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     },
     newAddress: (userId: string, id: string): boolean => db.write((tx) => newAddress(tx, userId, id)),
     setPublic: (userId: string, id: string, on: boolean): boolean => db.write((tx) => setPublic(tx, userId, id, on)),
-    sortFeeds: (userId: string, id: string, refs: string[], on: boolean): boolean => db.write((tx) => sortFeeds(tx, userId, id, refs, on)),
+    sortFeeds: (userId: string, id: string, refs: string[], on: boolean): number | null => db.write((tx) => sortFeeds(tx, userId, id, refs, on)),
     hasChannel: (userId: string, id: string): boolean => db.read((tx) => channelsOf(tx, userId).some((c) => c.id === id)),
     addChannel: (userId: string, name: string): Channel => db.write((tx) => addChannel(tx, userId, name)),
     renameChannel: (userId: string, id: string, name: string): Channel | null => db.write((tx) => renameChannel(tx, userId, id, name)),

@@ -104,17 +104,17 @@ export const followActions = {
 	share: (event) => changed(event, (f, of) => setPublic(f, of('id'), of('on') === '1')),
 	// The ticked feeds. The pressed button says what happens, with the channel as its value.
 	many: async (event) => {
-		const form = await event.request.formData(), ids = [...new Set(form.getAll('feed').map(String))], of = (name: string) => String(form.get(name) ?? ''), feeds = ids.length === 1 ? '1 feed' : `${ids.length} feeds`
+		const form = await event.request.formData(), ids = [...new Set(form.getAll('feed').map(String))], of = (name: string) => String(form.get(name) ?? ''), feeds = (n: number) => (n === 1 ? '1 feed' : `${n} feeds`)
 		if (!ids.length) return fail(400, { error: 'Tick at least one feed.' })
 		const f = fetcher(event), id = of('add') || of('remove')
+		if (!id && !of('unsubscribe')) return fail(400, { error: 'Choose what to do with the ticked feeds.' })
 		try {
 			if (!id) {
-				await unsubscribeAll(f, ids)
-				return { ok: true, done: `Unsubscribed from ${feeds}.` }
+				return { ok: true, done: `Unsubscribed from ${feeds(await unsubscribeAll(f, ids))}.` }
 			}
-			await sortFeeds(f, id, of('add') ? 'add' : 'remove', ids)
-			const name = (await getChannels(f)).channels.find((c) => c.id === id)?.name
-			return { ok: true, done: of('add') ? `Added ${feeds} to ${name}.` : `Removed ${feeds} from ${name}.` }
+			const moved = await sortFeeds(f, id, of('add') ? 'add' : 'remove', ids), name = (await getChannels(f)).channels.find((c) => c.id === id)?.name
+			if (of('add')) return { ok: true, done: moved ? `Added ${feeds(moved)} to ${name}.` : `What you ticked is in ${name} already.` }
+			return { ok: true, done: moved ? `Removed ${feeds(moved)} from ${name}.` : id === 'feeds' ? `Nothing changed. What is in no other channel stays in ${name}.` : `Nothing changed. What you ticked is not in ${name}.` }
 		} catch (err) {
 			const { status } = err as { status?: number }
 			return fail(status ?? 503, { error: status && err instanceof Error ? err.message : "Can't do that right now. Try again shortly." })

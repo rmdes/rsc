@@ -183,7 +183,7 @@
 	{/if}
 
 	{#if chosen && posts.length === 0}
-		<p class="notice">Nothing here yet. <a href="/u/{data.me?.user.handle}/feeds?select=some">Put feeds into this channel</a>.</p>
+		<p class="notice">Nothing here yet. {#if chosen === 'people'}<a href="/u/{data.me?.user.handle}/following">Follow people</a>{:else}<a href="/u/{data.me?.user.handle}/feeds?select=some">Put feeds into this channel</a>{/if}.</p>
 	{:else if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
 		<p class="notice">Your timeline is empty — <a href="/u/{data.me?.user.handle}/following">follow people</a> or <a href="/u/{data.me?.user.handle}/feeds">subscribe to feeds</a> to fill it.</p>
 	{/if}

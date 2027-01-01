@@ -50,7 +50,7 @@
 						<strong>OPML feed</strong>
 						{#if address}
 							<code>{address}</code>
-							<p class="field-hint">{c.isPublic ? 'Everybody finds it on your profile.' : 'Only who has the address can open it.'} Another reader that follows it gets every change of this channel.</p>
+							<p class="field-hint">{c.isPublic ? 'Everybody finds it on your profile.' : 'Only who has the address can open it.'} Another reader that follows it gets every change of this channel.{#if data.me?.isWaiting}{' '}It works once you are approved.{/if}</p>
 							<button type="button" class="outline" onclick={() => copy(address)}>{copied === address ? 'Copied' : 'Copy'}</button>
 						{:else}<p class="field-hint">A list of what is in this channel, for other readers. They get every change.</p>{/if}
 						<form method="POST" action="?/address" use:enhance>
@@ -63,7 +63,7 @@
 						<form method="POST" action="?/share" class="part" use:enhance={() => ({ update }) => update({ reset: false })}>
 							<input type="hidden" name="id" value={c.id} />
 							<label class="show"><input type="checkbox" name="on" value="1" checked={!!c.isPublic} onchange={(e) => e.currentTarget.form?.requestSubmit()} />Show on my profile</label>
-							<p class="field-hint">{c.isPublic ? 'If you take it off, its address ends and it gets a new one.' : 'Everybody can then see this channel, its name, and the feeds and people in it. Tags stay private.'}</p>
+							<p class="field-hint">{c.isPublic ? 'If you take it off, its address ends and it gets a new one.' : 'Everybody can then see this channel, its name and its feeds. The people in it are only in its OPML feed, and tags stay private.'}</p>
 							<noscript><button>Save</button></noscript>
 						</form>
 					{/if}

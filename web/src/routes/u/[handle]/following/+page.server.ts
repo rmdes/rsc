@@ -10,7 +10,7 @@ export const load: PageServerLoad = async (event) => {
 		const { top, f, authed, mine } = await openProfile(event, 'following')
 		if (top.isOwner) {
 			const [sorted, tags] = top.isMember ? await Promise.all([getChannels(authed), getTags(authed).catch(() => [])]) : [null, []]
-			return { handle: top.handle, top, people: ownerRows(mine!, sorted).people, sorted, tags }
+			return { handle: top.handle, top, people: ownerRows(mine!).people, sorted, tags }
 		}
 		const people = publicRows((await getFollowing(f, top.handle)).following).people
 		// What the visitor follows already: a handle, or the address of a feed and its id.
