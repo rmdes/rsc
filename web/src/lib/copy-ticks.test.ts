@@ -19,3 +19,8 @@ test('once the form is out the next one has a new id, or core takes it for the s
 	for (const id of ids) expect(id.length).toBeLessThanOrEqual(64)
 	expect([t.on('mastodon'), t.on('bluesky')]).toEqual([false, true])
 })
+
+test('a draft begins with its own ticks, as far as those networks are connected, and not with what core remembers', () => {
+	const on = (start: string[] | null) => copyTicks(() => choice(), 's1', () => start).list
+	expect([on(['bluesky', 'site']), on([]), on(null)]).toEqual([['bluesky'], [], ['mastodon']])
+})

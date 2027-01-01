@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte'
+	import type { DraftPicture } from './drafts.ts'
 	import { shrink } from './shrink.ts'
 
 	// Pictures for the post of the surrounding form, which must be multipart. Read by
 	// lib/server/pictures.ts. Without JavaScript: one row for each picture. With it: one
 	// button, and pictures can be pasted or dropped anywhere in the form.
-	let { limits, had = [] }: {
+	// start: the pictures of a draft. changed: with each one added, taken out or described.
+	let { limits, had = [], start = [], changed, working = $bindable(0) }: {
 		limits: { perPost: number; maxMb: number }
 		had?: { id: string; src: string; alt: string }[] // of the post being edited
+		start?: DraftPicture[]
+		changed?: (list: DraftPicture[]) => void
+		working?: number // pictures still being made smaller
 	} = $props()
 
 	const uid = $props.id()
@@ -18,11 +23,12 @@
 	let next = 0
 	let items = $state<Item[]>([])
 	let said = $state('')
-	let working = $state(0) // pictures still being made smaller
 	let round = 0 // goes up when the form is emptied
 	let root = $state<HTMLElement>()
 	const room = $derived(Math.max(0, limits.perPost - items.length))
-	const start = (): Item[] => had.map((h) => ({ key: next++, ...h }))
+	const first = (): Item[] => [...had.map((h) => ({ key: next++, ...h })), ...start.map(({ file, name, alt }) => own(file instanceof File ? file : new File([file], name, { type: file.type }), alt))]
+	const own = (file: File, alt = ''): Item => ({ key: next++, file, src: URL.createObjectURL(file), alt })
+	const tell = () => changed?.(items.flatMap(({ file, alt }) => (file ? [{ file, name: file.name, alt }] : [])))
 	const free = (list: Item[]) => list.forEach((i) => i.file && URL.revokeObjectURL(i.src))
 
 	async function add(files: File[]) {
@@ -37,17 +43,21 @@
 			working--
 			if (mine !== round) continue // they were for a post that is out
 			if (file.size > limits.maxMb * 1024 * 1024) said = `${f.name} is too large: at most ${limits.maxMb} MB.`
-			else if (items.length < limits.perPost) items.push({ key: next++, file, src: URL.createObjectURL(file), alt: '' })
+			else if (items.length < limits.perPost) {
+				items.push(own(file))
+				tell()
+			}
 		}
 	}
 	function take(item: Item) {
 		free([item])
 		items = items.filter((i) => i.key !== item.key)
 		said = 'Picture taken out.'
+		tell()
 	}
 
 	$effect(() => {
-		untrack(() => { items = start() })
+		untrack(() => { items = first() })
 		js = true
 		const form = root?.closest('form')
 		if (!form) return
@@ -68,7 +78,7 @@
 			void add([...e.dataTransfer.files])
 		}, { signal, capture: true })
 		// The post is out (ComposerDialog.svelte resets its form then).
-		form.addEventListener('reset', () => { round++; free(items); items = start(); said = '' }, { signal })
+		form.addEventListener('reset', () => { round++; free(items); items = had.map((h) => ({ key: next++, ...h })); said = '' }, { signal })
 		// Not without a picture that is still on its way in: sent as soon as it is there.
 		form.addEventListener('submit', (e) => {
 			if (working === 0) return
@@ -82,7 +92,7 @@
 				if (mine === round && !signal.aborted) tick().then(() => form.requestSubmit(by))
 			}, 50)
 		}, { signal, capture: true })
-		return () => { done.abort(); free(untrack(() => items)) }
+		return () => { round++; done.abort(); free(untrack(() => items)) }
 	})
 
 	// A file chosen by script goes into an ordinary field, so the form is sent as any other.
@@ -105,7 +115,7 @@
 						<div>
 							{#if item.file}<input type="file" name="p{n}.file" hidden {@attach holds(item.file)} />{:else}<input type="hidden" name="p{n}.id" value={item.id} />{/if}
 							<label for="{uid}-{item.key}">Describe picture {n + 1} for people who can't see it</label>
-							<input id="{uid}-{item.key}" name="p{n}.alt" maxlength="1000" autocomplete="off" bind:value={item.alt} />
+							<input id="{uid}-{item.key}" name="p{n}.alt" maxlength="1000" autocomplete="off" bind:value={item.alt} oninput={tell} />
 							<button type="button" class="out" onclick={() => take(item)}>Take out<span class="visually-hidden"> picture {n + 1}</span></button>
 						</div>
 					</li>

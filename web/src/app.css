@@ -1992,7 +1992,7 @@ dialog.composer-dialog::backdrop {
 
 .composer-dialog-body header {
 	display: flex;
-	align-items: flex-end;
+	align-items: center;
 	justify-content: space-between;
 	gap: var(--space-md);
 	padding-bottom: var(--space-3);

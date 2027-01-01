@@ -225,3 +225,20 @@ test('a database that never answers: after three seconds the page keeps them its
 		vi.useRealTimers()
 	}
 })
+
+test('what went out by itself is said by every page, whoever sent it', async () => {
+	let hear!: (e: { data: unknown }) => void
+	const told: unknown[] = []
+	vi.stubGlobal('BroadcastChannel', class { set onmessage(f: typeof hear) { hear = f } postMessage(m: unknown) { told.push(m) } })
+	await drafts.begin('u1')
+	await drafts.save(newDraft('u1', { content: 'a', state: 'waiting' }))
+	answers = [ok]
+	drafts.note = 'Saved in Drafts.'
+	await drafts.flush()
+	expect([drafts.went.map((s) => s.id), drafts.note, told.at(-1)]).toEqual([['p'], '', drafts.went])
+	drafts.went = []
+	hear({ data: '' })
+	expect(drafts.went).toEqual([])
+	hear({ data: [{ ok: true, id: 'q', held: false, location: '/post/q' }] }) // the worker
+	expect(drafts.went[0].id).toBe('q')
+})

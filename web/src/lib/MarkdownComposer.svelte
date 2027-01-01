@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Component } from 'svelte'
+	import { loadEditor } from './editor.ts'
 	import { PREVIEW_SANITIZE_OPTS } from './preview-sanitize'
 
 	let {
@@ -25,18 +26,7 @@
 
 	$effect(() => {
 		let cancelled = false
-		Promise.all([
-			import('carta-md'),
-			import('dompurify'),
-			import('remark-breaks'),
-			import('rehype-highlight'),
-			import('@cartamd/plugin-slash'),
-			import('@cartamd/plugin-emoji'),
-			import('./MentionList.svelte'),
-			import('carta-md/default.css'),
-			import('@cartamd/plugin-slash/default.css'),
-			import('@cartamd/plugin-emoji/default.css')
-		])
+		loadEditor()
 			.then(([cartaMod, dompurifyMod, breaksMod, highlightMod, slashMod, emojiMod, mentionMod]) => {
 				if (cancelled) return
 				const carta = new cartaMod.Carta({

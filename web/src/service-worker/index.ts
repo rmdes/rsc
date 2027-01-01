@@ -74,9 +74,9 @@ self.addEventListener('sync', (e) => {
 	;(e as ExtendableEvent).waitUntil((async () => {
 		const member = await within(keeper.member(), PATIENT)
 		if (member === undefined) throw new Error('the store does not answer')
-		const { stopped } = await flush({ store: idb, lock: held, post: byFetch({ text: 60_000, pictures: 170_000 }) }, member)
-		const open = new BroadcastChannel('rsc:drafts') // open pages read the list anew
-		open.postMessage('')
+		const { sent, stopped } = await flush({ store: idb, lock: held, post: byFetch({ text: 60_000, pictures: 170_000 }) }, member)
+		const open = new BroadcastChannel('rsc:drafts') // open pages read the list anew, and say what is out
+		open.postMessage(sent)
 		open.close()
 		if (stopped) throw new Error('no answer yet')
 	})())

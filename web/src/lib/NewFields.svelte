@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state'
+	import { untrack } from 'svelte'
 	import CopyTicks from './CopyTicks.svelte'
 	import EventFields from './EventFields.svelte'
+	import type { DraftPicture } from './drafts.ts'
 	import type { When } from './events'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
@@ -10,7 +12,8 @@
 
 	// The fields of one type, for a form that posts to /new?/publish: the "New" window and the page /new. What was
 	// written stays when the type changes. target: what it is about; only core knows its address, if it could read it.
-	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, title = $bindable(''), content = $bindable(''), when = $bindable() }: {
+	// kept: pictures and ticks of a draft to begin with. ticked: as in CopyTicks.svelte, of the boxes this type has.
+	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, kept, pictured, working = $bindable(0), ticked, title = $bindable(''), content = $bindable(''), when = $bindable() }: {
 		type: TypeName
 		target?: { post: string } | { card: string } | { url: string } | null
 		pictures?: PictureLimits | null
@@ -19,6 +22,10 @@
 		event?: boolean // the page it answers is an event (EventChoice.svelte)
 		goes?: string // and what was chosen there
 		describedby?: string
+		kept?: { pictures: DraftPicture[]; copies: string[] | null }
+		pictured?: (list: DraftPicture[]) => void
+		working?: number
+		ticked?: (list: string[] | null, byHand: boolean) => void
 		title?: string
 		content?: string
 		when: When // of an event
@@ -30,6 +37,16 @@
 	const copied = $derived(!t.about || (type === 'reply' && !rsvp) || type === 'quote')
 	const takes = $derived(t.pictures && !rsvp)
 	const limits = $derived(pictures ?? page.data?.me?.pictures ?? null)
+	const first = untrack(() => copied)
+	const boxes: { copied: boolean; ticks: string[] | null }[] = [{ copied: true, ticks: null }, { copied: false, ticks: null }]
+	const chose = (box: (typeof boxes)[0]) => (list: string[] | null, byHand: boolean) => {
+		box.ticks = list
+		if (box.copied === copied) ticked?.(list, byHand)
+	}
+	$effect(() => {
+		const box = boxes.find((b) => b.copied === copied)!
+		untrack(() => ticked?.(box.ticks, false))
+	})
 </script>
 
 <input type="hidden" name="type" value={type} />
@@ -46,10 +63,10 @@
      ticks are the same as before when the type changes back. -->
 <div class="fields" class:first={type === 'photo'} class:about={t.about}>
 	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={rsvp ? 'say something with it, if you like' : t.placeholder} required={t.words && !(type === 'reply' && event)} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
-	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} /></fieldset>{/if}
+	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} start={kept?.pictures} changed={pictured} bind:working /></fieldset>{/if}
 </div>
-<fieldset disabled={!copied} hidden={!copied}><CopyTicks /></fieldset>
-<fieldset disabled={copied} hidden={copied}><CopyTicks acts /></fieldset>
+<fieldset disabled={!copied} hidden={!copied}><CopyTicks start={first ? kept?.copies : null} changed={chose(boxes[0])} /></fieldset>
+<fieldset disabled={copied} hidden={copied}><CopyTicks acts start={first ? null : kept?.copies} changed={chose(boxes[1])} /></fieldset>
 <button disabled={busy}>{busy ? 'One moment…' : rsvp ? 'Send answer' : t.send}</button>
 
 <style>

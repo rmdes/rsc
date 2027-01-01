@@ -75,7 +75,7 @@
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>
 
-<Offline member={data.me && !data.me.isAnonymous ? data.me.user.id : ''} />
+<Offline member={data.me && !data.me.isAnonymous ? data.me.user.id : ''} writes={!data.mustLogInToPost} />
 
 {@render children()}
 

@@ -1,4 +1,5 @@
-import { adopted, following, fromOld, idb, isEmpty, memory, published, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
+import { untrack } from 'svelte'
+import { adopted, edited, following, fromOld, idb, isEmpty, memory, published, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
 import { byFetch, flush, held, sendOne, type Sent } from './outbox.ts'
 
 // The drafts as the pages see them. Every change goes to the store first; then this page, the other tabs and the
@@ -8,7 +9,9 @@ let elsewhere = $state(0)
 let works = $state(true)
 let onTheWay = $state(0)
 let note = $state('')
+let went = $state.raw<Went[]>([])
 
+type Went = Extract<Said, { ok: true }>
 let member = ''
 let moved = false
 let channel: BroadcastChannel | undefined
@@ -26,7 +29,10 @@ const plain = (pictures?: DraftPicture[]) => pictures?.map(({ file, name, alt })
 const others = () => {
 	if (channel) return channel
 	channel = new BroadcastChannel('rsc:drafts')
-	channel.onmessage = () => void read()
+	channel.onmessage = ({ data }) => {
+		void read()
+		tell(data)
+	}
 	return channel
 }
 async function read() {
@@ -37,9 +43,16 @@ async function read() {
 		elsewhere = all.filter((d) => d.member && d.member !== member).length
 	} catch {} // the list stays as it was
 }
-async function changed() {
+// Whoever sent them, the worker or another tab: each page says so.
+function tell(sent?: Went[]) {
+	if (!sent?.length) return
+	went = sent
+	note = ''
+}
+async function changed(sent: Went[] = []) {
 	await read()
-	others().postMessage('')
+	tell(sent)
+	others().postMessage(sent)
 }
 // Letters are saved without waiting, and must arrive in the order they were typed.
 function inTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -90,6 +103,9 @@ export const drafts = {
 	get busy() { return onTheWay > 0 },
 	get note() { return note },
 	set note(v: string) { note = v },
+	// What went out by itself, until the page has said so.
+	get went() { return went },
+	set went(v: Went[]) { went = v },
 
 	// '' for a visitor or guest. Again when somebody else is logged in.
 	begin(who: string): Promise<void> {
@@ -186,13 +202,9 @@ export const drafts = {
 
 	async flush(): ReturnType<typeof flush> {
 		await ready
-		try {
-			return await flush({ store, lock: held, post }, member)
-		} catch {
-			return { sent: [], stopped: false }
-		} finally {
-			await changed()
-		}
+		const out = await flush({ store, lock: held, post }, member).catch(() => ({ sent: [], stopped: false }))
+		await changed(out.sent)
+		return out
 	},
 
 	// Logging out. It takes no lock, or it could hang for minutes.
@@ -205,4 +217,82 @@ export const drafts = {
 			await changed()
 		}
 	})
+}
+
+// What a page writes, as a draft. Every change is saved; opening one and changing nothing is none. get: the fields as they
+// stand, for an effect of the page that calls this.
+export type Outcome = { sent: Went | null } | { waits: string } | { why: string; link?: string }
+export function keepDraft(get: () => Partial<Draft>) {
+	let draft = $state.raw<Draft | null>(null)
+	let busy = $state(false) // on its way
+	let safe = $state(true) // the device has it all
+	let settled: Promise<unknown> = Promise.resolve()
+	let saved: Partial<Draft> = {} // the fields as the draft has them; no state, or the effect would run itself again
+
+	function keep(pictures?: DraftPicture[]) {
+		const d = draft!
+		safe = false
+		settled = drafts.save(d, pictures).then((ok) => { if (draft === d) safe = ok && works })
+	}
+	function end() {
+		draft = null // what was published is not saved again
+		safe = true
+	}
+	$effect(() => {
+		const now = get(), held = busy
+		untrack(() => {
+			if (!draft || held || JSON.stringify(now) === JSON.stringify(saved)) return
+			saved = now
+			draft = edited(draft, now)
+			keep()
+		})
+	})
+	return {
+		get draft() { return draft },
+		get busy() { return busy },
+		get safe() { return safe },
+		get settled() { return settled }, // the last change is kept, or could not be
+		// The fields stand as in the draft by now.
+		begin(d: Draft) {
+			draft = d
+			saved = untrack(get)
+			safe = true
+		},
+		// Filled in by the page itself: no change.
+		known(over: Partial<Draft>) { saved = { ...saved, ...over } },
+		pictures(list: DraftPicture[]) {
+			if (!draft || busy) return
+			saved = untrack(get)
+			draft = edited(draft, saved)
+			keep(list)
+		},
+		// sent null: another tab or the worker was faster. waits: '' or why. why: it is here still, to go on with.
+		async send(pictures: DraftPicture[]): Promise<Outcome> {
+			busy = true
+			saved = untrack(get)
+			const d: Draft = (draft = { ...draft!, ...saved, state: 'waiting', why: undefined, link: undefined })
+			try {
+				await drafts.save(d, pictures)
+				const got = await drafts.send(d.id, { draft: d, pictures }), left = got && 'left' in got ? got.left : list.find(({ id }) => id === d.id)
+				if (!left || (got && 'sent' in got)) {
+					end()
+					return { sent: got && 'sent' in got ? got.sent : null }
+				}
+				const kept = !got || !('kept' in got)
+				if (left.state === 'waiting' && kept) {
+					end()
+					return { waits: left.why ?? '' }
+				}
+				draft = { ...left, state: 'open' }
+				safe = kept
+				return { why: left.why ?? (kept ? 'This draft was opened in another tab.' : 'RSC did not answer, and this browser could not keep your draft. Leave this window open and try again.'), link: left.link }
+			} catch {
+				draft = { ...d, state: 'open' }
+				keep() // or it goes out by itself while it is open here
+				return { why: 'That did not work. Try again.' }
+			} finally {
+				busy = false
+			}
+		}
+	}
 }

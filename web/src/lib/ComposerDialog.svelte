@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { applyAction, enhance } from '$app/forms'
+	import { enhance } from '$app/forms'
 	import type { SubmitFunction } from '$app/forms'
-	import { goto } from '$app/navigation'
+	import { goto, invalidateAll } from '$app/navigation'
 	import { tick, untrack } from 'svelte'
+	import DraftList from './DraftList.svelte'
 	import Icon from './Icon.svelte'
 	import EventChoice from './EventChoice.svelte'
 	import NewFields from './NewFields.svelte'
@@ -11,15 +12,18 @@
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
-	import { noWhen, takesAnswers, whenIn, type Rsvp } from './events'
-	import { loadDraft, restoredText, saveDraft } from './draft'
+	import { composer, type Ask } from './composer.svelte.ts'
+	import { drafts, keepDraft } from './drafts.svelte.ts'
+	import { newDraft, type About, type Draft, type DraftPicture } from './drafts.ts'
+	import { noWhen, takesAnswers, zoneAt, type Rsvp } from './events'
+	import { isWeb } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 
 	// The "New" window: the type first, and it decides the fields. The page /new is the same without JavaScript.
 	let { link, action, me }: {
 		link: string // where the button leads without JavaScript
 		action: string // for a post of one's own words: back to the timeline
-		me: Parameters<typeof typesFor>[0]
+		me: (NonNullable<Parameters<typeof typesFor>[0]> & { user: { id: string } }) | null
 	} = $props()
 
 	const uid = $props.id()
@@ -29,40 +33,68 @@
 	const t = $derived(POST_TYPES[type])
 
 	let title = $state(''), content = $state(''), when = $state(noWhen())
-	let error = $state(''), had = $state('')
-	let busy = $state(false)
+	let error = $state(''), had = $state('') // had: where that leads
+	let reading = $state(false)
 	let to = $state('')
 	type Found = Exclude<LookedUp, { kind: 'refused' }>
-	let found = $state<Found | null>(null)
+	let found = $state.raw<Found | null>(null)
+	const LATER = 'RSC reads the page when this goes out.' // "Next" had no answer
+	const unread = $derived(found?.kind === 'bare' && found.why === LATER)
+	let here = $state.raw<About | null>(null) // a draft about a post here
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
 	const answerable = $derived(event && found?.kind === 'card' && takesAnswers(found.card.event!)) // it still takes answers
 	let goes = $state<Rsvp | ''>('')
 	const url = $derived(found?.kind === 'card' ? found.card.url : found?.kind === 'bare' ? found.url : '')
-	const target = $derived(!found || !t.about ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
+	const target = $derived(!t.about ? null : here ? { post: here.post! } : !found ? null : found.kind === 'card' && found.card.id ? { card: found.card.id } : found.kind === 'post' ? { post: found.id } : { url })
+	const asks = $derived(t.about && !found && !here)
+	let copies = $state.raw<string[] | null>(null)
+
+	// Every edit is kept in Drafts; dismissing the dialog can never lose writing.
+	const keep = keepDraft(() => {
+		const was = untrack(() => keep.draft), { day, time, endDay, endTime } = when, last = endDay || day
+		return {
+			type, title, content, when: $state.snapshot(when), goes, copies,
+			about: here ?? { url: url || to.trim() || undefined, looked: unread ? undefined : (found ?? undefined), words: (found?.kind === 'card' && found.card.title) || undefined },
+			// Of the clock it was written on, which may be another one by now.
+			zone: was && was.when.day === day && was.when.time === time ? was.zone : zoneAt(day, time),
+			endZone: was && (was.when.endDay || was.when.day) === last && was.when.endTime === endTime ? was.endZone : zoneAt(last, endTime)
+		}
+	})
+	const busy = $derived(reading || keep.busy)
+	let round = $state(0) // the form is made anew for each draft
+	let pictures: DraftPicture[] = []
+	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
+	let working = $state(0) // pictures still being made smaller: until then the form stays
+	let late: ReturnType<typeof setTimeout> | undefined // a description is typed: not the whole picture with each letter
+	function savePictures() {
+		if (!late || keep.busy) return
+		clearTimeout(late)
+		late = undefined
+		keep.pictures(pictures)
+	}
+	function pictured(list: DraftPicture[]) {
+		pictures = list
+		clearTimeout(late)
+		late = setTimeout(savePictures, 300)
+	}
+	function ticked(list: string[] | null, byHand: boolean) {
+		copies = list
+		if (!byHand) keep.known({ copies: list })
+	}
 
 	let dialog = $state<HTMLDialogElement>()
+	let ask = $state<HTMLFormElement>()
 	// Carta measures its textarea with requestAnimationFrame at mount; inside a
 	// CLOSED dialog (display:none) that measures 0 and the inline height sticks
 	// at 0px — a dead, unclickable editor until the first keystroke. So the
 	// composer only mounts while the dialog is open.
 	let isOpen = $state(false)
-	let feed = $state(false) // "Add a feed" instead of a post
+	let pane = $state<'post' | 'drafts' | 'feed'>('post')
 
 	// Post-mount flag (H4 rule): SSR and first client render both show only the link, then the window takes over.
-	// Restoring the draft happens in the same effect so the window never renders un-seeded fields.
 	let enhanced = $state(false)
-	$effect(() => {
-		content = restoredText('compose', untrack(() => content), undefined)
-		const draft = loadDraft('compose')
-		title = draft.title ?? ''
-		when = whenIn((k) => draft[k])
-		enhanced = true
-	})
-	// Every edit persists; dismissing the dialog can never lose writing.
-	$effect(() => {
-		if (enhanced) saveDraft('compose', { content, title, ...when })
-	})
-	const hasDraft = $derived(!!content.trim() || !!title.trim())
+	$effect(() => void (enhanced = true))
+	const waiting = $derived(drafts.works ? drafts.list.length : 0)
 
 	// The size somebody dragged the window to, which the browser writes into its style, stays for the next time.
 	const SIZE = 'rsc:new-size'
@@ -93,69 +125,166 @@
 		beside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
 	}
 
-	function open() {
-		isOpen = true
-		dialog?.showModal()
+	function fill(d: Draft, list: DraftPicture[]) {
+		clearTimeout(late)
+		late = undefined
+		picked = d.type
+		;({ title, content, goes, copies } = d)
+		when = { ...d.when }
+		const { post, url = '', looked } = d.about
+		here = post ? d.about : null
+		to = url
+		found = looked ?? (isPage(url) ? { kind: 'bare', url, why: LATER } : null)
+		pictures = list
+		kept = { pictures: list, copies }
+		pane = 'post'
+		error = had = ''
+		round++
+		keep.begin(d)
 	}
+	const start = (over: Partial<Draft> = {}) => fill(newDraft(me && !me.isAnonymous ? me.user.id : '', over), [])
+	// Empty each time: what was begun is in Drafts. Only what is on its way, or what the device did not keep, is still here.
+	const mayLeave = () => !busy && !working && keep.safe
+	function open(asked: Ask = {}) {
+		const fresh = mayLeave()
+		if (fresh) start('list' in asked ? {} : { type: asked.type, content: asked.text ?? '' })
+		drafts.note = ''
+		if ('list' in asked && waiting) pane = 'drafts'
+		const address = 'to' in asked && fresh ? asked.to : undefined
+		isOpen = true
+		tick().then(() => {
+			if (!dialog?.open) dialog?.showModal()
+			if (!address) return
+			to = address
+			tick().then(() => ask?.requestSubmit())
+		})
+	}
+	$effect(() => {
+		const asked = composer.ask
+		if (!asked || !enhanced) return
+		composer.ask = null
+		untrack(() => open(asked))
+	})
 	function pick(next: TypeName) {
 		picked = next
 		error = had = ''
 	}
 	// The button that was pressed is gone, or says nothing: on to what is new.
 	const attend = (id: string) => tick().then(() => document.getElementById(`${uid}-${id}`)?.focus())
+	function show(next: typeof pane) {
+		savePictures()
+		pane = next
+		error = had = ''
+		attend('h')
+	}
+	function say(why: string) {
+		error = why
+		attend('why')
+	}
 	function closed() {
-		isOpen = feed = false
+		savePictures()
+		isOpen = false
+		pane = 'post'
 		error = had = ''
 	}
-	const failed = (data: Record<string, unknown> | undefined) => (typeof data?.error === 'string' ? data.error : 'Something went wrong')
 
+	async function bring({ id }: Draft) {
+		if (drafts.busy || busy) return
+		if (working) return say('One moment, preparing your pictures…')
+		await keep.settled
+		if (!keep.safe && !confirm('This device could not keep what you are writing in New. Open this draft instead?')) return
+		error = had = ''
+		try {
+			const got = await drafts.take(id)
+			if (!got) return say('It went out just now.')
+			fill(got.draft, got.pictures)
+			attend('h')
+		} catch {
+			say('That draft could not be opened. Try again.')
+		}
+	}
+	async function remove({ id }: Draft) {
+		if (drafts.busy || busy) return
+		error = had = ''
+		await keep.settled // or it would be written again
+		try {
+			if (id === keep.draft?.id) start()
+			pane = 'drafts'
+			if ((await drafts.remove(id)) === 'gone') return say('It went out just now.')
+			if (waiting) attend('h')
+			else show('post')
+		} catch {
+			say('That draft could not be deleted. Try again.')
+		}
+	}
+
+	// As core reads an address that somebody types.
+	const typed = (v: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`)
+	const isPage = (v: string) => isWeb(v) && /[^.]\.[^.]/.test(new URL(v).hostname)
 	const look: SubmitFunction = ({ cancel }) => {
 		if (busy) return cancel()
-		busy = true
+		reading = true
 		error = ''
 		return async ({ result }) => {
-			busy = false
-			const looked = result.type === 'success' ? (result.data?.looked as LookedUp) : null
+			reading = false
+			const looked = result.type === 'success' ? (result.data?.looked as LookedUp) : null, address = typed(to.trim())
 			if (looked?.kind === 'post' && type === 'reply') {
+				to = '' // no draft of an address alone
 				dialog?.close()
 				await goto(`/post/${encodeURIComponent(looked.id)}#reply`)
 			} else if (looked?.kind === 'refused') error = looked.why
-			else if (looked) {
-				found = looked
+			else if (looked || (result.type === 'error' && isPage(address))) {
+				found = looked ?? { kind: 'bare', url: address, why: LATER }
 				goes = ''
-			}
-			else error = failed(result.type === 'failure' ? result.data : undefined)
+			} else if (result.type === 'error') error = 'That is not a web address.'
+			else error = result.type === 'failure' && typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
 			if (error || found) attend(error ? 'why' : 'found')
 		}
 	}
 
-	const submit: SubmitFunction = ({ formElement, cancel }) => {
-		if (busy) return cancel() // a double tap would publish twice
-		busy = true
+	// What the server would refuse. Without a connection that would come too late.
+	const lacks = () =>
+		type === 'photo' && !pictures.length ? 'Add a picture first.'
+		: type === 'rsvp' && !goes ? 'Choose an answer.'
+		: goes && (type === 'rsvp' || event) ? ''
+		: t.words && !content.trim() ? (event ? 'Choose an answer or write something.' : 'Write something first.') : ''
+
+	async function submit(e: SubmitEvent) {
+		e.preventDefault()
+		if (busy || !keep.draft) return // a double tap would publish twice
 		error = had = ''
-		return async ({ result }) => {
-			busy = false
-			if (result.type === 'redirect') {
-				// Confirmed success: only now does the draft die.
-				content = title = to = ''
-				when = noWhen()
-				found = null
-				picked = 'note'
-				formElement.reset() // the pictures, and the copies' form id
-				dialog?.close()
-				await applyAction(result)
-				return
+		const missing = lacks(), own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
+		if (missing) return say(missing)
+		clearTimeout(late)
+		late = undefined
+		const out = await keep.send(pictures)
+		if ('why' in out) {
+			if (here) here = keep.draft?.about ?? here // the response it answered may be gone
+			savePictures()
+			if (isOpen) {
+				had = out.link ?? ''
+				return say(out.why)
 			}
-			const data = result.type === 'failure' ? result.data : undefined
-			error = failed(data)
-			had = typeof data?.had === 'string' ? data.had : ''
-			if (data?.again) found = null
-			attend('why')
+			drafts.note = `Couldn't be sent: ${out.why}`
+			return
 		}
+		clearTimeout(late)
+		late = undefined
+		dialog?.close()
+		if ('waits' in out) return void (drafts.note = out.waits ? `Saved in Drafts. ${out.waits}` : "Saved in Drafts. It goes out when you're connected.")
+		if (!out.sent) {
+			await invalidateAll()
+			return void (drafts.note = 'Your post is out.')
+		}
+		// Back to the timeline it was opened on, with what the answer says of it.
+		const said = new URL(out.sent.location, location.href).searchParams, back = new URLSearchParams([...(from ? [['tab', from]] : []), ...(out.sent.held ? [['held', '1']] : []), ...said.getAll('missed').map((n) => ['missed', n])])
+		await goto(own ? `/?${back}` : out.sent.location, { refreshAll: true })
 	}
 </script>
 
-<a class="btn new-post" href={link} aria-label={hasDraft ? 'New, with a draft' : 'New'} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}><Icon name="plus" /><span class="words">New</span>{#if hasDraft}<span class="draft-dot"></span>{/if}</a>
+{#snippet problem()}{#if error}<p id="{uid}-why" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href={had} onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}{/snippet}
+
+<a class="btn new-post" href={link} aria-label={waiting ? `New, ${waiting} draft${waiting > 1 ? 's' : ''}` : 'New'} onclick={(e) => { if (enhanced) { e.preventDefault(); open() } }}><Icon name="plus" /><span class="words">New</span>{#if waiting}<span class="draft-dot"></span>{/if}</a>
 {#if enhanced}
 	<!-- Click-on-backdrop closes; Esc is the native keyboard equivalent. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -171,26 +300,40 @@
 	>
 		<div class="composer-dialog-body">
 			<header>
-				<h2 id="{uid}-h">{feed ? 'Add a feed' : 'New'}</h2>
+				<h2 id="{uid}-h" tabindex="-1">{{ post: 'New', drafts: 'Drafts', feed: 'Add a feed' }[pane]}</h2>
 				<div class="side">
-					{#if me && !me.isAnonymous}<button type="button" class="switch" onclick={() => (feed = !feed)}>{feed ? 'New post' : 'Add a feed'}</button>{/if}
+					{#if pane !== 'post'}<button type="button" class="switch" onclick={() => { if (pane === 'drafts' && mayLeave()) start(); show('post') }}>New post</button>
+					{:else}
+						{#if waiting}<button type="button" class="switch" onclick={() => show('drafts')}>Drafts ({waiting})</button>{/if}
+						{#if me && !me.isAnonymous}<button type="button" class="switch" onclick={() => show('feed')}>Add a feed</button>{/if}
+					{/if}
 					<button type="button" class="dialog-close" aria-label="Close" onclick={() => dialog?.close()}>×</button>
 				</div>
 			</header>
-			<!-- Both stay while one is hidden: chosen pictures and ticks are kept. -->
-			<div class="panel" hidden={feed}>
+			{#if drafts.note && isOpen}<p class="notice" role="alert">{drafts.note}</p>{/if}
+			{#if pane === 'drafts'}
+				<div class="panel">
+					{@render problem()}
+					{#if drafts.busy}<p class="notice" role="status">It is on its way. One moment…</p>{/if}
+					<DraftList list={drafts.list} open={bring} {remove} leave={() => dialog?.close()} />
+				</div>
+			{/if}
+			<!-- It stays while another is shown: chosen pictures and ticks are kept. -->
+			<div class="panel" hidden={pane !== 'post'}>
 				<TypePicker {types} {type} {pick} />
-				{#if error}<p id="{uid}-why" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href="/post/{encodeURIComponent(had)}" onclick={() => dialog?.close()}>Look at it</a>{/if}</p>{/if}
-				{#if t.about && !found}
-					<form method="POST" action="/new?/look" class="ask" use:enhance={look}>
+				{#if pane === 'post'}{@render problem()}{/if}
+				{#if asks}
+					<form method="POST" action="/new?/look" class="ask" data-waits bind:this={ask} use:enhance={look}>
 						<label for="{uid}-to">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
 						<div class="row">
 							<input id="{uid}-to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" bind:value={to} required aria-invalid={error ? 'true' : undefined} aria-describedby="{error ? `${uid}-why ` : ''}{uid}-hint" />
 							<PasteAddress input="{uid}-to" set={(a) => (to = a)} />
-							<button disabled={busy}>{busy ? 'Reading…' : 'Next'}</button>
+							<button disabled={busy}>{reading ? 'Reading…' : 'Next'}</button>
 						</div>
 						<p id="{uid}-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.{#if content.trim()}{' '}Your text is kept.{/if}</p>
 					</form>
+				{:else if t.about && here}
+					<p class="here">About <a href="/post/{encodeURIComponent(here.post!)}" onclick={() => dialog?.close()}>{here.words || 'a post on RSC'}</a></p>
 				{:else if t.about && found}
 					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
 						{#if type === 'rsvp' || event}
@@ -198,17 +341,19 @@
 							<EventChoice {found} {url} form="{uid}-form" always={type === 'rsvp'} bind:goes />
 						{:else if found.kind === 'post'}<p>That is a post on RSC. <a href="/post/{encodeURIComponent(found.id)}" onclick={() => dialog?.close()}>Look at it</a></p>
 						{:else}<PageCard {url} answers={type === 'reply'} card={found.kind === 'card' ? found.card : null} authorSrc={found.kind === 'card' ? found.authorPhoto : null} pictureSrc={found.kind === 'card' ? found.picture : null} />{/if}
-						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>{/if}
+						{#if found.kind === 'bare'}<p class="notice" role="status">{found.why}{#if !unread}{' '}You can still publish: the address is shown.{/if}</p>{/if}
 						<button type="button" class="other" onclick={() => { found = null; error = '' }}>Use another address</button>
 					</div>
 				{/if}
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
-				<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={t.about && !found} enctype={me?.pictures ? 'multipart/form-data' : undefined} use:enhance={submit}>
-					<NewFields {type} {target} {busy} event={answerable} {goes} shown={isOpen && !feed && !(t.about && !found)} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
-				</form>
+				{#key round}
+					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
+						<NewFields {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
+					</form>
+				{/key}
 			</div>
 			{#if me && !me.isAnonymous}
-				<div class="panel" hidden={!feed}>
+				<div class="panel" hidden={pane !== 'feed'}>
 					<!-- A plain form: the front page shows what RSC found, or the list of feeds to choose from. -->
 					<SubscribeForm id="{uid}-feed-url" action="/?/subscribe" labelled />
 				</div>
@@ -228,5 +373,6 @@
 	.row { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 	.row input { flex: 1 1 9rem; min-width: 0; min-height: 48px; font-size: var(--text-md); }
 	.hint { color: var(--color-secondary); font-size: var(--text-sm); }
+	.here { overflow-wrap: anywhere; }
 	p { margin: 0; }
 </style>

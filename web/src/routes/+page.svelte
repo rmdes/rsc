@@ -24,8 +24,9 @@
 	let edited = $state<Record<string, TimelineEntry>>({})
 	// v2 remove is durable: entries land here so `posts` filters them out.
 	let removed = $state<Set<string>>(new Set())
+	// After one's own post the stream can be faster than the page's data, which then has it too.
 	const pageIds = $derived(new Set(data.timeline.map((p) => p.id)))
-	const posts = $derived([...live, ...data.timeline].filter((p) => !removed.has(p.id)).map((p) => (edited[p.id] ? { ...edited[p.id], numbers: p.numbers } : p))) // the stream has no numbers
+	const posts = $derived([...live.filter((p) => !pageIds.has(p.id)), ...data.timeline].filter((p) => !removed.has(p.id)).map((p) => (edited[p.id] ? { ...edited[p.id], numbers: p.numbers } : p))) // the stream has no numbers
 
 	// The logical-v2 durable stream (spec §5.7). The proxy translates journal
 	// frames into upsert/remove/reset events carrying render-shape data; the
