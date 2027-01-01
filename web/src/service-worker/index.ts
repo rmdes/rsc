@@ -72,7 +72,9 @@ self.addEventListener('message', (e) => {
 self.addEventListener('sync', (e) => {
 	if (dev || (e as unknown as { tag: string }).tag !== 'rsc-drafts') return
 	;(e as ExtendableEvent).waitUntil((async () => {
-		const { stopped } = await flush({ store: idb, lock: held, post: byFetch({ text: 60_000, pictures: 170_000 }) }, await keeper.member())
+		const member = await within(keeper.member(), PATIENT)
+		if (member === undefined) throw new Error('the store does not answer')
+		const { stopped } = await flush({ store: idb, lock: held, post: byFetch({ text: 60_000, pictures: 170_000 }) }, member)
 		const open = new BroadcastChannel('rsc:drafts') // open pages read the list anew
 		open.postMessage('')
 		open.close()

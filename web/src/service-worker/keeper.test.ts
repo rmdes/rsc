@@ -214,3 +214,81 @@ test('a copy that is not read is let go', async () => {
 	await keeper.picture(new Request(`${origin}/pictures/1`), new Response(body(), { status: 404 }), true, 1)
 	expect(cancelled).toHaveBeenCalledTimes(2)
 })
+// A keeper whose store hangs at one call, and goes on when told.
+function stuck(at: (call: string, name: string, path: string) => boolean) {
+	let go!: () => void, hung = false
+	const free = new Promise<void>((r) => (go = r))
+	const wait = async (call: string, name: string, k?: RequestInfo) => {
+		if (hung || !at(call, name, k ? hrefOf(k).replace(origin, '') : '')) return
+		hung = true
+		await free
+	}
+	const open = async (name: string) => {
+		await wait('open', name)
+		const c = await caches.open(name)
+		return { ...c,
+			match: async (k: RequestInfo) => { const got = await c.match(k); await wait('match', name, k); return got },
+			put: async (k: RequestInfo, res: Response) => { await wait('put', name, k); return c.put(k, res) }
+		} as Cache
+	}
+	return { go: () => go(), hung: () => hung, keeper: createKeeper({ caches: { open, delete: async (name: string) => { await wait('delete', name); return caches.delete(name) } } as unknown as CacheStorage, fetch: fetched as unknown as typeof fetch, origin, limit: 20 }) }
+}
+const u2 = { pages: ['/post/b'], member: 'u2', offline: 'offline of u2' }
+async function afterAll(k: ReturnType<typeof stuck>, first: () => Promise<unknown>) {
+	const late = first()
+	await new Promise((r) => setTimeout(r, 5))
+	served['/offline'] = () => page('u2', 'offline of u2')
+	await k.keeper.page(at('/post/b'), page('u2'), 20)
+	k.go()
+	await late
+	expect(k.hung()).toBe(true)
+	return { pages: names('rsc-pages'), member: await keeper.member(), offline: await (await keeper.saved(at('/offline')))?.text() }
+}
+test.each(['open rsc-pages', 'match rsc-about /member', 'put rsc-pages /post/a'])('a page that hangs (%s) never lands with the next member', async (where) => {
+	await keeper.page(at('/post/0'), page('u1'), 1)
+	let n = 0 // the second look at the member is the one before writing
+	const k = stuck((...c) => c.join(' ').trim() === where && (!where.includes('member') || ++n === 2))
+	expect(await afterAll(k, () => k.keeper.page(at('/post/a'), page('u1'), 10))).toEqual(u2)
+})
+test.each(['open rsc-about', 'match rsc-about /member', 'put rsc-about /offline'])('nor does the offline page (%s)', async (where) => {
+	await keeper.page(at('/post/0'), page('u1'), 1)
+	let n = 0
+	const k = stuck((...c) => c.join(' ').trim() === where && (where.startsWith('put') || ++n === 2))
+	expect(await afterAll(k, () => k.keeper.offline())).toEqual(u2)
+})
+test.each(['match rsc-about /member', 'delete rsc-about', 'open rsc-about', 'put rsc-about /member'])('nor a change of member (%s)', async (where) => {
+	served['/offline'] = () => page('u0')
+	await keeper.page(at('/post/0'), page('u0'), 1)
+	let n = 0 // open: to look at the member, then to write the new one
+	const k = stuck((...c) => c.join(' ').trim() === where && (!where.startsWith('open') || ++n === 2))
+	const got = await afterAll(k, () => k.keeper.page(at('/post/a'), page('u1'), 10))
+	if (where.startsWith('match')) return expect(got).toEqual(u2)
+	expect(got.member).not.toBe('u1')
+	expect([[], ['/post/b']]).toContainEqual(got.pages) // going on late it may delete too much, but leaves nothing of its own
+})
+test('an offline page without all of its files is asked for again', async () => {
+	served['/offline'] = () => page('u1', '<link href="/_app/immutable/o.js">')
+	await keeper.page(at('/post/a'), page('u1'), 1)
+	expect(await keeper.saved(at('/offline'))).toBeUndefined()
+	served['/_app/immutable/o.js'] = () => new Response('o')
+	await keeper.page(at('/post/b'), page('u1'), 1)
+	expect([!!(await keeper.saved(at('/offline'))), names('rsc-files')]).toEqual([true, ['/_app/immutable/o.js']])
+})
+test('after one that hung, turns still go one after the other', async () => {
+	served['/offline'] = () => page('u1')
+	await keeper.page(at('/post/0'), page('u1'), 1)
+	let n = 0, on = 0, most = 0
+	const slow = async (name: string) => {
+		if (name !== 'rsc-pages') return caches.open(name)
+		if (++n === 1) return new Promise<Cache>(() => {})
+		most = Math.max(most, ++on)
+		await new Promise((r) => setTimeout(r, 10))
+		on--
+		return caches.open(name)
+	}
+	const k = createKeeper({ caches: { ...caches, open: slow } as CacheStorage, fetch: fetched as unknown as typeof fetch, origin, limit: 30 })
+	void k.page(at('/post/a'), page('u1'), 1)
+	await new Promise((r) => setTimeout(r, 5))
+	await Promise.all(['0', 'c', 'd'].map((p) => k.page(at(`/post/${p}`), page('u1', '', 410), 1))) // one turn each, queued at once
+	expect([n, most, names('rsc-pages')]).toEqual([4, 1, []])
+})

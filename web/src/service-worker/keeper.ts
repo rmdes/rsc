@@ -14,28 +14,31 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 	const get = (path: string, headers?: HeadersInit) => fetch(full(path), { headers, signal: AbortSignal.timeout(limit) })
 	const find = async (cache: string, url: string) => (await caches.open(cache)).match(url, { ignoreVary: true })
 
-	// Deciding whose a page is, and writing it, one after the other.
+	// Deciding whose a page is, and writing it, one after the other. One that hangs is given up, and may go on much later:
+	// so a store is opened before the member is looked at (a change of member deletes it), or `mine` is asked.
 	let last: Promise<unknown> = Promise.resolve()
-	function inTurn<T>(work: () => Promise<T>): Promise<T> {
-		const now = last.then(work)
-		last = within(now, limit) // one that hangs does not stop the next
+	function inTurn<T>(work: (mine: () => boolean) => Promise<T>): Promise<T> {
+		let over = false
+		const before = last, now = before.then(() => work(() => !over))
+		last = before.then(() => within(now, limit)).then(() => (over = true))
 		return now
 	}
 
 	async function drop(cache: Cache, count: number) {
 		for (const k of (await cache.keys()).slice(0, Math.max(0, count))) await cache.delete(k, { ignoreVary: true })
 	}
-	async function put(cache: Cache, url: string, res: Response): Promise<void> {
+	async function put(cache: Cache, url: string, res: Response): Promise<boolean> {
 		const again = res.clone()
 		try {
 			await cache.put(url, res)
+			return true
 		} catch (err) {
 			if ((err as Error).name !== 'QuotaExceededError') throw err
 			for (const name of [PICTURES, ELSEWHERE]) {
 				const c = await caches.open(name)
 				await drop(c, Math.ceil((await c.keys()).length / 2))
 			}
-			await cache.put(url, again).catch(() => {})
+			return await cache.put(url, again).then(() => true, () => false)
 		} finally {
 			unread(again)
 		}
@@ -51,8 +54,7 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 		return { who, since: since > Date.now() ? 0 : since } // the clock was set back
 	}
 	async function forget() {
-		for (const name of [PAGES, PICTURES, ELSEWHERE]) await caches.delete(name)
-		await (await caches.open(ABOUT)).delete(full('/offline'))
+		for (const name of [PAGES, PICTURES, ELSEWHERE, ABOUT]) await caches.delete(name)
 	}
 
 	async function keep(url: URL, res: Response, began: number, offline = false): Promise<void> {
@@ -61,16 +63,18 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 		if (res.status === 404 || res.status === 410) {
 			unread(res)
 			return void (wanted && !offline && (await inTurn(async () => {
-				if (began >= (await known()).since) await (await caches.open(PAGES)).delete(full(addressOf(url)))
+				const cache = await caches.open(PAGES)
+				if (began >= (await known()).since) await cache.delete(full(addressOf(url)))
 			})))
 		}
 		if (res.status !== 200) return unread(res)
 		// Before the page has come in full, which may break off.
-		await inTurn(async () => {
+		await inTurn(async (mine) => {
 			const m = await known()
-			if (m.who === who || began < m.since) return
+			if (m.who === who || began < m.since || !mine()) return
 			await forget()
-			await put(await caches.open(ABOUT), full('/member'), Response.json({ who, since: began }))
+			const about = await caches.open(ABOUT)
+			if (mine()) await put(about, full('/member'), Response.json({ who, since: began }))
 		})
 		await Promise.all([
 			offline || find(ABOUT, full('/offline')).then(async (there) => void (there ?? (await offlinePage()))),
@@ -80,19 +84,22 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 	async function write(url: URL, res: Response, who: string, began: number, offline: boolean) {
 		const html = await res.text()
 		const written = await inTurn(async () => {
-			const m = await known()
+			const cache = await caches.open(offline ? ABOUT : PAGES), m = await known()
 			if (m.who !== who || began < m.since) return false
 			const copy = new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'x-rsc-at': new Date(began).toISOString(), 'x-rsc-title': encodeURIComponent(titleIn(html)) } })
-			if (offline) await put(await caches.open(ABOUT), full('/offline'), copy)
-			else await putNewest(PAGES, await caches.open(PAGES), full(addressOf(url)), copy)
+			if (offline) await put(cache, full('/offline'), copy)
+			else await putNewest(PAGES, cache, full(addressOf(url)), copy)
 			return true
 		})
 		if (!written) return
 		const files = filesIn(html)
+		let all = true
 		// A few at a time: the page itself is loading.
 		await Promise.all(Array.from({ length: 6 }, async () => {
-			for (let f; (f = files.shift()); ) await fileOf(full(f)).catch(() => {})
+			for (let f; (f = files.shift()); ) all = (await fileOf(full(f)).catch(() => false)) && all
 		}))
+		// The next page then asks for it anew.
+		if (offline && !all) await (await caches.open(ABOUT)).delete(full('/offline'))
 	}
 	async function ask(path: string, offline = false) {
 		const began = Date.now()
@@ -100,11 +107,12 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 	}
 	const offlinePage = () => ask('/offline', true).catch(() => {})
 
-	async function fileOf(url: string) {
-		if (await find(FILES, url)) return
+	async function fileOf(url: string): Promise<boolean> {
+		if (await find(FILES, url)) return true
 		const res = await get(url)
-		if (res.status === 200) await put(await caches.open(FILES), url, res)
-		else unread(res)
+		if (res.status === 200) return put(await caches.open(FILES), url, res)
+		unread(res)
+		return false
 	}
 	// For a page that waits for it, so the store gets a second and no more. `later` is for the writing.
 	async function file(request: Request, later: (writing: Promise<unknown>) => void): Promise<Response> {
@@ -147,13 +155,13 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 		offline: offlinePage,
 		// Files that neither a kept page nor this version (current) names.
 		// In turn, so that a page which comes meanwhile is written after it, and then looks for its files.
-		tidy: (current: string[]): Promise<void> => inTurn(async () => {
+		tidy: (current: string[]): Promise<void> => inTurn(async (mine) => {
 			const named = new Set(current), files = await caches.open(FILES)
 			for (const name of [PAGES, ABOUT]) {
 				const cache = await caches.open(name)
 				for (const k of await cache.keys()) for (const f of filesIn((await (await cache.match(k))?.text()) ?? '')) named.add(f)
 			}
-			for (const k of await files.keys()) if (!named.has(new URL(k.url).pathname)) await files.delete(k, { ignoreVary: true })
+			for (const k of await files.keys()) if (mine() && !named.has(new URL(k.url).pathname)) await files.delete(k, { ignoreVary: true })
 		}),
 		forget
 	}
