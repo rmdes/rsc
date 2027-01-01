@@ -240,16 +240,16 @@ export class WebmentionStore {
   // --- sending ---
 
   // The post as others see it now; content null once deleted. Undefined: nothing of it goes out.
-  // about: the page it likes, reposts, bookmarks or quotes.
-  outgoing(postId: string): { source: string; authorId: string | null; replyAddress: string | null; about: string | null; content: string | null } | undefined {
+  // about: the page it likes, reposts, bookmarks, quotes or answers. answer: of an RSVP.
+  outgoing(postId: string): { source: string; authorId: string | null; replyAddress: string | null; about: string | null; answer: Rsvp | null; content: string | null } | undefined {
     const deleted = this.raw.prepare(
       `SELECT canonical_permalink AS source, author_id AS authorId FROM logical_deleted_local_v2 WHERE logical_item_id = ?`,
     ).get(postId) as { source: string; authorId: string | null } | undefined
-    if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, about: null, content: null } : undefined
+    if (deleted) return webUrl(deleted.source) ? { ...deleted, replyAddress: null, about: null, answer: null, content: null } : undefined
     const post = this.acceptingPost(postId)
     // The projected item, so that the address told is the one the page shows.
     const item = post && projectItem(this.raw, postId, { localAccountId: null })
-    return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, about: item.act?.url ?? null, content: item.content } : undefined
+    return item?.permalink ? { source: item.permalink, authorId: post!.ownerId, replyAddress: item.replyAddress, about: item.act?.url ?? null, answer: item.act?.answer ?? null, content: item.content } : undefined
   }
 
   // Whether the author or the admin blocks this address: its site, the person whose page it
@@ -263,9 +263,9 @@ export class WebmentionStore {
   }
 
   // The post on its author's own website, which tells the others itself. waiting: nobody knows yet.
-  onOwnSite(postId: string): 'waiting' | 'sent' | null {
-    const state = this.raw.prepare(`SELECT state FROM post_copies WHERE post_id = ? AND network = 'site'`).pluck().get(postId) as string | undefined
-    return state === 'sent' ? 'sent' : state === 'waiting' || state === 'sending' ? 'waiting' : null
+  onOwnSite(postId: string): { state: 'waiting' | 'sent'; page: string | null } | null {
+    const copy = this.raw.prepare(`SELECT state, url FROM post_copies WHERE post_id = ? AND network = 'site'`).get(postId) as { state: string; url: string | null } | undefined
+    return copy?.state === 'sent' ? { state: 'sent', page: copy.url } : copy?.state === 'waiting' || copy?.state === 'sending' ? { state: 'waiting', page: null } : null
   }
 
   // Before the notice leaves: a crash in between costs one needless notice, not a missed

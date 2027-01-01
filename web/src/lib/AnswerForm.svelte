@@ -3,8 +3,9 @@
 	import { page } from '$app/state'
 	import { tick, untrack, type Snippet } from 'svelte'
 	import CopyTicks from './CopyTicks.svelte'
-	import { besideNew, drafts, keepDraft, keepPictures, wordsOf, type Outcome } from './drafts.svelte.ts'
-	import { lacks, newDraft, restoredText } from './drafts.ts'
+	import { besideNew, drafts, keepDraft, type Outcome } from './drafts.svelte.ts'
+	import { lacks } from './composer.svelte.ts'
+	import { newDraft, restoredText, type DraftPicture } from './drafts.ts'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
 
@@ -34,16 +35,21 @@
 	let form = $state<HTMLFormElement>()
 
 	const keep = keepDraft(() => ({ type: kind, content, copies, about: { post: id, answers, answerThere, words } }))
-	const pictures = keepPictures(keep)
+	let pictures: DraftPicture[] = []
+	function pictured(list: DraftPicture[]) {
+		pictures = list
+		keep.soon(list)
+	}
 	let copies = $state.raw<string[] | null>(null)
 	let chosen = false // by hand, before the draft was there
-	function ticked(list: string[] | null, byHand: boolean) {
+	function ticked(list: string[], byHand: boolean) {
 		copies = list
 		if (byHand) chosen = true
 		else keep.known({ copies: list })
 	}
 	// What the fields begin with, whenever they are made.
-	const kept = { get pictures() { return pictures.list }, get copies() { return copies } }
+	const kept = { get pictures() { return pictures }, get copies() { return copies } }
+	let working = $state(0) // pictures still being made smaller
 	let round = $state(0) // the pictures and ticks are made anew for a draft that has some
 
 	let gone = false
@@ -52,20 +58,20 @@
 	async function open() {
 		const { draft, pictures: list } = await drafts.openFor(fresh().member, kind, id)
 		if (gone) return
-		const now = content, all = [...list, ...pictures.list]
+		const now = content, all = [...list, ...pictures], own = pictures.length > 0
 		content = draft.content
 		if (!chosen && draft.copies) ({ copies } = draft)
 		error ||= draft.why ?? '' // why it did not go out the last time
 		had ||= draft.link ?? ''
 		keep.begin(draft)
 		content = restoredText(now, draft.content, back ?? undefined) // what was typed meanwhile is an edit
-		if (pictures.list.length) pictures.changed(all)
-		else pictures.begin(all)
+		pictures = all
+		if (own) keep.soon(all)
 		if (list.length || (draft.copies && !chosen)) round++
 	}
 	function clear() {
-		pictures.save()
-		pictures.begin([])
+		keep.flush()
+		pictures = []
 		content = error = had = ''
 		copies = back = null
 		chosen = false
@@ -77,7 +83,7 @@
 		opened = untrack(open)
 		return () => {
 			gone = true
-			pictures.save()
+			keep.flush()
 		}
 	})
 
@@ -92,13 +98,11 @@
 		error = had = ''
 		try {
 			await opened
-			const missing = lacks({ type: kind, content }, 0), { id: draft = '' } = keep.draft ?? {}
+			const missing = lacks({ type: kind, title: '', content, goes: '', event: false, pictures: 0 }), { id: draft = '' } = keep.draft ?? {}
 			if (missing || !draft) return say(missing)
-			pictures.stop()
-			const out = await keep.send(pictures.list)
-			if ('why' in out) pictures.save()
+			const out = await keep.send(pictures, () => working > 0)
 			if (gone) {
-				drafts.note = wordsOf(out)
+				drafts.say(out)
 				if ('sent' in out) await invalidateAll()
 			} else if ('why' in out) {
 				had = out.link ?? ''
@@ -109,7 +113,7 @@
 			} else {
 				form?.reset() // the pictures too
 				content = ''
-				pictures.begin([])
+				pictures = []
 				keep.begin(fresh())
 				done(out, draft)
 			}
@@ -126,7 +130,7 @@
 	{#if answerThere}<input type="hidden" name="answerThere" value={answerThere} />{/if}
 	<MarkdownComposer placeholder={kind === 'reply' ? 'write a reply' : 'say something about it'} post={kind === 'reply' ? id : undefined} describedby={error ? `${uid}-why` : undefined} bind:value={content} />
 	{#key round}
-		{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictures.changed} />{/if}
+		{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictured} bind:working />{/if}
 		<CopyTicks start={kept.copies} changed={ticked} />
 	{/key}
 	<div class="end">

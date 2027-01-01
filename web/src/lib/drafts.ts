@@ -62,13 +62,6 @@ export const zonesOf = ({ day, time, endDay, endTime }: When, was: Draft | null)
 	zone: was && was.when.day === day && was.when.time === time ? was.zone : zoneAt(day, time),
 	endZone: was && (was.when.endDay || was.when.day) === (endDay || day) && was.when.endTime === endTime ? was.endZone : zoneAt(endDay || day, endTime)
 })
-// What the server would refuse. Without a connection that would come too late. event: it answers one.
-export const lacks = ({ type, content, goes = '' }: { type: TypeName; content: string; goes?: string }, pictures: number, event = false): string =>
-	type === 'photo' && !pictures ? 'Add a picture first.'
-	: type === 'rsvp' && !goes ? 'Choose an answer.'
-	: goes && (type === 'rsvp' || event) ? ''
-	: POST_TYPES[type].words && !content.trim() ? (event ? 'Choose an answer or write something.' : 'Write something first.') : ''
-
 // For a page that stays where it is: that it waits for review, and which copies did not go out.
 export function marksOf({ held, location }: Extract<Said, { ok: true }>): string {
 	const marks = String(new URLSearchParams([...(held ? [['held', '1']] : []), ...new URL(location, 'http://here').searchParams.getAll('missed').map((n) => ['missed', n])]))
@@ -94,9 +87,11 @@ export function formOf(d: Draft, pictures: DraftPicture[]): FormData {
 		if (looked?.kind === 'card' && looked.card.event) f.set('event', '1')
 	}
 	if (d.copies) {
+		// A list that was chosen for a post: a like goes to the own website only (CopyTicks.svelte).
+		const act = kind.about && d.type !== 'quote' && (d.type !== 'reply' || answer)
 		f.set('copies', d.number)
 		f.set('copiesFor', d.member)
-		d.copies.forEach((n) => f.append('copy', n))
+		d.copies.filter((n) => !act || n === 'site').forEach((n) => f.append('copy', n))
 	}
 	if (kind.pictures && !answer && pictures.length) {
 		f.set('pictures', '1')
@@ -116,7 +111,9 @@ export function settle(d: Draft, answer: { status: number; said: Said | null } |
 	if (said && 'ok' in said) return { draft: null, round: 'go' }
 	const why = said?.error || (status === 413 ? 'It is too large.' : 'That did not work.')
 	switch (said?.code) {
-		case 'login': case 'other': case 'session': return { draft: d, round: 'stop' }
+		case 'login': return { draft: { ...d, why: 'You are no longer logged in. It goes out when you log in again.' }, round: 'stop' }
+		case 'other': return { draft: { ...d, why: 'You are logged in with another account now. It goes out when you go back to the one you wrote it with.' }, round: 'stop' }
+		case 'session': return { draft: d, round: 'stop' }
 		case 'full': return { draft: { ...d, why }, round: 'go' } // it waits for room
 		case 'changed': return { draft: { ...d, state: 'open', was: [], why, link: said.link }, round: 'go' }
 		case 'response': {
@@ -124,7 +121,7 @@ export function settle(d: Draft, answer: { status: number; said: Said | null } |
 			return { draft: { ...d, state: 'open', about, why }, round: 'go' }
 		}
 	}
-	return status >= 500 ? { draft: d, round: 'go' } : { draft: { ...d, state: 'refused', why, link: said?.link }, round: 'go' }
+	return status >= 500 ? { draft: { ...d, why: 'Something went wrong on the server. RSC tries again.' }, round: 'go' } : { draft: { ...d, state: 'refused', why, link: said?.link }, round: 'go' }
 }
 
 // A draft of before, under its key in localStorage or sessionStorage (without "rsc:draft:"). null: nothing is in it.

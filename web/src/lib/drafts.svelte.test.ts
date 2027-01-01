@@ -268,3 +268,49 @@ test('the draft of a page by its id, unless it waits or is another member’s', 
 	for (const id of [theirs.id, waits.id, 'gone', null]) expect((await drafts.openHere(id, fresh)).draft).toBe(fresh)
 	expect([drafts.waits(waits.id), drafts.waits(mine.id)]).toEqual([true, false])
 })
+
+test('another tab hears what a page sent; the page itself goes on, and says only what nothing else says', async () => {
+	const told: unknown[] = []
+	let hear!: (e: { data: unknown }) => void
+	vi.stubGlobal('BroadcastChannel', class { set onmessage(f: typeof hear) { hear = f } postMessage(m: unknown) { told.push(m) } })
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', state: 'waiting' })
+	await drafts.save(d)
+	answers = [ok]
+	await drafts.send(d.id)
+	expect([(told.at(-1) as { id: string }[]).map((s) => s.id), drafts.went]).toEqual([['p'], []])
+	drafts.sayOut()
+	expect(drafts.note).toBe('Your post is out.')
+	hear({ data: [{ ok: true, id: null, held: true, location: '/?held=1' }] }) // it waits for review
+	expect(drafts.note).toBe('')
+	drafts.sayOut()
+	expect(drafts.note).toBe('')
+})
+
+test('changed while it was on its way, and no answer: whoever has the lock next does not send the older words', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', state: 'waiting' })
+	await drafts.save(d)
+	let next: Promise<unknown> = Promise.resolve()
+	vi.stubGlobal('navigator', { locks: { request: (_: string, work: () => Promise<unknown>) => (next = next.then(work)) } })
+	answers = [() => { throw new TypeError('no connection') }, ok]
+	const first = drafts.send(d.id, undefined, (left) => ({ draft: { ...left, state: 'open', content: 'ab' }, pictures: [picture] })), worker = drafts.flush()
+	expect(await first).toMatchObject({ left: { content: 'ab', state: 'open' } })
+	await worker
+	expect([words(), (await drafts.take(d.id))!.pictures.length]).toEqual([[['a', false]], 1])
+})
+
+test('while nobody knows who it is, nobody waits: every call answers at once, with the reason', async () => {
+	await drafts.begin(null)
+	const d = newDraft('', { content: 'a', state: 'waiting' })
+	expect(await drafts.save(d)).toBe(false)
+	expect(await drafts.send(d.id, { draft: d, pictures: [] })).toMatchObject({ kept: false, left: { state: 'open', why: expect.stringContaining('cannot tell who you are') } })
+	await expect(drafts.send(d.id)).rejects.toThrow('cannot tell who you are')
+	expect(await drafts.flush()).toEqual({ sent: [], stopped: true })
+	await drafts.forget('all')
+	expect([went, await box.store.all()]).toEqual([[], []])
+	// Then it is known, and what was begun is theirs.
+	await drafts.begin('u1')
+	expect(await drafts.save({ ...d, state: 'open' })).toBe(true)
+	expect(drafts.list).toMatchObject([{ content: 'a', member: 'u1' }])
+})

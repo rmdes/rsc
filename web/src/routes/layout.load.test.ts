@@ -58,7 +58,7 @@ test('load degrades to me: null, mailEnabled: false when the core is unreachable
 	})
 	const cookies = { get: () => undefined, getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
 	const result = await load({ depends, locals: {}, fetch, cookies, url: new URL('http://x/') } as never)
-	expect(result).toEqual({ me: null, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE, ...DEFAULT_LOOK })
+	expect(result).toEqual({ me: null, meUnknown: true, mailEnabled: false, registrationOpen: true, mustLogInToPost: false, tab: 'public', tabLabels: DEFAULT_LABELS, tabSubtitles: DEFAULT_SUBTITLES, site: DEFAULT_SITE, ...DEFAULT_LOOK })
 })
 
 test('subscribeCommandId mints a UUID only on / for a non-anonymous session, and is absent everywhere else', async () => {
@@ -154,7 +154,8 @@ test('whose page it is: a member by id, everybody else "-", and down where core 
 		const locals: App.Locals = {}
 		const fetch = async (u: unknown) => (String(u).includes('/instance/config') ? (o.config?.() ?? configResponse(true)) : (o.me?.() ?? Response.json({ user: { id: 'u1', handle: 'a' }, isAnonymous: false })))
 		const cookies = { get: () => undefined, getAll: () => (o.session === false ? [] : [{ name: 'rsc.session_token', value: 's1' }]) }
-		await load({ depends, locals, fetch, cookies, url: new URL('http://x/') } as never)
+		const data = await load({ depends, locals, fetch, cookies, url: new URL('http://x/') } as never)
+		expect((data as { meUnknown?: true }).meUnknown).toBe(o.me?.().status === 500 || undefined) // not for a visitor, nor after 401
 		return [locals.viewer, locals.down]
 	}
 	expect(await at()).toEqual(['u1', undefined])

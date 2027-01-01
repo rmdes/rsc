@@ -6,9 +6,9 @@
 	import PageCard from '#lib/PageCard.svelte'
 	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
-	import { composer } from '#lib/composer.svelte.ts'
-	import { besideNew, drafts, keepDraft, keepPictures, wordsOf } from '#lib/drafts.svelte.ts'
-	import { lacks, newDraft, restoredText, zonesOf } from '#lib/drafts.ts'
+	import { composer, lacks } from '#lib/composer.svelte.ts'
+	import { besideNew, drafts, keepDraft, wordsOf } from '#lib/drafts.svelte.ts'
+	import { newDraft, restoredText, zonesOf, type DraftPicture } from '#lib/drafts.ts'
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
@@ -50,7 +50,7 @@
 	let error = $state(''), had = $state('') // had: where that leads
 	let past = $state(false) // what was refused without JavaScript is no longer true of another type, or once it is sent again
 	let sending = $state(false)
-	let over = $state.raw<{ said: string; draft?: string }>() // in place of the form: it waits, or is out
+	let over = $state.raw<{ said: string; draft: string }>() // in place of the form: it waits, or is out, which the line on top says
 
 	let round = $state(0) // the form is made anew for a draft with pictures or ticks
 	const keep = keepDraft(() => {
@@ -61,11 +61,16 @@
 			...zonesOf(when, untrack(() => keep.draft))
 		}
 	})
-	const pictures = keepPictures(keep)
+	let pictures: DraftPicture[] = []
+	function pictured(list: DraftPicture[]) {
+		pictures = list
+		keep.soon(list)
+	}
+	let working = $state(0) // pictures still being made smaller
 	// What the fields begin with, whenever they are made: they go while the page asks for an address.
-	const kept = { get pictures() { return pictures.list }, get copies() { return copies } }
+	const kept = { get pictures() { return pictures }, get copies() { return copies } }
 	let chosen = false // by hand, before the draft was there
-	function ticked(list: string[] | null, byHand: boolean) {
+	function ticked(list: string[], byHand: boolean) {
 		copies = list
 		if (byHand) chosen = true
 		else keep.known({ copies: list })
@@ -76,7 +81,7 @@
 	const HERE = 'rsc:here:'
 	const placeOf = (to: string) => HERE + ((data.shared && shareKey(to, data.text)) || 'new')
 	const place = $derived(placeOf(data.to))
-	const worded = () => !!(content.trim() || title.trim() || pictures.list.length)
+	const worded = () => !!(content.trim() || title.trim() || pictures.length)
 	function hold(at: string, always = false) {
 		try {
 			if (keep.draft && (always || worded() || !sessionStorage.getItem(at))) sessionStorage.setItem(at, keep.draft.id)
@@ -99,7 +104,7 @@
 		if (gone) return
 		const there = d.id === id, text = there || !again ? given : ''
 		content ||= text
-		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures.list], own = pictures.list.length > 0
+		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures], own = pictures.length > 0
 		const same = d.about.url === (url || data.to || undefined)
 		title = d.title
 		goes = same ? d.goes : '' // that was for another event
@@ -117,15 +122,15 @@
 		title = now.title || d.title
 		when = back ? now.when : whenIn((k) => d.when[k as 'day'] || now.when[k as 'day'])
 		goes ||= now.goes
-		if (own) pictures.changed(all)
-		else pictures.begin(all)
+		pictures = all
+		if (own) keep.soon(all)
 		if (there) round++
 		hold(place, true)
 		release(d.id, place)
 	}
 	function clear() {
-		pictures.save()
-		pictures.begin([])
+		keep.flush()
+		pictures = []
 		keep.drop()
 		content = title = goes = error = had = ''
 		when = noWhen()
@@ -146,7 +151,7 @@
 		})
 		return () => {
 			gone = true
-			pictures.save()
+			keep.flush()
 		}
 	})
 	// "Use another address" and another type are links: this page stays, and goes on with the draft or begins one.
@@ -179,20 +184,19 @@
 		error = had = ''
 		try {
 			await opened
-			const missing = lacks({ type, content, goes }, pictures.list.length, event), draft = keep.draft?.id
+			const missing = lacks({ type, title, content, goes, event, pictures: pictures.length }), draft = keep.draft?.id
 			if (missing || !draft) return say(missing)
-			pictures.stop()
-			const out = await keep.send(pictures.list)
-			if ('why' in out) pictures.save()
-			else release(draft)
-			if (gone) return void (drafts.note = wordsOf(out))
+			const out = await keep.send(pictures, () => working > 0)
+			if (!('why' in out)) release(draft)
+			if (gone) return drafts.say(out)
 			if ('why' in out) {
 				had = out.link ?? ''
 				return say(out.why)
 			}
 			// After a share the confirmation takes the place of this page: one step back then leads to the app one came from.
 			if ('sent' in out && out.sent) return await goto(out.sent.location, { refreshAll: true, replace: data.shared })
-			over = { said: wordsOf(out), draft: 'waits' in out ? draft : undefined }
+			if ('sent' in out) drafts.sayOut()
+			over = { said: 'waits' in out ? wordsOf(out) : '', draft }
 			attend('new-over')
 		} finally {
 			sending = false
@@ -215,7 +219,7 @@
 	</header>
 
 	{#if over}
-		<div class="page"><p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.draft && !drafts.waits(over.draft) && drafts.went.length ? 'Your post is out.' : over.said}</p></div>
+		<div class="page">{#if drafts.waits(over.draft)}<p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.said}</p>{:else}<p><a class="btn" href="/new" data-sveltekit-reload>New post</a></p>{/if}</div>
 	{:else}
 	<div class="page">
 		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
@@ -277,7 +281,7 @@
 			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
 				{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 				{#key round}
-					<NewFields {type} {target} event={answerable} {goes} {kept} pictured={pictures.changed} {ticked} pictures={data.me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
+					<NewFields {type} {target} event={answerable} {goes} {kept} {pictured} bind:working {ticked} pictures={data.me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
 				{/key}
 				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 			</form>

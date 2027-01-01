@@ -8,8 +8,8 @@
 	import { fetchEditor } from './editor.ts'
 	import { needsConnection, reached, savedAt } from './saved.ts'
 
-	// The line on top: whether this is the page itself or a copy from before, and what has just gone out.
-	let { member, writes }: { member: string; writes: boolean } = $props()
+	// member: null while nobody knows who it is. The line on top: whether this is the page itself or a copy from before, and what has just gone out.
+	let { member, writes }: { member: string | null; writes: boolean } = $props()
 	let copy = $state.raw<{ at: string; why?: string }>()
 	let back = $state(false) // there is a connection again, but somebody writes here
 	const out = $derived.by(() => {
@@ -20,7 +20,7 @@
 	$effect(() => void drafts.begin(member))
 
 	// Also an open reply, and pictures without words: they are nowhere but on the page.
-	const writing = () => !!document.querySelector('dialog[open], section.writing, form.composer li img') || [...document.querySelectorAll('textarea')].some((t) => t.value.trim()) || !!document.activeElement?.matches('input, textarea')
+	const writing = () => [...document.querySelectorAll('dialog[open], section.writing, form.composer li img, textarea')].some((e) => (e.checkVisibility?.() ?? true) && (!(e instanceof HTMLTextAreaElement) || e.value.trim())) || !!document.activeElement?.matches('input, textarea')
 	function current() {
 		copy = undefined
 		back = false

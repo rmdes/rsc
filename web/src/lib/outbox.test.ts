@@ -58,6 +58,12 @@ test('why it waits is said until it is tried again', async () => {
 	expect(await sendOne(o, d.id)).toMatchObject({ left: { state: 'waiting', why: 'no room' }, round: 'go' })
 	await sendOne(o, d.id)
 	expect([why, (await o.store.get(d.id))!.why]).toEqual([[undefined, undefined], undefined])
+	// Logged out, then no connection at all.
+	const e = waiting('y'), p = await setup([e], [{ status: 401, said: { code: 'login', error: '' } }, null])
+	await sendOne(p, e.id)
+	expect((await p.store.get(e.id))!.why).toMatch(/no longer logged in/)
+	await sendOne(p, e.id)
+	expect((await p.store.get(e.id))!.why).toBeUndefined()
 })
 
 test('a session first, then the draft once more', async () => {

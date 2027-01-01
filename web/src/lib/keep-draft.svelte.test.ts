@@ -2,10 +2,11 @@
 import { flushSync } from 'svelte'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { newDraft, type Draft, type DraftPicture } from './drafts.ts'
-import { drafts, keepDraft, keepPictures, wordsOf } from './drafts.svelte.ts'
+import { drafts, keepDraft, wordsOf } from './drafts.svelte.ts'
 
 let saved: [string, DraftPicture[] | undefined][], keeps: boolean
 beforeEach(() => {
+	for (const on of ['addEventListener', 'removeEventListener']) if (!(on in globalThis)) vi.stubGlobal(on, () => {})
 	saved = []
 	keeps = true
 	vi.spyOn(drafts, 'save').mockImplementation(async (d, pictures) => { saved.push([d.content, pictures]); return keeps })
@@ -71,8 +72,8 @@ test('Post: once it is out nothing is saved again, also if another tab was faste
 
 test('Post: it waits, with the reason if there is one', async () => {
 	const left = newDraft('u1', { state: 'waiting' }), { content: _c, ...rest } = left
-	expect((await post({ left: rest as Draft, round: 'stop' })).out).toEqual({ waits: '' })
-	expect((await post({ left: { ...rest, why: 'No room.' } as Draft, round: 'go' })).out).toEqual({ waits: 'No room.' })
+	expect((await post({ left: rest as Draft, round: 'stop' }, false)).out).toEqual({ waits: '' })
+	expect((await post({ left: { ...rest, why: 'No room.' } as Draft, round: 'go' }, false)).out).toEqual({ waits: 'No room.' })
 })
 
 test('Post: what is not out and not kept stays open, and goes on with what came back', async () => {
@@ -88,28 +89,121 @@ test('Post: what is not out and not kept stays open, and goes on with what came 
 	expect(broke.store()!.state).toBe('open')
 })
 
-test('pictures are saved a moment after the last change, or at once if the page goes', async () => {
+test('pictures: with letters in between, once each, and nothing twice', async () => {
 	vi.useFakeTimers()
 	try {
-		const p = page(newDraft('u1')), shots = keepPictures(p.keep), a = { file: new Blob(['x']), name: 'a', alt: '' }
-		for (const alt of ['h', 'hi']) shots.changed([{ ...a, alt }])
+		const p = page(newDraft('u1')), a = { file: new Blob(['x']), name: 'a', alt: '' }
+		for (const alt of ['h', 'hi']) p.keep.soon([{ ...a, alt }])
 		await vi.advanceTimersByTimeAsync(299)
 		expect(saved).toEqual([])
 		await vi.advanceTimersByTimeAsync(1)
 		expect(saved.map(([, l]) => l!.map((x) => x.alt))).toEqual([['hi']])
-		shots.save() // nothing new
-		shots.changed([])
-		shots.save()
+		p.keep.flush() // nothing new
+		p.keep.soon([])
+		p.keep.flush()
 		await vi.advanceTimersByTimeAsync(500)
 		expect(saved.map(([, l]) => l!.length)).toEqual([1, 0])
-		shots.changed([a])
-		shots.stop() // Post has them
-		await vi.advanceTimersByTimeAsync(500)
-		expect([saved.length, shots.list.length]).toEqual([2, 1])
 	} finally {
 		vi.useRealTimers()
 	}
 })
 
+test('pictures of a page that is being left: saved without the fields, which are those of the next page by then', () => {
+	let content = $state('mine'), keep!: ReturnType<typeof keepDraft>
+	const leave = $effect.root(() => { keep = keepDraft(() => ({ content })) })
+	keep.begin(newDraft('u1', { content: 'mine' }))
+	flushSync()
+	keep.soon([])
+	content = 'the next one'
+	keep.flush()
+	expect(saved).toEqual([['mine', []]])
+	leave()
+})
+
 test('what became of it, in words', () =>
-	expect([{ sent: null }, { waits: '' }, { waits: 'No room.' }, { why: 'No.' }].map(wordsOf)).toEqual(['Your post is out.', "Saved in Drafts. It goes out when you're connected.", 'Saved in Drafts. No room.', "Couldn't be sent: No."]))
+	expect([{ waits: '' }, { waits: 'No room.' }, { why: 'No.' }, { why: 'x', changed: true as const }].map(wordsOf)).toEqual(["Saved in Drafts. It goes out when you're connected.", 'Saved in Drafts. No room.', "Couldn't be sent: No.", 'Saved in Drafts. You changed it while it was on its way, so it goes out when you post it again.']))
+
+
+// Post a draft that waits afterwards; `during`: what somebody does meanwhile.
+const wait = async (p: ReturnType<typeof page>, during: () => void, more?: () => boolean) => {
+	vi.spyOn(drafts, 'send').mockImplementation(async (_, copy) => { during(); return { left: { ...copy!.draft, tried: 9 }, round: 'stop' } })
+	const out = await p.keep.send([], more)
+	flushSync()
+	return out
+}
+const b = { file: new Blob(['b']), name: 'b.jpg', alt: '' }
+
+test('Post: changed on the way and no answer: the new words are kept as an open draft, under a new number, and it says so', async () => {
+	const d = newDraft('u1', { content: 'a' }), p = page(d)
+	expect(await wait(p, () => p.write('ab'))).toMatchObject({ changed: true, why: expect.stringContaining('changed it since') })
+	expect(p.keep.draft).toMatchObject({ state: 'open', content: 'ab', was: [d.number], tried: 0 })
+	expect(saved.at(-1)).toEqual(['ab', undefined])
+	const q = page(newDraft('u1', { content: 'a' }))
+	expect(await wait(q, () => q.keep.soon([b]))).toMatchObject({ changed: true })
+	expect(saved.at(-1)).toEqual(['a', [b]])
+	// One that is still made smaller comes later.
+	const r = page(newDraft('u1', { content: 'a' }))
+	expect(await wait(r, () => {}, () => true)).toMatchObject({ changed: true })
+	r.keep.pictures([b])
+	expect(saved.at(-1)).toEqual(['a', [b]])
+})
+
+test('Post just after pictures changed: a draft that was sent before gets a new number', async () => {
+	const d = newDraft('u1', { content: 'a', tried: 5 }), p = page(d)
+	p.keep.soon([b])
+	let as: Draft | undefined
+	vi.spyOn(drafts, 'send').mockImplementation(async (_, copy) => { as = copy!.draft; return { sent } })
+	await p.keep.send([b])
+	expect([as!.number === d.number, as!.was]).toEqual([false, [d.number]])
+})
+
+test('pictures are saved a moment after the last change, or at once where somebody leaves', async () => {
+	vi.useFakeTimers()
+	const p = page(newDraft('u1', { content: 'a' }))
+	p.keep.soon([])
+	p.keep.soon([b])
+	expect(saved).toEqual([])
+	vi.advanceTimersByTime(300)
+	expect(saved).toEqual([['a', [b]]])
+	p.keep.soon([])
+	p.keep.flush()
+	vi.advanceTimersByTime(300)
+	expect(saved.slice(1)).toEqual([['a', []]])
+	vi.useRealTimers()
+})
+
+test('making room for another draft: what the device did not keep is tried again, and only then somebody is asked', async () => {
+	const p = page(newDraft('u1')), sure = vi.fn(() => false)
+	expect(await p.keep.leave([], sure)).toBe(true)
+	keeps = false
+	p.write('a')
+	expect([await p.keep.leave([b], sure), sure.mock.calls.length, saved.at(-1)]).toEqual([false, 1, ['a', [b]]])
+	keeps = true
+	expect([await p.keep.leave([b], sure), sure.mock.calls.length]).toEqual([true, 1])
+})
+
+test('closing the page within that moment keeps the pictures too', () => {
+	const on = new EventTarget()
+	vi.stubGlobal('addEventListener', on.addEventListener.bind(on))
+	vi.stubGlobal('removeEventListener', on.removeEventListener.bind(on))
+	for (const leaving of ['beforeunload', 'visibilitychange', 'pagehide']) {
+		saved = []
+		const p = page(newDraft('u1', { content: 'a' }))
+		p.keep.soon([b])
+		on.dispatchEvent(new Event(leaving))
+		on.dispatchEvent(new Event('pagehide'))
+		expect(saved, leaving).toEqual([['a', [b]]])
+	}
+	vi.unstubAllGlobals()
+})
+
+test('nobody knows who it is: Post says so, and the words stay', async () => {
+	vi.mocked(drafts.save).mockRestore()
+	vi.mocked(drafts.send).mockRestore()
+	vi.stubGlobal('BroadcastChannel', class { postMessage() {} })
+	await drafts.begin(null)
+	const p = page(newDraft('', { content: 'a' }))
+	expect(await p.keep.send([])).toEqual({ why: expect.stringContaining('cannot tell who you are'), link: undefined })
+	expect([p.keep.draft!.content, p.keep.draft!.state, p.keep.safe]).toEqual(['a', 'open', false])
+	vi.unstubAllGlobals()
+})

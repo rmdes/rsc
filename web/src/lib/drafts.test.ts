@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { adopted, edited, following, formOf, fromOld, isEmpty, lacks, marksOf, memory, newDraft, published, restoredText, settle, type Draft } from './drafts.ts'
+import { adopted, edited, following, formOf, fromOld, isEmpty, marksOf, memory, newDraft, published, restoredText, settle, type Draft } from './drafts.ts'
+import { lacks } from './composer.svelte.ts'
 import { noWhen, zoneAt } from './events.ts'
 
 const d = (over: Partial<Draft> = {}) => newDraft('u1', { content: 'hi', ...over })
@@ -53,6 +54,10 @@ test.each([
 	if (code === 'changed') expect(got.draft).toMatchObject({ was: [], why: 'c', link: '/post/p' })
 	if (code === 'had') expect(got.draft).toMatchObject({ why: 'had', link: '/post/p' })
 	if (code === 'full') expect(got.draft!.why).toBe('no room')
+	expect(!!got.draft?.why, 'no reason where there was no answer').toBe(!!answer && ![429, 503].includes(answer.status))
+	if (code === 'login') expect(got.draft!.why).toBe('You are no longer logged in. It goes out when you log in again.')
+	if (code === 'other') expect(got.draft!.why).toContain('another account')
+	if (answer?.status === 500) expect(got.draft!.why).toBe('Something went wrong on the server. RSC tries again.')
 	if (code === 'response') expect(got.draft!.about).toEqual({ post: 'p1' })
 })
 test('published: the draft goes', () =>
@@ -141,7 +146,7 @@ test('what is kept in memory is a copy, and goes with its pictures', async () =>
 })
 
 test('what the server would refuse is said before sending', () => {
-	const at = (type: Draft['type'], content = '', goes = '', event = false, pictures = 0) => lacks({ type, content, goes }, pictures, event)
+	const at = (type: Draft['type'], content = '', goes: Draft['goes'] = '', event = false, pictures = 0) => lacks({ type, title: 'x', content, goes, event, pictures })
 	expect([at('photo'), at('photo', '', '', false, 1), at('rsvp'), at('rsvp', '', 'yes'), at('like'), at('note', ' ')]).toEqual(['Add a picture first.', '', 'Choose an answer.', '', '', 'Write something first.'])
 	expect([at('reply', '', 'yes', true), at('reply', '', 'yes'), at('reply', '', '', true)]).toEqual(['', 'Write something first.', 'Choose an answer or write something.'])
 })
@@ -153,3 +158,9 @@ test('a page that stays says what the answer says', () => {
 
 test('a draft of before that was on its way is not kept: it is out', () =>
 	expect([fromOld('reply-page', { content: 'a', sent: '1' }, 'u1'), fromOld('reply-page', { content: 'a' }, 'u1')?.content]).toEqual([null, 'a']))
+
+test('a like goes to the own website only, whatever list the draft has', () => {
+	const copies = (over: Partial<Draft>) => formOf(d({ copies: ['site', 'mastodon'], ...over }), []).getAll('copy')
+	expect([copies({}), copies({ type: 'quote', about: { post: 'p' } }), copies({ type: 'reply', about: { post: 'p' } })]).toEqual(Array(3).fill(['site', 'mastodon']))
+	expect([copies({ type: 'like', about: { post: 'p' } }), copies({ type: 'rsvp', about: { post: 'p' }, goes: 'yes' })]).toEqual([['site'], ['site']])
+})

@@ -9,10 +9,15 @@
 	import Offline from '#lib/Offline.svelte'
 	import Player from '#lib/Player.svelte'
 	import MetaTags from '#lib/MetaTags.svelte'
+	import { lastKnown } from '#lib/known.ts'
 	import { page } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
+
+	// For writing: whoever it was before, while core does not answer.
+	const known = lastKnown<Pick<LayoutData, 'me' | 'mustLogInToPost' | 'copies'>>();
+	const who = $derived(known(data.meUnknown, { me: data.me, mustLogInToPost: data.mustLogInToPost, copies: data.copies }));
 
 	// Core counts what is new up to 100.
 	const upTo99 = (n: number | null | undefined) => (n ? (n > 99 ? '99+' : String(n)) : null);
@@ -64,15 +69,15 @@
 			{/if}
 		{/if}
 	</div>
-	{#if !data.mustLogInToPost}
+	{#if !who?.mustLogInToPost}
 		<!-- Write, reply to a web page, subscribe. Without JavaScript the link leads to the plain forms of the
 		     timeline page. -->
-		<ComposerDialog link="/new" action="/?tab={data.tab}&/compose" me={data.me} />
+		<ComposerDialog link="/new" action="/?tab={data.tab}&/compose" me={who?.me ?? null} copies={who?.copies} unknown={!who} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>
 
-<Offline member={data.me && !data.me.isAnonymous ? data.me.user.id : ''} writes={!data.mustLogInToPost} />
+<Offline member={!who ? null : who.me && !who.me.isAnonymous ? who.me.user.id : ''} writes={!who?.mustLogInToPost} />
 
 {@render children()}
 
