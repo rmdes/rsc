@@ -1,8 +1,11 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte'
+	import { untrack, type Snippet } from 'svelte'
 	import { page } from '$app/state'
-	import { ACTS, refusal, type ActName, type Numbers } from './acts'
+	import { ACTS, NEEDS, refusal, SAVED, sendAct, WAITS, WITH_WORDS, type ActName, type Numbers } from './acts'
+	import { drafts } from './drafts.svelte.ts'
+	import { aboutWords, excerpt } from './excerpt'
 	import { isWordless } from './kinds'
+	import { linkText } from './link'
 	import { replyToggleClick, replyToggleLabel } from './reply-toggle'
 	import type { TimelineEntry } from './types'
 	import AskSite from './AskSite.svelte'
@@ -29,12 +32,31 @@
 	// The post that Reply and Quote are about: none for a page elsewhere.
 	const target = $derived(bare ? (post.act?.item?.id ?? null) : post.id)
 	const href = $derived(`/post/${encodeURIComponent(target ?? '')}`)
+	const on = $derived(target ?? post.id) // what the other buttons act on
 	let left = $state(false) // the like that this card is was taken back
 	const can = $derived(post.numbers !== null && !post.act?.gone && !left)
 
 	let pressed = $state.raw<{ of: Numbers | null | undefined; now: Numbers }>()
 	// What the page brings later is newer. Raw: a copy would never be the same numbers.
-	const now = $derived<Numbers>(pressed && pressed.of === post.numbers ? pressed.now : (post.numbers ?? { reposts: 0, likes: 0, mine: null }))
+	const known = $derived<Numbers>(pressed && pressed.of === post.numbers ? pressed.now : (post.numbers ?? { reposts: 0, likes: 0, mine: null }))
+	// One that waits for a connection counts as pressed.
+	const waits = (a: ActName) => (who === 'member' && !known.mine?.[a] ? drafts.waitingAct(on, a) : undefined)
+	const now = $derived(ACTS.reduce((n, a) => (waits(a) ? changed(n, a, 'waiting') : n), known))
+	// It went out, from here, from another tab or from the worker.
+	let heard = drafts.went
+	$effect(() => {
+		const went = drafts.went
+		if (went === heard) return
+		heard = went
+		untrack(() => {
+			for (const { id, did } of went) {
+				const a = ACTS.find((x) => x === did?.does)
+				if (!id || !a || did?.post !== on) continue
+				const next = changed(known, a, id)
+				pressed = { of: post.numbers, now: did.words ? { ...next, written: [...(next.written ?? []), a] } : next }
+			}
+		})
+	})
 	let under = $state<ActName[]>([]) // on their way
 	let said = $state('')
 	// Asked once, after the first press: does it go to the member's own website as well?
@@ -42,7 +64,7 @@
 
 	const NAMES: Record<ActName, string> = { repost: 'Repost', like: 'Like', bookmark: 'Bookmark (public)' }
 	const count = (a: ActName) => (a === 'repost' ? now.reposts : a === 'like' ? now.likes : 0)
-	const label = (a: ActName) => `${NAMES[a]}${count(a) ? `, ${count(a)}` : ''}`
+	const label = (a: ActName) => `${NAMES[a]}${count(a) ? `, ${count(a)}` : ''}${waits(a) ? `: ${WAITS}` : ''}`
 
 	function changed(from: Numbers, a: ActName, id: string | null): Numbers {
 		const by = Number(!!id) - Number(!!from.mine?.[a])
@@ -53,33 +75,46 @@
 			mine: { ...(from.mine ?? { repost: null, like: null, bookmark: null }), [a]: id }
 		}
 	}
+	// What it is about, for Drafts.
+	function words(): string {
+		const item = bare ? post.act?.item : null
+		return item ? aboutWords('act', item.author, item.title ?? item.text) : bare && post.act?.url ? linkText(post.act.url) : aboutWords('act', post.author.displayName, post.title ?? excerpt(post))
+	}
 	async function press(e: SubmitEvent) {
 		e.preventDefault()
 		const button = e.submitter as HTMLButtonElement
 		const a = button.dataset.act as ActName
 		if (under.includes(a)) return
-		const mine = now.mine?.[a] ?? null
-		const show = (id: string | null) => (pressed = { of: post.numbers, now: changed(now, a, id) })
+		const mine = known.mine?.[a] ?? null, waiting = waits(a)
+		const show = (id: string | null) => (pressed = { of: post.numbers, now: changed(known, a, id) })
 		const body = new FormData(e.currentTarget as HTMLFormElement, button)
 		under = [...under, a]
 		said = ''
-		show(mine ? null : '…') // at once; its id is not known yet
 		try {
-			const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body })
-			const answer = (await res.json()) as { id?: string | null; ask?: string | null; error?: string }
-			if (!res.ok) throw new Error(answer.error)
+			if (waiting) {
+				said = waiting.content.trim() ? WITH_WORDS : { removed: `${NAMES[a]}: taken back`, sent: NEEDS, none: 'It went out just now.' }[await drafts.takeBack(on, a)]
+				return
+			}
+			show(mine ? null : '…') // at once; its id is not known yet
+			const answer = await sendAct(body)
+			if (!answer) {
+				const kept = !mine && (await drafts.waitAct(on, a, words()).then(() => true, () => false))
+				show(mine)
+				said = kept ? SAVED : NEEDS
+				return
+			}
 			show(mine ? null : (answer.id ?? null))
 			said = `${NAMES[a]}: ${mine ? 'taken back' : 'done'}`
 			asked = answer.ask && answer.id ? { site: answer.ask, post: answer.id } : undefined
 			left ||= mine === post.id && !post.act?.item
 		} catch (err) {
 			show(mine)
-			said = (err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError) && err.message) || refusal(undefined)
+			said = (err as Error).message
 		} finally {
 			under = under.filter((x) => x !== a)
 		}
 	}
-	const failed = $derived(said !== '' && !/: (done|taken back)$/.test(said))
+	const failed = $derived(said !== '' && said !== SAVED && !/: (done|taken back)$/.test(said))
 </script>
 
 <div class="actions">
@@ -108,16 +143,16 @@
 				{#if mine && now.written?.includes(a)}
 					<!-- It has words: they are taken back on its own page, not by one press. -->
 					<a class="act on" data-act={a} href="/post/{encodeURIComponent(mine)}" title="{NAMES[a]}: yours, with your words" aria-label="{label(a)}: yours, with your words" aria-describedby={named}>{@render mark(a)}</a>
-				{:else}<button class={['act', mine && 'on']} data-act={a} name={mine ? 'undo' : 'does'} value={mine || a} aria-pressed={!!mine} title={NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>{/if}
+				{:else}<button class={['act', mine && 'on']} data-act={a} name={mine ? 'undo' : 'does'} value={mine || a} aria-pressed={!!mine} title={waits(a) ? `${NAMES[a]}: ${WAITS}` : NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>{/if}
 			{:else if who === 'waiting'}
 				<button type="button" popovertarget="wait-{post.id}" title={NAMES[a]} aria-label={label(a)} aria-describedby={named}>{@render mark(a)}</button>
 			{:else}
 				<a href={who === 'guest' ? '/register' : '/login'} title="{NAMES[a]}: {who === 'guest' ? 'register' : 'log in'} first" aria-label="{label(a)}: {who === 'guest' ? 'register' : 'log in'} first" aria-describedby={named}>{@render mark(a)}</a>
 			{/if}
 		{/snippet}
-		<form method="POST" action="/act" onsubmit={press}>
+		<form method="POST" action="/act" data-waits onsubmit={press}>
 			<!-- Not one's own like: taking it back would leave the other buttons without a post. -->
-			<input type="hidden" name="post" value={target ?? post.id} />
+			<input type="hidden" name="post" value={on} />
 			<input type="hidden" name="to" value={page.url.pathname + page.url.search} />
 			{@render button('repost')}
 			{#if target && who === 'member'}

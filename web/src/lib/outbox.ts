@@ -1,3 +1,5 @@
+import type { Rsvp } from './events.ts'
+import type { TypeName } from './post-types.ts'
 import { formOf, published, settle, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
 
 // Sends what waits, from a page or from the service worker. The lock is for one draft: opening and deleting one that
@@ -19,7 +21,8 @@ export const byFetch = (limitMs: { text: number; pictures: number }): Post => as
 // meanwhile: what a page has made of a draft that goes on waiting. Written under the lock, or the worker could send the older words first.
 export type Meanwhile = (left: Draft) => { draft: Draft; pictures?: DraftPicture[] } | null
 type Out = { store: DraftStore; lock: Lock; post: Post; meanwhile?: Meanwhile }
-type Went = Extract<Said, { ok: true }>
+// did: what it did with which post here, for the buttons of that post.
+export type Went = Extract<Said, { ok: true }> & { did?: { post: string; does: TypeName; goes: Rsvp | ''; words: boolean } }
 // kept: false where only the page that sent it still has it.
 export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop'; kept?: false } | null
 
@@ -40,7 +43,8 @@ const one = ({ store, lock, post, meanwhile }: Out, id: string): Promise<{ got: 
 		// If the store fails from here on, the draft still waits, and core knows its number.
 		if (!draft) {
 			await store.change(id, published(now)).catch(() => {})
-			return { got: { sent: answer!.said as Went }, round }
+			const { type: does, goes, content, about: { post } } = now
+			return { got: { sent: { ...(answer!.said as Went), ...(post && { did: { post, does, goes, words: !!content.trim() } }) } }, round }
 		}
 		const newer = (draft.state === 'waiting' && meanwhile?.(draft)) || { draft }
 		let ours = true // logging in or out and another tab's letters do not wait for the lock

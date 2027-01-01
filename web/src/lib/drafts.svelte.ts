@@ -1,6 +1,8 @@
 import { tick, untrack } from 'svelte'
-import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
-import { byFetch, flush, held, sendOne, type Meanwhile, type Sent } from './outbox.ts'
+import { refusal, type ActName } from './acts.ts'
+import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
+import type { Rsvp } from './events.ts'
+import { byFetch, flush, held, sendOne, type Meanwhile, type Sent, type Went } from './outbox.ts'
 
 // The drafts as the pages see them. Every change goes to the store first; then this page, the other tabs and the
 // service worker read it anew.
@@ -12,7 +14,6 @@ let note = $state('')
 let went = $state.raw<Went[]>([])
 let taken = $state('') // the one that New has open
 
-type Went = Extract<Said, { ok: true }>
 let member = ''
 let nobody = false // core has not said yet who this is
 let moved = false
@@ -243,6 +244,28 @@ export const drafts = {
 	openFor: (member: string, type: 'reply' | 'quote', post: string) => unfinished((d) => d.member === member && d.type === type && d.about.post === post, newDraft(member, { type, about: { post } })),
 	openHere: (id: string | null, fresh: Draft) => unfinished((d) => d.id === id, fresh),
 
+	// A like, repost, bookmark or answer to an event that was pressed without a connection.
+	waitingAct: (post: string, does: ActName | 'rsvp'): Draft | undefined => list.find((d) => d.state === 'waiting' && d.type === does && d.about.post === post),
+	// A second answer takes the place of the first. It fails where nobody would send it later.
+	async waitAct(post: string, does: ActName | 'rsvp', words: string, goes: Rsvp | '' = ''): Promise<void> {
+		if (!nobody && member) await ready
+		if (nobody || !works || !member) throw new Error('it cannot wait here')
+		const had = drafts.waitingAct(post, does)
+		if (had && had.goes === goes) return
+		const kept = await drafts.save(had ? { ...edited(had, { goes }), state: 'waiting' } : newDraft(member, { type: does, state: 'waiting', goes, about: { post, words } }))
+		if (!kept) throw new Error('the device did not keep it')
+	},
+	// sent: it was tried, so it may be out. No lock: `tried` is written before it goes, in one step as this is.
+	async takeBack(post: string, does: ActName | 'rsvp'): Promise<'removed' | 'sent' | 'none'> {
+		const had = drafts.waitingAct(post, does)
+		if (!had) return 'none'
+		let was: Draft | undefined
+		const left = await store.change(had.id, (d) => ((was = d)?.state === 'waiting' && !d!.tried ? null : d)).catch(() => { throw new Error(refusal(undefined)) })
+		await changed()
+		if (left?.state === 'waiting') void drafts.flush() // perhaps there is a connection: then the next press can
+		return left?.state === 'waiting' ? 'sent' : was?.state === 'waiting' ? 'removed' : 'none'
+	},
+
 	// To go on writing. One that waits does not go out meanwhile; its number stays until something is changed. null: it is gone.
 	take: (id: string): Promise<{ draft: Draft; pictures: DraftPicture[] } | null> => letGo(id, () => alone(async (locked) => {
 		let pictures: DraftPicture[] = []
@@ -292,7 +315,8 @@ export const drafts = {
 	},
 
 	async flush(): ReturnType<typeof flush> {
-		if (nobody) return { sent: [], stopped: true }
+		// Surely no connection: one that was tried for nothing could not be taken back any more.
+		if (nobody || globalThis.navigator?.onLine === false) return { sent: [], stopped: true }
 		await ready
 		const out = await flush({ store, lock: held, post }, member).catch(() => ({ sent: [], stopped: false }))
 		await changed(out.sent)

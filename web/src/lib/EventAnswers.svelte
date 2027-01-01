@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte'
 	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
-	import { refusal, type Numbers } from './acts'
+	import { NEEDS, refusal, SAVED, sendAct, WAITS, WITH_WORDS, type Numbers } from './acts'
 	import AskSite from './AskSite.svelte'
+	import { drafts } from './drafts.svelte.ts'
 	import { ANSWERS, type Rsvp } from './events'
+	import { aboutWords, excerpt } from './excerpt'
 	import type { TimelineEntry } from './types'
 
 	// Whether the reader goes: a post of their own, as a like is, and one form to /act, so it works without JavaScript.
@@ -15,32 +18,73 @@
 
 	type Answer = Numbers['answer']
 	let pressed = $state.raw<{ of: Numbers | null | undefined; now: Answer }>()
-	const now = $derived(pressed && pressed.of === post.numbers ? pressed.now : post.numbers?.answer)
+	const known = $derived(pressed && pressed.of === post.numbers ? pressed.now : post.numbers?.answer)
+	// One that waits for a connection stands before the one that is out.
+	const waiting = $derived(who === 'member' ? drafts.waitingAct(post.id, 'rsvp') : undefined)
+	const now = $derived<Answer>(waiting?.goes ? { id: 'waiting', is: waiting.goes, words: false } : known)
+	// It went out, from here, from another tab or from the worker.
+	let heard = drafts.went
+	$effect(() => {
+		const went = drafts.went
+		if (went === heard) return
+		heard = went
+		untrack(() => {
+			for (const { id, did } of went) {
+				if (!id || did?.does !== 'rsvp' || !did.goes || did.post !== post.id) continue
+				pressed = { of: post.numbers, now: { id, is: did.goes, words: did.words } }
+				if (list) void invalidateAll()
+			}
+		})
+	})
 	let busy = $state(false), said = $state(''), failed = $state(false)
 	let asked = $state<{ site: string; post: string }>()
 
+	const label = (is: Rsvp) => ANSWERS.find((a) => a.is === is)!.label
+	// It waits, and the last one counts. false: it cannot.
+	const wait = (is: Rsvp) => drafts.waitAct(post.id, 'rsvp', aboutWords('act', post.author.displayName, post.title ?? excerpt(post)), is).then(() => true, () => false)
+	// Something waits already: what goes to /act now would be overwritten by it later.
+	async function instead(is: Rsvp, undo: boolean): Promise<string> {
+		if (undo && waiting!.content.trim()) return WITH_WORDS
+		if (undo || (known?.is === is && !waiting!.content.trim())) {
+			const back = await drafts.takeBack(post.id, 'rsvp')
+			if (back === 'removed') return undo ? 'Taken back' : `Your answer: ${label(is)}`
+			if (undo) return back === 'sent' ? NEEDS : 'It went out just now.'
+		}
+		if (!(await wait(is))) return NEEDS
+		void drafts.flush()
+		return SAVED
+	}
 	async function press(e: SubmitEvent) {
 		e.preventDefault()
 		if (busy) return
-		const button = e.submitter as HTMLButtonElement, is = button.dataset.is as Rsvp, was = now
-		const undo = was?.is === is, show = (a: Answer) => (pressed = { of: post.numbers, now: a })
+		const button = e.submitter as HTMLButtonElement, is = button.dataset.is as Rsvp, was = known
+		const undo = now?.is === is, show = (a: Answer) => (pressed = { of: post.numbers, now: a })
 		busy = true
 		said = ''
 		failed = false
 		const body = new FormData(e.currentTarget as HTMLFormElement, button)
-		show(undo ? undefined : { id: was?.id ?? '…', is, words: was?.words ?? false })
 		try {
-			const res = await fetch('/act', { method: 'POST', headers: { accept: 'application/json' }, body })
-			const answer = (await res.json()) as { id?: string | null; ask?: string | null; error?: string }
-			if (!res.ok) throw new Error(answer.error)
+			if (waiting) {
+				said = await instead(is, undo)
+				failed = ![SAVED, 'Taken back', `Your answer: ${label(is)}`].includes(said)
+				return
+			}
+			show(undo ? undefined : { id: was?.id ?? '…', is, words: was?.words ?? false })
+			const answer = await sendAct(body)
+			if (!answer) {
+				failed = undo || !(await wait(is))
+				show(was)
+				said = failed ? NEEDS : SAVED
+				return
+			}
 			if (!undo) show({ id: answer.id!, is, words: was?.words ?? false })
 			asked = answer.ask && answer.id ? { site: answer.ask, post: answer.id } : undefined
 			if (list) void invalidateAll()
-			said = undo ? 'Taken back' : `Your answer: ${button.textContent!.trim()}`
+			said = undo ? 'Taken back' : `Your answer: ${label(is)}`
 		} catch (err) {
 			show(was)
 			failed = true
-			said = (err instanceof Error && !(err instanceof TypeError || err instanceof SyntaxError) && err.message) || refusal(undefined)
+			said = (err as Error).message
 		} finally {
 			busy = false
 		}
@@ -48,7 +92,7 @@
 </script>
 
 {#if post.numbers !== null}
-	<form method="POST" action="/act" onsubmit={press} aria-label="Do you go?">
+	<form method="POST" action="/act" data-waits onsubmit={press} aria-label="Do you go?">
 		<input type="hidden" name="post" value={post.id} />
 		<input type="hidden" name="does" value="rsvp" />
 		<input type="hidden" name="to" value={page.url.pathname + page.url.search} />
@@ -58,7 +102,7 @@
 				<!-- It has words: they are taken back on its own page, not by one press. -->
 				<a class="btn on" href="/post/{encodeURIComponent(now.id)}" title="Yours, with your words">{a.label}</a>
 			{:else if who === 'member'}
-				<button class={['btn', on ? 'on' : 'outline']} data-is={a.is} name={on ? 'undo' : 'answer'} value={on ? now!.id : a.is} aria-pressed={on}>{a.label}</button>
+				<button class={['btn', on ? 'on' : 'outline']} data-is={a.is} name={on ? 'undo' : 'answer'} value={on ? now!.id : a.is} aria-pressed={on} aria-label={on && waiting ? `${a.label}: ${WAITS}` : undefined}>{a.label}</button>
 			{:else if who === 'waiting'}
 				<button type="button" class="btn outline" onclick={() => { failed = true; said = refusal(403, 'waiting') }}>{a.label}</button>
 			{:else}

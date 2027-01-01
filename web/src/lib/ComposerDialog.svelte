@@ -5,6 +5,7 @@
 	import { tick, untrack } from 'svelte'
 	import DraftList from './DraftList.svelte'
 	import Icon from './Icon.svelte'
+	import AnswerPick from './AnswerPick.svelte'
 	import EventChoice from './EventChoice.svelte'
 	import NewFields from './NewFields.svelte'
 	import PageCard from './PageCard.svelte'
@@ -326,6 +327,7 @@
 					</form>
 				{:else if t.about && here}
 					<p class="here">{here.words ? '' : 'About '}<a href="/post/{encodeURIComponent(here.post!)}" onclick={() => dialog?.close()}>{here.words || 'a post on RSC'}</a></p>
+					{#if type === 'rsvp'}<AnswerPick form="{uid}-form" bind:goes />{/if}
 				{:else if t.about && found}
 					<div class="answered" id="{uid}-found" role="group" aria-label="What RSC found" tabindex="-1">
 						{#if type === 'rsvp' || event}

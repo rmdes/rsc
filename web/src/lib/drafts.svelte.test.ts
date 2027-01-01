@@ -314,3 +314,75 @@ test('while nobody knows who it is, nobody waits: every call answers at once, wi
 	expect(await drafts.save({ ...d, state: 'open' })).toBe(true)
 	expect(drafts.list).toMatchObject([{ content: 'a', member: 'u1' }])
 })
+
+test('a like that waits: one for each post and act, and only for its member', async () => {
+	await drafts.begin('u1')
+	await box.store.put(newDraft('u2', { type: 'like', state: 'waiting', about: { post: 'p1' } }))
+	await drafts.flush()
+	expect(drafts.waitingAct('p1', 'like')).toBeUndefined()
+	await drafts.waitAct('p1', 'like', 'Mia: Ice')
+	await drafts.waitAct('p1', 'like', 'Mia: Ice')
+	await drafts.waitAct('p1', 'repost', 'Mia: Ice')
+	await drafts.waitAct('p2', 'like', 'Mia: Snow')
+	expect(drafts.list.map((d) => [d.type, d.about.post]).sort()).toEqual([['like', 'p1'], ['like', 'p2'], ['repost', 'p1']])
+	expect(drafts.waitingAct('p1', 'like')).toMatchObject({ member: 'u1', state: 'waiting', copies: null, tried: 0, about: { words: 'Mia: Ice' } })
+})
+
+test('a second answer to an event takes the place of the first, and keeps its words', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('e1', 'rsvp', 'Ann: Meetup', 'yes')
+	await drafts.waitAct('e1', 'rsvp', 'Ann: Meetup', 'maybe')
+	expect(drafts.list.map((d) => d.goes)).toEqual(['maybe'])
+	await drafts.flush() // no answer: it may be out
+	const { number } = drafts.list[0]
+	await drafts.save({ ...drafts.list[0], content: 'late' })
+	await drafts.waitAct('e1', 'rsvp', 'Ann: Meetup', 'no')
+	expect(drafts.list).toMatchObject([{ goes: 'no', content: 'late', state: 'waiting' }])
+	expect(drafts.list[0].was).toContain(number)
+})
+
+test('taking back what waits: gone if it was never sent, else it may be out', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('p1', 'like', 'x')
+	expect([await drafts.takeBack('p1', 'like'), drafts.list, await box.store.all()]).toEqual(['removed', [], []])
+	expect(await drafts.takeBack('p1', 'like')).toBe('none')
+	await drafts.waitAct('p1', 'like', 'x')
+	await drafts.flush()
+	expect([await drafts.takeBack('p1', 'like'), drafts.list.length]).toEqual(['sent', 1])
+})
+
+test('a like that nobody would send is not promised', async () => {
+	await expect(drafts.waitAct('p1', 'like', 'x')).rejects.toThrow() // nobody is known yet
+	await drafts.begin('') // a guest
+	await expect(drafts.waitAct('p1', 'like', 'x')).rejects.toThrow()
+	await drafts.begin('u1')
+	box.fails.add('change')
+	await expect(drafts.waitAct('p1', 'like', 'x')).rejects.toThrow()
+	box.fails.clear()
+	await drafts.begin(null)
+	await expect(drafts.waitAct('p1', 'like', 'x')).rejects.toThrow()
+	expect(await box.store.all()).toEqual([])
+})
+
+test('without any connection nothing is tried, so it can still be taken back', async () => {
+	vi.stubGlobal('navigator', { onLine: false })
+	await drafts.begin('u1')
+	await drafts.waitAct('p1', 'like', 'x')
+	expect([await drafts.flush(), went.length, drafts.list[0].tried]).toEqual([{ sent: [], stopped: true }, 0, 0])
+	vi.unstubAllGlobals()
+})
+
+test('what went out says what it did, so the buttons know', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('e1', 'rsvp', 'x', 'maybe')
+	answers = [ok]
+	await drafts.flush()
+	expect(drafts.went).toMatchObject([{ id: 'p', did: { post: 'e1', does: 'rsvp', goes: 'maybe', words: false } }])
+})
+
+test('a store that fails while one is taken back: said in words for people', async () => {
+	await drafts.begin('u1')
+	await drafts.waitAct('p1', 'like', 'x')
+	box.fails.add('change')
+	await expect(drafts.takeBack('p1', 'like')).rejects.toThrow('That did not work. Try again in a moment.')
+})
