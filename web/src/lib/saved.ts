@@ -34,3 +34,8 @@ export function shortTitle(href: string, title: string, site: string, tabs: Reco
 	const tab = tabs[new URL(href, 'http://here').searchParams.get('tab') ?? '']
 	return tab ? `Timeline · ${tab}` : 'Timeline'
 }
+
+// Whether pressing a button of this form would only lead to the browser's error page. Wi-Fi without internet says that it is
+// online, but then the page is a kept one. data-waits: what it sends can wait.
+export const needsConnection = (form: { method: string; dataset: DOMStringMap }, { online, kept }: { online: boolean; kept: boolean }): boolean =>
+	(!online || kept) && form.method === 'post' && form.dataset.waits === undefined

@@ -6,7 +6,7 @@
 	import { addressOf } from '../service-worker/rules.ts'
 	import { drafts } from './drafts.svelte.ts'
 	import { fetchEditor } from './editor.ts'
-	import { reached, savedAt } from './saved.ts'
+	import { needsConnection, reached, savedAt } from './saved.ts'
 
 	// The line on top: whether this is the page itself or a copy from before, and what has just gone out.
 	let { member, writes }: { member: string; writes: boolean } = $props()
@@ -19,25 +19,43 @@
 
 	$effect(() => void drafts.begin(member))
 
-	const writing = () => !!document.querySelector('dialog[open]') || [...document.querySelectorAll('textarea')].some((t) => t.value.trim()) || !!document.activeElement?.matches('input, textarea')
+	// Also an open reply, and pictures without words: they are nowhere but on the page.
+	const writing = () => !!document.querySelector('dialog[open], section.writing, form.composer li img') || [...document.querySelectorAll('textarea')].some((t) => t.value.trim()) || !!document.activeElement?.matches('input, textarea')
 	function current() {
 		copy = undefined
 		back = false
 		delete document.documentElement.dataset.saved
 	}
+	// One at a time: the later of two would stop the first, and the line would go while the old page stands.
+	let asking = false
+	async function once(work: () => Promise<void>) {
+		if (asking) return
+		asking = true
+		await work().finally(() => (asking = false))
+	}
 	async function refresh() {
 		// Without an answer the browser would load the page again, and what somebody wrote would be gone.
 		if (!(await reached())) return void (back = false)
-		await invalidateAll()
+		await invalidateAll() // it may say that it cannot be loaded; loading it in full from here could go on for ever
 		current()
+		keep()
 	}
+	let trying = false // the browser said that there is a connection, often before there is one
 	async function connected() {
-		if (!(await reached())) return
-		drafts.note = ''
+		if (copy || drafts.note || trying) {
+			let there = false
+			await once(async () => {
+				if (!(there = await reached())) return
+				drafts.note = ''
+				trying = false
+				if (!copy) return
+				if (writing()) back = true
+				else await refresh()
+			})
+			if (!there) return
+		}
+		// Last: one draft may take minutes.
 		await drafts.flush()
-		if (!copy) return
-		if (writing()) back = true
-		else await refresh()
 	}
 	// The worker keeps a page opened in full. One reached by a link it is told of, if somebody stays on it.
 	const saves = () => !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData
@@ -65,19 +83,24 @@
 		const look = () => void (document.visibilityState === 'visible' && connected())
 		const offline = (e: SubmitEvent) => {
 			const form = e.target as HTMLFormElement
-			if ((navigator.onLine && (!copy || back)) || form.method !== 'post' || form.dataset.waits !== undefined) return // Wi-Fi without internet says it is online
+			if (!needsConnection(form, { online: navigator.onLine, kept: !!copy && !back })) return
 			e.preventDefault()
 			e.stopImmediatePropagation()
 			drafts.note = 'That needs a connection.'
+			if (navigator.onLine) void connected() // it may be back already
 		}
-		const again = setInterval(() => copy && !back && look(), 30_000)
-		addEventListener('online', connected)
+		const online = () => {
+			trying = true
+			void connected()
+		}
+		const again = setInterval(() => ((copy && !back) || trying) && look(), 30_000)
+		addEventListener('online', online)
 		document.addEventListener('visibilitychange', look)
 		addEventListener('submit', offline, { capture: true })
 		void connected()
 		return () => {
 			clearInterval(again)
-			removeEventListener('online', connected)
+			removeEventListener('online', online)
 			document.removeEventListener('visibilitychange', look)
 			removeEventListener('submit', offline, { capture: true })
 		}
@@ -106,7 +129,7 @@
      be writing. -->
 <div class="update" role="status">
 	{#if drafts.note}<p>{drafts.note}</p>{/if}
-	{#if copy}<p>{#if back}You're connected again. <button type="button" onclick={refresh}>Show what is new</button>{:else}{copy.why === 'server' ? 'RSC does not answer' : "You're offline"}. This page is from {savedAt(copy.at, new Date())}.{/if}</p>
+	{#if copy}<p>{#if back}You're connected again. <button type="button" onclick={() => once(refresh)}>Show what is new</button>{:else}{copy.why === 'server' ? 'RSC does not answer' : "You're offline"}. This page is from {savedAt(copy.at, new Date())}.{/if}</p>
 	{:else if out}<p>{out.words} <a href={out.location}>Look at it</a></p>
 	{:else if updated.current}<p>RSC was updated. <button type="button" onclick={() => location.reload()}>Reload</button> to get the new version.</p>{/if}
 </div>
