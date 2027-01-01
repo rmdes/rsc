@@ -20,6 +20,8 @@
 		words,
 		href = null,
 		picture = null,
+		unread = false,
+		unfolded,
 		gone,
 		line,
 		byline,
@@ -37,6 +39,8 @@
 		words: Piece[] // in the cards with their links, in the list as one text
 		href?: string | null // the page of the post
 		picture?: string | null
+		unread?: boolean
+		unfolded?: () => void // in the list
 		gone?: (src: string) => void // the picture did not load
 		line?: Snippet // in the list, instead of the first words
 		byline?: Snippet
@@ -62,10 +66,10 @@
 <li class={['post', feed ? 'feed' : 'person', cls]} bind:this={li}>
 	{#if li && tagged}<TagMenu at={li} whose={tagged} />{/if}
 	{#if view === 'list'}
-		<details>
+		<details ontoggle={(e) => e.currentTarget.open && unfolded?.()}>
 			<summary class="row">
 				<Avatar {author} />
-				<span class="name">{author.displayName}</span>
+				<span class="name">{#if unread}<span class="dot"><span class="visually-hidden">unread</span></span>{/if}{author.displayName}</span>
 				<span class="line">{#if why?.isNew}<span class="new-mark">new</span>{' '}{/if}{#if line}{@render line()}{:else}{words.map((w) => w.text).join('') || why?.text}{/if}</span>
 				<RelativeTime {datetime} />
 			</summary>

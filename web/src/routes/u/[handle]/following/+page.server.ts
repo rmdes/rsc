@@ -1,10 +1,11 @@
 import type { PageServerLoad, Actions } from './$types'
-import { fail, isRedirect } from '@sveltejs/kit'
-import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain, getTags, setTag } from '#lib/api.ts'
+import { fail, isRedirect, type RequestEvent } from '@sveltejs/kit'
+import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain, getTags, setTag, getChannels, addChannel, renameChannel, deleteChannel, orderChannels, setChannels } from '#lib/api.ts'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
+import type { FollowKind } from '#lib/channels.ts'
 import { leaveOldName } from '#lib/server/moved.ts'
 import { ensureSessionFetch, fetcher } from '#lib/server/session.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
@@ -12,12 +13,13 @@ import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 // The owner's own projection: the only one that can carry a pending source.
 // One command id per rendered unsubscribe form, so a no-JS retry replays it.
 const ownerRows = (v: OwnerFollowingView): FollowRow[] => [
-	...v.localFollows.map((l) => ({ kind: 'local' as const, id: l.id, handle: l.handle, displayName: l.displayName })),
+	...v.localFollows.map((l) => ({ kind: 'local' as const, id: l.id, handle: l.handle, displayName: l.displayName, avatar: l.avatar })),
 	...v.sourceSubscriptions.map((s) => ({
 		kind: 'source' as const,
 		sourceId: s.sourceId,
 		url: s.url,
-		label: s.url,
+		label: s.name ?? s.url,
+		logo: s.logo,
 		pending: s.subscriptionState !== 'active',
 		commandId: crypto.randomUUID(),
 		...(s.problem && { problem: s.problem })
@@ -48,12 +50,15 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		// unhandled and kills the process (see the home load).
 		rowsP.catch(() => {})
 		const tagsP = isOwner && !me?.isAnonymous ? getTags(f).catch(() => []) : []
-		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(f, { before, followedBy: handle })
+		// The owner has the posts themselves in the tab Following, by channel.
+		const sorted = isOwner && !me?.isAnonymous ? await getChannels(f).catch(() => null) : null
+		const { entries: timeline, nextCursor } = sorted ? { entries: [], nextCursor: null } : await getLogicalRiverOrEmpty(f, { before, followedBy: handle })
 		return {
 			handle,
 			isOwner,
 			timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)),
 			nextCursor,
+			sorted,
 			rows: await rowsP,
 			tags: await tagsP,
 			commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }
@@ -63,6 +68,17 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		locals.down = true
 		return { handle, isOwner, timeline: [], nextCursor: null, coreDown: true }
 	}
+}
+
+async function changed(event: RequestEvent, work: (f: typeof fetch, of: (name: string) => string, form: FormData) => Promise<unknown>) {
+	const form = await event.request.formData()
+	try {
+		await work(fetcher(event), (name) => String(form.get(name) ?? ''), form)
+	} catch (err) {
+		const { status } = err as { status?: number }
+		return fail(status ?? 503, { error: status && err instanceof Error ? err.message : "Can't do that right now. Try again shortly." })
+	}
+	return { ok: true }
 }
 
 export const actions = {
@@ -125,7 +141,9 @@ export const actions = {
 		const { urls, commandId, typed } = readPicked(form)
 		if (!sourceId || urls.length === 0) return fail(400, { error: 'Tick at least one feed.' })
 		const f = fetcher(event)
-		const outcomes = await subscribePicked(f, urls, commandId)
+		// Into the channels of the one it takes the place of.
+		const there = await getChannels(f).then((m) => m.follows.find((x) => x.kind === 'feed' && x.ref === sourceId)?.channels.filter((c) => c !== 'people')).catch(() => undefined)
+		const outcomes = await subscribePicked(f, urls, commandId, there)
 		// Not if the new one waits for review, or if one of them is the old feed itself.
 		if (outcomes.some((o) => !o.error && !o.pending) && !urls.includes(typed) && !outcomes.some((o) => o.sourceId === sourceId)) {
 			try {
@@ -136,6 +154,16 @@ export const actions = {
 		}
 		return outcomes.some((o) => o.error) ? fail(400, { outcomes }) : { outcomes }
 	},
+	// --- channels ---
+	channel: (event) => changed(event, (f, of) => addChannel(f, of('name'))),
+	rename: (event) => changed(event, (f, of) => renameChannel(f, of('id'), of('name'))),
+	drop: (event) => changed(event, (f, of) => deleteChannel(f, of('id'))),
+	// Changes places with the one above or below.
+	move: (event) => changed(event, async (f, of) => {
+		const ids = (await getChannels(f)).channels.filter((c) => c.kind !== 'people').map((c) => c.id), i = ids.indexOf(of('id')), j = of('to') === 'up' ? i - 1 : i + 1
+		if (i >= 0 && ids[j]) await orderChannels(f, [ids[Math.max(i, j)], ids[Math.min(i, j)]])
+	}),
+	place: (event) => changed(event, (f, of, form) => setChannels(f, { kind: of('kind') as FollowKind, ref: of('ref'), channels: form.getAll('channel').map(String) })),
 	import: async (event) => {
 		const form = await event.request.formData()
 		const file = form.get('opml')

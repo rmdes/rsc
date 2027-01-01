@@ -20,6 +20,7 @@
 	import { drafts, wordsOf, type Outcome } from '#lib/drafts.svelte.ts'
 	import { marksOf } from '#lib/drafts.ts'
 	import { aboutWords, excerpt } from '#lib/excerpt.ts'
+	import { markShown } from '#lib/read.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -45,6 +46,7 @@
 	$effect(() => {
 		if (data.answerTo || data.answerThere) replyOpen = true
 	})
+	$effect(() => markShown(data.postId))
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
 	const posts = $derived(data.thread)

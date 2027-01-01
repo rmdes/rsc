@@ -13,6 +13,9 @@ export function linkText(link: string): string {
 	return u.host + (u.pathname === '/' ? '' : u.pathname)
 }
 
+// The site a feed comes from, by its address. Not what the feed says of its website: it can say any.
+export const feedSite = (feed: string) => linkText(new URL(feed).origin).replace(/^(?:www|feeds?|rss)\.(?=[^.]+\.)/, '')
+
 // The same for a small space. The host is never cut, its end says whose it is; a long path is.
 export const shortLink = (link: string) => linkText(link).replace(/^([^/]*\/.{24}).+$/, '$1…')
 

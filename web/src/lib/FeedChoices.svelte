@@ -5,12 +5,13 @@
 
 	// What RSC found at an address: its feeds to choose from, or why there is none.
 	// Works without JavaScript. Titles and addresses are strangers' text: never {@html}.
-	let { answer, url, commandId, action, sourceId }: {
+	let { answer, url, commandId, action, sourceId, channels = [] }: {
 		answer: FeedAnswer
 		url: string // as typed
 		commandId?: string
 		action: string
 		sourceId?: string // the followed feed that this one takes the place of
+		channels?: string[] // where it goes
 	} = $props()
 
 	const FORMAT: Record<string, string> = { rss: 'RSS', atom: 'Atom', json: 'JSON', hfeed: 'h-feed' }
@@ -22,6 +23,7 @@
 	<input type="hidden" name="commandId" value={commandId} />
 	<input type="hidden" name="typed" value={url} />
 	{#if sourceId}<input type="hidden" name="sourceId" value={sourceId} />{/if}
+	{#each channels as c (c)}<input type="hidden" name="channel" value={c} />{/each}
 {/snippet}
 
 {#if n}

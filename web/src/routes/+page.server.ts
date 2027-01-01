@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types'
 import { fail, redirect } from '@sveltejs/kit'
-import { getPeers, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
+import { getChannels, getPeers, markRead, subscribeToSource, getHeldPosts, deleteHeldPost } from '#lib/api.ts'
 import { getLogicalTimeline, type V2Lens } from '#lib/logical-api.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
@@ -12,6 +12,7 @@ import { leftOf, missedOf, tellMissed } from '#lib/server/networks.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { readPicked, subscribePicked } from '#lib/server/subscribe-picked.ts'
 import { TABS, resolveTab, type Tab } from '#lib/tabs.ts'
+import { FOLLOWING } from '#lib/channels.ts'
 
 // The lens for a home tab (spec §3.5).
 const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {
@@ -21,7 +22,8 @@ const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {
 	return {}
 }
 
-export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isDataRequest, request, locals }) => {
+export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isDataRequest, request, locals, depends }) => {
+	depends(FOLLOWING)
 	const before = url.searchParams.get('before') ?? undefined
 	// Post-redirect success flash for add-remote (same SSR pattern as login's ?reset=1).
 	const addedFeed = url.searchParams.get('feed') ?? undefined
@@ -39,6 +41,9 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 	// The personal lens needs the session: core hides someone who is waiting for
 	// approval from everybody but themselves.
 	const riverFetch = tab === 'personal' ? authed : fetch
+	// Following can be sorted. A channel that is not there (any more) shows all.
+	const mine = tab === 'personal' && me && !me.isAnonymous ? await getChannels(authed).catch(() => null) : null
+	const chosen = mine?.channels.find((c) => c.id === url.searchParams.get('channel'))?.id ?? null
 	// Not gated on me.isWaiting: posts stay held when their author is approved another
 	// way (the setting turned off), and must stay visible and deletable.
 	const held = me ? await getHeldPosts(authed).catch(() => []) : []
@@ -56,12 +61,13 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 		// journalCursor is the snapshot cursor the live stream reconnects from; the
 		// client opens /stream?last=<journalCursor> so Core serves from here instead
 		// of forcing a reset (an empty cursor would loop reset↔refetch).
-		const { entries: timeline, nextCursor, journalCursor } = await getLogicalTimeline(riverFetch, { before, ...tabLens(tab, me?.user.handle) })
+		const { entries: timeline, nextCursor, journalCursor, asOf } = await getLogicalTimeline(riverFetch, { before, ...(chosen ? { channel: chosen } : tabLens(tab, me?.user.handle)) })
 		// Widget data, never load-bearing: a peers failure must not down the page.
 		const peers = await getPeers(fetch).catch(() => [])
 		return {
 			timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)),
 			nextCursor,
+			following: mine && { channels: mine.channels, all: mine.all, chosen, asOf },
 			isFirstPage,
 			peers,
 			addedFeed,
@@ -83,7 +89,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 // (SvelteKit takes the first param starting with '/'). Echo only known tabs.
 const tabHome = (url: URL): string => {
 	const raw = url.searchParams.get('tab')
-	return raw && (TABS as readonly string[]).includes(raw) ? `/?tab=${raw}` : '/'
+	const channel = raw === 'personal' ? url.searchParams.get('channel') : null
+	return raw && (TABS as readonly string[]).includes(raw) ? `/?tab=${raw}${channel ? `&channel=${encodeURIComponent(channel)}` : ''}` : '/'
 }
 
 export const actions = {
@@ -118,27 +125,39 @@ export const actions = {
 		// ponytail: a stale rendered form may carry no command id; mint one so the
 		// submit still works (it only loses retry idempotency).
 		const commandId = String(form.get('commandId') ?? '') || crypto.randomUUID()
+		const channel = String(form.get('channel') ?? '')
 		let outcome
 		try {
 			// no mint: subscribing is registered-only; a sessionless POST gets core's 401/403
 			const f = fetcher(event)
-			outcome = await subscribeToSource(f, { url, commandId })
+			outcome = await subscribeToSource(f, { url, commandId, ...(channel && { channels: [channel] }) })
 		} catch (err) {
 			return fail(400, { url, error: err instanceof Error ? err.message : 'subscribe failed' })
 		}
-		if (outcome.kind === 'answer') return fail(422, { url, answer: outcome.answer })
+		if (outcome.kind === 'answer') return fail(422, { url, channel, answer: outcome.answer })
 		// Landing tab = where the outcome is visible (deliberate exception to tabHome).
 		if (outcome.kind === 'local') throw redirect(303, outcome.created ? `/?tab=personal&feed=${encodeURIComponent(outcome.handle)}` : '/?tab=personal')
 		throw redirect(303, outcome.kind === 'pending' ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')
 	},
 	// The feeds ticked in FeedChoices.svelte, or its "Subscribe anyway".
 	subscribePicked: async (event) => {
-		const { urls, commandId, typed } = readPicked(await event.request.formData())
+		const { urls, commandId, typed, channels } = readPicked(await event.request.formData())
 		// The address goes back into the field, so the list is one press away.
 		if (urls.length === 0) return fail(400, { url: typed, error: 'Tick at least one feed.' })
-		const outcomes = await subscribePicked(fetcher(event), urls, commandId)
+		const outcomes = await subscribePicked(fetcher(event), urls, commandId, channels)
 		if (outcomes.some((o) => o.error)) return fail(400, { outcomes })
 		throw redirect(303, outcomes.every((o) => o.pending) ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')
+	},
+	// One post that was opened or played, or all of a channel up to what the page had.
+	read: async (event) => {
+		const form = await event.request.formData(), of = (name: string) => String(form.get(name) ?? ''), id = of('id')
+		try {
+			await markRead(fetcher(event), id ? { ids: [id] } : { channel: of('channel'), asOf: of('asOf') })
+		} catch (err) {
+			const { status } = err as { status?: number }
+			return fail(status ?? 503, { error: status && err instanceof Error ? err.message : "Can't do that right now. Try again shortly." })
+		}
+		redirect(303, tabHome(event.url))
 	},
 	deletePost: removePost
 } satisfies import('./$types').Actions

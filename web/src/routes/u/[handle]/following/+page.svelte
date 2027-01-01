@@ -8,6 +8,7 @@
 	import Post from '#lib/Post.svelte'
 	import PersonName from '#lib/PersonName.svelte'
 	import Views from '#lib/Views.svelte'
+	import WhatYouFollow from '#lib/WhatYouFollow.svelte'
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
@@ -24,7 +25,7 @@
 
 <div class="lens">
 	<div>
-		<h1>@{data.handle} — following</h1>
+		<h1>{data.sorted ? 'What you follow' : `@${data.handle} — following`}</h1>
 		<!-- Both answer 404 while the owner waits for approval. -->
 		{#if !(data.isOwner && data.me?.isWaiting)}
 			<p class="subnav"><a href="/u/{data.handle}">profile</a> · <a href="/u/{data.handle}/following.opml">export OPML</a></p>
@@ -40,6 +41,9 @@
 		<p class="notice confirm" role="status">Imported: {r.localFollowed} followed, {r.active} subscribed, {r.pending} awaiting review, {r.unavailable + r.notSubscribable} unavailable, {r.capSkipped} over your subscription cap. Feeds that cannot be read show here after their first round.</p>
 	{/if}
 
+	{#if data.sorted}
+		<WhatYouFollow channels={data.sorted.channels} follows={data.sorted.follows} rows={data.rows ?? []} tags={data.tags ?? []} commandIds={data.commandIds} {form} />
+	{:else}
 	{#if !data.isOwner}
 		<p class="auth-note">Follow buttons here act as you, not as @{data.handle}.</p>
 	{/if}
@@ -176,6 +180,7 @@
 			<a class="older" href="/u/{data.handle}/following?before={encodeURIComponent(data.nextCursor)}">Older posts</a>
 		{/if}
 	</section>
+	{/if}
 </div>
 
 <style>

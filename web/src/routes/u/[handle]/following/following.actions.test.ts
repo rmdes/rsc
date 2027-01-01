@@ -95,6 +95,8 @@ test('following load lowercases the handle and computes isOwner', async () => {
 	const fetch = vi.fn(async (url: string | URL) =>
 		String(url).includes('/me/following')
 			? new Response(JSON.stringify({ localFollows: [{ kind: 'local', id: 'f1', handle: 'w', displayName: 'W' }], sourceSubscriptions: [] }), { status: 200 })
+			: String(url).includes('/me/channels')
+				? Response.json({ channels: [], all: 0, follows: [] })
 			: String(url).includes('/follows')
 				? new Response(JSON.stringify({ following: [] }), { status: 200 })
 				: new Response(JSON.stringify({ timeline: [], nextCursor: null }), { status: 200 })
@@ -103,10 +105,13 @@ test('following load lowercases the handle and computes isOwner', async () => {
 	const owner = (await load({ fetch, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice/following'), parent: async () => ({ me }), cookies: { getAll: () => [] } } as never)) as { handle: string; isOwner: boolean }
 	expect(owner.handle).toBe('alice')
 	expect(owner.isOwner).toBe(true)
-	const timelineCall = fetch.mock.calls.map((c) => String(c[0])).find((s) => s.includes('/timeline'))
-	expect(timelineCall).toContain('followed_by=alice')
+	// Their own posts are in the tab Following.
+	const river = () => fetch.mock.calls.map((c) => String(c[0])).filter((s) => s.includes('/timeline'))
+	expect(river()).toEqual([])
 	const visitor = (await load({ fetch, params: { handle: 'bob' }, url: new URL('http://x/u/bob/following'), parent: async () => ({ me }), cookies: { getAll: () => [] } } as never)) as { isOwner: boolean }
 	expect(visitor.isOwner).toBe(false)
+	expect(river()).toEqual([expect.stringContaining('followed_by=bob')])
+	expect(fetch.mock.calls.filter((c) => String(c[0]).includes('/me/channels'))).toHaveLength(1)
 })
 
 // --- v2 source registry -----------------------------------------------------
@@ -219,8 +224,8 @@ test('import carries the form command id as a header and returns the v2 counts',
 })
 
 // Core hides a waiting person from everybody but themselves.
-test('the owner reads their own river and follows with the session', async () => {
-	const fetch = vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify({ following: [], localFollows: [], sourceSubscriptions: [] })))
+test('the owner reads their own river and follows with the session, where there are no channels to ask for', async () => {
+	const fetch = vi.fn(async (...a: unknown[]) => String(a[0]).includes('/me/channels') ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ following: [], localFollows: [], sourceSubscriptions: [] })))
 	await load(sessionedLoad(fetch, 'alice') as never)
 	const cookieOf = (part: string) => new Headers((fetch.mock.calls.find((c) => String(c[0]).includes(part)) as [string, RequestInit])[1]?.headers).get('cookie')
 	expect(cookieOf('/me/following')).toBe('rsc.session_token=s1')
@@ -240,17 +245,20 @@ test('find says that the feed works again, or what its site offers', async () =>
 })
 
 const replace = async (urls: string[], answer: () => Response) => {
-	const calls: string[] = []
-	const fetch = vi.fn(async (_u: unknown, init: RequestInit) => {
+	const calls: string[] = [], into: unknown[] = []
+	const fetch = vi.fn(async (u: unknown, init: RequestInit) => {
+		if (String(u).endsWith('/me/channels')) return Response.json({ channels: [], all: 0, follows: [{ kind: 'feed', ref: 's1', channels: ['people', 'feeds', 'c1'] }] })
+		if (init.method === 'POST') into.push(JSON.parse(String(init.body)).channels)
 		calls.push(init.method === 'DELETE' ? 'unsubscribe' : 'subscribe')
 		return init.method === 'DELETE' ? Response.json({ ok: true }) : answer()
 	})
 	const request = new Request('http://x/?/replace', { method: 'POST', body: new URLSearchParams([['sourceId', 's1'], ['typed', 'https://a.test/old'], ['commandId', 'c'], ...urls.map((u) => ['url', u])]) })
-	return { res: await actions.replace(sessionedEvent(request, fetch) as never), calls }
+	return { res: await actions.replace(sessionedEvent(request, fetch) as never), calls, into }
 }
 
 test('replace follows the new feed first, then lets the old one go', async () => {
-	const { res, calls } = await replace(['https://a.test/new'], () => Response.json({ subscription: {} }, { status: 201 }))
+	const { res, calls, into } = await replace(['https://a.test/new'], () => Response.json({ subscription: {} }, { status: 201 }))
+	expect(into).toEqual([['feeds', 'c1']]) // where the old one was
 	expect(calls).toEqual(['subscribe', 'unsubscribe'])
 	expect(res).toMatchObject({ outcomes: [{ url: 'https://a.test/new', error: null }] })
 })
@@ -263,4 +271,25 @@ test('replace keeps the old feed if the new one failed or waits for review, or t
 
 test('replace keeps the feed when the new address turns out to be the same feed', async () => {
 	expect((await replace(['https://a.test/new'], () => Response.json({ subscription: { sourceId: 's1' } }))).calls).toEqual(['subscribe'])
+})
+
+// --- channels ---------------------------------------------------------------
+const MINE = { all: 3, channels: [{ id: 'people', name: 'People', kind: 'people', unread: 1 }, { id: 'feeds', name: 'Feeds', kind: 'feeds', unread: 2 }, { id: 'c1', name: 'News', kind: 'own', unread: 0 }], follows: [] }
+const change = async (action: 'channel' | 'rename' | 'drop' | 'move' | 'place', fields: [string, string][], answer = () => Response.json({ ok: true })) => {
+	const fetch = vi.fn(async (_u: unknown, init?: RequestInit) => (!init?.method || init.method === 'GET' ? Response.json(MINE) : answer()))
+	const res = await actions[action](sessionedEvent(new Request('http://x/', { method: 'POST', body: new URLSearchParams(fields) }), fetch) as never)
+	return { res, sent: fetch.mock.calls.filter(([, i]) => i?.method && i.method !== 'GET').map(([u, i]) => [i!.method, new URL(String(u)).pathname, i!.body ? JSON.parse(String(i!.body)) : null]) }
+}
+
+test('channels are added, renamed, deleted and moved one place; People stays first', async () => {
+	expect((await change('channel', [['name', 'Music']])).sent).toEqual([['POST', '/me/channels', { name: 'Music' }]])
+	expect((await change('rename', [['id', 'c1'], ['name', 'Press']])).sent).toEqual([['PATCH', '/me/channels/c1', { name: 'Press' }]])
+	expect((await change('drop', [['id', 'c1']])).sent).toEqual([['DELETE', '/me/channels/c1', null]])
+	expect((await change('move', [['id', 'c1'], ['to', 'up']])).sent).toEqual([['PUT', '/me/channels/order', { channels: ['c1', 'feeds'] }]])
+	for (const fields of [[['id', 'feeds'], ['to', 'up']], [['id', 'c1'], ['to', 'down']], [['id', 'people'], ['to', 'down']], [['id', 'gone'], ['to', 'up']]] as [string, string][][]) expect((await change('move', fields)).sent).toEqual([])
+})
+
+test('what somebody follows goes into every ticked channel; the words of core show when it says no', async () => {
+	expect((await change('place', [['kind', 'feed'], ['ref', 's1'], ['channel', 'feeds'], ['channel', 'c1']])).sent).toEqual([['PUT', '/me/channels/links', { kind: 'feed', ref: 's1', channels: ['feeds', 'c1'] }]])
+	expect((await change('channel', [['name', 'News']], () => Response.json({ error: 'There is a channel with this name already.' }, { status: 409 }))).res).toMatchObject({ status: 409, data: { error: 'There is a channel with this name already.' } })
 })

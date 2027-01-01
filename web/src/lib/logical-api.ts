@@ -18,6 +18,7 @@ export interface V2Lens {
 	publisher?: string
 	federated?: true
 	tag?: string // alone, or with author or publisher
+	channel?: string // of whoever asks
 }
 
 function timelineUrl(opts: V2Lens & { before?: string }): string {
@@ -29,6 +30,7 @@ function timelineUrl(opts: V2Lens & { before?: string }): string {
 	if (opts.author) p.push(`author=${encodeURIComponent(opts.author)}`)
 	if (opts.publisher) p.push(`publisher=${encodeURIComponent(opts.publisher)}`)
 	if (opts.federated) p.push('federated=true')
+	if (opts.channel) p.push(`channel=${encodeURIComponent(opts.channel)}`)
 	if (opts.before) p.push(`before=${encodeURIComponent(opts.before)}`)
 	if (p.length) url.search = p.join('&')
 	return url.toString()
@@ -39,13 +41,14 @@ export interface V2TimelinePage {
 	entries: TimelineEntry[]
 	nextCursor: string | null
 	journalCursor: string
+	asOf: string | null // in what one follows oneself: up to when the page is complete
 }
 
 export async function getLogicalTimeline(f: typeof fetch, opts: V2Lens & { before?: string }): Promise<V2TimelinePage> {
 	const res = await f(timelineUrl(opts))
 	if (!res.ok) throw new Error(`timeline ${res.status}`)
 	const env = asLogicalTimeline(await res.json())
-	return { lens: env.lens, entries: env.timeline.map(logicalToEntry), nextCursor: env.nextCursor, journalCursor: env.journalCursor }
+	return { lens: env.lens, entries: env.timeline.map(logicalToEntry), nextCursor: env.nextCursor, journalCursor: env.journalCursor, asOf: env.asOf ?? null }
 }
 
 // SECONDARY rivers ONLY — the /u author page and the /following follows-management

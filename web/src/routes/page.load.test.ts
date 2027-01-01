@@ -2,7 +2,7 @@ import { test, expect, vi } from 'vitest'
 import { load } from './+page.server.ts'
 import type { TimelineEntry } from '#lib/types.ts'
 
-const opened = () => ({ locals: {} as App.Locals, request: new Request('http://x/') })
+const opened = () => ({ locals: {} as App.Locals, request: new Request('http://x/'), depends: () => {} })
 
 // A minimal valid LogicalItemDto — the only item shape the home river accepts.
 const item = (over: Record<string, unknown> = {}) => ({

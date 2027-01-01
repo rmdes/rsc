@@ -1,5 +1,7 @@
 <script lang="ts">
 	import AppLinks from '#lib/AppLinks.svelte'
+	import Channels from '#lib/Channels.svelte'
+	import { channelHref, FOLLOWING } from '#lib/channels.ts'
 	import type { PageData, ActionData } from './$types'
 	import type { TimelineEntry } from '#lib/types.ts'
 	import HeldPictures from '#lib/HeldPictures.svelte'
@@ -15,10 +17,13 @@
 	import { applyLiveEvent, type LiveEvent } from '#lib/logical-live.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { enhance } from '$app/forms'
-	import { invalidateAll } from '$app/navigation'
+	import { invalidate, invalidateAll } from '$app/navigation'
 	import { isQuiet, keepEvent } from '#lib/lens.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
+	const chosen = $derived(data.following?.chosen ?? null)
+	// The address of this list, for its forms and its next page.
+	const here = $derived(data.tab === 'personal' ? channelHref(chosen) : `/?tab=${data.tab}`)
 
 	let live = $state<TimelineEntry[]>([])
 	let edited = $state<Record<string, TimelineEntry>>({})
@@ -37,6 +42,20 @@
 	// the async handler, so they are NOT effect dependencies (no reconnect churn).
 	// ponytail: no hidden-tab visibility gate here (one connection per river page);
 	// add it back if many-hidden-tab connection starvation resurfaces under v2.
+	// Something came for Following: the numbers, and in a channel its posts, are read again. Not at each post, and only for somebody who looks.
+	let asked = 0
+	let soon: ReturnType<typeof setTimeout> | undefined
+	function readSoon() {
+		if (soon || !data.following) return
+		soon = setTimeout(async () => {
+			if (document.visibilityState === 'hidden') await new Promise((seen) => document.addEventListener('visibilitychange', seen, { once: true }))
+			asked = Date.now()
+			soon = undefined
+			void invalidate(FOLLOWING)
+		}, Math.max(1000, asked + 30_000 - Date.now()))
+	}
+	$effect(() => () => clearTimeout(soon))
+
 	$effect(() => {
 		// Only with a valid snapshot cursor: a discarded (fail-closed) river yields
 		// none, so the stream stays closed until a reload gets a valid envelope —
@@ -59,7 +78,13 @@
 						? { kind: 'upsert', entry: d as TimelineEntry, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 						: { kind: 'remove', id: d.id as string, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 				// The stream carries everything, so each tab keeps only its own.
-				const keep = ev.kind === 'upsert' ? keepEvent(ev.entry, data.tab) : true
+				const mine = ev.kind === 'upsert' && ev.entry.source === 'local' && ev.entry.author.id === data.me?.user.id
+				if (ev.kind === 'upsert' && data.following && keepEvent(ev.entry, 'personal') && !ev.entry.inReplyToPostId) {
+					if (!mine) ev.entry.unread = true
+					readSoon()
+				}
+				// What is in a channel only core knows.
+				const keep = ev.kind === 'upsert' ? !chosen && keepEvent(ev.entry, data.tab) : true
 				const r = applyLiveEvent({ live, edited, removed }, ev, { posts, pageIds, keep })
 				live = r.live
 				edited = r.edited
@@ -117,7 +142,7 @@
 	{/if}
 
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
-	{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" />{/if}
+	{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" channels={'channel' in form && form.channel ? [String(form.channel)] : []} />{/if}
 	{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 	<LeftCopies left={form && 'left' in form ? form.left : data.left} />
 	<MissedCopies missed={data.missedCopies} />
@@ -151,17 +176,20 @@
 		</section>
 	{/if}
 
-	{#if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
+	{#if chosen && posts.length === 0}
+		<p class="notice">Nothing here yet. <a href="/u/{data.me?.user.handle}/following">Put feeds or people into this channel</a>.</p>
+	{:else if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
 		<p class="notice">Your timeline is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
 	{/if}
 
+	{#if data.following}<Channels {...data.following} manage="/u/{data.me?.user.handle}/following" />{/if}
 	<Views place={data.tab}>
 		{#snippet beside()}
 			<details class="add-feed" open={!!form?.url}>
 				<summary><Icon name="feed" /><span>Add a feed</span></summary>
 				<div>
 					{#if data.me && !data.me.isAnonymous}
-						<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} />
+						<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} channels={data.following?.channels.filter((c) => c.kind !== 'people')} channel={chosen && chosen !== 'people' ? chosen : ''} />
 					{:else}
 						<p class="auth-note"><a href="/register">Register</a> to add feeds.</p>
 					{/if}
@@ -172,14 +200,14 @@
 			<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
 			<ul class={['timeline h-feed', view]}>
 				{#each posts as post (post.id)}
-					<Post {post} {view} why={data.tab === 'personal' && post.byTag ? { text: 'You follow', tag: post.byTag, isNew: false } : null} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
+					<Post {post} {view} why={data.tab === 'personal' && post.byTag ? { text: 'You follow', tag: post.byTag, isNew: false } : null} mf="entry" me={data.me} remove="{here}&/deletePost" replies={threads.of(post)} />
 				{/each}
 			</ul>
 		{/snippet}
 	</Views>
 
 	{#if data.nextCursor}
-		<a class="older" href="/?tab={data.tab}&before={encodeURIComponent(data.nextCursor)}">Older posts</a>
+		<a class="older" href="{here}&before={encodeURIComponent(data.nextCursor)}">Older posts</a>
 	{/if}
 </main>
 

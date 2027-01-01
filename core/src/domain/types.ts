@@ -128,6 +128,8 @@ export interface OwnerSourceFollow {
   attributionMode: AttributionMode
   subscriptionState: SourceSubscriptionState
   availability: 'available' | 'awaiting_review' | 'unavailable'
+  name?: string // what the feed calls itself, once it was read
+  logo?: string
   problem?: SourceProblem
 }
 // Why a feed brings nothing. 'forwards': to another feed here. Null: failed before reasons were recorded.
@@ -146,7 +148,7 @@ export interface PublicSourceFollow {
 }
 export type PublicFollowingEntry = PublicLocalFollow | PublicSourceFollow
 export interface OwnerFollowingView {
-  localFollows: PublicLocalFollow[]
+  localFollows: (PublicLocalFollow & { avatar?: string })[] // avatar: the version of their picture
   sourceSubscriptions: OwnerSourceFollow[]
 }
 export interface ListedUser { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; isGuest: boolean; isWaiting: boolean; banDomain: string | null }

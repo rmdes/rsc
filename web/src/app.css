@@ -774,6 +774,32 @@ img.avatar.square {
 	font-size: var(--text-sm);
 }
 
+.byline .feed-site {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.feed-site svg {
+	flex: none;
+	width: 14px;
+	height: 14px;
+}
+
+/* Not read yet: in the channels of whoever reads, and nowhere else. */
+.dot {
+	display: inline-block;
+	flex: none;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--color-accent);
+}
+
+.row .name > .dot {
+	margin-right: 6px;
+}
+
 .permalink {
 	display: inline-flex;
 	align-items: center;

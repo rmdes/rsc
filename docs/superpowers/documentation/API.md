@@ -289,6 +289,23 @@ POST   /me/tags                           # {tag, author?|publisher?, on: true|f
 
 Posts of followed tags are in `followed_by=HANDLE` only when that member asks. Then `byTag` names the tag, unless they follow the author anyway.
 
+### Channels and what is read
+
+For a signed-in, registered member, and only about themselves:
+
+```
+GET    /me/channels            # {channels: [{id, name, kind, unread}], all, follows: [{kind, ref, since, isPerson, waiting, channels}]}
+POST   /me/channels            # {name}
+PATCH  /me/channels/ID         # {name}; not 'people'
+DELETE /me/channels/ID         # only a channel of one's own; what was only there is in 'feeds' again
+PUT    /me/channels/order      # {channels: [ID, …]}
+PUT    /me/channels/links      # {kind: 'feed'|'person'|'tag', ref, channels: [ID, …]}: in these and no others
+POST   /me/read                # {ids: [POST_ID, …]}, or {channel: ID|'all', asOf}: everything there up to the `asOf` of the timeline
+GET    /timeline?channel=ID    # 404 for anybody else's
+```
+
+`people` and `feeds` are there from the start. `POST /me/subscriptions` takes `channels`, used only for a feed that is newly followed. In `channel=ID` and `followed_by` of oneself, posts have `unread: true` and the answer has `asOf`.
+
 ### Likes, reposts, bookmarks, quotes and RSVPs
 
 Each is a post of the member's own. The web app makes them with these routes in core. They need a signed-in

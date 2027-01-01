@@ -673,14 +673,16 @@ export class SqliteSourceRepository {
   // administrative fields (governance/operation/provenance/adminRetained/
   // audit/counts) would leak into an ordinary response (frozen contract).
   async ownerFollowing(ownerId: string): Promise<OwnerFollowingView> {
-    const localFollows = this.localFollowsFor(ownerId)
+    const avatarOf = this.raw.prepare(`SELECT picture_version FROM profiles WHERE user_id = ?`).pluck()
+    const localFollows = this.localFollowsFor(ownerId).map((f) => { const avatar = avatarOf.get(f.id) as string | null | undefined; return { ...f, ...(avatar && { avatar }) } })
 
     const subRows = this.raw.prepare(
-      `SELECT s.source_id AS source_id, s.state AS state, r.canonical_url AS canonical_url, r.attribution_mode AS attribution_mode
-       FROM source_subscriptions_v2 s JOIN remote_sources_v2 r ON r.id = s.source_id
+      `SELECT s.source_id AS source_id, s.state AS state, r.canonical_url AS canonical_url, r.attribution_mode AS attribution_mode, a.logo,
+         (SELECT n.normalized_name FROM publisher_names_v2 n WHERE n.source_id = r.id AND n.normalized_name IS NOT NULL ORDER BY n.first_seen_at DESC LIMIT 1) AS name
+       FROM source_subscriptions_v2 s JOIN remote_sources_v2 r ON r.id = s.source_id LEFT JOIN source_about a ON a.source_id = r.id
        WHERE s.owner_id = ?
        ORDER BY s.created_at ASC`,
-    ).all(ownerId) as { source_id: string; state: 'active' | 'pending' | 'pending_review'; canonical_url: string; attribution_mode: 'single_publisher' | 'aggregate' }[]
+    ).all(ownerId) as { source_id: string; state: 'active' | 'pending' | 'pending_review'; canonical_url: string; attribution_mode: 'single_publisher' | 'aggregate'; name: string | null; logo: string | null }[]
     // active -> available; pending/pending_review -> awaiting_review, no matter
     // the source's governance (pending only ever arises on a quarantined source
     // today, and pending_review is pinned to awaiting_review regardless — rev 5).
@@ -690,6 +692,8 @@ export class SqliteSourceRepository {
       attributionMode: r.attribution_mode,
       subscriptionState: r.state,
       availability: r.state === 'active' ? 'available' : 'awaiting_review',
+      ...(r.name && { name: r.name }),
+      ...(r.logo && { logo: r.logo }),
       ...(r.state === 'active' && this.problemFor(r.source_id)),
     }))
     return { localFollows, sourceSubscriptions }

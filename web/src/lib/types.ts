@@ -26,6 +26,7 @@ export interface TimelineEntry {
 	// What RSC read on the page it points to.
 	linkCard?: LinkCardInfo | null
 	tags?: { name: string; inText: boolean }[]
+	unread?: true // the reader has not read it; said only in what they follow
 	byTag?: string // the reader follows this tag, and not the author
 	event?: EventInfo | null // the post is an event
 	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
@@ -136,6 +137,8 @@ export interface OwnerSourceFollow {
 	attributionMode: 'single_publisher' | 'aggregate'
 	subscriptionState: 'active' | 'pending' | 'pending_review'
 	availability: 'available' | 'awaiting_review' | 'unavailable'
+	name?: string // what the feed calls itself
+	logo?: string
 	problem?: SourceProblem
 }
 // Why a feed brings nothing. The words for a reason are in feed-reasons.ts.
@@ -168,7 +171,7 @@ export interface PublicSourceFollow {
 }
 export type PublicFollowingEntry = PublicLocalFollow | PublicSourceFollow
 export interface OwnerFollowingView {
-	localFollows: PublicLocalFollow[]
+	localFollows: (PublicLocalFollow & { avatar?: string })[]
 	sourceSubscriptions: OwnerSourceFollow[]
 }
 
@@ -176,8 +179,8 @@ export interface OwnerFollowingView {
 // reaches the page, and only the owner's own projection can carry it — the
 // public projection core serves visitors is active-only.
 export type FollowRow =
-	| { kind: 'local'; id: string; handle: string; displayName: string }
-	| { kind: 'source'; sourceId: string; url: string; label: string; pending: boolean; commandId: string; problem?: SourceProblem }
+	| { kind: 'local'; id: string; handle: string; displayName: string; avatar?: string }
+	| { kind: 'source'; sourceId: string; url: string; label: string; logo?: string; pending: boolean; commandId: string; problem?: SourceProblem }
 
 // How the instance presents itself: titles, link previews, cards.
 export interface Site {

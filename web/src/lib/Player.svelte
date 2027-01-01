@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { markRead } from './read.svelte.ts'
 	import { tick } from 'svelte'
 	import { beforeNavigate } from '$app/navigation'
 	import { next, player, resize, seek, setHost, stop, toggle, unqueue } from './player.svelte.ts'
@@ -21,6 +22,11 @@
 	}
 
 	beforeNavigate(() => void (player.list = false))
+
+	$effect(() => {
+		const id = player.playing && now ? /^\/post\/([^/?#]+)/.exec(now.href)?.[1] : null
+		if (id) void markRead(decodeURIComponent(id))
+	})
 
 	// While something plays, a link to another site opens beside this one: following it would end the sound.
 	function beside(e: MouseEvent) {

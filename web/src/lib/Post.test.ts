@@ -87,7 +87,7 @@ test('other sites read the same post in every view', () => {
 const person = { name: 'Far', handle: 'far', site: 'rsc.far.example', picture: 'https://rsc.far.example/u/far/avatar.jpg?v=1', profile: 'https://rsc.far.example/u/far' }
 const text = (s: string) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
-test('a person is round, with @handle or the site; a feed is square, with only its name', () => {
+test('a person is round, with @handle or the site; a feed is square, with its site', () => {
 	const from = (author: object, view = 'full') => html({ post: { ...remote, author: { ...far, ...author } }, view })
 	for (const view of VIEWS) {
 		const member = html({ post: local, view })
@@ -105,7 +105,8 @@ test('a person is round, with @handle or the site; a feed is square, with only i
 		const feed = from({ logo: 'https://far.example/logo.png' }, view)
 		expect(feed).toMatch(/<li class="post feed/)
 		expect(feed).toMatch(/<img src="https:\/\/far\.example\/logo\.png"[^>]*class="avatar square/)
-		expect(feed).not.toMatch(/@|class="[^"]*\b(place|handle)\b/)
+		expect(feed).not.toMatch(/@|class="[^"]*\bhandle\b/)
+		expect(text(from({ feedUrl: 'https://www.far.example/feed.xml' }, view))).toContain('Feed of far.example')
 		for (const logo of ['http://far.example/logo.png', 'javascript:alert(1)', 'data:image/svg+xml,x', '//far.example/x.png', null]) {
 			expect(from({ logo }, view), String(logo)).toMatch(/<span class="avatar square[^>]*>F</)
 			expect(from({ logo }, view)).not.toContain('<img')

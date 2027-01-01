@@ -31,6 +31,8 @@ cannot add feeds.
 The site may have renamed them. New posts appear without reloading. When
 the site itself was updated, a line at the top offers to reload.
 
+**Following** can be sorted into channels: see [Channels](#channels).
+
 A round picture is a person: somebody here, on a connected site, or a member's own website. A square one is a
 feed. The headline of a feed's post leads to the original, the time to the conversation here. The rest is behind **…**.
 
@@ -248,7 +250,7 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
 
 Write a hashtag in your text, such as `#tidepools`, and it is a link. Press it, and a small menu asks where you want to go: **All posts with #tidepools**, from members and from feeds, or **Only from** the person or feed whose post you are reading.
 
-- **Follow** on either page brings new posts with that tag into your **Following**. A line above them says which tag it was. Only you see which tags you follow. You can stop on the same page, or in your list under **Following** on your profile.
+- **Follow** on either page brings new posts with that tag into your **Following**. A line above them says which tag it was. Only you see which tags you follow. You can stop on the same page, or under **What you follow** (see [Channels](#channels)).
 - **Feed** is an RSS feed of the same posts, for any feed reader.
 - Capital letters make no difference: `#TidePools` and `#tidepools` are the same tag. A number alone is none.
 - Tags that a feed sends apart from its text stand small below the post.
@@ -292,6 +294,18 @@ and use *Find the feed again*: RSC tries the address and looks for other feeds o
 choose another feed, it takes the place of the old one, whose posts may go.
 
 What you follow is public, and so is its OPML file.
+
+### Channels
+
+Channels sort what you follow. They stand in a row above **Following**, with the number of posts you have not read. Only you see them.
+
+- **People** holds everybody you follow, also people on other RSC sites. Everything else starts in **Feeds**, which you can rename.
+- **Edit** at the end of the row opens *What you follow*. Make channels there, and press the button beside a person, feed or tag to choose where it goes. It can be in several channels.
+- When you add a feed, you can choose its channel at once.
+- If you delete a channel, you still follow everything. What was only in there moves to the first channel.
+- A post is read when you open it, play it, or press **Mark all as read**. Scrolling past it does not count. What is read in one channel is read in all.
+- Posts from before you followed somebody do not count as unread.
+- Without JavaScript, only *Mark all as read* marks posts as read.
 
 ## Conversations
 

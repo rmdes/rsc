@@ -10,6 +10,7 @@
 	import { getWho } from './who.ts'
 	import { aboutWords, cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
 	import { isWeb, linkText } from './link'
+	import { isRead, markRead } from './read.svelte.ts'
 	import { answeredPage, replyTarget } from './wedge'
 	import { isWordless, saidOf } from './kinds'
 	import { tagPath } from '@rsc/render/src/hashtags.ts'
@@ -83,6 +84,9 @@
 	const answered = $derived(answeredPage(post))
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
+	const unread = $derived(!!post.unread && !isRead(post.id))
+	// Its page here marks it itself, once it is shown.
+	const opened = () => void (post.unread && markRead(post.id))
 	const mine = $derived(post.source === 'local' && me?.user.id === post.author.id)
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
@@ -143,6 +147,7 @@
 </script>
 
 {#snippet when()}
+	{#if unread}<span class="dot"><span class="visually-hidden">unread</span></span>{/if}
 	<a class={['permalink', ours && 'u-url']} id={at === 'own' ? id : undefined} {href}><RelativeTime datetime={post.publishedAt} published={mf !== null} /></a>
 	<!-- Without words there is no history to look at. -->
 	{#if !isWordless(post)}<EditedMarker {post} mf={mf === 'entry'} />{/if}
@@ -168,7 +173,7 @@
 	{:else}{excerpt(post) || said?.words || why?.text}{/if}
 {/snippet}
 {#snippet title()}
-	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer">{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
+	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer" onclick={opened} onauxclick={opened}>{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
 {/snippet}
 {#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
@@ -207,7 +212,7 @@
 			{#if original || feed || mine || remove || js}
 				<button type="button" class="more" popovertarget="more-{key}" aria-label="More" aria-describedby={id}><Icon name="more" /></button>
 				<div class="post-menu" id="more-{key}" popover>
-					{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer">Open on {new URL(original).hostname}</a>{/if}
+					{#if original}<a class={at === 'river' && mf ? 'u-url' : undefined} href={original} rel="noreferrer" onclick={opened} onauxclick={opened}>Open on {new URL(original).hostname}</a>{/if}
 					{#if js}<button type="button" onclick={copy}>{copied || 'Copy the link'}</button>{/if}
 					{#if mine && !isWordless(post)}<a href="{href}/edit">Edit</a>{/if}
 					{#if mine && post.event && !post.event.cancelled}<a href="{href}/cancel">Cancel the event</a>{/if}
@@ -244,6 +249,8 @@
 	words={cards || view === 'list' ? pieces(post) : []}
 	{href}
 	{picture}
+	{unread}
+	unfolded={opened}
 	gone={(src) => broken.push(src)}
 	{line}
 	{byline}

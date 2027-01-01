@@ -3,6 +3,7 @@ import type { EventInfo, Rsvp } from './events.ts'
 import type { AllowedApp, AppAsks } from './apps.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { ActName, Numbers } from './acts.ts'
+import type { Channels, FollowKind } from './channels.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -117,6 +118,26 @@ export async function setTag(f: typeof fetch, input: { tag: string; author?: str
 	const res = await f(`${base()}/me/tags`, post(input))
 	if (!res.ok) throw await refused(res, 'tags')
 }
+
+// --- channels and what was read ---
+
+const asked = async (f: typeof fetch, method: string, path: string, body?: unknown): Promise<Response> => {
+	const res = await f(`${base()}/me/${path}`, { method, ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) })
+	if (!res.ok) throw await refused(res, path)
+	return res
+}
+export async function getChannels(f: typeof fetch): Promise<Channels> {
+	const mine = (await (await asked(f, 'GET', 'channels')).json()) as Partial<Channels>
+	if (!Array.isArray(mine.channels) || !Array.isArray(mine.follows)) throw new Error('no channels')
+	return mine as Channels
+}
+export const addChannel = async (f: typeof fetch, name: string): Promise<{ id: string }> => (await asked(f, 'POST', 'channels', { name })).json()
+export const renameChannel = async (f: typeof fetch, id: string, name: string): Promise<void> => void (await asked(f, 'PATCH', `channels/${encodeURIComponent(id)}`, { name }))
+export const deleteChannel = async (f: typeof fetch, id: string): Promise<void> => void (await asked(f, 'DELETE', `channels/${encodeURIComponent(id)}`))
+export const orderChannels = async (f: typeof fetch, channels: string[]): Promise<void> => void (await asked(f, 'PUT', 'channels/order', { channels }))
+export const setChannels = async (f: typeof fetch, of: { kind: FollowKind; ref: string; channels: string[] }): Promise<void> => void (await asked(f, 'PUT', 'channels/links', of))
+// Some posts, or all of a channel (or 'all') up to what the page had.
+export const markRead = async (f: typeof fetch, what: { ids: string[] } | { channel: string; asOf: string }): Promise<void> => void (await asked(f, 'POST', 'read', what))
 
 // Likes, reposts or bookmarks something. id: the member's own post that does. ask: their website, if they have not said yet
 // whether it goes there too.
@@ -466,7 +487,7 @@ export type SubscribeOutcome =
 // v2 subscribe: no `type` (core derives it), a durable `commandId` instead.
 // Replaying an id returns the original result AND its original status, so
 // `created` comes from the status line, not the body. `check: false` saves without reading it.
-export async function subscribeToSource(f: typeof fetch, input: { url: string; commandId: string; check?: false }): Promise<SubscribeOutcome> {
+export async function subscribeToSource(f: typeof fetch, input: { url: string; commandId: string; check?: false; channels?: string[] }): Promise<SubscribeOutcome> {
 	const res = await f(`${base()}/me/subscriptions`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },

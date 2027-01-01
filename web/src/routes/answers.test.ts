@@ -26,7 +26,7 @@ type Core = (path: string, init?: RequestInit) => Response | void
 function event(o: { fields?: [string, string][]; core?: Core; url?: string; me?: object | null } = {}) {
 	return {
 		fetch: vi.fn(async (u: unknown, init?: RequestInit) => o.core?.(new URL(String(u)).pathname, init) ?? Response.json({ ok: true })),
-		params: { id: 'p1' }, locals: {}, isDataRequest: false, url: new URL(o.url ?? 'http://x/post/p1'),
+		params: { id: 'p1' }, locals: {}, depends: () => {}, isDataRequest: false, url: new URL(o.url ?? 'http://x/post/p1'),
 		request: new Request('http://x/', { method: 'POST', body: new URLSearchParams(o.fields ?? []) }),
 		cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }], get: () => undefined, set: vi.fn(), delete: vi.fn() },
 		parent: async () => ({ me: o.me === undefined ? ann : o.me, tab: 'local', site })

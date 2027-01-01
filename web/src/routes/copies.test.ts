@@ -19,7 +19,7 @@ const me = { user: { id: 'u1', handle: 'ann', displayName: 'Ann', kind: 'local' 
 function event(fields: [string, string][], core: (path: string, init?: RequestInit) => Response | void = () => {}, o: { url?: string; me?: object | null } = {}) {
 	const fetch = vi.fn(async (u: unknown, init?: RequestInit) => core(new URL(String(u)).pathname, init) ?? Response.json({ post: { id: 'new' } }, { status: 201 }))
 	return {
-		fetch, params: { id: 'p1' }, locals: {}, isDataRequest: false,
+		fetch, params: { id: 'p1' }, locals: {}, depends: () => {}, isDataRequest: false,
 		request: new Request('http://x/', { method: 'POST', body: new URLSearchParams(fields) }), url: new URL(o.url ?? 'http://x/'),
 		cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }, { name: 'rsc.unlock', value: KEY }], set: vi.fn(), delete: vi.fn() },
 		parent: async () => ({ me: o.me === undefined ? me : o.me, tab: 'local', site: { name: 'RSC', description: '', imageUrl: null } })

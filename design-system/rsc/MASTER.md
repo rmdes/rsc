@@ -72,10 +72,11 @@ The footer has the site's own feed and the connected sites.
 |---|---|---|
 | Who | member; member of a connected site; a website a member has proven | everything else |
 | Picture | round: photo, else the letter | square: logo, else the letter |
-| Name | name and `@handle`, or name and "on site.example" | name |
+| Name | name and `@handle`, or name and "on site.example" | name, the sign of a feed and the site of its address |
 | Words | `--text-lg` | `--text-md`, under a headline |
 
 - Core says which it is. The page never guesses.
+- A post not read yet has a dot of 9px in the accent before its time, only in Following and only for the reader (`.dot`, with "Unread" for screen readers). It goes when the post is opened or played, never by scrolling.
 - No LOCAL, no REMOTE, no coloured line, no second name. The headline of a feed's post leads to the original, the time to the
   conversation.
 - What kind it is stands below the name, a mark with words: "liked", "reposted", "bookmarked", "replied", "quoted", "posted a photo", "posted a video",
@@ -128,6 +129,8 @@ The footer has the site's own feed and the connected sites.
   takes something away, always with a question first (`confirm-gate`, or the browser's).
 - **One of a few** (`.segments`): the chosen one stands out from a trough. Views, light or dark, the window's tabs.
 - **Tabs of a section** (`.admin-nav`): rounded, the open one on the surface colour.
+- **Channels** (`Channels.svelte`): one row above Following that scrolls sideways, All first, then People. Numbers of unread posts in the accent, 999+ at most, none for 0. Below it "12 unread" and "Mark all as read" in one line, gone when nothing is unread.
+- **What you follow** (`WhatYouFollow.svelte`), only for its owner: Channels, People, Feeds, Tags. Each entry is one row: picture, name, site, and a button that says its channels and opens them as ticks. Other people see the page as before.
 - **Notices** (`.notice`, `.confirm`, `.error`): a rounded box. The words say what it is, the colour only helps.
 - **Page card, link card:** rounded, on the surface colour; inside a card on the ground. Every word is a stranger's: text only.
 - **Tables** (`.table-records`): below 700px each row becomes a record, each cell with its column's name.
