@@ -6,7 +6,7 @@ const { default: Page } = await import('./+page.svelte')
 
 const ME = { user: { id: 'u1', handle: 'ann', displayName: 'Ann Lind' }, isAnonymous: false }
 const Q = '?response_type=code&client_id=https%3A%2F%2Fplume.example%2F&redirect_uri=https%3A%2F%2Fback.example%2F&state=a%3Bb&scope=create+update+delete+media&code_challenge=c&code_challenge_method=S256&junk=1'
-const ASKS = { name: 'Plume <b>', place: 'plume.example', rights: ['create', 'update', 'delete', 'media'], no: 'https://back.example/?error=access_denied' }
+const ASKS = { name: 'Plume <b>', place: 'plume.example', rights: ['create', 'update', 'delete', 'media'], other: [], no: 'https://back.example/?error=access_denied' }
 function jar(first: Record<string, string> = {}) {
 	const all = new Map(Object.entries(first))
 	return { all, get: (n: string) => all.get(n), getAll: () => [...all].map(([name, value]) => ({ name, value })), set: (n: string, v: string) => void all.set(n, v), delete: (n: string) => void all.delete(n) }
@@ -40,6 +40,8 @@ test('the page says who asks, for which account, and what for; another site cann
 	expect(html).toContain('ann.example and Mastodon, where you tick')
 	expect(show()).not.toContain('name="networks"')
 	expect(show({ asks: { ...ASKS, rights: ['create'] } })).not.toContain('name="change"')
+	expect(html).not.toContain('also asked')
+	expect(show({ asks: { ...ASKS, other: ['draft', '<b>'] } })).toContain('It also asked for: draft, &lt;b>. RSC does not give that.')
 })
 
 test('logging in or changing the account comes back here, once', async () => {

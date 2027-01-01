@@ -85,6 +85,11 @@ export class SqlitePictures {
     ).pluck().get(id) as Buffer | undefined
   }
 
+  // Those of these that are uploads of theirs, and that no other post has than this one.
+  ownOf(ids: string[], authorId: string, postId: string | null): string[] {
+    return this.raw.prepare(`SELECT id FROM post_pictures WHERE id IN (SELECT value FROM json_each(?)) AND author_id = ? AND held_id IS NULL AND (post_id IS NULL OR post_id = ?)`).pluck().all(JSON.stringify(ids), authorId, postId) as string[]
+  }
+
   // The newest of a member's own, for an app that shows them. Only those everybody may see.
   ownPublic(authorId: string, limit: number): { id: string; createdAt: string }[] {
     return this.raw.prepare(`SELECT id, created_at AS createdAt FROM post_pictures WHERE author_id = ? AND post_id IS NOT NULL ORDER BY created_at DESC, id LIMIT ?`).all(authorId, limit) as { id: string; createdAt: string }[]

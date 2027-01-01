@@ -44,7 +44,7 @@ export function blueskyClientKey(): string {
 // It must be a TID (https://atproto.com/specs/tid): microseconds, then 10 bits of our choice.
 function recordKey(post: Outgoing): string {
   const hash = createHash('sha256').update(post.key).digest()
-  let n = (BigInt(Date.parse(post.createdAt)) * 1000n + BigInt(hash.readUInt16BE(0) % 1000)) << 10n | BigInt(hash.readUInt16BE(2) & 1023)
+  let n = (BigInt(Math.max(0, Date.parse(post.createdAt))) * 1000n + BigInt(hash.readUInt16BE(0) % 1000)) << 10n | BigInt(hash.readUInt16BE(2) & 1023)
   let id = ''
   for (let i = 0; i < 13; i++, n >>= 5n) id = '234567abcdefghijklmnopqrstuvwxyz'[Number(n & 31n)] + id
   return id
