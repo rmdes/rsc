@@ -34,11 +34,17 @@ test('a kept page whose words cannot be read is none', async () => {
 	const torn = new Response(new ReadableStream({ start: (c) => c.error(new Error('broke off')) }), { headers: { 'x-rsc-at': 'x' } })
 	expect(await got({ asked: later(100, broken), kept: async () => torn })).toEqual([200, 'away', 0])
 })
-test('a server without its core: the kept page, else what it says', async () => {
+test('only a server in between answers: the kept page, else the offline page, else what it says', async () => {
 	const asked = () => later(100, () => new Response('bad gateway', { status: 502 }))
 	expect(await got({ asked: asked() })).toEqual([200, copy('server'), 0])
-	expect(await got({ asked: asked(), kept: async () => undefined })).toEqual([502, 'bad gateway', 0])
-	expect(await got({ asked: asked(), kept: never })).toEqual([502, 'bad gateway', 1])
+	expect(await got({ asked: asked(), kept: async () => undefined })).toEqual([200, 'away', 0])
+	expect(await got({ asked: asked(), kept: never })).toEqual([200, 'away', 1])
+	expect(await got({ asked: asked(), kept: async () => undefined, away: async () => Response.error() })).toEqual([502, 'bad gateway', 0])
+})
+test('RSC says itself that it cannot load the page: that stays, without a kept one', async () => {
+	const asked = () => later(100, () => new Response('try again shortly', { status: 503, headers: { 'x-rsc-page': 'down' } }))
+	expect(await got({ asked: asked() })).toEqual([200, copy('server'), 0])
+	expect(await got({ asked: asked(), kept: async () => undefined })).toEqual([503, 'try again shortly', 0])
 })
 test('a slow server: the kept page after ten seconds, else the answer whenever it comes', async () => {
 	const asked = () => later(30_000, () => html('real'))

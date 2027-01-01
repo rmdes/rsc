@@ -10,9 +10,8 @@
 
 	// What the service worker shows for a page that was never opened. It is kept without its query.
 	const from = $derived(pathOnly(page.url.searchParams.get('from')))
-	let connected = $state(false)
+	let heading = $state("You're offline")
 	let kept = $state.raw<Awaited<ReturnType<typeof listSaved>>>()
-	const heading = $derived(connected ? "You're connected" : "You're offline")
 	const site = $derived(page.data.site?.name ?? 'RSC')
 
 	// A share, or New, without an answer (service-worker/rules.ts). Anybody can write such a link: it only fills in.
@@ -22,7 +21,9 @@
 	})
 	const who = getWho()
 	// While it is not known who this is, New waits by itself.
-	const may = $derived(!!asked && (who().unknown || (!who().mustLogInToPost && typesFor(who().me).includes(asked.type))))
+	// What a member may do in general, New offers even if this type is not there.
+	const member = $derived(!!who().me && !who().me!.isAnonymous && !who().me!.isWaiting)
+	const may = $derived(!!asked && (who().unknown || member || (!who().mustLogInToPost && typesFor(who().me).includes(asked.type))))
 	const words = $derived(asked?.to ?? asked?.text)
 	// `to`, for page.url stays as it was: this runs again for the address without its query.
 	afterNavigate(({ to }) => {
@@ -32,7 +33,7 @@
 	})
 
 	onMount(() => {
-		const look = async () => void (connected = navigator.onLine && (await reached()))
+		const look = async () => void (heading = !navigator.onLine ? "You're offline" : (await reached()) ? "You're connected" : 'RSC does not answer')
 		void look()
 		void listSaved().then((all) => (kept = all))
 		const all = ['online', 'offline', 'visibilitychange']

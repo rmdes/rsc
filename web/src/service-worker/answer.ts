@@ -7,7 +7,14 @@ export async function answer({ asked, kept, away, online }: { asked: Promise<Res
 		res && new Response(withMark(await res.text(), res.headers.get('x-rsc-at')!, why), { headers: { 'content-type': 'text/html; charset=utf-8' } })), ms)
 	try {
 		const res = await within(asked, LONG, true)
-		return res && !isSilent(res) ? res : ((await copy('server')) ?? res ?? (await asked))
+		if (res && !isSilent(res)) return res
+		const old = await copy('server')
+		if (old) return old
+		const late = res ?? (await asked)
+		// RSC marks its own pages. An error without the mark is of a server in between, while RSC is updated: no answer.
+		if (!isSilent(late) || late.headers.has('x-rsc-page')) return late
+		const offline = await away()
+		return offline.type === 'error' ? late : offline
 	} catch {
 		return (await copy(online() ? 'server' : 'offline', PATIENT)) ?? away()
 	}
