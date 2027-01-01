@@ -1,11 +1,11 @@
 import type { RequestHandler } from './$types'
-import { base } from '#lib/server/session.ts'
+import { base, cookieHeader } from '#lib/server/session.ts'
 import { shownHtml } from '#lib/server/render.ts'
 import { asStreamEvent, logicalToEntry } from '#lib/logical-types.ts'
 
 const RESET_FRAME = 'event: reset\ndata: {"model":"logical-v2","kind":"reset"}\n\n'
 
-export const GET: RequestHandler = async ({ request }) => {
+export const GET: RequestHandler = async ({ request, cookies }) => {
 	// Always core's logical-v2 journal. A legacy ?v2=1 from a client rendered
 	// before this change is tolerated (and ignored) rather than rejected.
 	const url = new URL(request.url)
@@ -14,11 +14,13 @@ export const GET: RequestHandler = async ({ request }) => {
 	// is the query-param fallback — the header wins when both exist.
 	const lastEventId = request.headers.get('last-event-id') ?? url.searchParams.get('last')
 	const upstreamUrl = `${base()}/stream`
+	// Core says of each post whether it belongs in Following, which it knows only of whom it knows.
+	const cookie = cookieHeader(cookies)
 	let upstream: Response
 	try {
 		upstream = await fetch(upstreamUrl, {
 			signal: request.signal,
-			headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {}
+			headers: { ...(lastEventId && { 'Last-Event-ID': lastEventId }), ...(cookie && { cookie }) }
 		})
 	} catch {
 		// Core unreachable (restart under `node --watch` in dev, or a deploy): a
