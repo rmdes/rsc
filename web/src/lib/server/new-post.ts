@@ -44,12 +44,11 @@ export function sentence(status: number | undefined, message: string, picture = 
 	return message
 }
 
-// Makes the post. Only a post of one's own words, or a reply to a post here,
-// may begin a guest's session. once: the number of a draft (routes/drafts).
+// Makes the post. Only a post of one's own words may begin a guest's session. once: the number of a draft, for which
+// routes/drafts has the session already: if that ends in between, the draft must not go out under a new guest.
 export async function publishNew(event: RequestEvent, form: FormData, once?: string): Promise<CreatedPost> {
 	const { type, title, content, answer, event: made } = readNew(form), { about, pictures: takes } = POST_TYPES[type]
-	const here = type === 'reply' && form.get('post')
-	const f = (about && !here) || type === 'event' ? fetcher(event) : await ensureSessionFetch(event), own = withUnlock(event, f)
+	const f = once || about || type === 'event' ? fetcher(event) : await ensureSessionFetch(event), own = withUnlock(event, f)
 	const pictures = takes && !answer ? await sendPictures(f, form) : undefined
 	if (type === 'photo' && !pictures?.length) throw Object.assign(new Error('Add a picture first.'), { status: 400, picture: true })
 	const target = ['post', 'card', 'url'].flatMap((n) => (form.get(n) ? [[n, String(form.get(n))]] : []))[0]

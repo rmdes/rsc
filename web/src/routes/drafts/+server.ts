@@ -69,7 +69,9 @@ export const POST: RequestHandler = async (event) => {
 		if (status === 401) return no(401, refusal(401), 'login')
 		if (code === 'response') return no(409, 'That interaction is no longer shown. Send again to reply to the post.', 'response')
 		if (code === 'had') return no(409, `You have a ${of('type')} of that already, with words. You can change them there.`, 'had', `/post/${encodeURIComponent(id ?? '')}`)
-		if (code === 'full') return no(409, message, 'full')
+		// It waits until there is room: each try uploads its pictures, which count for a day.
+		if (code === 'full' || (picture && status === 409)) return no(409, message, 'full')
+		if (message === AGAIN) return no(400, 'That page has to be read again.')
 		// In the words of New (routes/new).
 		return no(status ?? 503, of('type') === 'event' && code && EVENT_REFUSED[code] ? EVENT_REFUSED[code] : code ? refusal(status, code) : sentence(status, message, picture))
 	}

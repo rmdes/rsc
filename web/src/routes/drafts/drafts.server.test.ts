@@ -58,6 +58,12 @@ describe('whose draft', () => {
 		expect(c.paths()).toEqual(['/me'])
 	})
 
+	test.each([{}, { type: 'reply', post: 'p0' }] as Record<string, string>[])('a session that ends in between: it waits, and no guest publishes it: %j', async (over) => {
+		const c = core({ '/me': [answer(member), answer({}, 401)], '/posts': answer({}, 401), '/api/auth/sign-in/anonymous': answer({}, 200, [['set-cookie', 'rsc.session_token=g; Path=/']]) })
+		expect(await send(c, form(over))).toMatchObject({ status: 401, code: 'login' })
+		expect(c.paths()).toEqual(['/me', '/posts'])
+	})
+
 	test('a guest\'s own', async () => {
 		expect(await send(core({ '/me': answer(guest) }), form({ member: '' }))).toMatchObject({ status: 200, ok: true, id: 'p1' })
 	})
@@ -196,4 +202,11 @@ describe('too large without a session', () => {
 	test('anything else is too large', async () => {
 		expect((await large('/new')).status).toBe(413)
 	})
+})
+
+test('no room for its pictures: it waits', async () => {
+	const c = core({ '/me/pictures': refusedBy('there is no more room for your pictures; delete some first', 409) })
+	const f = form({ type: 'photo', pictures: '1' })
+	f.append('p0.file', new File(['x'], 'a.jpg', { type: 'image/jpeg' }))
+	expect(await send(c, f)).toMatchObject({ status: 409, code: 'full', error: expect.stringContaining('no more room') })
 })
