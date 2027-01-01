@@ -1,0 +1,100 @@
+import { expect, test } from 'vitest'
+import { adopted, edited, formOf, fromOld, isEmpty, memory, newDraft, restoredText, settle, type Draft } from './drafts.ts'
+import { noWhen, zoneAt } from './events.ts'
+
+const d = (over: Partial<Draft> = {}) => newDraft('u1', { content: 'hi', ...over })
+
+test('an edit after a try takes a new number and remembers the old one; before a try it does not', () => {
+	const open = d(), same = edited(open, { content: 'a' })
+	expect([same.number, same.was]).toEqual([open.number, []])
+	const tried = { ...d(), state: 'waiting' as const, tried: 5 }, next = edited(tried, { content: 'b' })
+	expect(next).toMatchObject({ state: 'open', tried: 0, was: [tried.number], content: 'b' })
+	expect(next.number).not.toBe(tried.number)
+})
+
+test('empty: a waiting like is not; an event with only a day is not', () => {
+	expect(isEmpty(newDraft('u1'), 0)).toBe(true)
+	expect(isEmpty(newDraft('u1'), 1)).toBe(false)
+	expect(isEmpty(newDraft('u1', { type: 'like', state: 'waiting' }), 0)).toBe(false)
+	expect(isEmpty(newDraft('u1', { type: 'event', when: { ...noWhen(), day: '2027-01-23' } }), 0)).toBe(false)
+	expect(isEmpty(newDraft('u1', { type: 'bookmark', about: { url: 'https://a.example/' } }), 0)).toBe(false)
+})
+
+test('the form has what /new?/publish reads', () => {
+	const f = formOf(d({ type: 'reply', about: { post: 'p1', answers: 'w1' }, copies: ['mastodon'], tried: 3, was: ['n0'] }), [{ file: new Blob(['x'], { type: 'image/jpeg' }), name: 'a.jpg', alt: 'sea' }])
+	expect(Object.fromEntries([...f].filter(([, v]) => typeof v === 'string'))).toMatchObject({ type: 'reply', post: 'p1', answers: 'w1', member: 'u1', copiesFor: 'u1', copy: 'mastodon', tried: '1', was: 'n0', 'p0.alt': 'sea', pictures: '1' })
+	expect(f.get('copies')).toBe(f.get('id'))
+	expect((f.get('p0.file') as File).name).toBe('a.jpg')
+})
+
+test('no pictures go with a type that takes none, and none with an answer to an event', () => {
+	const p = [{ file: new Blob(['x']), name: 'a', alt: '' }]
+	expect(formOf(d({ type: 'bookmark' }), p).has('pictures')).toBe(false)
+	const looked = { kind: 'card', card: { event: { start: '2027-01-23', end: null, place: null } } } as never
+	expect(formOf(d({ type: 'reply', goes: 'yes', about: { url: 'https://a.example/', looked } }), p).has('pictures')).toBe(false)
+	expect(formOf(d({ type: 'photo', goes: 'yes' }), p).has('pictures')).toBe(true) // chosen under RSVP, then another type
+})
+
+test('an event has the clock it was written on', () => {
+	expect(formOf(d({ type: 'event', when: { ...noWhen(), day: '2027-01-23', time: '10:00' }, zone: '+05:30' }), []).get('zone')).toBe('+05:30')
+})
+
+test.each([
+	[null, 'waiting', 'stop'], [{ status: 503, said: null }, 'waiting', 'stop'], [{ status: 429, said: { error: 'x' } }, 'waiting', 'stop'],
+	[{ status: 401, said: { error: 'x', code: 'login' } }, 'waiting', 'stop'], [{ status: 409, said: { error: 'x', code: 'other' } }, 'waiting', 'stop'],
+	[{ status: 500, said: null }, 'waiting', 'go'], [{ status: 409, said: { error: 'no room', code: 'full' } }, 'waiting', 'go'],
+	[{ status: 404, said: { error: 'gone' } }, 'refused', 'go'], [{ status: 413, said: null }, 'refused', 'go'],
+	[{ status: 409, said: { error: 'had', code: 'had', link: '/post/p' } }, 'refused', 'go'],
+	[{ status: 409, said: { error: 'c', code: 'changed', link: '/post/p' } }, 'open', 'go'], [{ status: 409, said: { error: 'r', code: 'response' } }, 'open', 'go']
+] as const)('what an answer means: %j', (answer, state, round) => {
+	const got = settle({ ...d({ about: { post: 'p1', answers: 'w' } }), state: 'waiting', was: ['n'] }, answer as never)
+	expect([got.draft?.state, got.round]).toEqual([state, round])
+	const code = answer?.said && 'code' in answer.said && answer.said.code
+	if (code === 'changed') expect(got.draft).toMatchObject({ was: [], why: 'c', link: '/post/p' })
+	if (code === 'had') expect(got.draft).toMatchObject({ why: 'had', link: '/post/p' })
+	if (code === 'full') expect(got.draft!.why).toBe('no room')
+	if (code === 'response') expect(got.draft!.about).toEqual({ post: 'p1' })
+})
+test('published: the draft goes', () =>
+	expect(settle(d(), { status: 200, said: { ok: true, id: 'p', held: false, location: '/post/p' } })).toEqual({ draft: null, round: 'go' }))
+
+test('a guest’s text goes to who logs in, but does not go out under that name by itself', () =>
+	expect(adopted({ ...newDraft(''), state: 'waiting' }, 'u1')).toMatchObject({ member: 'u1', state: 'open' }))
+
+test('the drafts of before: New, a reply, a quote, a share', () => {
+	expect(fromOld('compose', { content: 'a', title: 't', day: '2027-01-23' }, 'u1')).toMatchObject({ type: 'event', title: 't', when: { day: '2027-01-23' } })
+	expect(fromOld('compose', { day: '2027-01-23', time: '10:00' }, 'u1')).toMatchObject({ type: 'event', zone: zoneAt('2027-01-23', '10:00'), endZone: '' })
+	expect(fromOld('compose', { content: 'a', title: 't' }, 'u1')).toMatchObject({ type: 'article' })
+	expect(fromOld('reply:p1', { content: 'a' }, 'u1')).toMatchObject({ type: 'reply', about: { post: 'p1' } })
+	expect(fromOld('quote:p1', { content: 'a' }, 'u1')).toMatchObject({ type: 'quote', about: { post: 'p1' } })
+	expect(fromOld('reply-page', { content: 'a', sent: '1' }, 'u1')).toMatchObject({ type: 'reply', content: 'a', about: {} })
+	expect(fromOld('share:https://a.example/', { content: 'a' }, 'u1')).toMatchObject({ type: 'bookmark', about: { url: 'https://a.example/' } })
+	expect(fromOld('share:words', { content: 'words' }, 'u1')).toMatchObject({ type: 'note' })
+	expect(fromOld('compose', { content: ' ' }, 'u1')).toBeNull()
+})
+
+test('what stands in the field once the scripts run: typed early, then refused, then the draft', () => {
+	expect(restoredText('', 'draft')).toBe('draft')
+	expect(restoredText('refused', 'draft', 'refused')).toBe('refused')
+	expect(restoredText('refused and more', 'draft', 'refused')).toBe('refused and more')
+	expect(restoredText('typed', 'draft')).toBe('draft\n\ntyped') // neither is lost
+	expect(restoredText('draft', 'draft')).toBe('draft') // the browser filled the field again
+	expect(restoredText('my draft, longer', 'draft')).toBe('my draft, longer')
+	expect(restoredText('typed', '')).toBe('typed')
+	expect(restoredText('', '')).toBe('')
+})
+test('a draft comes in place of what was only shared', () => {
+	expect(restoredText('First', '', undefined, 'First')).toBe('First')
+	expect(restoredText('First', 'Fir, shorter', undefined, 'First')).toBe('Fir, shorter')
+	expect(restoredText('First typed early', 'Fir, shorter', undefined, 'First')).toBe('Fir, shorter\n\nFirst typed early')
+})
+
+test('what is kept in memory is a copy, and goes with its pictures', async () => {
+	const store = memory(), one = d()
+	await store.put(one)
+	await store.putPictures(one.id, [{ file: new Blob(['x']), name: 'a', alt: '' }])
+	;(await store.get(one.id))!.about.post = 'p'
+	expect((await store.get(one.id))!.about).toEqual({})
+	await store.remove(one.id)
+	expect([await store.all(), await store.get(one.id), await store.pictures(one.id)]).toEqual([[], undefined, []])
+})
