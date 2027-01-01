@@ -18,6 +18,7 @@ const MAX_TARGETS = 20
 const HOUR_MS = 3_600_000
 const PER_HOST = 60
 const EVERY_MS = 15_000
+const WAITS_FOR_SITE = 2 // tries, over an hour and a quarter: an event does not wait for a day
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -103,6 +104,16 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     await breathe() // thousands may be due in a row, as after an account is deleted
   }
 
+  // What the author's own website says there: the answer, that it says none, or null while that cannot be known. Many
+  // websites build their pages minutes later, and some take an answer and never show it.
+  async function answerThere(page: string | null, target: string): Promise<string | null> {
+    const got = page ? await fetchPage(page) : null
+    if (got?.kind === 'gone' || got?.kind === 'unreachable') return null
+    if (got?.kind !== 'page') return 'none'
+    const read = await readPageResponse(got.html, got.url, target).catch(() => null)
+    return read?.answer ?? 'none'
+  }
+
   async function send(job: Job): Promise<void> {
     // Read afresh each time: much can happen while a page is fetched. A deletion reaches
     // whoever was told, also when blocked since, and nobody else.
@@ -120,9 +131,20 @@ export function createWebmentionWorker({ store, publicUrl, fetchPage, readPageRe
     // Whoever was told already is told of changes from here too, and so is who answered this event here: that
     // site knows nothing of it.
     const there = post.content === null || job.told || store.answersTo(job.postId).includes(job.url) ? null : store.onOwnSite(job.postId)
-    if (there === 'sent') store.finishJob(job)
-    if (there === 'waiting') store.postpone(job, new Date(now().getTime() + 60_000).toISOString())
-    if (there) return breathe()
+    if (there?.state === 'waiting') {
+      store.postpone(job, new Date(now().getTime() + 60_000).toISOString())
+      return breathe()
+    }
+    if (there) {
+      // An RSVP is told from here unless the page there says it too: an event page finds the answer only on the page.
+      const said = post.answer ? await answerThere(there.page, job.url) : post.answer
+      if (said === post.answer) {
+        store.finishJob(job)
+        return breathe()
+      }
+      // An older answer, or no page yet.
+      if (said !== 'none' && job.attempts < WAITS_FOR_SITE) return store.retryJob(job, 'the page on the own website is not there yet', at())
+    }
 
     const host = countingHost(siteOf(job.url))
     let until = hosts.take(host) ? undefined : new Date(hosts.endsAt()).toISOString()

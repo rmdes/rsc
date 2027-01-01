@@ -179,7 +179,8 @@ you press **Repost**, **Like** or **Bookmark**, RSC asks whether these go to you
 the same settings. Edit or remove a post on RSC, and the one on your website changes as well.
 
 You see nothing twice: if you or others also read the feed of your website, the copy is left out wherever your post on RSC stands. Your website tells
-the pages you link to; RSC does that itself only if your website refused the post.
+the pages you link to; RSC does that itself only if your website refused the post. It also tells an event
+that you are going, if the page on your website does not say so; many themes leave that out. If your website's page is not there yet, it waits about an hour.
 
 **Settings > Your website** is something else: it is for logging in to RSC.
 
