@@ -106,7 +106,7 @@ export function discoverFeed(html: string, pageUrl: string): Discovered {
       // the raw u-uid is surfaced ADDITIVELY for the v2 acquisition h-feed adapter.
       // Two dates of a series can share an address, and each is an event.
       const uid = words(e.uid) ?? (event && url && entries.filter((o) => o.type === 'event' && words(o.url) === url).length > 1 ? `${url} ${event.start}` : null)
-      return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid, event }
+      return { ...toParsedItem(uid ?? url, title, content, url ?? null, rawDate, now, ref, undefined, null, null, { author: contextAuthor, snippet: contextSnippet }), uid, event, categories: [e.category ?? []].flat() }
     })
 
   return { feeds, hentries }

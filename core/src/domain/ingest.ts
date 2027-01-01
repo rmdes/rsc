@@ -6,7 +6,7 @@ import { parseFeed as parseFeedDocument } from 'feedsmith'
 // `uid ?? url ?? fallbackGuid`) and only the acquisition h-feed adapter reads it, to key an
 // edited uid-bearing entry as opaque:<uid> instead of forking on a url change.
 // `event`: an h-event in a list, which has its date and place there.
-export interface ParsedItem { guid: string; title: string | null; content: string; url: string | null; publishedAt: string; inReplyTo: string | null; sourceName: string | null; sourceFeedUrl: string | null; contentMarkdown: string | null; updatedAt: string | null; replyContextAuthor: string | null; replyContextSnippet: string | null; uid?: string | null; event?: EventDto | null }
+export interface ParsedItem { guid: string; title: string | null; content: string; url: string | null; publishedAt: string; inReplyTo: string | null; sourceName: string | null; sourceFeedUrl: string | null; contentMarkdown: string | null; updatedAt: string | null; replyContextAuthor: string | null; replyContextSnippet: string | null; uid?: string | null; event?: EventDto | null; categories?: unknown[] }
 
 export interface FeedDiscovery {
   hubs: string[]

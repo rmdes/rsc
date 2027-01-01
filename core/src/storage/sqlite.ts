@@ -17,6 +17,7 @@ import { bannableDomain } from '../domain/bans.ts'
 import { SqlitePictures } from './pictures-sqlite.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
 import { aboutKey, storedWords } from '../logical/acts.ts'
+import { storedTags } from '../logical/tags.ts'
 import { bareLike } from '../logical/item-visible.ts'
 import { sortAt } from '../logical/reconcile.ts'
 import { partOfPage } from '../logical/roots.ts'
@@ -1310,6 +1311,37 @@ export const MIGRATIONS: string[][] = [
       said_at TEXT NOT NULL
     )`,
   ],
+  // Migration 52 (2027-01-01): the tags of posts, from the texts there are. What feeds sent apart from them was not kept.
+  [
+    `CREATE TABLE IF NOT EXISTS item_tags (
+      logical_item_id TEXT NOT NULL REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      place INTEGER NOT NULL,
+      tag TEXT NOT NULL,
+      name TEXT NOT NULL,
+      in_text INTEGER NOT NULL,
+      PRIMARY KEY (logical_item_id, tag)
+    ) WITHOUT ROWID`,
+    `CREATE INDEX IF NOT EXISTS item_tags_tag_idx ON item_tags(tag, logical_item_id)`,
+    // Of everybody, of one member, or of one feed.
+    `CREATE TABLE IF NOT EXISTS tag_follows (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL,
+      author_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      publisher_id TEXT REFERENCES remote_publishers_v2(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      CHECK (author_id IS NULL OR publisher_id IS NULL)
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS tag_follows_idx ON tag_follows(user_id, tag, ifnull(author_id, ''), ifnull(publisher_id, ''))`,
+    `INSERT OR IGNORE INTO item_tags (logical_item_id, place, tag, name, in_text)
+     SELECT p.id, t.key, json_extract(t.value, '$.tag'), json_extract(t.value, '$.name'), 1
+     FROM posts p JOIN logical_items_v2 li ON li.id = p.id, json_each(tags_of(p.content, 'local')) t WHERE p.source = 'local' AND p.content LIKE '%#%'`,
+    `INSERT OR IGNORE INTO item_tags (logical_item_id, place, tag, name, in_text)
+     SELECT li.id, t.key, json_extract(t.value, '$.tag'), json_extract(t.value, '$.name'), 1
+     FROM logical_items_v2 li
+       JOIN observation_versions_v2 v ON v.id = (SELECT p.observation_version_id FROM presentation_entries_v2 p WHERE p.delivery_id = li.selected_delivery_id ORDER BY p.sequence DESC LIMIT 1),
+       json_each(tags_of(CAST(v.canonical_material AS TEXT), 'remote')) t
+     WHERE li.origin = 'remote' AND li.structural_tombstone = 0`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
@@ -1328,6 +1360,7 @@ function migrate(sqlite: InstanceType<typeof Database>): void {
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   sqlite.function('act_words', { deterministic: true }, (material, normalized, about) => storedWords(String(material), String(normalized), String(about))) // for migration 45
   sqlite.function('about_key', { deterministic: true }, (url) => aboutKey(String(url))) // for migration 45
+  sqlite.function('tags_of', { deterministic: true }, (content, source) => JSON.stringify(storedTags(String(content ?? ''), source === 'local' ? 'local' : 'remote'))) // for migration 52
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {
     throw new Error(`database is newer than this build (version ${version}, this build knows ${MIGRATIONS.length})`)

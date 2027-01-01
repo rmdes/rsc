@@ -180,6 +180,16 @@ test('each type goes there as what it is', async () => {
   ])
 })
 
+test('hashtags go there as categories too, and away again', async () => {
+  const s = await setup()
+  await s.connect()
+  const { id } = await s.publish({ content: 'Low #tide' }), { url } = copy(s, id)
+  expect(s.sent()[0].properties).toMatchObject({ content: ['Low #tide'], category: ['tide'] })
+  await s.call('PATCH', `/posts/${id}`, { content: 'Low' })
+  await s.settled()
+  expect(s.sent().at(-1)).toEqual({ action: 'update', url, replace: { content: ['Low'] }, delete: ['category'] })
+})
+
 test('an event goes there as one, and its changes; a site without events says so', async () => {
   const s = await setup()
   await s.connect()
@@ -461,7 +471,7 @@ test('the site tells the others; RSC does only if the site has refused', async (
 test('migration 48 keeps connections, copies and what is read of them, also when it runs again', () => {
   const raw = new Database(':memory:')
   raw.pragma('foreign_keys = ON')
-  for (const f of ['link_key', 'sort_at', 'part_of_page', 'same_host', 'act_words', 'about_key']) raw.function(f, { varargs: true }, () => null)
+  for (const f of ['link_key', 'sort_at', 'part_of_page', 'same_host', 'act_words', 'about_key', 'tags_of']) raw.function(f, { varargs: true }, () => null)
   for (const [i, m] of MIGRATIONS.entries()) {
     if (i === 47) {
       raw.exec(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('u', 'local', 'u', 'u', '2026');

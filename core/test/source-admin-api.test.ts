@@ -51,7 +51,7 @@ function insertSourceRow(repo: { raw: Raw }, opts: { canonicalUrl: string; attri
 const post = (headers: Record<string, string>, body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
 
 const PUSH_ENDPOINT = 'https://hub.example/hub'
-const PUSH_EXPIRES = '2027-01-01T00:00:00.000Z'
+const PUSH_EXPIRES = '2099-01-01T00:00:00.000Z'
 
 // A v2 push lease for a source (V4 Task 3): the admin projection reads it, and the
 // standing redaction loop runs over it — callback_token and secret must reach no body.
@@ -103,7 +103,7 @@ test('no admin body — success or error — carries a secret, callback token, a
   repo.raw.prepare(
     `INSERT INTO push_subscriptions (id, user_id, mode, endpoint, topic, callback_token, secret, state, expires_at, created_at)
      VALUES (?, ?, 'websub', 'https://hub.example/', 'https://topic.example/f.xml', ?, ?, 'active', ?, ?)`,
-  ).run(randomUUID(), owner.id, CALLBACK_TOKEN, PUSH_SECRET, '2027-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
+  ).run(randomUUID(), owner.id, CALLBACK_TOKEN, PUSH_SECRET, '2099-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')
 
   const created = await app.request('/admin/sources', post({ cookie }, { url: FED_URL, attributionMode: 'single_publisher', category: 'operator_policy', note: 'partner', commandId: 'red-1' }))
   const sourceId = (await created.clone().json()).source.id
@@ -417,9 +417,9 @@ test('?filter=governance returns federated and quarantined sources even when new
     `INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at)
      VALUES (?, ?, 'single_publisher', 'enabled', ?, 'user_subscription', NULL, 0, ?)`,
   )
-  for (let i = 0; i < 60; i++) seed.run(randomUUID(), `https://filler${i}.test/feed`, 'allowed', `2027-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`)
+  for (let i = 0; i < 60; i++) seed.run(randomUUID(), `https://filler${i}.test/feed`, 'allowed', `2099-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`)
   const quarId = randomUUID()
-  seed.run(quarId, 'https://quarantined.test/feed', 'quarantined', '2027-01-01T00:01:30.000Z')
+  seed.run(quarId, 'https://quarantined.test/feed', 'quarantined', '2099-01-01T00:01:30.000Z')
 
   const page1 = (await (await app.request('/admin/sources', { headers: { cookie } })).json()) as { items: Array<{ source: { id: string } }> }
   expect(page1.items.some((s) => s.source.id === fedId)).toBe(false) // the burial precondition

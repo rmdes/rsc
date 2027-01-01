@@ -158,8 +158,8 @@ export function createSite({ publicUrl, website, ...deps }: RequestDeps & { publ
   // For an edit: what is empty now goes there too.
   const rsvp = (post: Outgoing) => (post.site!.rsvp ? { rsvp: [post.site!.rsvp] } : {})
   const event = ({ site }: Outgoing) => (site!.event ? { start: [site!.event.start], ...(site!.event.end && { end: [site!.event.end] }), ...(site!.event.place && { location: [site!.event.place] }) } : {})
-  const emptied = ({ site, pictures }: Outgoing): string[] => [...(site!.event && !site!.event.end ? ['end'] : []), ...(site!.event && !site!.event.place ? ['location'] : []), ...(site!.markdown ? [] : ['content']), ...(site!.pictures === 'new' && !pictures.length ? ['photo'] : [])]
-  const words = ({ site }: Outgoing) => ({ ...(site!.title && { name: [site!.title] }), ...(site!.markdown && { content: [site!.markdown] }) })
+  const emptied = ({ site, pictures }: Outgoing): string[] => [...(site!.hadCategories && !site!.categories.length ? ['category'] : []), ...(site!.event && !site!.event.end ? ['end'] : []), ...(site!.event && !site!.event.place ? ['location'] : []), ...(site!.markdown ? [] : ['content']), ...(site!.pictures === 'new' && !pictures.length ? ['photo'] : [])]
+  const words = ({ site }: Outgoing) => ({ ...(site!.categories.length && { category: site!.categories }), ...(site!.title && { name: [site!.title] }), ...(site!.markdown && { content: [site!.markdown] }) })
 
   async function send(s: Session, post: Outgoing): Promise<Outcome<Sent>> {
     const photo = await upload(s, post.pictures)

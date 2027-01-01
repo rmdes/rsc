@@ -4,6 +4,7 @@
 import { isSmall, picturesIn } from '../domain/html-pictures.ts'
 import { kindOf } from '@rsc/render/src/enclosure.ts'
 import { decodeEntities, plaintext } from '@rsc/render/src/plaintext.ts'
+import { isTag } from '@rsc/render/src/hashtags.ts'
 import { renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -16,11 +17,13 @@ export interface Pick { kind: LinkKind; asked: string }
 const ENOUGH = 50_000
 const FILE = /\.(?:jpe?g|png|gif|webp|avif|svg|bmp|mp3|m4a|ogg|oga|opus|wav|flac|mp4|m4v|webm|mov|avi|mkv|pdf|epub|zip|gz|tgz|rar|7z|dmg|exe)$/i
 
+const isHashtag = (text: string): boolean => text.startsWith('#') && isTag(text.slice(1))
+
 // The address as a card would ask for it; null: not what a post is about.
 function elsewhere(href: string, text: string, notOn: (string | null)[]): string | null {
   const u = webUrl(href)
-  // `@…` is a name; a path of only /@name is a person too.
-  if (!u || /^[\p{Cf}\s]*@/u.test(text) || /^\/@[^/]+\/?$/.test(u.pathname)) return null
+  // `@…` is a name, `#…` a tag; a path of only /@name is a person too.
+  if (!u || /^[\p{Cf}\s]*@/u.test(text) || isHashtag(text.trim()) || /^\/@[^/]+\/?$/.test(u.pathname)) return null
   return FILE.test(u.pathname) || notOn.includes(siteOf(u.href)) ? null : u.href
 }
 

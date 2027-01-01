@@ -17,6 +17,7 @@ import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 
 // --- Ordinary-read DTOs (spec §3.4) --------------------------------------
 
+import type { TagDto } from './tags.ts'
 import type { EventDto, Rsvp } from '../domain/event.ts'
 
 export type LogicalItemId = string
@@ -108,6 +109,8 @@ export type LogicalItemDto = {
   postKind: PostKind
   titleIsText: boolean // the title repeats the text, or how it starts
   event: EventDto | null // the post is an event: its list says so, or its own page
+  tags: TagDto[]
+  byTag?: string // the viewer follows this tag, and not whoever wrote it
   act: ActDto | null // null for a reply to a post here, or with inReplyToRef
   sourceLink: string | null
   replyContext: ReplyContextDto | null
@@ -148,6 +151,8 @@ export type TimelineLens =
   | { kind: 'local_author'; account: PublicLocalAccount }
   | { kind: 'publisher'; publisher: PublicPublisher }
   | { kind: 'federated' }
+  // author or publisher: only theirs. forFeed: without guests' posts, which stay on this site.
+  | { kind: 'tag'; tag: string; author?: PublicLocalAccount; publisher?: PublicPublisher; forFeed?: true }
 
 export type LogicalTimelineEnvelope = {
   model: 'logical-v2'

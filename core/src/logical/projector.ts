@@ -30,6 +30,7 @@ import { short } from '../domain/profile.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { eventInText } from './event-text.ts'
+import { tagsOfItem } from './tags.ts'
 import { isBare, postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
@@ -828,6 +829,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
   const counts = replyCounts(tx, post.id)
   const does = post.in_reply_to ? undefined : storedAct(tx, post.id)
   const act = does ? actOf(tx, post.id, does, publicUrl) : null
+  const follows = personalLocal(tx, post.author_id, viewer.localAccountId), byTag = follows ? null : tagFor(tx, post.id, 'local', viewer.localAccountId)
   return withKind({
     kind: 'logical_item',
     id: post.id,
@@ -855,6 +857,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     titleIsText: post.title !== null && ((act !== null && !act.words) || titleRepeats(post.title, post.content)),
     act,
     event: ownEvent(tx, post.id),
+    tags: tagsOfItem(tx, post.id),
     sourceLink: null,
     replyContext: null,
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
@@ -863,7 +866,8 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     updatedAtProvenance: post.edited_at ? 'explicit' : null,
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
-    classification: { personal: personalLocal(tx, post.author_id, viewer.localAccountId), federated: false },
+    classification: { personal: follows || byTag !== null, federated: false },
+    ...(byTag !== null && { byTag }),
   })
 }
 
@@ -894,6 +898,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
   // text is what an edit is told by.
   const title = mat.material.title && decodeEntities(mat.material.title)
   const linkCard = act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, notGone(tx, item.id, publicUrl))
+  const follows = personalRemote(tx, item.id, viewer.localAccountId), byTag = follows ? null : tagFor(tx, item.id, 'remote', viewer.localAccountId)
   return withKind({
     kind: 'logical_item',
     id: item.id,
@@ -930,6 +935,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     pageCard: null,
     linkCard,
     event: act || isAnswer ? null : eventOfItem(mat, inText, linkCard),
+    tags: tagsOfItem(tx, item.id),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
     enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),
@@ -938,7 +944,8 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     updatedAtProvenance: pres.provenance,
     directReplyCount: counts.direct,
     conversationReplyCount: counts.conversation,
-    classification: { personal: personalRemote(tx, item.id, viewer.localAccountId), federated: federatedRemote(tx, item.id) },
+    classification: { personal: follows || byTag !== null, federated: federatedRemote(tx, item.id) },
+    ...(byTag !== null && { byTag }),
     ...sameAsOf(tx, shownPermalink(mat)),
   })
 }
@@ -1005,33 +1012,55 @@ function isRiverLens(kind: TimelineLens['kind']): boolean {
   return kind === 'public' || kind === 'local' || kind === 'personal' || kind === 'federated'
 }
 
+const TAGGED = `SELECT logical_item_id FROM item_tags WHERE tag = ?`
+const claimedBy = (item: string, publisher: string): string => `EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = ${item} AND pc.publisher_id = ${publisher} AND s2.governance = 'allowed')`
+// That somebody follows a tag of the post, of everybody or of whoever wrote this one.
+const BY_TAG_HERE = `EXISTS (SELECT 1 FROM item_tags t JOIN tag_follows f ON f.tag = t.tag WHERE t.logical_item_id = p.id AND f.user_id = ? AND f.publisher_id IS NULL AND (f.author_id IS NULL OR f.author_id = p.author_id))`
+const BY_TAG_THERE = `EXISTS (SELECT 1 FROM item_tags t JOIN tag_follows f ON f.tag = t.tag WHERE t.logical_item_id = li.id AND f.user_id = ? AND f.author_id IS NULL AND (f.publisher_id IS NULL OR ${claimedBy('li.id', 'f.publisher_id')}))`
+const followsTags = (tx: ReadTx, userId: string): boolean => keptQuery(tx, `SELECT 1 FROM tag_follows WHERE user_id = ? LIMIT 1`).get(userId) !== undefined
+// The tag by which a post comes to the viewer, if they do not follow its author anyway.
+function tagFor(tx: ReadTx, itemId: string, origin: 'local' | 'remote', viewerId: string | null): string | null {
+  if (viewerId === null || !followsTags(tx, viewerId)) return null
+  const from = origin === 'local' ? `posts p WHERE p.id = @id AND ${BY_TAG_HERE.replace('?', '@me')}` : `logical_items_v2 li WHERE li.id = @id AND ${BY_TAG_THERE.replace('?', '@me')}`
+  if (!keptQuery(tx, `SELECT 1 FROM ${from}`).get({ id: itemId, me: viewerId })) return null
+  return keptQuery(tx, `SELECT t.name FROM item_tags t JOIN tag_follows f ON f.tag = t.tag AND f.user_id = ? WHERE t.logical_item_id = ? ORDER BY t.place LIMIT 1`).pluck().get(viewerId, itemId) as string
+}
+
 export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: string | null = null): LogicalTimelineEnvelope {
   const { lens, before, limit, viewer } = query
   const river = isRiverLens(lens.kind)
   const parts: string[] = []
   const params: unknown[] = []
 
-  const wantsLocal = lens.kind === 'public' || lens.kind === 'local' || lens.kind === 'personal' || lens.kind === 'local_author'
-  const wantsRemote = lens.kind === 'public' || lens.kind === 'personal' || lens.kind === 'federated' || lens.kind === 'publisher'
+  const ofTag = lens.kind === 'tag' ? lens : null
+  const wantsLocal = lens.kind === 'public' || lens.kind === 'local' || lens.kind === 'personal' || lens.kind === 'local_author' || (ofTag !== null && !ofTag.publisher)
+  const wantsRemote = lens.kind === 'public' || lens.kind === 'personal' || lens.kind === 'federated' || lens.kind === 'publisher' || (ofTag !== null && !ofTag.author)
+
+  // Only the member themselves gets the posts of tags they follow: nobody else is to learn of those.
+  const tagFollower = lens.kind === 'personal' && lens.account.id === viewer.localAccountId && followsTags(tx, lens.account.id) ? lens.account.id : null
 
   if (wantsLocal) {
     let w = `p.source = 'local'`
     if (river) w += ` AND p.in_reply_to_post_id IS NULL`
     if (lens.kind === 'public' || lens.kind === 'local') w += ` AND NOT ${bareLike('p.id')}`
-    if (lens.kind === 'personal') { w += ` AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?))`; params.push(lens.account.id, lens.account.id) }
+    if (lens.kind === 'personal') { w += ` AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?)${tagFollower ? ` OR ${BY_TAG_HERE}` : ''})`; params.push(lens.account.id, lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
     if (lens.kind === 'local_author') { w += ` AND p.author_id = ?`; params.push(lens.account.id) }
+    if (ofTag) { w += ` AND p.id IN (${TAGGED})${ofTag.forFeed ? ' AND p.local_only = 0' : ''}`; params.push(ofTag.tag) }
+    if (ofTag?.author) { w += ` AND p.author_id = ?`; params.push(ofTag.author.id) }
     parts.push(`SELECT p.id AS id, p.published_at AS sort_at FROM posts p WHERE ${w}`)
   }
   if (wantsRemote) {
     let w = `li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL}`
     if (river) w += ` AND li.parent_state IN ('none','missing','ambiguous')`
-    if (lens.kind === 'personal') { w += ` AND ${REMOTE_SUBSCRIBED}`; params.push(lens.account.id) }
+    if (lens.kind === 'personal') { w += ` AND (${REMOTE_SUBSCRIBED}${tagFollower ? ` OR ${BY_TAG_THERE}` : ''})`; params.push(lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
     if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${bareLike('li.id')}`
     // Made here too, and the post here stands in this same timeline.
     if (lens.kind === 'public') w += ` AND li.id NOT IN (${cameBack(`p.in_reply_to_post_id IS NULL AND NOT ${bareLike('p.id')}`)})`
-    if (lens.kind === 'personal') { w += ` AND li.id NOT IN (${cameBack('p.in_reply_to_post_id IS NULL AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?))')})`; params.push(lens.account.id, lens.account.id) }
-    if (lens.kind === 'publisher') { w += ` AND EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = li.id AND pc.publisher_id = ? AND s2.governance = 'allowed')`; params.push(lens.publisher.id) }
+    if (lens.kind === 'personal') { w += ` AND li.id NOT IN (${cameBack('p.in_reply_to_post_id IS NULL AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?)' + (tagFollower ? ` OR ${BY_TAG_HERE}` : '') + ')')})`; params.push(lens.account.id, lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
+    const publisher = lens.kind === 'publisher' ? lens.publisher : ofTag?.publisher
+    if (ofTag) { w += ` AND li.id IN (${TAGGED}) AND li.id NOT IN (${cameBack('1')})`; params.push(ofTag.tag) }
+    if (publisher) { w += ` AND ${claimedBy('li.id', '?')}`; params.push(publisher.id) }
     w += ` AND ${REMOTE_VISIBLE}` // last: it costs the most, and the lens leaves few rows
     parts.push(`SELECT li.id AS id, li.timeline_sort_at AS sort_at FROM logical_items_v2 li WHERE ${w}`)
   }
@@ -1104,7 +1133,7 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
     parentResolutionState: 'none', parentLogicalItemId: null, threadRootId: null,
     selectedAuthor: { kind: 'local', id: r.author_id, handle: r.handle ?? '', displayName: r.display_name ?? '', avatar: null },
     title: null, content: r.notice, contentMarkdown: null,
-    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, postKind: 'note', titleIsText: false, event: null, act: null, sourceLink: null, replyContext: null, enclosures: [],
+    permalink: safeUrl(r.permalink), originGuid: null, inReplyToRef: null, replyAddress: null, pageCard: null, linkCard: null, postKind: 'note', titleIsText: false, event: null, tags: [], act: null, sourceLink: null, replyContext: null, enclosures: [],
     publishedAt: r.timeline_sort_at, updatedAt: r.deleted_at, updatedAtProvenance: 'explicit',
     directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false },
   }))

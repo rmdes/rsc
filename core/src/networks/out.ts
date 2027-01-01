@@ -99,13 +99,16 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
     return { ...await ownCard(quoted, renderPostHtml({ content: quoted.content ?? '', contentMarkdown: quoted.contentMarkdown, source: 'local' })), url }
   }
 
+  // Whether an older text had a hashtag: then the site may have a category that is gone now.
+  const hadTags = (postId: string): boolean => raw.prepare(`SELECT 1 FROM post_revisions WHERE post_id = ? AND content LIKE '%#%' LIMIT 1`).get(postId) !== undefined
+
   // As the author wrote it, and as what it is. A site that does not know the word for a quote still has the address.
   // had: the pictures it has there. Null where it has not been before.
   function forSite(item: LogicalItemDto, now: string, had: string | null): NonNullable<Outgoing['site']> {
     const about = item.act?.url ? { property: ACT_CLASS[item.act.does].slice(2), url: item.act.url } : item.replyAddress ? { property: 'in-reply-to', url: item.replyAddress } : null
     const said = [item.event?.cancelled && `**${CANCELLED}**`, item.content].filter(Boolean).join('\n\n')
     return {
-      ...(item.event && { event: item.event }),
+      ...(item.event && { event: item.event }), categories: item.tags.map((t) => t.name), hadCategories: hadTags(item.id),
       title: item.title, about, ...(item.act?.answer && { rsvp: item.act.answer }), markdown: item.act?.does === 'quote' && about ? `${said}\n\n<${about.url}>` : said,
       pictures: had === null || had !== now ? 'new' : 'same',
     }

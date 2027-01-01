@@ -1,6 +1,7 @@
 import { generateRssFeed, generateJsonFeed } from 'feedsmith'
 import type { WebSubMode } from '../config.ts'
-import type { LogicalItemDto } from '../logical/types.ts'
+import type { LogicalItemDto, TimelineLens } from '../logical/types.ts'
+import { tagPath } from '@rsc/render/src/hashtags.ts'
 import { renderMarkdown } from '@rsc/render/src/render.ts'
 import { normalizePermalink } from '../logical/roots.ts'
 import { safeReplyRef } from '../logical/projector.ts'
@@ -139,6 +140,7 @@ export function itemContentFields(d: LogicalItemDto) {
     description: d.origin === 'local' ? localHtml(d) : content,
     ...(pictures(d).length ? { enclosures: pictures(d).map((e) => ({ url: e.url, length: e.sizeBytes ?? 0, type: e.mimeType ?? 'image/jpeg' })) } : {}),
     ...(Object.keys(sourceNs).length ? { sourceNs } : {}),
+    ...(d.tags.length ? { categories: d.tags.map((t) => ({ name: t.name })) } : {}),
     ...(reply?.thr ? { thr: reply.thr } : {}),
   }
 }
@@ -312,6 +314,52 @@ function authorSourceUrl(author: { handle: string; feedUrl: string | null }, ctx
   return author.feedUrl ?? (ctx.publicUrl ? feedUrls(ctx.publicUrl, author.handle).xml : null)
 }
 
+// A post of whoever: a member's or a feed's.
+function anyItem(d: LogicalItemDto, ctx: FeedContext) {
+  const author = authorOf(d)
+  const srcUrl = authorSourceUrl(author, ctx)
+  const guid = wireGuid(d)
+  return {
+    ...(d.title !== null ? { title: d.title } : {}),
+    // Unlike the other two RSS paths, replies here can be remote (a
+    // cross-instance reply resolves onto our local post) — only local
+    // items get the permalink-guid treatment; a remote item's guid VALUE
+    // must stay the wire guid verbatim, never swapped to the permalink.
+    // Identity, NOT url-shape: acquisition.ts:258 stores the wire guid and
+    // DISCARDS the origin's isPermaLink, so a shape test would promote a
+    // WordPress-style <guid isPermaLink="false">https://x/?p=1</guid> to a
+    // permalink the origin denied. guid === url is provable from stored data.
+    // Omits the attribute rather than emitting isPermaLink="true" (feed.ts:60).
+    // p.url is already normalizePermalink'd (roots.ts: fragment stripped,
+    // URL-canonicalized) while p.guid is the raw wire value — comparing them
+    // unnormalized rejects a legal fragment-bearing permalink guid whose
+    // <link> is identical. Normalize ONLY the comparison; the emitted VALUE
+    // stays p.guid verbatim (never swapped to p.url or a normalized form).
+    guid: d.origin === 'local' ? localGuid(d) : { value: guid, ...((normalizePermalink(guid) ?? guid) === (normalizePermalink(d.permalink) ?? d.permalink) ? {} : { isPermaLink: false }) },
+    ...(d.permalink !== null ? { link: d.permalink } : {}),
+    pubDate: d.publishedAt,
+    // RSS core <source>: the reply's author + their feed. Dave's fixed
+    // threadwalker (issue #14) reads the author from here, and a comments
+    // feed has no single-author channel to fall back to — so a reply
+    // without it walks as "?". Mirrors renderFirehoseRss.
+    ...(srcUrl ? { source: { title: author.displayName, url: srcUrl } } : {}),
+    ...itemContentFields(d),
+  }
+}
+
+export function renderTagFeed({ tag, author, publisher }: Extract<TimelineLens, { kind: 'tag' }>, items: LogicalItemDto[], ctx: FeedContext): string {
+  const query = author ? `?author=${encodeURIComponent(author.handle)}` : publisher ? `?publisher=${encodeURIComponent(publisher.id)}` : '', whose = (author ?? publisher)?.displayName
+  const host = ctx.publicUrl ? new URL(ctx.publicUrl).host : 'rsc.invalid', page = `${ctx.publicUrl ?? 'https://rsc.invalid'}${tagPath(tag)}`
+  return finalizeRss(generateRssFeed(
+    {
+      title: whose ? `#${tag} from ${whose}` : `#${tag} on ${host}`, link: page + query, description: whose ? `Posts from ${whose} with the tag #${tag}` : `All public posts on ${host} with the tag #${tag}`,
+      ...(ctx.publicUrl ? { atom: { links: [{ href: `${page}/feed.xml${query}`, rel: 'self', type: 'application/rss+xml' }] } } : {}),
+      items: items.map((d) => anyItem(d, ctx)),
+    },
+    { lenient: true },
+  ))
+}
+
 export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto[], ctx: FeedContext): string {
   const body = item.content ?? '' // load-bearing ?? '': Array.from(null) would throw
   const chars = Array.from(body) // code-point safe: .length/.slice on a string split surrogate pairs
@@ -325,37 +373,7 @@ export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto
       description: `Replies to ${named}`,
       ...(self ? { atom: { links: [{ href: self, rel: 'self', type: 'application/rss+xml' }] } } : {}),
       ...(self ? { sourceNs: { self } } : {}),
-      items: replies.map((d) => {
-        const author = authorOf(d)
-        const srcUrl = authorSourceUrl(author, ctx)
-        const guid = wireGuid(d)
-        return {
-          ...(d.title !== null ? { title: d.title } : {}),
-          // Unlike the other two RSS paths, replies here can be remote (a
-          // cross-instance reply resolves onto our local post) — only local
-          // items get the permalink-guid treatment; a remote item's guid VALUE
-          // must stay the wire guid verbatim, never swapped to the permalink.
-          // Identity, NOT url-shape: acquisition.ts:258 stores the wire guid and
-          // DISCARDS the origin's isPermaLink, so a shape test would promote a
-          // WordPress-style <guid isPermaLink="false">https://x/?p=1</guid> to a
-          // permalink the origin denied. guid === url is provable from stored data.
-          // Omits the attribute rather than emitting isPermaLink="true" (feed.ts:60).
-          // p.url is already normalizePermalink'd (roots.ts: fragment stripped,
-          // URL-canonicalized) while p.guid is the raw wire value — comparing them
-          // unnormalized rejects a legal fragment-bearing permalink guid whose
-          // <link> is identical. Normalize ONLY the comparison; the emitted VALUE
-          // stays p.guid verbatim (never swapped to p.url or a normalized form).
-          guid: d.origin === 'local' ? localGuid(d) : { value: guid, ...((normalizePermalink(guid) ?? guid) === (normalizePermalink(d.permalink) ?? d.permalink) ? {} : { isPermaLink: false }) },
-          ...(d.permalink !== null ? { link: d.permalink } : {}),
-          pubDate: d.publishedAt,
-          // RSS core <source>: the reply's author + their feed. Dave's fixed
-          // threadwalker (issue #14) reads the author from here, and a comments
-          // feed has no single-author channel to fall back to — so a reply
-          // without it walks as "?". Mirrors renderFirehoseRss.
-          ...(srcUrl ? { source: { title: author.displayName, url: srcUrl } } : {}),
-          ...itemContentFields(d),
-        }
-      }),
+      items: replies.map((d) => anyItem(d, ctx)),
     },
     { lenient: true },
   ))
@@ -378,6 +396,7 @@ export function renderJsonFeed(channel: FeedChannel, items: LogicalItemDto[], ct
             }
           : { content_text: d.content ?? '' }),
         ...(d.permalink !== null ? { url: d.permalink } : {}),
+        ...(d.tags.length ? { tags: d.tags.map((t) => t.name) } : {}),
         date_published: d.publishedAt,
         ...(d.updatedAt ? { date_modified: d.updatedAt } : {}),
       })),

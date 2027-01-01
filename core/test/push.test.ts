@@ -124,7 +124,7 @@ test('websub subscribe rejects bad topics, private callbacks, and over-cap hosts
   expect((await handleWebSubRequest(deps, subForm({ 'hub.mode': 'dance' }))).status).toBe(400)
   // fill the per-host cap directly, then one more is refused
   for (let i = 0; i < 20; i++) {
-    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'websub', topic: 'https://cast.example.com/users/alice/feed.xml', callback: `https://full.example.com/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'websub', topic: 'https://cast.example.com/users/alice/feed.xml', callback: `https://full.example.com/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   }
   const capLookup = async () => [{ address: '93.184.216.34' }]
   expect((await handleWebSubRequest({ ...deps, lookupFn: capLookup }, subForm({ 'hub.callback': 'https://full.example.com/one-more' }))).status).toBe(429)
@@ -134,7 +134,7 @@ test('self mode delivers the fat ping with HMAC signature; expired subs skipped;
   const { repo, service, config, store } = await setup(SELF_ENV)
   const entrySeed = await service.createLocalPostAs('alice', 'Alice', 'first body')
   const topic = 'https://cast.example.com/users/alice/feed.xml'
-  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: 'shh', expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: 'shh', expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   await repo.upsertSubscription({ id: 's2', protocol: 'websub', topic, callback: 'https://dead.example.com/receive', callbackHost: 'dead.example.com', secret: null, expiresAt: '2020-01-01T00:00:00.000Z', createdAt: '2019-01-01T00:00:00.000Z' })
   const calls: Array<{ url: string; body: string; sig: string | null; ct: string | null }> = []
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -162,7 +162,7 @@ test('self mode fat ping advertises source:comments for a post with a reply', as
   const { repo, service, config, store } = await setup(SELF_ENV)
   const root = await service.createLocalPostAs('alice', 'Alice', 'root post')
   const topic = 'https://cast.example.com/users/alice/feed.xml'
-  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   await service.createLocalPostAs('bob', 'Bob', 'a reply', root)
   const bodies: string[] = []
   const fetchFn = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => { bodies.push(String(init?.body)); return new Response('', { status: 200 }) })
@@ -176,8 +176,8 @@ test('self mode fat ping honours a configured feed_item_limit, not the hardcoded
   await repo.setSetting('feed_item_limit', '2')
   const authorTopic = 'https://cast.example.com/users/alice/feed.xml'
   const fhTopic = 'https://cast.example.com/users/rss.xml'
-  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic: authorTopic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
-  await repo.upsertSubscription({ id: 'fh1', protocol: 'websub', topic: fhTopic, callback: 'https://cb2.example.com/receive', callbackHost: 'cb2.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 's1', protocol: 'websub', topic: authorTopic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 'fh1', protocol: 'websub', topic: fhTopic, callback: 'https://cb2.example.com/receive', callbackHost: 'cb2.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   let latest
   for (const body of ['one', 'two', 'three', 'four']) latest = await service.createLocalPostAs('alice', 'Alice', body)
   const calls: Array<{ url: string; body: string }> = []
@@ -199,7 +199,7 @@ test('renewing an existing subscription is not blocked by the per-host cap', asy
   const topic = 'https://cast.example.com/users/alice/feed.xml'
   // fill the host cap, with cb0 being the one we will renew
   for (let i = 0; i < 20; i++) {
-    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'websub', topic, callback: `https://full.example.com/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'websub', topic, callback: `https://full.example.com/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   }
   const echo = vi.fn(async (url: string | URL | Request) => new Response(new URL(String(url)).searchParams.get('hub.challenge') ?? '', { status: 200 }))
   const deps = { repo, config, fetchFn: echo as unknown as typeof fetch, lookupFn: publicLookup }
@@ -256,7 +256,7 @@ test('rsscloud rejects non-http-post, unknown topics, and missing ip+domain', as
 test('rsscloud thin ping goes to xml-topic subscribers on a local post', async () => {
   const { repo, service, config, store } = await setup(CLOUD_ENV)
   const entry = await service.createLocalPostAs('alice', 'Alice', 'ping me thin')
-  await repo.upsertSubscription({ id: 'rc1', protocol: 'rsscloud', topic: 'https://cast.example.com/users/alice/feed.xml', callback: 'http://cb.example.com:5337/rsscloud/notify', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 'rc1', protocol: 'rsscloud', topic: 'https://cast.example.com/users/alice/feed.xml', callback: 'http://cb.example.com:5337/rsscloud/notify', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   const fetchFn = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('', { status: 200 }))
   const push = createPush({ repo, config, store, fetchFn: fetchFn as unknown as typeof fetch })
   await push.onLocalPost(ev(entry))
@@ -272,7 +272,7 @@ test('renewing an existing rsscloud subscription is not blocked by the per-host 
   const topic = 'https://cast.example.com/users/alice/feed.xml'
   // fill the host cap, with cb0 being the one we will renew
   for (let i = 0; i < 20; i++) {
-    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'rsscloud', topic, callback: `http://full.example.com:5337/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+    await repo.upsertSubscription({ id: `cap${i}`, protocol: 'rsscloud', topic, callback: `http://full.example.com:5337/cb${i}`, callbackHost: 'full.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   }
   const echo = vi.fn(async (url: string | URL | Request) => {
     const u = new URL(String(url))
@@ -320,7 +320,7 @@ test('onLocalPost fat-pings firehose subscribers with the firehose XML (self-hub
   const { repo, service, config, store } = await setup(SELF_ENV)
   const entry = await service.createLocalPostAs('alice', 'Alice', 'firehose-worthy')
   const fhTopic = 'https://cast.example.com/users/rss.xml'
-  await repo.upsertSubscription({ id: 'fh1', protocol: 'websub', topic: fhTopic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 'fh1', protocol: 'websub', topic: fhTopic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   const calls: Array<{ url: string; body: string; ct: string | null; link: string | null }> = []
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: String(url), body: String(init?.body), ct: new Headers(init?.headers).get('content-type'), link: new Headers(init?.headers).get('link') })
@@ -341,8 +341,8 @@ test('onLocalPost rssCloud thin-pings the firehose topic too', async () => {
   const entry = await service.createLocalPostAs('alice', 'Alice', 'ping me thin')
   const authorTopic = 'https://cast.example.com/users/alice/feed.xml'
   const fhTopic = 'https://cast.example.com/users/rss.xml'
-  await repo.upsertSubscription({ id: 'rc1', protocol: 'rsscloud', topic: authorTopic, callback: 'http://cb.example.com:5337/rsscloud/notify', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
-  await repo.upsertSubscription({ id: 'rc2', protocol: 'rsscloud', topic: fhTopic, callback: 'http://cb2.example.com:5337/rsscloud/notify', callbackHost: 'cb2.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 'rc1', protocol: 'rsscloud', topic: authorTopic, callback: 'http://cb.example.com:5337/rsscloud/notify', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await repo.upsertSubscription({ id: 'rc2', protocol: 'rsscloud', topic: fhTopic, callback: 'http://cb2.example.com:5337/rsscloud/notify', callbackHost: 'cb2.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   const fetchFn = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response('', { status: 200 }))
   const push = createPush({ repo, config, store, fetchFn: fetchFn as unknown as typeof fetch })
   await push.onLocalPost(ev(entry))
@@ -376,7 +376,7 @@ test('all callback-bound fetches opt out of redirect following (SSRF bypass guar
 
   // delivery POST (fat ping via self mode)
   const topic = 'https://cast.example.com/users/alice/feed.xml'
-  await ws.repo.upsertSubscription({ id: 'rd1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2027-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
+  await ws.repo.upsertSubscription({ id: 'rd1', protocol: 'websub', topic, callback: 'https://cb.example.com/receive', callbackHost: 'cb.example.com', secret: null, expiresAt: '2099-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z' })
   const entry = await ws.service.createLocalPostAs('alice', 'Alice', 'redirect-guard post')
   const push = createPush({ repo: ws.repo, config: ws.config, store: ws.store, fetchFn: recorder as unknown as typeof fetch })
   await push.onLocalPost(ev(entry))

@@ -1,4 +1,5 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
+import { tagOf } from '@rsc/render/src/hashtags.ts'
 import type { EventDto } from '../domain/event.ts'
 import { picturesIn } from '../domain/html-pictures.ts'
 import { randomUUID, createHash } from 'node:crypto'
@@ -13,6 +14,8 @@ import { isTombstoned } from './tombstones.ts'
 import { USER_AGENT } from '../domain/user-agent.ts'
 import { reasonFor, reasonForFailure } from '../domain/fetch-reason.ts'
 import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
+import { safely } from './mentions.ts'
+import { MAX_TAGS, settleShownTags } from './tags.ts'
 import { normalizePermalink } from './roots.ts'
 import { normalizeUtc } from './projector.ts'
 import { webUrl } from '../webmentions/rules.ts'
@@ -153,6 +156,8 @@ interface RawItem {
   replyContextSnippet?: string | null
   enclosures: EnclosureDto[]
   event?: EventDto | null
+  // Its tags apart from the text. Never in the fingerprint: one that comes later is no edit.
+  categories?: unknown[]
   // Optional stable identity seed for the fallback delivery key. The feed adapters
   // leave it undefined (their rawDate is already the RAW value — empty when absent —
   // so the fallback key is stable across polls). The h-feed adapter sets it because
@@ -195,6 +200,7 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
     replyContextSnippet: e.replyContextSnippet,
     enclosures: [],
     event: e.event ?? null,
+    categories: e.categories,
     identitySeed: e.guid,
   }))
 }
@@ -226,6 +232,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
       updatedAt: str(it.date_modified),
       inReplyTo: null,
       sourceName: str(parsed.feed.title),
+      categories: it.tags,
       enclosures: (it.attachments ?? []).filter((a) => typeof a.url === 'string').slice(0, BOUNDS.maxEnclosures).map((a) => ({ url: a.url as string, mimeType: str(a.mime_type), title: str(a.title), sizeBytes: typeof a.size_in_bytes === 'number' ? a.size_in_bytes : null, durationSeconds: typeof a.duration_in_seconds === 'number' ? a.duration_in_seconds : null })),
     }))
     return { items, logos: [parsed.feed.icon, parsed.feed.favicon], authors: (parsed.feed.items ?? []).flatMap((it) => (it.authors ?? []).map((a) => a.name)) }
@@ -243,6 +250,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
         updatedAt: str(it.updated),
         inReplyTo: it.thr?.inReplyTos?.[0]?.ref ?? it.thr?.inReplyTos?.[0]?.href ?? null,
         sourceName: atomText(parsed.feed.title),
+        categories: it.categories?.map((c) => c.label ?? c.term),
         enclosures: encs.map((l) => ({ url: l.href as string, mimeType: str(l.type ?? null), title: null, sizeBytes: typeof l.length === 'number' ? l.length : null, durationSeconds: null })),
       }
     })
@@ -278,6 +286,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     // the item title — reconcile treats a missing name as no evidence.
     sourceName: str(it.source?.title ?? null) ?? str(parsed.feed.title),
     sourceFeedUrl: str(it.source?.url ?? null),
+    categories: it.categories?.map((c) => c.name),
     enclosures: described(str(it.description), (it.enclosures ?? []).filter((e) => typeof e.url === 'string').slice(0, BOUNDS.maxEnclosures).map((e) => ({ url: e.url as string, mimeType: str(e.type ?? null), title: null, sizeBytes: typeof e.length === 'number' ? e.length : null, durationSeconds: null }))),
   }))
   // One of the two for an entry: they may spell the same person differently.
@@ -376,7 +385,8 @@ export async function parseCandidates(doc: string, pageUrl = 'https://source.inv
     // originFeedUrl (spec §7): the item's claimed origin feed (RSS <source url>),
     // http(s) only — reconcile schedules verification from it on aggregate claims.
     const originFeedUrl = it.sourceFeedUrl && /^https?:\/\//i.test(it.sourceFeedUrl) ? it.sourceFeedUrl : null
-    const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null, ...(it.event && { event: it.event }) }
+    const categories = (it.categories ?? []).flatMap((c) => tagOf(c) ?? []).slice(0, MAX_TAGS)
+    const normalized = { keyKind, key, permalink: it.link ? normalizePermalink(it.link) : null, inReplyTo: it.inReplyTo, contentMarkdown: it.contentMarkdown ?? null, enclosures: it.enclosures, originFeedUrl, replyContextAuthor: it.replyContextAuthor ?? null, replyContextSnippet: it.replyContextSnippet ?? null, ...(it.event && { event: it.event }), ...(categories.length && { categories }) }
     candidates.push({ wireOrdinal: ordinal, keyKind, key, fingerprint, canonicalMaterial, rawEvidenceJson: JSON.stringify(rawEvidence), normalizedJson: JSON.stringify(normalized), enclosures: it.enclosures })
   }
   return { candidates, findings, candidateCount, omitted, itemsTruncated: omitted > 0, about: { logo: logoFrom(logos, pageUrl), severalAuthors: several(authors) } }
@@ -756,13 +766,16 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
   // not chased (that is the churn path).
   const healMarkdown = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = ? WHERE id = ? AND json_extract(normalized_json, '$.contentMarkdown') IS NULL`)
 
+  const newTags = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = ? WHERE id = ? AND json_extract(normalized_json, '$.categories') IS NOT ?`)
+  const shownBy = tx.prepare(`SELECT id FROM logical_items_v2 li WHERE selected_delivery_id = @id AND id IN (SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND key = @id)`).pluck()
+
   // A /users/ feed that answered from another site, as RSC does for somebody who moved, has no
   // say in the posts of the first one: they stay as they were. What is new there stands alone.
   const away = usersSite(policy.canonicalUrl) !== null && input.redirects.some((hop) => !sameHost(policy.canonicalUrl, hop.toEvidence))
   const ofSite = tx.prepare(`SELECT 1 FROM logical_identity_keys_v2 d JOIN logical_identity_keys_v2 p ON p.logical_item_id = d.logical_item_id WHERE d.kind = 'delivery' AND d.key = ? AND p.kind = ?`)
 
   for (const obs of input.observations) {
-    const norm = JSON.parse(obs.normalizedJson) as { keyKind: KeyKind; key: string; contentMarkdown?: string | null }
+    const norm = JSON.parse(obs.normalizedJson) as { keyKind: KeyKind; key: string; contentMarkdown?: string | null; categories?: string[] }
     counters.seen++
     // resolve-or-create the delivery (spec §2.2 identity update rides here).
     const existing = findDelivery.get(sourceId, norm.keyKind, norm.key) as { id: string } | undefined
@@ -794,6 +807,10 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
         // fingerprint match: compare canonical material (spec §2.2).
         if (Buffer.compare(Buffer.from(priorVersion.canonical_material), Buffer.from(obs.canonicalMaterial)) === 0) {
           bumpVersion.run(committedAt, runId, priorVersion.id) // unchanged
+          // Nor are tags: other ones are taken over, and the post is not edited. First, for the whole blob is written below too.
+          if (norm.categories && newTags.run(obs.normalizedJson, priorVersion.id, JSON.stringify(norm.categories)).changes) {
+            for (const itemId of shownBy.all({ id: deliveryId }) as string[]) safely(tx, `reading the tags of ${itemId}`, undefined, () => settleShownTags(tx, itemId, deliveryId))
+          }
           // Markdown is not fingerprinted, so an item stored before capture existed
           // stays markdown-less forever without this. Rewrites the whole blob, so
           // fresh enclosure URLs / originFeedUrl ride along — harmless.

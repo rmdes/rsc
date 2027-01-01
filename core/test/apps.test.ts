@@ -187,7 +187,7 @@ test('a removed app, a revoked key and a banned member post no more; another mem
 
 test('each type becomes what New makes', async () => {
   const s = await setup(), key = await s.connect(), far = await feedItem(s, 'https://bob.example/feed.xml', 'https://bob.example/1')
-  const note = await s.make(key, { content: ['Hello *there*'], category: ['ferns'], 'mp-slug': ['x'] })
+  const note = await s.make(key, { content: ['Hello *there*'], 'mp-slug': ['x'] })
   expect(note).toMatchObject({ status: 201, at: `${PUB}/post/${note.id}` })
   expect(s.item(note.id)).toMatchObject({ content: 'Hello *there*', title: null, selectedAuthor: { id: s.ann.id } })
   const kind = async (p: object) => s.item((await s.make(key, p)).id)
@@ -220,6 +220,24 @@ test('an RSVP, changed by sending another, and what its app reads back', async (
   expect(s.item(id)).toMatchObject({ content: 'If the train runs', act: { answer: 'maybe', words: true } })
   expect((await s.mp(key, undefined, `/micropub?q=source&url=${encodeURIComponent(at!)}`)).body.properties).toMatchObject({ rsvp: ['maybe'], 'in-reply-to': ['https://far.example/1'] })
   expect((await s.mp(key, { action: 'update', url: at, replace: { rsvp: ['no'] } })).body.error_description).toContain('again')
+})
+
+test('categories are hashtags at the end of the text: made, changed and read back', async () => {
+  const s = await setup(), key = await s.connect()
+  const { id, at } = await s.make(key, { content: ['Low tide'], category: ['tidepools', 'web design', { type: ['h-card'] }] })
+  expect(s.item(id)).toMatchObject({ content: 'Low tide\n\n#tidepools #webdesign', tags: [{ name: 'tidepools' }, { name: 'webdesign' }] })
+  const source = async () => (await s.mp(key, undefined, `/micropub?q=source&url=${encodeURIComponent(at!)}`)).body.properties
+  const change = async (body: object) => { expect((await s.mp(key, { action: 'update', url: at, ...body })).status).toBe(204); return s.item(id)!.content }
+  expect(await source()).toMatchObject({ content: ['Low tide'], category: ['tidepools', 'webdesign'] })
+  expect(await change({ replace: { content: ['High tide'] } })).toBe('High tide\n\n#tidepools #webdesign') // the words alone
+  expect(await change({ add: { category: ['sea', 'TidePools'] } })).toBe('High tide\n\n#tidepools #webdesign #sea')
+  expect(await change({ delete: { category: ['web design'] } })).toBe('High tide\n\n#tidepools #sea')
+  expect(await change({ replace: { category: ['one'] } })).toBe('High tide\n\n#one')
+  expect(await change({ delete: ['category'] })).toBe('High tide')
+  expect(await source()).not.toHaveProperty('category')
+  expect(await change({ replace: { content: ['In the #text'] }, add: { category: ['text'] } })).toBe('In the #text')
+  const mark = await s.make(key, { 'bookmark-of': ['https://far.example/1'], category: ['read later'] })
+  expect(s.item(mark.id)).toMatchObject({ content: '#readlater', act: { does: 'bookmark', words: true } })
 })
 
 test('an event, by JSON or a form, changed and read back', async () => {
@@ -261,7 +279,7 @@ test('what would come out as something else is refused, with a sentence', async 
 test('forms, with the key in the header or in the form, and pictures in them', async () => {
   const s = await setup(), key = await s.connect()
   const a = await s.mp(key, new URLSearchParams([['h', 'entry'], ['content', 'By form'], ['category[]', 'a'], ['category[]', 'b']]))
-  expect(s.item(a.id)).toMatchObject({ content: 'By form' })
+  expect(s.item(a.id)).toMatchObject({ content: 'By form\n\n#a #b' })
   const b = await s.mp('', new URLSearchParams({ access_token: key, 'like-of': `${PUB}/post/${a.id}` }))
   expect(s.item(b.id)).toMatchObject({ postKind: 'like', act: { item: { id: a.id } } })
   expect((await s.mp(key, new URLSearchParams({ access_token: key, content: 'x' }))).status).toBe(400)
@@ -316,7 +334,7 @@ test('changing: replace, add and delete; only one\'s own posts, and an article k
   expect(s.item(id)!.enclosures).toHaveLength(1)
   await change({ delete: ['photo'] })
   expect(s.item(id)).toMatchObject({ content: 'two', enclosures: [] })
-  expect((await change({ replace: { category: ['x'] } })).status).toBe(204)
+  expect((await change({ replace: { 'mp-slug': ['x'] } })).status).toBe(204)
   for (const [body, k] of [[{ replace: { content: ['x'] } }, bob], [{ delete: ['name'] }, key], [{ replace: { content: 'x' } }, key], [{ replace: { 'post-status': ['draft'] } }, key], [{ delete: ['content'] }, key], [{ url: 'https://far.example/1', replace: { content: ['x'] } }, key]] as const) expect((await change(body, k)).status, JSON.stringify(body)).toBe(400)
   expect((await s.mp(bob, { action: 'delete', url: at })).status).toBe(400)
   const like = await s.make(key, { 'like-of': ['https://far.example/1'] })

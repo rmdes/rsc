@@ -1,6 +1,7 @@
 import type { Hono, Context } from 'hono'
-import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, injectReplyCounts, feedChannel, feedLimit } from '../../domain/feed.ts'
-import type { LogicalReader, LogicalStore } from '../../logical/store.ts'
+import { isTag, tagKey } from '@rsc/render/src/hashtags.ts'
+import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, renderTagFeed, injectReplyCounts, feedChannel, feedLimit } from '../../domain/feed.ts'
+import type { LogicalReader, LogicalStore, ReadSeam } from '../../logical/store.ts'
 import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
@@ -37,16 +38,24 @@ const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
 type LensSpec =
   | { kind: 'public' } | { kind: 'local' } | { kind: 'federated' }
   | { kind: 'personal'; handle: string } | { kind: 'local_author'; handle: string }
-  | { kind: 'publisher'; publisherId: string }
+  | { kind: 'publisher'; publisherId: string } | { kind: 'tag'; tag: string; author?: string; publisherId?: string }
 
 const LENS_KEYS = ['origin', 'followed_by', 'author', 'publisher', 'federated'] as const
 // v1/legacy selectors that are invalid in v2 (spec §3.5): source, feed_type,
 // top_level, and federated=false all return the same 'invalid lens'.
 const FORBIDDEN_KEYS = ['source', 'feed_type', 'top_level'] as const
 
+// A tag, and perhaps only of one member (author) or one feed (publisher).
+function parseTag(c: Context): Extract<LensSpec, { kind: 'tag' }> | 'invalid' {
+  const tag = c.req.param('tag') ?? c.req.query('tag') ?? '', { author, publisher: publisherId } = c.req.query()
+  if (!isTag(tag) || author === '' || publisherId === '' || (author !== undefined && publisherId !== undefined) || c.req.query('origin') !== undefined || c.req.query('followed_by') !== undefined || c.req.query('federated') !== undefined) return 'invalid'
+  return { kind: 'tag', tag: tagKey(tag), ...(author !== undefined && { author }), ...(publisherId !== undefined && { publisherId }) }
+}
+
 function parseLensSpec(c: Context): LensSpec | 'invalid' {
   for (const k of FORBIDDEN_KEYS) if (c.req.query(k) !== undefined) return 'invalid'
   const present: string[] = []
+  if (c.req.query('tag') !== undefined) return parseTag(c)
   for (const k of LENS_KEYS) {
     const vals = c.req.queries(k)
     if (vals === undefined || vals.length === 0) continue
@@ -97,6 +106,12 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     }
   }
 
+  function tagLens(tx: ReadSeam, spec: Extract<LensSpec, { kind: 'tag' }>, viewerId: string | null): Extract<TimelineLens, { kind: 'tag' }> | null {
+    const author = spec.author === undefined ? undefined : tx.resolveLocalAccount(spec.author, viewerId), publisher = spec.publisherId === undefined ? undefined : tx.resolvePublisher(spec.publisherId)
+    if ((spec.author !== undefined && !author) || (spec.publisherId !== undefined && !publisher)) return null
+    return { kind: 'tag', tag: spec.tag, ...(author && { author }), ...(publisher && { publisher }) }
+  }
+
   // --- GET /timeline (spec §3.5) ------------------------------------------
   app.get('/timeline', async (c) => {
     const spec = parseLensSpec(c)
@@ -115,6 +130,10 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
         const pub = tx.resolvePublisher(spec.publisherId)
         if (!pub) return 'notfound' as const
         lens = { kind: 'publisher', publisher: pub }
+      } else if (spec.kind === 'tag') {
+        const found = tagLens(tx, spec, viewer.localAccountId)
+        if (!found) return 'notfound' as const
+        lens = found
       } else {
         lens = { kind: spec.kind }
       }
@@ -235,6 +254,18 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const items = store.snapshot((tx) => tx.projectLocalActivity({ authorId: r.id, limit }))
     const channel = feedChannel((c.req.param('handle') ?? '').toLowerCase(), items, c.req.param('handle') ?? '')
     return c.body(renderJsonFeed(channel, items, feeds), 200, { 'content-type': 'application/feed+json; charset=utf-8' })
+  })
+
+  // All public posts with a tag, of members and of feeds. Web serves it (routes/tag).
+  app.get('/tag/:tag/feed.xml', async (c) => {
+    const spec = parseTag(c)
+    if (spec === 'invalid') return c.json(NOT_FOUND, 404)
+    const limit = await feedLimit(service)
+    const page = store.snapshot((tx) => {
+      const lens = tagLens(tx, spec, null)
+      return lens && { lens, items: tx.projectTimeline({ lens: { ...lens, forFeed: true }, before: null, limit, viewer: ANON }).timeline }
+    })
+    return page?.items.length ? c.body(injectReplyCounts(renderTagFeed(page.lens, page.items, feeds), page.items, feeds), 200, XML) : c.json(NOT_FOUND, 404)
   })
 
   // Comments feed: bounded thread projector for policy/safety, but serializes

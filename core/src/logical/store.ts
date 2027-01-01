@@ -12,6 +12,7 @@ import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
+import { followedTags, followTag, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -50,7 +51,7 @@ import { editableText, findPeople, type NamedPerson } from './mentions.ts'
 // interface).
 
 // What a snapshot callback can read.
-type ReadSeam = {
+export type ReadSeam = {
   getJournalMetadata(): JournalMetadata
   projectItem(id: string, viewer: ProjectionViewer): LogicalItemDto | undefined
   projectTimeline(query: TimelineQuery): LogicalTimelineEnvelope
@@ -425,6 +426,15 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
         const r = tx.prepare(`INSERT INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`).run(input.followerId, input.followedId, input.now)
         if (r.changes > 0) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, input.now)
       })
+    },
+    // Following a tag, or no more: then Following holds other posts.
+    setTagFollow(input: FollowInput, on: boolean, now: string): void {
+      db.write((tx) => {
+        if (on ? followTag(tx, input, now) : unfollowTag(tx, input)) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, now)
+      })
+    },
+    followedTags(userId: string): TagFollow[] {
+      return db.read((tx) => followedTags(tx, userId, (id) => resolvePublisher(tx, id)?.displayName))
     },
     removeLocalFollow(input: { followerId: string; followedId: string; now: string }): void {
       db.write((tx) => {

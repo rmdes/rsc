@@ -1,3 +1,4 @@
+import { isTag, tagKey } from '@rsc/render/src/hashtags.ts'
 import { createHash } from 'node:crypto'
 import { Hono } from 'hono'
 import type { Context } from 'hono'
@@ -805,6 +806,22 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   })
 
   app.delete('/me/follows/:target', authed, unfollow(service))
+
+  // Tags somebody follows: of everybody, of one member (author: a handle) or of one feed (publisher: its id).
+  // Nobody else can ask for them.
+  const logical = deps.logical.store
+  app.get('/me/tags', authed, (c) => c.json({ tags: logical.followedTags(c.get('coreUser').id) }))
+  app.post('/me/tags', authed, async (c, next) => refusal(c) ?? next(), limits.follows, jsonWrite, async (c) => {
+    const body = await readJsonBody(c), { tag, author, publisher, on } = body ?? {}
+    if (typeof tag !== 'string' || !isTag(tag) || typeof on !== 'boolean' || (author !== undefined && publisher !== undefined) || ![author, publisher].every((v) => v === undefined || isString(v, 1, 64))) return c.json({ error: 'body invalid' }, 400)
+    const who = typeof author === 'string' ? await (on ? service.getPublicUser(author.toLowerCase()) : service.getUserByHandle(author.toLowerCase())) : undefined
+    const whose = typeof publisher === 'string' ? logical.snapshot((tx) => tx.resolvePublisher(publisher)) : undefined
+    // Somebody or something that is gone can still be left.
+    if (on && ((author !== undefined && who?.kind !== 'local') || (publisher !== undefined && !whose))) return c.json({ error: 'unknown' }, 404)
+    if (author !== undefined && !who) return c.json({ error: 'unknown' }, 404)
+    logical.setTagFollow({ userId: c.get('coreUser').id, tag: tagKey(tag), authorId: who?.id ?? null, publisherId: typeof publisher === 'string' ? publisher : null }, on, new Date().toISOString())
+    return c.json({ on })
+  })
 
   // Connected instances: approved federation instances from the governance
   // plane. Public read.

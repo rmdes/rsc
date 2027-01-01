@@ -4,6 +4,7 @@
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { StatusCode } from 'hono/utils/http-status'
+import { splitTags, tagKey, tagOf } from '@rsc/render/src/hashtags.ts'
 import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
@@ -13,6 +14,7 @@ import { DomainError, type Post, type User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
 import type { Entry, Service } from '../domain/service.ts'
 import type { Act } from '../logical/local.ts'
+import { withTags } from '../logical/tags.ts'
 import type { LogicalReader } from '../logical/store.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import type { createPostCopies } from '../networks/routes.ts'
@@ -45,16 +47,16 @@ const NETWORK_NAMES: Record<Network, string> = { site: '', mastodon: 'Mastodon',
 const DOES: [string, Act['does']][] = [['like-of', 'like'], ['repost-of', 'repost'], ['bookmark-of', 'bookmark'], ['quotation-of', 'quote']]
 // What RSC knows, for apps that ask. The names are those of its own window (web/src/lib/post-types.ts).
 const POST_TYPES = [
-  { type: 'note', name: 'Note', properties: ['content', 'photo', 'mp-syndicate-to'] },
-  { type: 'article', name: 'Article', properties: ['name', 'content', 'photo', 'mp-syndicate-to'] },
-  { type: 'photo', name: 'Photo', properties: ['photo', 'content', 'mp-syndicate-to'] },
-  { type: 'reply', name: 'Reply', properties: ['in-reply-to', 'content', 'photo', 'mp-syndicate-to'] },
-  { type: 'event', name: 'Event', properties: ['name', 'start', 'end', 'location', 'content', 'photo', 'mp-syndicate-to'] },
-  { type: 'rsvp', name: 'RSVP', properties: ['in-reply-to', 'rsvp', 'content', 'mp-syndicate-to'] },
-  { type: 'quote', name: 'Quote', properties: ['quotation-of', 'content', 'photo', 'mp-syndicate-to'] },
-  { type: 'repost', name: 'Repost', properties: ['repost-of', 'content', 'mp-syndicate-to'] },
-  { type: 'like', name: 'Like', properties: ['like-of', 'content', 'mp-syndicate-to'] },
-  { type: 'bookmark', name: 'Bookmark', properties: ['bookmark-of', 'content', 'mp-syndicate-to'] },
+  { type: 'note', name: 'Note', properties: ['content', 'photo', 'category', 'mp-syndicate-to'] },
+  { type: 'article', name: 'Article', properties: ['name', 'content', 'photo', 'category', 'mp-syndicate-to'] },
+  { type: 'photo', name: 'Photo', properties: ['photo', 'content', 'category', 'mp-syndicate-to'] },
+  { type: 'reply', name: 'Reply', properties: ['in-reply-to', 'content', 'photo', 'category', 'mp-syndicate-to'] },
+  { type: 'event', name: 'Event', properties: ['name', 'start', 'end', 'location', 'content', 'photo', 'category', 'mp-syndicate-to'] },
+  { type: 'rsvp', name: 'RSVP', properties: ['in-reply-to', 'rsvp', 'content', 'category', 'mp-syndicate-to'] },
+  { type: 'quote', name: 'Quote', properties: ['quotation-of', 'content', 'photo', 'category', 'mp-syndicate-to'] },
+  { type: 'repost', name: 'Repost', properties: ['repost-of', 'content', 'category', 'mp-syndicate-to'] },
+  { type: 'like', name: 'Like', properties: ['like-of', 'content', 'category', 'mp-syndicate-to'] },
+  { type: 'bookmark', name: 'Bookmark', properties: ['bookmark-of', 'content', 'category', 'mp-syndicate-to'] },
 ]
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -242,7 +244,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const alone = !act && !props['in-reply-to']?.length
     // An app may name every post. Only a post of one's own with a text has a title here; elsewhere it is mostly the title of the page.
     const title = alone && (written.trim() || isEvent) ? titleOf(named) ?? undefined : undefined
-    const content = [written.trim() || (alone && !isEvent ? named.trim() : ''), ...media].filter(Boolean).join('\n\n')
+    const content = withTags([written.trim() || (alone && !isEvent ? named.trim() : ''), ...media].filter(Boolean).join('\n\n'), props.category ?? [])
     if (content.length > MAX_TEXT) throw tooLong()
     if (isEvent) {
       if (title === undefined) throw wrong('An event needs a name.')
@@ -290,7 +292,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   }
 
   const WHEN = ['start', 'end', 'location']
-  const KNOWN = ['content', 'name', 'photo', ...WHEN]
+  const KNOWN = ['content', 'name', 'photo', 'category', ...WHEN]
   async function update(c: Context, me: User, body: Record<string, unknown>): Promise<Response> {
     const post = await ownPost(me, body.url), item = itemOf(post.id)
     if (!item) throw wrong('There is no such post of yours on RSC.')
@@ -304,8 +306,12 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (removes.includes('name') || (replace.name !== undefined && !titleOf(textOf(listed(replace.name)[0])))) throw wrong('An article keeps a title.')
     const had = service.pictures.ofPost(post.id), list = had.map((h) => ({ value: pictureUrl(h.id), alt: h.alt }) as unknown)
     const now = store.snapshot((tx) => tx.editableText({ postId: post.id, authorId: me.id, publicUrl, now: new Date().toISOString() })) ?? post.content
-    let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map(textOf).includes(now)) ? '' : now
+    // The tags at the end are its categories: who changes only the words keeps them.
+    const { body: words, tags } = splitTags(now)
+    let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map(textOf).some((t) => t === now || t === words)) ? '' : words
     if (add.content !== undefined) content = [content, ...listed(add.content).map(textOf)].filter(Boolean).join('\n\n')
+    const gone = removes.includes('category') ? (Array.isArray(remove) ? tags : listed(remove.category).flatMap((t) => tagOf(t) ?? [])).map(tagKey) : []
+    content = withTags(content, [...(replace.category !== undefined ? listed(replace.category) : tags.filter((t) => !gone.includes(tagKey(t)))), ...listed(add.category)])
     let wanted = replace.photo !== undefined ? listed(replace.photo) : list
     if (removes.includes('photo')) {
       const which = Array.isArray(remove) ? null : listed(remove.photo).map(addressOf)
@@ -385,7 +391,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const act = item.act && DOES.find(([, does]) => does === item.act!.does), photo = service.pictures.ofPost(item.id)
     const all: Record<string, unknown[]> = {
       url: [item.permalink], published: [item.publishedAt], ...(item.updatedAt && { updated: [item.updatedAt] }),
-      ...(item.content && { content: [item.content] }), ...(item.title && { name: [item.title] }),
+      ...(splitTags(item.content ?? '').body && { content: [splitTags(item.content ?? '').body] }), ...(item.tags.length && { category: item.tags.map((t) => t.name) }), ...(item.title && { name: [item.title] }),
       ...(act && item.act!.url && { [act[0]]: [item.act!.url] }), ...(item.act?.answer && { 'in-reply-to': [item.act.url], rsvp: [item.act.answer] }), ...(!item.act && item.replyAddress && { 'in-reply-to': [item.replyAddress] }),
       ...(item.event && { start: [item.event.start], ...(item.event.end && { end: [item.event.end] }), ...(item.event.place && { location: [item.event.place] }) }),
       ...(photo.length && { photo: photo.map((p) => (p.alt ? { value: pictureUrl(p.id), alt: p.alt } : pictureUrl(p.id))) }),

@@ -12,6 +12,7 @@ import { guidKey, linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { scheduleVerification } from './verification.ts'
 import { followShown, storedAct } from './acts.ts'
+import { settleShownTags } from './tags.ts'
 import { forgetCard, queueFeedCard } from '../link-cards/store.ts'
 import { normalizePermalink, partOfPage } from './roots.ts'
 import {
@@ -581,6 +582,7 @@ export function applySelectionHints(tx: WriteTx, itemId: string, currentVersionI
   // Not a post written here: its copy that came back is never shown.
   const aboutChanged = cur.origin === 'remote' && selectedDelivery !== null && (deliveryChanged || currentVersionId !== '')
     && safely(tx, `reading what ${itemId} does`, false, () => followShown(tx, itemId, selectedDelivery))
+  if (cur.origin === 'remote' && selectedDelivery !== null && (deliveryChanged || currentVersionId !== '')) safely(tx, `reading the tags of ${itemId}`, undefined, () => settleShownTags(tx, itemId, selectedDelivery))
   if (aboutChanged) forgetCard(tx, itemId)
   // What only its page said may have changed with the text.
   const mayHaveChanged = changed !== null && changed === selectedDelivery && storedAct(tx, itemId)?.byFeed === false

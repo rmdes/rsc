@@ -7,6 +7,7 @@ import { linkKey } from '../domain/same-page.ts'
 import { normalizePermalink, partOfPage } from './roots.ts'
 import { dropCard } from '../link-cards/store.ts'
 import { dropAct } from './acts.ts'
+import { forgetTags } from './tags.ts'
 import type {
   NormalizedReplyReference, ParentResolutionResult,
   NewOrphanWork, OrphanClaim, AdoptOrphansInput, AdoptOrphansResult,
@@ -298,6 +299,7 @@ export function convertToStructuralTombstone(tx: WriteTx, id: string): void {
   tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(id)
   dropCard(tx, id)
   dropAct(tx, id)
+  forgetTags(tx, id)
   tx.prepare(`UPDATE logical_items_v2 SET structural_tombstone = 1, selected_delivery_id = NULL, selected_publisher_id = NULL, hidden_at = NULL WHERE id = ?`).run(id)
 }
 

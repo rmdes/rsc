@@ -10,6 +10,7 @@ import { reapSourceIfOrphaned } from '../domain/source-repository.ts'
 import { deriveRoot } from './roots.ts'
 // parentReplyRef must mirror what projectRemote emits, so it lives there; local.ts
 // already reaches projector.ts through threading.ts, so this adds no cycle.
+import { forgetTags, settleTags } from './tags.ts'
 import { ownEvent, parentReplyRef, postAt } from './projector.ts'
 import { aboutKey, forgetAbout, isBare, saveAct, storedAct } from './acts.ts'
 import { queueExpand } from '../webmentions/store.ts'
@@ -108,6 +109,7 @@ function buildDto(
     pageCard: null,
     linkCard: null,
     postKind: 'note',
+    tags: [],
     titleIsText: false,
     act: null,
     sourceLink: null,
@@ -167,6 +169,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; title?: stri
   materializeLocalItem(tx, { id, permalink, timelineSortAt: now, parentLogicalItemId })
   // As said by the entry: no page is asked what this post does.
   if (input.act) saveAct(tx, id, { ...input.act, words: content !== '' }, true)
+  settleTags(tx, id, { content, source: 'local' })
   if (!isGuest && !page) safely(tx, `queueing a card for ${id}`, undefined, () => queueCard(tx, id, now))
   safely(tx, `recording mentions of ${id}`, undefined, () => recordMentions(tx, { itemId: id, html: renderPostHtml({ content, source: 'local' }), authorId: author.id, mayAdd: true, publicUrl: input.publicUrl ?? null, now }))
   appendJournal(tx, { kind: 'upsert', logicalItemId: id, changeMask: 'presentation' }, now)
@@ -281,6 +284,7 @@ export function editLocalPost(input: { tx: WriteTx; postId: string; authorId: st
   // until now gets its logical row here, idempotently.
   const permalink = cur.url ?? permalinkFor(postId)
   materializeLocalItem(tx, { id: postId, permalink, timelineSortAt: cur.published_at, parentLogicalItemId: cur.in_reply_to_post_id })
+  settleTags(tx, postId, { content, source: 'local' })
   // A guest's post gets no card, and one that answers or quotes a page has the card of that page.
   if (!act && !cur.local_only && !(cur.in_reply_to && !cur.in_reply_to_post_id)) safely(tx, `queueing a card for ${postId}`, undefined, () => {
     const pointsTo = (text: string): string | null => firstLink(renderPostHtml({ content: text, source: 'local' }), [publicUrl && siteOf(publicUrl)])
@@ -341,6 +345,7 @@ function terminallyDelete(tx: WriteTx, postId: string, actor: RemovalActor, now:
   tx.prepare(`DELETE FROM posts WHERE id = ?`).run(postId)
   tx.prepare(`DELETE FROM mentions WHERE logical_item_id = ?`).run(postId)
   dropCard(tx, postId)
+  forgetTags(tx, postId)
   forgetAbout(tx, postId)
   tx.prepare(
     `INSERT OR IGNORE INTO logical_deleted_local_v2 (logical_item_id, canonical_permalink, deleted_at, author_id, notice) VALUES (?, ?, ?, ?, ?)`,

@@ -1,6 +1,7 @@
 // The words of a post as Mastodon and Bluesky take them (spec 2026-12-30-other-networks §3).
 // Pure. It runs in the main thread, so everything here stays linear in the length of the post.
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
+import { HASHTAG, isTag } from '@rsc/render/src/hashtags.ts'
 import { sanitize } from '@rsc/render/src/render.ts'
 import { firstLink as firstLinkNotOn, trimEnd } from '../link-cards/pick.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -30,8 +31,6 @@ const JOINER = '\u2060'
 const ADDRESS = /(?<![\p{L}\p{N}@$#])https?:\/\/(?:[^\s<>()]+|\([^\s<>()]*\))+/giu
 const NO_ADDRESS_END = '?!*"\'「」;:=,.$%[]~&|@'
 const NAME = /(?<![=/\p{L}\p{M}\p{N}_])@([a-z0-9_]+(?:[.-]+[a-z0-9_]+)*)(@[\p{L}\p{M}\p{N}_]+(?:[.-]+[\p{L}\p{M}\p{N}_]+)*)?/giu
-const TAG = /(?<![^\s\p{Ps}\p{Pi},])#([\p{L}\p{M}\p{N}_]+)/gu
-const MAX_TAG = 64
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const graphemes = (s: string): number => [...segmenter.segment(s)].length
@@ -307,7 +306,7 @@ export function copyText(html: string, network: Network, { url, limit, linkBack,
   if (answers) facets.unshift({ byteStart: 0, byteEnd: bytes(head), uri: answers })
   if (back) facets.push({ byteStart: bytes(out) - backBytes, byteEnd: bytes(out), uri: url })
   const taken = inside(merged([...whole, ...code]))
-  const tags = [...text.matchAll(TAG)].filter((m) => !taken(m.index) && m[1].length <= MAX_TAG && /[^\p{N}_]/u.test(m[1]))
+  const tags = [...text.matchAll(HASHTAG)].filter((m) => !taken(m.index) && isTag(m[1]))
     .map((m) => ({ start: m.index, end: m.index + m[0].length, tag: m[1] }))
   return { text: out, links: facets, tags: placed(tags) }
 }
