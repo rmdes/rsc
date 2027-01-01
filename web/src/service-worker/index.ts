@@ -66,6 +66,7 @@ async function picture(e: FetchEvent, url: URL): Promise<Response> {
 }
 
 self.addEventListener('message', (e) => {
+	if (typeof e.data?.leaves === 'number') meanwhile(e, keeper.leave(e.data.leaves).finally(() => e.ports[0]?.postMessage(0)))
 	if (!dev && typeof e.data?.keep === 'string') meanwhile(e, keeper.quietly(e.data.keep))
 })
 // Chrome on Android, also with RSC closed. A refusal to settle makes it try again later.

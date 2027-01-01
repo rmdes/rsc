@@ -2,11 +2,12 @@
 	import Avatar from '#lib/Avatar.svelte'
 	import Icon from '#lib/Icon.svelte'
 	import InstallLink from '#lib/InstallLink.svelte'
+	import { leave } from '#lib/leave.ts'
 	import Look from '#lib/Look.svelte'
 	import { page } from '$app/state'
 
 	type Me = {
-		user: { displayName: string; handle: string; avatar?: string | null }
+		user: { id: string; displayName: string; handle: string; avatar?: string | null }
 		isAnonymous: boolean
 		isAdmin?: boolean
 		isWaiting?: boolean
@@ -62,7 +63,7 @@
 					<div class="nav-menu-list">
 						{#each accounts as a (a.id)}
 							<!-- A plain form: the whole page starts again as the other account. -->
-							<form method="POST" action="/settings/account?/switch">
+							<form method="POST" action="/settings/account?/switch" onsubmit={leave}>
 								<input type="hidden" name="id" value={a.id} />
 								<input type="hidden" name="to" value={routeKey} />
 								<button class="account-other">
@@ -86,11 +87,11 @@
 					{#if me.isAdmin}<a href="/admin">Admin</a>{/if}
 					{#if !me.isAnonymous}
 						{#if accounts.length}
-							<form method="POST" action="/settings/account?/logoutOne">
+							<form method="POST" action="/settings/account?/logoutOne" onsubmit={(e) => leave(e, [me.user.id])}>
 								<button class="destructive" type="submit">Log out @{me.user.handle}</button>
 							</form>
 						{/if}
-						<form method="POST" action="/login?/logout">
+						<form method="POST" action="/login?/logout" onsubmit={(e) => leave(e, accounts.length ? 'all' : [me.user.id])}>
 							<button class="destructive" type="submit">{accounts.length ? 'Log out of all accounts' : 'Log out'}</button>
 						</form>
 					{/if}

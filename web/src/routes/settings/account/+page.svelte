@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
+	import { leave } from '#lib/leave.ts'
 	import UsernameField from '#lib/UsernameField.svelte'
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 </script>
@@ -22,9 +23,9 @@
 				<span class="account-email">{account.displayName}{#if account.handle}{' '}<span class="account-current">@{account.handle}</span>{/if}<span class="field-hint">{account.displayName === account.email ? '' : account.email}</span></span>
 				{#if account.active}
 					<span class="badge-kind on">current</span>
-					<form method="POST" action="?/logoutOne"><button>Log out</button></form>
+					<form method="POST" action="?/logoutOne" onsubmit={(e) => leave(e, data.me ? [data.me.user.id] : [])}><button>Log out</button></form>
 				{:else}
-					<form method="POST" action="?/switch">
+					<form method="POST" action="?/switch" onsubmit={leave}>
 						<input type="hidden" name="id" value={account.id} />
 						<button>Switch</button>
 					</form>
@@ -35,7 +36,7 @@
 
 	<div class="account-actions">
 		<a class="btn" href="/login">Add account</a>
-		<form method="POST" action="/login?/logout"><button class="danger-link">Log out of all accounts</button></form>
+		<form method="POST" action="/login?/logout" onsubmit={(e) => leave(e, 'all')}><button class="danger-link">Log out of all accounts</button></form>
 	</div>
 
 	<p class="field-hint">You can keep up to 3 accounts signed in on this browser.</p>
