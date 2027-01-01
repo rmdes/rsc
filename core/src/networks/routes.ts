@@ -123,6 +123,8 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
       const key = store && on && keyOf(store, c)
       return key ? store!.mine(c.get('coreUser').id, browserOf(key, c.get('coreUser').id)) : []
     },
+    // Where posts are as well, for everybody to see.
+    addresses: (postIds: string[]): Map<string, { url: string }[]> => store?.of(postIds) ?? new Map(),
     // Where the app says. What the member ticked in RSC stays as it is.
     fromApp(c: Context, postId: string, to: Network[]): void {
       if (!store || !on || !to.length) return

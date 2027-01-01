@@ -52,6 +52,13 @@ export function tagsOfItem(tx: ReadTx, itemId: string): TagDto[] {
     .map((t) => ({ name: t.name, inText: t.inText === 1 }))
 }
 
+// Those of a member's own posts, as they wrote them last; the most used first.
+export function tagsOfMember(tx: ReadTx, userId: string): string[] {
+  return (tx.prepare(
+    `SELECT t.name, max(p.created_at) FROM item_tags t JOIN posts p ON p.id = t.logical_item_id WHERE p.author_id = ? AND p.source = 'local' GROUP BY t.tag ORDER BY count(*) DESC, t.tag`,
+  ).all(userId) as { name: string }[]).map((t) => t.name)
+}
+
 // What an app sends as categories, at the end of the text. Not again what the text has.
 export function withTags(text: string, names: unknown[]): string {
   const have = new Set(tagsIn(renderPostHtml({ content: text, source: 'local' })).map(tagKey)), more: string[] = []

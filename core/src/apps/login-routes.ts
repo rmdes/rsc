@@ -46,7 +46,8 @@ export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, rea
   }, 200, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=3600' }))
 
   // rights: none if it asks only who it is.
-  type Asked = { clientId: string; name: string; back: string; state: string; challenge: string; rights: Right[] }
+  // other: what it asked for besides, which RSC does not give. The member is told (Micropub, 5.4).
+  type Asked = { clientId: string; name: string; back: string; state: string; challenge: string; rights: Right[]; other: string[] }
   // `back`: only then the app may be told. Else the person is, and stays here: an address nobody vouched for gets nothing.
   type Refused = { error: 'app' | 'back' | 'busy' } | { error: 'request'; back: string }
 
@@ -77,13 +78,13 @@ export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, rea
     // `post` is what old apps call it.
     const wanted = new Set(text(q.scope).split(/\s+/).filter(Boolean).map((s) => (s === 'post' ? 'create' : s))), rights = RIGHTS.filter((r) => wanted.has(r))
     if (!rights.length && [...wanted].some((s) => s !== 'profile' && s !== 'email')) return refuse('invalid_scope', 'Ask for profile, create, update, delete or media.')
-    return { clientId: client.href, name: page.name ?? client.hostname, back, state, challenge, rights }
+    return { clientId: client.href, name: page.name ?? client.hostname, back, state, challenge, rights, other: [...wanted].filter((s) => s !== 'profile' && !(RIGHTS as readonly string[]).includes(s)) }
   }
 
   app.post('/me/apps/ask', ...member, jsonWrite, async (c) => {
     const asked = await check(c.get('coreUser').id, await readJsonBody(c) ?? {})
     if ('error' in asked) return c.json(asked, 400)
-    return c.json({ name: asked.name, place: placeOf(asked.clientId), rights: asked.rights, no: answer(asked.back, { error: 'access_denied', state: asked.state }) })
+    return c.json({ name: asked.name, place: placeOf(asked.clientId), rights: asked.rights, other: asked.other, no: answer(asked.back, { error: 'access_denied', state: asked.state }) })
   })
 
   // rights: those that were ticked, of those the app asked for. networks: it may post on. login: yes, tell it who I am.

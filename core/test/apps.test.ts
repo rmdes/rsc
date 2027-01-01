@@ -73,7 +73,7 @@ test('there and back: what the app is told, and whose account it is', async () =
   const s = await setup()
   const meta = await (await s.app.request('/.well-known/oauth-authorization-server')).json() as any
   expect(meta).toMatchObject({ issuer: `${PUB}/`, authorization_endpoint: `${PUB}/indieauth/auth`, token_endpoint: `${PUB}/indieauth/token`, code_challenge_methods_supported: ['S256'] })
-  expect((await s.web('POST', '/me/apps/ask', s.ask())).body).toEqual({ name: 'Plume <b>', place: 'plume.example/app', rights: ['create', 'update', 'delete', 'media'], no: `${BACK}?error=access_denied&state=st&iss=${encodeURIComponent(`${PUB}/`)}` })
+  expect((await s.web('POST', '/me/apps/ask', s.ask())).body).toEqual({ name: 'Plume <b>', place: 'plume.example/app', rights: ['create', 'update', 'delete', 'media'], other: [], no: `${BACK}?error=access_denied&state=st&iss=${encodeURIComponent(`${PUB}/`)}` })
   const { url } = (await s.allow({ rights: ['create', 'media', 'other'] })).body, back = new URL(url)
   expect([back.origin, back.searchParams.get('state'), back.searchParams.get('iss')]).toEqual([new URL(BACK).origin, 'st', `${PUB}/`])
   const got = await s.redeem(s.codeOf(url))
@@ -202,7 +202,7 @@ test('each type becomes what New makes', async () => {
     // Plume sends the title of the page as the name.
     const { id } = await s.make(key, { [name]: ['https://bob.example/1'], name: ['The page'] })
     expect(s.item(id)).toMatchObject({ postKind: does, content: '', title: null, act: { does, words: false, item: { id: far } } })
-    expect(await s.make(key, { [name]: ['https://bob.example/1'] })).toMatchObject({ status: 200, id })
+    expect(await s.make(key, { [name]: ['https://bob.example/1'] })).toMatchObject({ status: 201, id })
   }
   expect(await kind({ content: ['Look'], 'quotation-of': ['https://far.example/1'], 'in-reply-to': ['https://far.example/1'] })).toMatchObject({ postKind: 'quote', act: { url: 'https://far.example/1' } })
   expect(await kind({ content: ['Listen'], audio: ['https://far.example/a.mp3'] })).toMatchObject({ content: 'Listen\n\nhttps://far.example/a.mp3' })
@@ -213,7 +213,7 @@ test('an RSVP, changed by sending another, and what its app reads back', async (
   s.link('site')
   const { status, id, at } = await send('yes', { name: ['The event'] })
   expect([status, s.item(id)!.act]).toMatchObject([201, { does: 'rsvp', answer: 'yes', url: 'https://far.example/1', words: false }])
-  expect(await send('No')).toMatchObject({ status: 200, id })
+  expect(await send('No')).toMatchObject({ status: 201, id })
   expect(s.item(id)!.act).toMatchObject({ answer: 'no' })
   expect(s.editCopies).toHaveBeenCalledTimes(1)
   expect(await send('maybe', { content: ['If the train runs'] })).toMatchObject({ id })
@@ -443,8 +443,95 @@ test('what is refused fetches and stores nothing, and photos from elsewhere have
 test('a post for later is refused, and nonsense in a list is no failure after the post is out', async () => {
   const s = await setup(), key = await s.connect(), in_ = (ms: number) => [new Date(Date.now() + ms).toISOString()]
   expect((await s.make(key, { content: ['later'], published: in_(3_600_000) }))).toMatchObject({ status: 400, body: { error_description: expect.stringContaining('at once') } })
-  for (const published of [in_(0), in_(-3_600_000), ['nonsense']]) expect((await s.make(key, { content: ['now'], published })).status).toBe(201)
+  for (const published of [in_(0), in_(-3_600_000), in_(60_000)]) expect((await s.make(key, { content: ['now'], published })).status).toBe(201)
+  for (const published of [['nonsense'], [''], [5], ['-000001-01-01T00:00:00Z'], ['+020000-01-01T00:00:00Z']]) expect((await s.make(key, { content: ['now'], published })).status, String(published)).toBe(400)
   expect((await s.make(key, { content: ['x'], 'mp-syndicate-to': [{ toString: 1 }], 'post-type': [{ toString: 1 }] })).status).toBe(201)
+})
+
+test('pictures inside an article become its pictures; others stay where they are', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.connect({}, await s.member('bob'))
+  const upload = async (k = key) => { const f = new FormData(); f.set('file', new Blob([new Uint8Array(smallPicture)]), 'x.jpg'); return (await s.mp(k, f, '/micropub/media')).at! }
+  const a = await upload(), b = await upload(), c = await upload(), far = 'https://far.example/a.jpg'
+  const html = await s.make(key, { name: ['T'], content: [{ html: `<p>Hello</p><p><img alt="A [wall]" src="${a}"></p><p>End</p><p><a href="${a}"><img src="${b}"></a></p><p><img alt="far" src="${far}"></p>` }], photo: [b] })
+  expect(s.item(html.id)).toMatchObject({ title: 'T', content: `Hello\n\nEnd\n\n![far](${far})`, enclosures: [{ url: b }, { url: a, title: 'A [wall]' }] })
+  expect((await s.app.request(new URL(a).pathname.replace('.jpg', ''))).status).toBe(200)
+  // Changed: a new one comes to those that are there. An app that sends its own text again shows none twice. A stranger's stays in the text.
+  const theirs = await upload(bob), change = (content: unknown) => s.mp(key, { action: 'update', url: html.at, replace: { content: [content] } })
+  expect((await change(`New ![C [d]](${c} 't') words ![A](${a}) ![x](${theirs})\n\n- ![A](${a})\n\n\`\`\`\n![A](${a})\n\n\n\`\`\``)).status).toBe(204)
+  expect(s.item(html.id)).toMatchObject({ content: `New  words  ![x](${theirs})\n\n\`\`\`\n![A](${a})\n\n\n\`\`\``, enclosures: [{ url: b }, { url: a, title: 'A [wall]' }, { url: c, title: 'C [d]' }] })
+  expect((await change({ html: `<p>Hi fixed</p><p><em><img src="${a}"></em></p><ul><li>a</li><li><a href="https://far.example/1"><b><img src="${b}" alt="B"></b></a></li></ul><h2><img src="${a}"></h2><p>End</p>` })).status).toBe(204)
+  expect(s.item(html.id)).toMatchObject({ content: 'Hi fixed\n\n- a\n\nEnd', enclosures: [{ url: b, title: 'B' }, { url: a, title: 'A [wall]' }, { url: c }] })
+  // One that another post has already stays where it is.
+  expect(s.item((await s.make(key, { content: [`see ![A](${a})`] })).id)).toMatchObject({ content: `see ![A](${a})`, enclosures: [] })
+  // The words for who cannot see it, from either place.
+  const d = await upload(), e = await upload()
+  const both = await s.make(key, { content: [{ html: `<p>Hi</p><img src="${d}" alt="A red wall"><img src="${e}" alt="in the text">` }], photo: [d, e], 'mp-photo-alt': ['', 'said apart'] })
+  expect(s.item(both.id)!.enclosures).toMatchObject([{ title: 'A red wall' }, { title: 'said apart' }])
+  // Too long is refused, not cut.
+  expect((await s.make(key, { content: [{ html: `<img src="${await upload()}" alt="${'x'.repeat(500)}">${'<b>a<br>a<br>'.repeat(8300)}<p>THE END</p>` }] })).status).toBe(413)
+  const start = performance.now(), prefix = a.slice(0, a.lastIndexOf('/') + 1)
+  for (const text of ['![', '[![', `![](${prefix}x.jpg "`, `![](${prefix}x.jpg `, '![\\']) await s.make(key, { content: [text.repeat(99_000 / text.length)] })
+  await s.make(key, { content: [`![](${prefix}x.jpg${' '.repeat(98_000)}x`] })
+  expect(performance.now() - start).toBeLessThan(6000)
+})
+
+test('what RSC cannot do is said, not passed over', async () => {
+  const s = await setup(), key = await s.connect(), { id, at } = await s.make(key, { content: ['one'] }), film = (name: string, words?: string) => { const f = new FormData(); if (words) f.set('content', words); f.set(name, new Blob(['abc'], { type: 'video/mp4' }), 'a.mp4'); return f }
+  for (const name of ['video', 'audio[]']) expect(await s.mp(key, film(name, 'my film'))).toMatchObject({ status: 400, body: { error_description: expect.stringContaining('no video or sound') } })
+  expect((await s.mp(key, film('unknown', 'words'))).status).toBe(201)
+  const change = (body: object) => s.mp(key, { action: 'update', url: at, ...body })
+  for (const body of [{}, { replace: {} }, { add: { syndication: ['https://x.example/'] } }, { replace: { published: ['2020-01-01'] } }, { delete: ['visibility'] }]) expect((await change(body)).status, JSON.stringify(body)).toBe(400)
+  expect((await s.mp(key, new URLSearchParams({ action: 'update', url: at!, content: 'x' }))).status).toBe(400)
+  for (const body of [{ replace: { 'post-status': ['published'] } }, { replace: { content: ['two'], published: ['2020-01-01'] } }]) expect((await change(body)).status).toBe(204)
+  expect(s.item(id)!.content).toBe('two')
+  // The member sees all that was asked for.
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ scope: 'create profile draft read email' }))).body).toMatchObject({ rights: ['create'], other: ['draft', 'read', 'email'] })
+})
+
+test('an app reads back the tags, the addresses of the copies, and all posts', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.connect({}, await s.member('bob')), q = async (query: string, k = key) => s.mp(k, undefined, `/micropub?${query}`)
+  const ids: string[] = []
+  for (let i = 0; i < 5; i++) ids.push((await s.make(key, { content: [`post ${i} #Sea`], category: i ? [] : ['Harbour'] })).id)
+  await s.make(bob, { content: ['#other'] })
+  expect((await q('q=category')).body).toEqual({ categories: ['Sea', 'Harbour'] })
+  expect((await q('q=category&limit=1')).body).toEqual({ categories: ['Sea'] })
+  const seen: string[] = []
+  for (let after = ''; ; ) {
+    const { items, paging } = (await q(`q=source&limit=2${after && `&after=${encodeURIComponent(after)}`}`)).body
+    seen.push(...items.map((i: any) => i.properties.url[0].split('/').at(-1)))
+    if (!paging) break
+    after = paging.after
+  }
+  expect(seen).toEqual([...ids].reverse())
+  expect((await q('q=source&after=nonsense')).status).toBe(400)
+  s.link('mastodon')
+  s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, url, sent_at) VALUES (?, 'mastodon', ?, 'f', '1', 'https://m.example', 'sent', 'https://m.example/@ann/1', ?)`).run(ids[0], s.ann.id, new Date().toISOString())
+  expect((await q(`q=source&url=${PUB}/post/${ids[0]}`)).body.properties).toMatchObject({ syndication: ['https://m.example/@ann/1'], category: ['Sea', 'Harbour'] })
+  expect((await q(`q=source&url=${PUB}/post/${ids[1]}`)).body.properties).not.toHaveProperty('syndication')
+})
+
+test('a post keeps the date it was written, and still comes as new to whom it is for', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.member('bob'), bobs = await s.connect({}, bob), old = '2026-12-01T09:00:00.000Z'
+  const first = await s.make(key, { content: ['first'] }), start = Date.now()
+  const past = await s.make(key, { content: ['Written on the train #sea'], published: ['2026-12-01T10:00:00+01:00'] })
+  expect(s.item(past.id)).toMatchObject({ publishedAt: old, updatedAt: null })
+  const list = async (path: string) => ((await (await s.app.request(path)).json()) as any).timeline.map((i: any) => i.id)
+  expect(await list('/timeline')).toEqual([first.id, past.id])
+  expect(await (await s.app.request(`/users/${s.ann.handle}/feed.xml`)).text()).toContain('<pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>')
+  expect((await s.mp(key, undefined, `/micropub?q=source&url=${past.at}`)).body.properties.published).toEqual([old])
+  // Not later than now, where the clock of the app is a little fast.
+  expect(Date.parse(s.item((await s.make(key, { content: ['x'], published: [new Date(Date.now() + 120_000).toISOString()] })).id)!.publishedAt)).toBeLessThanOrEqual(Date.now())
+  const like = await s.make(key, { 'like-of': ['https://far.example/1'], published: [old] })
+  expect(s.item(like.id)!.publishedAt).toBe(old)
+  // Bob is told of an answer and a mention when they come, not when they were written.
+  const his = await s.make(bobs, { content: ['a question'] })
+  const reply = await s.make(key, { content: ['an answer'], 'in-reply-to': [his.at], published: [old] }), named = await s.make(key, { content: [`hello @${bob.handle}`], published: [old] })
+  const forYou = (await s.web('GET', '/me/for-you', undefined, bob)).body.entries
+  expect(forYou.map((e: any) => e.item.id).sort()).toEqual([reply.id, named.id].sort())
+  for (const e of forYou) expect(Date.parse(e.arrivedAt)).toBeGreaterThanOrEqual(start)
+  // An edit leaves the date.
+  await s.mp(key, { action: 'update', url: past.at, replace: { content: ['Corrected'] } })
+  expect(s.item(past.id)).toMatchObject({ publishedAt: old, content: 'Corrected' })
 })
 
 test('nobody allows without end', async () => {

@@ -1,8 +1,9 @@
 // The apps that may post as a member (core/src/apps).
 export type Right = 'create' | 'update' | 'delete' | 'media'
 export interface AllowedApp { id: string; name: string; place: string; rights: Right[]; networks: boolean; addedAt: string; usedAt: string }
+// other: what else it asked for, which RSC does not give; an app's own words.
 // back: where the app hears that this did not work.
-export type AppAsks = { name: string; place: string; rights: Right[]; no: string } | { error: string; back?: string }
+export type AppAsks = { name: string; place: string; rights: Right[]; other: string[]; no: string } | { error: string; back?: string }
 
 const WORDS: Record<Right, string> = { create: 'posts', update: 'changes', delete: 'deletes', media: 'adds pictures' }
 export function mayDo({ rights, networks }: Pick<AllowedApp, 'rights' | 'networks'>): string {

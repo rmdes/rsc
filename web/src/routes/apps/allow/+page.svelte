@@ -44,6 +44,7 @@
 				{#if may('media')}{@render tick('pictures', 'Add pictures')}{/if}
 				{#if may('create') && networks}{@render tick('networks', 'Also post to your networks', `${networks}, where you tick them in the app`)}{/if}
 			</fieldset>{/if}
+			{#if data.asks.other.length}<p class="field-hint other">It also asked for: {data.asks.other.join(', ')}. RSC does not give that.</p>{/if}
 			<p>
 				You are logged in as <strong>{data.me.user.displayName}</strong> @{data.me.user.handle}.
 				<a href="?{data.query}&other" data-sveltekit-preload-data="off">Use another account</a>
@@ -63,7 +64,8 @@
 
 <style>
 	h1,
-	.place {
+	.place,
+	.other {
 		overflow-wrap: anywhere;
 	}
 	.place {
