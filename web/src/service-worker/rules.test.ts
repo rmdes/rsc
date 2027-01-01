@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addressOf, filesIn, isSilent, opensPage, savable, titleIn, withMark } from './rules.ts'
+import { addressOf, copyOf, filesIn, isSilent, opensPage, savable, titleIn, withMark } from './rules.ts'
 
 const at = (p: string) => new URL(p, 'https://rsc.test')
 
@@ -14,10 +14,21 @@ test('only whole pages, no frame in the post of a stranger', () => {
 	expect(opens('navigate', 'document', '/api/auth/verify-email?token=x')).toBe(false)
 })
 test('marks of one visit are no other page', () => expect(addressOf(at('/?held=1&tab=local&replied=1&missed=site#x'))).toBe('/?tab=local'))
-test('the files of a page, however they are written', () => {
-	expect(filesIn('<link href="./_app/immutable/assets/0.a-b.css"><link href="../_app/immutable/chunks/C9_x.js"> import("/_app/immutable/entry/start.1.js") "./_app/immutable/chunks/C9_x.js"'))
+test('the files of a page, only from the tags of its head', () => {
+	expect(filesIn('<head><link href="./_app/immutable/assets/0.a-b.css" rel="stylesheet"><link rel="modulepreload" href="../_app/immutable/chunks/C9_x.js"><script src="/_app/immutable/entry/start.1.js"></script><link href="./_app/immutable/chunks/C9_x.js"></head>'))
 		.toEqual(['/_app/immutable/assets/0.a-b.css', '/_app/immutable/chunks/C9_x.js', '/_app/immutable/entry/start.1.js'])
-	expect(filesIn('words: /_app/immutable/../../u/ann/feed.xml')).toEqual([])
+})
+test('words and pictures of a stranger name no files', () => {
+	const f = '/_app/immutable/chunks/x.js'
+	expect(filesIn(`<head><meta name="description" content="see ${f} &lt;link href=&quot;${f}"><title>${f}</title></head><p>${f} import("${f}")</p><img alt='<link href="${f}">' src="${f}"><link href="${f}"><script>{text:"<link href=\\"${f}\\">"}</script>`)).toEqual([])
+	expect(filesIn('<link href="/_app/immutable/../../u/ann/feed.xml">')).toEqual([])
+	expect(filesIn(Array.from({ length: 300 }, (_, n) => `<link href="/_app/immutable/${n}.js">`).join('')).length).toBe(200)
+})
+test('only what may be kept is copied', async () => {
+	const res = (status: number, who?: string) => new Response('words', { status, headers: who ? { 'x-rsc-page': who } : {} })
+	const words = async (p: string, r: Response) => (await copyOf(at(p), r)?.text()) ?? null
+	expect(await Promise.all([words('/post/a', res(200, 'u1')), words('/settings', res(200, 'u1')), words('/post/a', res(410, 'u1')), words('/post/a', res(404)), words('/post/a', res(500, 'u1')), words('/post/a', res(200))])).toEqual(['words', '', '', null, null, null])
+	expect(copyOf(at('/post/a'), res(410, 'u1'))?.status).toBe(410)
 })
 test('no answer', () => {
 	expect([502, 503, 504].map((status) => isSilent(new Response('', { status })))).toEqual([true, true, true])

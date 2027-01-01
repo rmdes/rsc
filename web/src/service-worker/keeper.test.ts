@@ -14,8 +14,9 @@ const caches = {
 			put: async (k: RequestInfo, res: Response) => {
 				if (room <= 0) throw new DOMException('full', 'QuotaExceededError')
 				room--
-				const body = await res.arrayBuffer().catch(() => null)
-				m.set(hrefOf(k), body && res.status ? new Response(body, { status: res.status, headers: res.headers }) : res)
+				const body = await res.arrayBuffer()
+				m.delete(hrefOf(k)) // as the standard says: a new one is the last
+				m.set(hrefOf(k), res.status ? new Response(body, { status: res.status, headers: res.headers }) : opaque())
 			},
 			keys: async () => [...m.keys()].map((u) => new Request(u)),
 			delete: async (k: RequestInfo) => m.delete(hrefOf(k)) && !!++room
@@ -23,7 +24,7 @@ const caches = {
 	},
 	delete: async (name: string) => stores.delete(name)
 } as unknown as CacheStorage
-const fetched = vi.fn(async (k: RequestInfo | URL) => {
+const fetched = vi.fn(async (k: RequestInfo | URL, _init?: RequestInit) => {
 	const path = hrefOf(k).slice(origin.length)
 	asked.push(path)
 	return (await served[path]?.()) ?? new Response('', { status: 404 })
@@ -98,7 +99,7 @@ test('files of a page are fetched once, and go when nothing names them', async (
 	const html = (f: string) => `<html><link href="./_app/immutable/${f}"><link href="./_app/immutable/both.js">`
 	for (const f of ['a.js', 'b.js', 'both.js', 'off.js', 'now.js', 'old.js']) served[`/_app/immutable/${f}`] = () => new Response(f)
 	served['/offline'] = () => page('u1', html('off.js'))
-	await keeper.page(at('/post/a'), page('u1', html('a.js') + '/_app/immutable/gone.js'), 1)
+	await keeper.page(at('/post/a'), page('u1', html('a.js') + '<link href="/_app/immutable/gone.js">'), 1)
 	await keeper.page(at('/post/b'), page('u1', html('b.js')), 1)
 	expect(asked.filter((f) => f.endsWith('both.js')).length).toBe(1)
 	expect(names('rsc-files').sort()).toEqual(['a.js', 'b.js', 'both.js', 'off.js'].map((f) => `/_app/immutable/${f}`))
@@ -140,5 +141,76 @@ test('quietly: only what may be kept, without the marks, and nothing that leads 
 	served['/post/b'] = () => redirected(page('u1'))
 	for (const p of ['/post/a?missed=site', '/post/b', '/settings', 'https://other.test/post/a', '//other.test/post/a']) await keeper.quietly(p)
 	expect([asked.filter((p) => p !== '/offline'), names('rsc-pages')]).toEqual([['/post/a', '/post/b'], ['/post/a']])
-	expect(new Headers((fetched.mock.calls.find(([k]) => hrefOf(k).endsWith('/post/a')) as unknown as [string, RequestInit])[1].headers).get('accept')).toBe('text/html')
+	expect(new Headers((fetched.mock.calls.find(([k]) => hrefOf(k).endsWith('/post/a')))![1]!.headers).get('accept')).toBe('text/html')
+})
+test('a page that is gone goes here too, unless it was asked for before the change of member', async () => {
+	await keeper.page(at('/post/a'), page('u1'), 5)
+	await keeper.page(at('/post/b'), page('u1'), 5)
+	await keeper.page(at('/post/a'), page('u1', '', 404), 4)
+	await keeper.page(at('/post/a'), new Response('', { status: 404 }), 6) // from something in front of RSC
+	await keeper.page(at('/settings'), page('u1', '', 404), 6)
+	expect(names('rsc-pages')).toEqual(['/post/a', '/post/b'])
+	await keeper.page(at('/post/a?held=1'), page('u1', '', 404), 6)
+	await keeper.page(at('/post/b'), page('u1', '', 410), 6)
+	expect(names('rsc-pages')).toEqual([])
+})
+test('a clock that was set back does not keep the member of before', async () => {
+	await keeper.page(at('/post/a'), page('u1'), Date.now() + 86_400_000)
+	served['/offline'] = () => page('u2')
+	await keeper.page(at('/post/b'), page('u2'), Date.now())
+	expect([names('rsc-pages'), await keeper.member()]).toEqual([['/post/b'], 'u2'])
+})
+test('a full device does not lose the page that is opened again', async () => {
+	await keeper.page(at('/post/a'), page('u1'), 1)
+	room = -1 // also without the one from before
+	await keeper.page(at('/post/a'), page('u1'), 2)
+	expect(names('rsc-pages')).toEqual(['/post/a'])
+})
+test('a store that throws or hangs does not hold up a file', async () => {
+	served['/_app/immutable/a.js'] = () => new Response('a')
+	const ask = async (open: CacheStorage['open']) => {
+		const later: Promise<unknown>[] = [], bad = createKeeper({ caches: { ...caches, open } as CacheStorage, fetch: fetched as unknown as typeof fetch, origin })
+		const words = await (await bad.file(new Request(`${origin}/_app/immutable/a.js`), (p) => later.push(p))).text()
+		return [words, later.length]
+	}
+	expect(await ask(async () => { throw new Error('broken') })).toEqual(['a', 1])
+	vi.useFakeTimers()
+	const hung = ask(() => new Promise(() => {}))
+	await vi.advanceTimersByTimeAsync(1000)
+	vi.useRealTimers()
+	expect(await hung).toEqual(['a', 1])
+	// Slow, and no connection: then it is waited for.
+	served['/_app/immutable/a.js'] = () => Promise.reject(new TypeError('no connection'))
+	vi.useFakeTimers()
+	const late = ask(async () => { await new Promise((r) => setTimeout(r, 3000)); return { match: async () => new Response('kept') } as unknown as Cache })
+	await vi.advanceTimersByTimeAsync(3000)
+	vi.useRealTimers()
+	expect((await late)[0]).toBe('kept')
+})
+test('a store that hung once does not stop what comes later', async () => {
+	let hang = true
+	const open = (name: string) => (hang ? new Promise<Cache>(() => {}) : caches.open(name))
+	const k = createKeeper({ caches: { ...caches, open } as CacheStorage, fetch: fetched as unknown as typeof fetch, origin, limit: 20 })
+	void k.page(at('/post/a'), page('u1'), 1)
+	await new Promise((r) => setTimeout(r, 5))
+	hang = false
+	await k.page(at('/post/b'), page('u1'), 1)
+	expect(names('rsc-pages')).toEqual(['/post/b'])
+})
+test('what it fetches on its own it gives up after a while, and only a few at a time', async () => {
+	let on = 0, most = 0
+	const hangs = vi.fn((_: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_done, fail) => {
+		most = Math.max(most, ++on)
+		init?.signal?.addEventListener('abort', () => (on--, fail(init.signal!.reason)))
+	}))
+	const slow = createKeeper({ caches, fetch: hangs as unknown as typeof fetch, origin, limit: 20 })
+	await slow.offline()
+	await slow.page(at('/post/a'), page('u1', Array.from({ length: 12 }, (_, n) => `<link href="/_app/immutable/${n}.js">`).join('')), 1)
+	expect([hangs.mock.calls.length, on, most <= 7]).toEqual([14, 0, true]) // twice the offline page, 12 files: six at a time
+})
+test('a copy that is not read is let go', async () => {
+	const cancelled = vi.fn(), body = () => new ReadableStream({ cancel: cancelled })
+	await keeper.page(at('/post/a'), new Response(body(), { status: 500, headers: { 'x-rsc-page': 'u1' } }), 1)
+	await keeper.picture(new Request(`${origin}/pictures/1`), new Response(body(), { status: 404 }), true, 1)
+	expect(cancelled).toHaveBeenCalledTimes(2)
 })
