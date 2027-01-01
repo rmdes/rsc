@@ -183,12 +183,12 @@
 	{/if}
 
 	{#if chosen && posts.length === 0}
-		<p class="notice">Nothing here yet. <a href="/u/{data.me?.user.handle}/following">Put feeds or people into this channel</a>.</p>
+		<p class="notice">Nothing here yet. <a href="/u/{data.me?.user.handle}/feeds?select=some">Put feeds into this channel</a>.</p>
 	{:else if data.tab === 'personal' && posts.length === 0 && !data.coreDown}
-		<p class="notice">Your timeline is empty — <a href="/u/{data.me?.user.handle}/following">follow people and feeds</a> to fill it.</p>
+		<p class="notice">Your timeline is empty — <a href="/u/{data.me?.user.handle}/following">follow people</a> or <a href="/u/{data.me?.user.handle}/feeds">subscribe to feeds</a> to fill it.</p>
 	{/if}
 
-	{#if data.following}<Channels {...data.following} manage="/u/{data.me?.user.handle}/following" />{/if}
+	{#if data.following}<Channels {...data.following} manage="/u/{data.me?.user.handle}/channels" />{/if}
 	<Views place={data.tab}>
 		{#snippet beside()}
 			<details class="add-feed" open={!!form?.url}>

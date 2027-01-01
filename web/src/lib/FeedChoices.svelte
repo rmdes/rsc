@@ -54,7 +54,7 @@
 			{#if answer.more}<p class="field-hint">This page names more feeds. RSC read the first {answer.choices.filter((c) => c.format !== 'hfeed').length}.</p>{/if}
 			{#if answer.choices.some((c) => !c.reason)}
 				{#if sourceId}<p class="field-hint">Old posts may go. The new feed brings those it still has.</p>{/if}
-				<button>{sourceId ? 'Follow instead' : 'Subscribe'}</button>
+				<button>{sourceId ? 'Subscribe instead' : 'Subscribe'}</button>
 			{/if}
 		</fieldset>
 	</form>

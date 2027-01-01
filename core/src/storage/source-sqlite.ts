@@ -9,6 +9,7 @@ import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceClassifier, sourceGroup } from '../logical/membership.ts'
 import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
 import { forgetLinks } from '../logical/channels.ts'
+import { isPersonsFeed } from '../logical/person-of.ts'
 import { isFetchReason } from '../domain/fetch-reason.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { personVisibleSql } from './person-visible.ts'
@@ -105,6 +106,9 @@ function rowToRemoteSourceV2(r: RemoteSourceV2Row): RemoteSource {
 // PublicSourceFollow.displayName is deterministic presentation data, not
 // stored identity (Task 5 brief / design §4): the hostname of the canonical
 // URL, falling back to the complete URL if it doesn't parse.
+// What a feed (r) calls itself, once it was read.
+const NAME_OF = `(SELECT n.normalized_name FROM publisher_names_v2 n WHERE n.source_id = r.id AND n.normalized_name IS NOT NULL ORDER BY n.first_seen_at DESC LIMIT 1) AS name`
+
 function sourceDisplayName(canonicalUrl: string): string {
   try {
     return new URL(canonicalUrl).hostname
@@ -660,12 +664,12 @@ export class SqliteSourceRepository {
   // never governance-gated, so both projections show the identical set.
   private localFollowsFor(ownerId: string): PublicLocalFollow[] {
     const rows = this.raw.prepare(
-      `SELECT u.id AS id, u.handle AS handle, u.display_name AS display_name
-       FROM follows f JOIN users u ON u.id = f.followed_id
+      `SELECT u.id AS id, u.handle AS handle, u.display_name AS display_name, p.picture_version AS avatar
+       FROM follows f JOIN users u ON u.id = f.followed_id LEFT JOIN profiles p ON p.user_id = u.id
        WHERE f.follower_id = ? AND u.kind = 'local' AND ${personVisibleSql('u')}
        ORDER BY f.created_at ASC, u.handle ASC`,
-    ).all(ownerId) as { id: string; handle: string; display_name: string }[]
-    return rows.map((r) => ({ kind: 'local', id: r.id, handle: r.handle, displayName: r.display_name }))
+    ).all(ownerId) as { id: string; handle: string; display_name: string; avatar: string | null }[]
+    return rows.map((r) => ({ kind: 'local', id: r.id, handle: r.handle, displayName: r.display_name, ...(r.avatar && { avatar: r.avatar }) }))
   }
 
   // Task 5: ordinary projections — plain queries, not commands. Every SELECT
@@ -673,12 +677,10 @@ export class SqliteSourceRepository {
   // administrative fields (governance/operation/provenance/adminRetained/
   // audit/counts) would leak into an ordinary response (frozen contract).
   async ownerFollowing(ownerId: string): Promise<OwnerFollowingView> {
-    const avatarOf = this.raw.prepare(`SELECT picture_version FROM profiles WHERE user_id = ?`).pluck()
-    const localFollows = this.localFollowsFor(ownerId).map((f) => { const avatar = avatarOf.get(f.id) as string | null | undefined; return { ...f, ...(avatar && { avatar }) } })
+    const localFollows = this.localFollowsFor(ownerId)
 
     const subRows = this.raw.prepare(
-      `SELECT s.source_id AS source_id, s.state AS state, r.canonical_url AS canonical_url, r.attribution_mode AS attribution_mode, a.logo,
-         (SELECT n.normalized_name FROM publisher_names_v2 n WHERE n.source_id = r.id AND n.normalized_name IS NOT NULL ORDER BY n.first_seen_at DESC LIMIT 1) AS name
+      `SELECT s.source_id AS source_id, s.state AS state, r.canonical_url AS canonical_url, r.attribution_mode AS attribution_mode, a.logo, ${NAME_OF}
        FROM source_subscriptions_v2 s JOIN remote_sources_v2 r ON r.id = s.source_id LEFT JOIN source_about a ON a.source_id = r.id
        WHERE s.owner_id = ?
        ORDER BY s.created_at ASC`,
@@ -706,13 +708,14 @@ export class SqliteSourceRepository {
     // pending/pending_review and any non-allowed governance are excluded here,
     // not filtered later, so a quarantined/blocked source's id never reaches JSON.
     const sourceRows = this.raw.prepare(
-      `SELECT s.source_id AS source_id, r.canonical_url AS canonical_url
-       FROM source_subscriptions_v2 s JOIN remote_sources_v2 r ON r.id = s.source_id
+      `SELECT s.source_id AS source_id, r.canonical_url AS canonical_url, a.logo, ${NAME_OF}
+       FROM source_subscriptions_v2 s JOIN remote_sources_v2 r ON r.id = s.source_id LEFT JOIN source_about a ON a.source_id = r.id
        WHERE s.owner_id = ? AND s.state = 'active' AND r.governance = 'allowed'
        ORDER BY s.created_at ASC`,
-    ).all(ownerId) as { source_id: string; canonical_url: string }[]
+    ).all(ownerId) as { source_id: string; canonical_url: string; logo: string | null; name: string | null }[]
     const sourceEntries: PublicFollowingEntry[] = sourceRows.map((r): PublicSourceFollow => ({
-      kind: 'source', sourceId: r.source_id, url: r.canonical_url, displayName: sourceDisplayName(r.canonical_url),
+      kind: 'source', sourceId: r.source_id, url: r.canonical_url, displayName: r.name ?? sourceDisplayName(r.canonical_url),
+      ...(r.logo && { logo: r.logo }), ...(isPersonsFeed(this.raw, r.canonical_url) && { isPerson: true }),
     }))
     return [...localFollows, ...sourceEntries]
   }
@@ -727,19 +730,27 @@ export class SqliteSourceRepository {
       if (check.kind === 'replay') return check.result
       if (check.kind === 'conflict') return { kind: 'conflict' } as UnsubscribeResult
 
-      const sub = raw.prepare(`SELECT id, state FROM source_subscriptions_v2 WHERE owner_id = ? AND source_id = ?`).get(input.ownerId, input.sourceId) as { id: string; state: SourceSubscriptionState } | undefined
-      if (!sub) {
-        const result: UnsubscribeResult = { kind: 'unknown' }
-        storeCommand(raw, input.command, result, input.now)
-        return result
-      }
-      raw.prepare(`DELETE FROM source_subscriptions_v2 WHERE id = ?`).run(sub.id)
-      forgetLinks(raw, input.ownerId, 'feed', input.sourceId)
-
-      const result: UnsubscribeResult = { kind: 'removed', sourceRemoved: reapSourceIfOrphaned(raw, input.sourceId) }
-      if (sub.state === 'active') journalPolicyReset(raw, input.now) // active removal changes Personal membership
+      const left = this.leave(input.ownerId, input.sourceId)
+      const result: UnsubscribeResult = left ? { kind: 'removed', sourceRemoved: left.sourceRemoved } : { kind: 'unknown' }
+      if (left?.wasActive) journalPolicyReset(raw, input.now) // active removal changes Personal membership
       storeCommand(raw, input.command, result, input.now)
       return result
+    }).immediate()
+  }
+
+  private leave(ownerId: string, sourceId: string): { wasActive: boolean; sourceRemoved: boolean } | null {
+    const sub = this.raw.prepare(`SELECT id, state FROM source_subscriptions_v2 WHERE owner_id = ? AND source_id = ?`).get(ownerId, sourceId) as { id: string; state: SourceSubscriptionState } | undefined
+    if (!sub) return null
+    this.raw.prepare(`DELETE FROM source_subscriptions_v2 WHERE id = ?`).run(sub.id)
+    forgetLinks(this.raw, ownerId, 'feed', sourceId)
+    return { wasActive: sub.state === 'active', sourceRemoved: reapSourceIfOrphaned(this.raw, sourceId) }
+  }
+  // Many at once, with one reset. Sent again it finds nothing, so it needs no command.
+  unsubscribeAll(ownerId: string, sourceIds: string[], now: string): number {
+    return this.raw.transaction(() => {
+      const left = [...new Set(sourceIds)].flatMap((id) => this.leave(ownerId, id) ?? [])
+      if (left.some((l) => l.wasActive)) journalPolicyReset(this.raw, now)
+      return left.length
     }).immediate()
   }
 

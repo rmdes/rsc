@@ -3,7 +3,7 @@ import type { EventInfo, Rsvp } from './events.ts'
 import type { AllowedApp, AppAsks } from './apps.ts'
 import type { PictureLimits, NamedPerson, FeedAnswer, OwnerFollowingView, OwnProfile, PageCardInfo, ProfileDraft, ProfileInput, PublicFollowingEntry, TimelineEntry } from './types.ts'
 import type { ActName, Numbers } from './acts.ts'
-import type { Channels, FollowKind } from './channels.ts'
+import type { Channels, FollowKind, SharedChannel } from './channels.ts'
 import type { AuditCategory } from './logical-types.ts'
 import { place, type Mode, type ModeratedResponse, type Place, type SenderRule } from './responses.ts'
 import { isWeb } from './link.ts'
@@ -34,10 +34,11 @@ export async function getPeers(f: typeof fetch): Promise<Peer[]> {
 	return (await res.json()).peers
 }
 
-export async function getFollowing(f: typeof fetch, handle: string): Promise<PublicFollowingEntry[]> {
+// What a member follows, and the channels on their profile.
+export async function getFollowing(f: typeof fetch, handle: string): Promise<{ following: PublicFollowingEntry[]; channels: SharedChannel[] }> {
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/follows`)
 	if (!res.ok) throw new Error(await errorMessage(res, `following ${res.status}`))
-	return (await res.json()).following
+	return { channels: [], ...(await res.json()) }
 }
 
 // Someone on a site connected both ways, as core has them stored; null when it has nobody of
@@ -53,7 +54,7 @@ export async function getPersonThere(f: typeof fetch, site: string, handle: stri
 
 // null ⇒ the handle does not resolve (core 404) — the caller renders not-found;
 // any other non-ok still throws (a core problem, not a missing user).
-export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; kind: 'local' | 'remote'; displayName?: string; profile?: OwnProfile } | null> {
+export async function getHandleStats(f: typeof fetch, handle: string): Promise<{ posts: number; followers: number; following: number; feeds: number; channels?: Pick<SharedChannel, 'name' | 'opml'>[]; kind: 'local' | 'remote'; displayName?: string; profile?: OwnProfile } | null> {
 	const res = await f(`${base()}/users/${encodeURIComponent(handle)}/stats`)
 	if (res.status === 404) return null
 	if (!res.ok) throw new Error(await errorMessage(res, `stats ${res.status}`))
@@ -136,6 +137,14 @@ export const renameChannel = async (f: typeof fetch, id: string, name: string): 
 export const deleteChannel = async (f: typeof fetch, id: string): Promise<void> => void (await asked(f, 'DELETE', `channels/${encodeURIComponent(id)}`))
 export const orderChannels = async (f: typeof fetch, channels: string[]): Promise<void> => void (await asked(f, 'PUT', 'channels/order', { channels }))
 export const setChannels = async (f: typeof fetch, of: { kind: FollowKind; ref: string; channels: string[] }): Promise<void> => void (await asked(f, 'PUT', 'channels/links', of))
+// Many feeds at once. Core takes 200 ids in a request.
+const inParts = async (ids: string[], send: (part: string[]) => Promise<unknown>): Promise<void> => { for (let i = 0; i < ids.length; i += 200) await send(ids.slice(i, i + 200)) }
+export const sortFeeds = (f: typeof fetch, channel: string, how: 'add' | 'remove', ids: string[]): Promise<void> =>
+	inParts(ids, (part) => asked(f, 'POST', `channels/${encodeURIComponent(channel)}/feeds`, { [how]: part }))
+export const unsubscribeAll = (f: typeof fetch, ids: string[]): Promise<void> => inParts(ids, (sourceIds) => asked(f, 'POST', 'subscriptions/remove', { sourceIds }))
+// The OPML feed of a channel: an address, or another one; and whether the channel is on the member's profile.
+export const newAddress = async (f: typeof fetch, id: string): Promise<void> => void (await asked(f, 'POST', `channels/${encodeURIComponent(id)}/opml`))
+export const setPublic = async (f: typeof fetch, id: string, isPublic: boolean): Promise<void> => void (await asked(f, 'PUT', `channels/${encodeURIComponent(id)}/opml`, { isPublic }))
 // Some posts, or all of a channel (or 'all') up to what the page had.
 export const markRead = async (f: typeof fetch, what: { ids: string[] } | { channel: string; asOf: string }): Promise<void> => void (await asked(f, 'POST', 'read', what))
 

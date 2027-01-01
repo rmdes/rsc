@@ -117,7 +117,8 @@ Load-bearing invariants — don't break these without understanding why:
 - **The installed app's `id`, `start_url` and `scope` are `/`, for good:** phones know it by them. While core is down the manifest and the icon answer 503; the defaults would be taken for
   the site's new name and icon.
 - **Channels belong to what one member follows, never to a feed** (`core/src/logical/channels.ts`): everything followed is in at least one, People is derived and has no rows, and what stands only in the first channel has none. What is read (`logical/unread.ts`)
-  is kept for each post and member. Nothing counts as read by a GET: pages are loaded ahead and kept offline, so only a POST after somebody opened or played a post says it (`web/src/lib/read.svelte.ts`). Both are told to nobody else.
+  is kept for each post and member. Nothing counts as read by a GET: pages are loaded ahead and kept offline, so only a POST after somebody opened or played a post says it (`web/src/lib/read.svelte.ts`). Both are told to nobody else,
+  except a channel its owner shows on the profile, and its OPML feed for whoever has the address (`channel_opml`): neither ever holds more than `publicFollowing`, never a tag, and never the name of another channel.
 - **A page's load never returns a name that the layout's load has** (`copies` twice broke whole pages: the New window on every page reads it; `routes/layout-keys.test.ts`).
 - **An address is read before it is saved** (`core/src/domain/check-feed.ts`, inside `subscribeByUrl`),
   and every address RSC does not take (private, unknown, blocked, deleted, connected) gets one answer,

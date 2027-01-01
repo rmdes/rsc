@@ -44,6 +44,23 @@ export function mountChannelRoutes(app: Hono, { store, authed }: { store: Logica
   app.delete('/me/channels/:id', ...member, (c) =>
     (store.deleteChannel(c.get('coreUser').id, c.req.param('id') ?? '') ? c.body(null, 204) : c.json(NOT_FOUND, 404)))
 
+  // Many feeds at once, into the channel or out of it: 'feeds' are the ids of what one subscribes to.
+  app.post('/me/channels/:id/feeds', ...member, jsonWrite, async (c) => {
+    const { add, remove } = (await readJsonBody(c)) ?? {}, ids = idList(add ?? remove)
+    if (!ids || (add !== undefined && remove !== undefined)) return c.json({ error: 'add or remove invalid' }, 400)
+    return store.sortFeeds(c.get('coreUser').id, c.req.param('id') ?? '', ids, add !== undefined) ? c.body(null, 204) : c.json(NOT_FOUND, 404)
+  })
+
+  // Its OPML feed: an address, or another one.
+  app.post('/me/channels/:id/opml', ...member, (c) =>
+    (store.newAddress(c.get('coreUser').id, c.req.param('id') ?? '') ? c.body(null, 204) : c.json(NOT_FOUND, 404)))
+  // On the member's profile or not.
+  app.put('/me/channels/:id/opml', ...member, jsonWrite, async (c) => {
+    const isPublic = (await readJsonBody(c))?.isPublic
+    if (typeof isPublic !== 'boolean') return c.json({ error: 'isPublic invalid' }, 400)
+    return store.setPublic(c.get('coreUser').id, c.req.param('id') ?? '', isPublic) ? c.body(null, 204) : c.json(NOT_FOUND, 404)
+  })
+
   // Some posts, or all of a channel up to what the page had: `asOf` exactly as the timeline gave it, as times are compared as text.
   app.post('/me/read', ...member, jsonWrite, async (c) => {
     const { ids, channel, asOf } = (await readJsonBody(c)) ?? {}, me = c.get('coreUser').id

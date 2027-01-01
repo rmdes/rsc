@@ -241,6 +241,8 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       return repo.sources.unsubscribe({ command, ownerId, sourceId, now })
     },
 
+    unsubscribeAll: (ownerId: string, sourceIds: string[]): number => repo.sources.unsubscribeAll(ownerId, sourceIds, new Date().toISOString()),
+
     // Administrator federation establishment (Task 6). Normalizes the URL the
     // same way subscribeByUrl does — an unparseable URL throws here rather than
     // reaching the repository. No SSRF guard: V1 never fetches through a source,

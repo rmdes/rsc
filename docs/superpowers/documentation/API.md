@@ -294,15 +294,21 @@ Posts of followed tags are in `followed_by=HANDLE` only when that member asks. T
 For a signed-in, registered member, and only about themselves:
 
 ```
-GET    /me/channels            # {channels: [{id, name, kind, unread}], all, follows: [{kind, ref, since, isPerson, waiting, channels}]}
+GET    /me/channels            # {channels: [{id, name, kind, unread, opml?, isPublic?}], all, follows: [{kind, ref, since, isPerson, waiting, channels}]}
 POST   /me/channels            # {name}
 PATCH  /me/channels/ID         # {name}; not 'people'
 DELETE /me/channels/ID         # only a channel of one's own; what was only there is in 'feeds' again
 PUT    /me/channels/order      # {channels: [ID, …]}
 PUT    /me/channels/links      # {kind: 'feed'|'person'|'tag', ref, channels: [ID, …]}: in these and no others
+POST   /me/channels/ID/feeds   # {add: [SOURCE_ID, …]} or {remove: […]}, at most 200: many feeds into it or out of it
+POST   /me/channels/ID/opml    # an address for its OPML feed, or another one: the old one ends
+PUT    /me/channels/ID/opml    # {isPublic}: on the member's profile or not; not 'people'
+POST   /me/subscriptions/remove  # {sourceIds: […]}, at most 200: unsubscribe from many; {removed}
 POST   /me/read                # {ids: [POST_ID, …]}, or {channel: ID|'all', asOf}: everything there up to the `asOf` of the timeline
 GET    /timeline?channel=ID    # 404 for anybody else's
 ```
+
+The OPML feed of a channel is `/users/HANDLE/opml/KEY.opml` (on the web `/u/HANDLE/opml/KEY.opml`), open to whoever has the address, where `KEY` is `opml` above. It holds only what `/users/HANDLE/follows` holds. That list has `channels: [{name, opml, holds}]` for the channels on the profile, and `/users/HANDLE/stats` counts `following` (people) and `feeds` apart.
 
 `people` and `feeds` are there from the start. `POST /me/subscriptions` takes `channels`, used only for a feed that is newly followed. In `channel=ID` and `followed_by` of oneself, posts have `unread: true` and the answer has `asOf`.
 

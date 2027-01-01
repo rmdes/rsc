@@ -103,7 +103,7 @@ test('GET /users/:handle/stats returns posts, followers and following counts', a
 
 	const res = await app.request('/users/alice/stats')
 	expect(res.status).toBe(200)
-	expect(await res.json()).toEqual({ posts: 1, followers: 1, following: 1, kind: 'local', displayName: 'Alice', profile: { bio: '', role: '', pronouns: '', place: '', links: [], avatar: null } })
+	expect(await res.json()).toEqual({ posts: 1, followers: 1, following: 1, feeds: 0, kind: 'local', displayName: 'Alice', profile: { bio: '', role: '', pronouns: '', place: '', links: [], avatar: null } })
 })
 
 test('GET /users/:handle/stats 404s for an unknown handle', async () => {

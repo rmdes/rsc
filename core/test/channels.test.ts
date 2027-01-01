@@ -190,3 +190,87 @@ test('channels and marks write no journal entry; they go with the account and th
   s.store.deleteLocalAccount({ accountId: ann.id, actorId: ann.id, now: new Date().toISOString() })
   expect(s.raw.prepare(`SELECT (SELECT count(*) FROM channel_links) + (SELECT count(*) FROM channels) + (SELECT count(*) FROM item_reads) + (SELECT count(*) FROM read_until WHERE user_id = ?)`).pluck().get(ann.id)).toBe(0)
 })
+
+test('many feeds go into a channel and out of it at once; what was only unsorted leaves the first one', async () => {
+  const s = await setup(), ann = await s.member('ann'), bob = await s.member('bob'), ids: string[] = []
+  for (const n of ['a', 'b', 'c']) ids.push(await ann.follow(`https://${n}.example/feed`, { check: false }))
+  const news = await ann.add('News'), tech = await ann.add('Tech'), [a, b, c] = ids
+  const where = async () => { const { follows } = await ann.mine(); return ids.map((id) => follows.find((f) => f.ref === id)?.channels.map((x) => ({ [news]: 'News', [tech]: 'Tech' })[x] ?? x).sort()) }
+  const sort = async (id: string, body: object, who = ann) => (await who.call('POST', `/me/channels/${id}/feeds`, body)).status
+  expect(await sort(news, { add: [a, b, 'nonsense'] })).toBe(204)
+  expect(await where()).toEqual([['News'], ['News'], ['feeds']])
+  await sort(tech, { add: [b, c] })
+  await sort('feeds', { add: [b] })
+  expect(await where()).toEqual([['News'], ['News', 'Tech', 'feeds'], ['Tech']])
+  await sort(news, { remove: ids })
+  expect(await where()).toEqual([['feeds'], ['Tech', 'feeds'], ['Tech']])
+  // Alone in the first one again, it counts as unsorted again.
+  await sort(tech, { remove: ids })
+  await sort(news, { add: ids })
+  expect(await where()).toEqual([['News'], ['News'], ['News']])
+  for (const [id, body, status] of [['people', { add: [a] }, 404], ['nonsense', { add: [a] }, 404], [news, {}, 400], [news, { add: [a], remove: [b] }, 400], [news, { add: 'x' }, 400]] as const) expect(await sort(id, body), JSON.stringify(body)).toBe(status)
+  expect(await sort(news, { add: [a] }, bob)).toBe(404)
+  // All at once again, with one reset of the open pages.
+  const head = () => s.store.snapshot((tx) => tx.getJournalMetadata().highWaterSeq), before = head()
+  expect((await ann.call('POST', '/me/subscriptions/remove', { sourceIds: [a, b, 'nonsense'] })).body).toEqual({ removed: 2 })
+  expect([head() - before, await where()]).toEqual([1, [undefined, undefined, ['News']]])
+  expect((await bob.call('POST', '/me/subscriptions/remove', { sourceIds: [c] })).body).toEqual({ removed: 0 })
+  expect(s.raw.prepare('SELECT count(*) FROM channel_links').pluck().get()).toBe(1)
+  expect((await s.send('POST', '/me/subscriptions/remove', await s.guest(), { sourceIds: [] })).status).toBe(403)
+})
+
+test('the OPML feed of a channel: an address nobody guesses, the profile only if its owner wants, and never more than is public', async () => {
+  const s = await setup(), ann = await s.member('ann'), bob = await s.member('bob'), eve = await s.member('eve')
+  const tech = await ann.follow('https://a.example/feed', { check: false }), secret = await ann.follow('https://b.example/feed', { check: false }), blocked = await ann.follow('https://c.example/feed', { check: false })
+  for (const handle of [bob.handle, eve.handle]) await ann.call('POST', '/me/follows', { handle })
+  const news = await ann.add('News & more'), other = await ann.add('My secret')
+  for (const [kind, ref] of [['feed', tech], ['feed', blocked], ['person', bob.id], ['person', eve.id]]) await ann.call('PUT', '/me/channels/links', { kind, ref, channels: [news] })
+  await ann.call('POST', `/me/channels/${other}/feeds`, { add: [secret] })
+  s.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = ?`).run(blocked)
+  s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = ?`).run(eve.id)
+  const key = async (id: string) => ((await ann.mine()).channels.find((c) => c.id === id) as { opml?: string; isPublic?: true })
+  const read = async (handle: string, k: string | undefined) => { const res = await s.app.request(`/users/${handle}/opml/${k}.opml`); return { status: res.status, text: await res.text() } }
+  const profile = async () => (await (await s.app.request(`/users/${ann.handle}/follows`)).json()) as { channels?: { name: string; opml: string; holds: string[] }[] }
+  expect([(await key(news)).opml, await profile()]).toEqual([undefined, { following: expect.any(Array) }])
+  // Private, with an address.
+  expect((await ann.call('POST', `/me/channels/${news}/opml`)).status).toBe(204)
+  const first = (await key(news)).opml!, { status, text } = await read(ann.handle, first)
+  expect([status, first.length]).toEqual([200, 22])
+  expect(text).toContain("News & more — ")
+  expect([...text.matchAll(/xmlUrl="([^"]+)"/g)].map((m) => m[1])).toEqual([`${PUB}/users/${bob.handle}/feed.xml`, 'https://a.example/feed'])
+  expect((await profile()).channels).toBeUndefined()
+  for (const [who, k] of [[bob.handle, first], ['nobody', first], [ann.handle, 'x'], [ann.handle, 'undefined'], [ann.handle, news], [ann.handle, 'people'], [ann.handle, '']] as const) expect((await read(who, k)).status, `${who} ${k}`).toBe(404)
+  // It follows the channel.
+  await ann.call('POST', `/me/channels/${news}/feeds`, { add: [secret] })
+  expect((await read(ann.handle, first)).text).toContain('https://b.example/feed')
+  await ann.call('POST', `/me/channels/${news}/feeds`, { remove: [secret] })
+  // On the profile, at the same address; then private again, and the address ends.
+  expect((await ann.call('PUT', `/me/channels/${news}/opml`, { isPublic: true })).status).toBe(204)
+  expect((await profile()).channels).toEqual([{ name: 'News & more', opml: first, holds: [bob.id, tech] }])
+  expect(JSON.stringify(await profile())).not.toContain('My secret')
+  await ann.call('PATCH', `/me/channels/${news}`, { name: 'Press' })
+  expect((await key(news)).opml).toBe(first)
+  await ann.call('PUT', `/me/channels/${news}/opml`, { isPublic: false })
+  const second = (await key(news)).opml
+  expect([(await read(ann.handle, first)).status, (await read(ann.handle, second)).status, (await key(news)).isPublic, (await profile()).channels]).toEqual([404, 200, undefined, undefined])
+  await ann.call('PUT', `/me/channels/${news}/opml`, { isPublic: false }) // private already: it stays
+  expect((await key(news)).opml).toBe(second)
+  await ann.call('POST', `/me/channels/${news}/opml`)
+  expect((await read(ann.handle, second)).status).toBe(404)
+  // Another one that was never asked for an address may be public at once. People has an address and is on no profile.
+  await ann.call('PUT', `/me/channels/${other}/opml`, { isPublic: true })
+  expect((await profile()).channels).toHaveLength(1)
+  expect((await ann.call('PUT', '/me/channels/people/opml', { isPublic: true })).status).toBe(404)
+  await ann.call('POST', '/me/channels/people/opml')
+  expect((await read(ann.handle, (await key('people')).opml)).text).toContain(`/users/${bob.handle}/feed.xml`)
+  for (const [method, body] of [['POST', undefined], ['PUT', { isPublic: true }]] as const) expect((await bob.call(method, `/me/channels/${news}/opml`, body)).status).toBe(404)
+  // Whoever is hidden has no address, and it goes with the channel and the account.
+  const last = (await key(other)).opml
+  s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = ?`).run(ann.id)
+  expect((await read(ann.handle, last)).status).toBe(404)
+  s.raw.prepare(`UPDATE users SET approved_at = '2026' WHERE id = ?`).run(ann.id)
+  await ann.call('DELETE', `/me/channels/${other}`)
+  expect((await read(ann.handle, last)).status).toBe(404)
+  s.store.deleteLocalAccount({ accountId: ann.id, actorId: ann.id, now: new Date().toISOString() })
+  expect(s.raw.prepare('SELECT count(*) FROM channel_opml').pluck().get()).toBe(0)
+})

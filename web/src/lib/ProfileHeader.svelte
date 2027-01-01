@@ -14,7 +14,8 @@
 		picture = null,
 		following = null,
 		error,
-		hasFeeds = true
+		hasFeeds = true,
+		followers
 	}: {
 		handle: string
 		displayName: string | null
@@ -23,6 +24,7 @@
 		following?: boolean | null
 		error?: string
 		hasFeeds?: boolean
+		followers?: number
 	} = $props()
 
 	const src = $derived(picture ?? (profile?.avatar ? `/u/${encodeURIComponent(handle)}/avatar.jpg?v=${encodeURIComponent(profile.avatar)}` : null))
@@ -69,13 +71,14 @@
 	<div class="act">
 		{#if following !== null}
 			<form method="POST" action={following ? '?/unfollow' : '?/follow'} use:enhance>
+				<input type="hidden" name="target" value={handle} />
 				<button class:outline={following}>{#if following}Following<span class="visually-hidden">. Press to unfollow</span>{:else}Follow{/if}</button>
 			</form>
 		{/if}
 		{#if hasFeeds}
 			<a class="btn outline" href="/u/{encodeURIComponent(handle)}/feed.xml">Feed</a>
 		{/if}
-		<a class="people" href="/u/{encodeURIComponent(handle)}/following">Following &amp; followers</a>
+		{#if followers !== undefined}<span class="people">{followers === 1 ? '1 follower' : `${followers} followers`}</span>{/if}
 	</div>
 </header>
 
@@ -161,7 +164,6 @@
 		text-decoration: none;
 	}
 	.people {
-		display: inline-flex;
-		align-items: center;
+		color: var(--color-secondary);
 	}
 </style>

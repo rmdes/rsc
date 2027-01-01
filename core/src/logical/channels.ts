@@ -1,6 +1,6 @@
 // A member's channels: where they sort the feeds, people and tags they follow. A channel belongs to the follow, never to the
 // feed, and only its owner hears of it (plan 2027-01-01-channels).
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { DomainError } from '../domain/types.ts'
 import type { ReadTx, WriteTx } from './database.ts'
 import { isPersonsFeed } from './person-of.ts'
@@ -10,7 +10,8 @@ export const FEEDS = 'feeds' // whatever is in no other; always there, also with
 const FIRST_NAME = 'Feeds'
 const MAX_NAME = 60, MAX_CHANNELS = 100
 
-export interface Channel { id: string; name: string; kind: 'people' | 'feeds' | 'own' }
+// opml: the key in the address of its OPML feed, if it has one. Whoever knows it can read that feed. isPublic: it stands on the member's profile.
+export interface Channel { id: string; name: string; kind: 'people' | 'feeds' | 'own'; opml?: string; isPublic?: true }
 export type FollowKind = 'feed' | 'person' | 'tag'
 // ref: the id of the feed or of the member, or the key of a followed tag. since: when it was followed. isPerson: a member here or of a
 // connected site. waiting: a feed an admin has not let in yet.
@@ -25,7 +26,11 @@ const rowsOf = (tx: ReadTx, userId: string) =>
 export function channelsOf(tx: ReadTx, userId: string): Channel[] {
   const rows = rowsOf(tx, userId), own = rows.map(({ id, name }): Channel => ({ id, name, kind: id === FEEDS ? 'feeds' : 'own' }))
   if (!rows.some((r) => r.id === FEEDS)) own.unshift({ id: FEEDS, name: FIRST_NAME, kind: 'feeds' })
-  return [{ id: PEOPLE, name: 'People', kind: 'people' }, ...own]
+  const opml = new Map((tx.prepare(`SELECT channel_id AS id, key, is_public AS isPublic FROM channel_opml WHERE user_id = ?`).all(userId) as { id: string; key: string; isPublic: number }[]).map((o) => [o.id, o]))
+  return [{ id: PEOPLE, name: 'People', kind: 'people' } as Channel, ...own].map((c) => {
+    const o = opml.get(c.id)
+    return o ? { ...c, opml: o.key, ...(o.isPublic && { isPublic: true as const }) } : c
+  })
 }
 
 // All that somebody follows, and where it is. Asks about every feed whether it is a person's: once for each request.
@@ -86,6 +91,26 @@ export function renameChannel(tx: WriteTx, userId: string, id: string, typed: st
 export function deleteChannel(tx: WriteTx, userId: string, id: string): boolean {
   if (id === FEEDS || tx.prepare(`DELETE FROM channels WHERE user_id = ? AND id = ?`).run(userId, id).changes === 0) return false
   tx.prepare(`DELETE FROM channel_links WHERE user_id = ? AND channel_id = ?`).run(userId, id)
+  tx.prepare(`DELETE FROM channel_opml WHERE user_id = ? AND channel_id = ?`).run(userId, id)
+  return true
+}
+
+// ---- its OPML feed ----
+
+const freshKey = (): string => randomBytes(16).toString('base64url')
+const has = (tx: ReadTx, userId: string, id: string): boolean => channelsOf(tx, userId).some((c) => c.id === id)
+
+// The first address, or another one: the old one ends.
+export function newAddress(tx: WriteTx, userId: string, id: string): boolean {
+  if (!has(tx, userId, id)) return false
+  tx.prepare(`INSERT INTO channel_opml (user_id, channel_id, key) VALUES (?, ?, ?) ON CONFLICT (user_id, channel_id) DO UPDATE SET key = excluded.key`).run(userId, id, freshKey())
+  return true
+}
+// Private again: everybody may know the address by now, so it ends. People are on the profile anyway.
+export function setPublic(tx: WriteTx, userId: string, id: string, on: boolean): boolean {
+  if (id === PEOPLE || !has(tx, userId, id)) return false
+  if (on) tx.prepare(`INSERT INTO channel_opml (user_id, channel_id, key, is_public) VALUES (?, ?, ?, 1) ON CONFLICT (user_id, channel_id) DO UPDATE SET is_public = 1`).run(userId, id, freshKey())
+  else tx.prepare(`UPDATE channel_opml SET is_public = 0, key = ? WHERE user_id = ? AND channel_id = ? AND is_public = 1`).run(freshKey(), userId, id)
   return true
 }
 
@@ -109,6 +134,23 @@ export function setLinks(tx: WriteTx, userId: string, kind: FollowKind, ref: str
   if (!followed.isPerson && chosen.length === 1 && chosen[0] === FEEDS) return true
   const put = tx.prepare(`INSERT INTO channel_links (user_id, channel_id, kind, ref) VALUES (?, ?, ?, ?)`)
   for (const id of chosen) put.run(userId, id, kind, ref)
+  return true
+}
+
+// Many feeds into one channel, or out of it. What stood in the first one only because it was in no other leaves it with this.
+// Out of its last one a feed is in the first one again. False: there is no such channel to choose.
+export function sortFeeds(tx: WriteTx, userId: string, id: string, refs: string[], on: boolean): boolean {
+  if (id === PEOPLE || !has(tx, userId, id)) return false
+  const wanted = new Set(refs), put = tx.prepare(`INSERT OR IGNORE INTO channel_links (user_id, channel_id, kind, ref) VALUES (?, ?, 'feed', ?)`)
+  const out = tx.prepare(`DELETE FROM channel_links WHERE user_id = ? AND channel_id = ? AND kind = 'feed' AND ref = ?`)
+  const count = tx.prepare(`SELECT count(*) FROM channel_links WHERE user_id = ? AND kind = 'feed' AND ref = ?`).pluck()
+  for (const f of contentsOf(tx, userId)) {
+    if (f.kind !== 'feed' || !wanted.has(f.ref)) continue
+    if (on) put.run(userId, id, f.ref)
+    else out.run(userId, id, f.ref)
+    // Only in the first one: without a row, as setLinks leaves it.
+    if (!f.isPerson && count.get(userId, f.ref) === 1) out.run(userId, FEEDS, f.ref)
+  }
   return true
 }
 

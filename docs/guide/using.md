@@ -25,7 +25,7 @@ cannot add feeds.
 |---|---|
 | **Local** | Posts written on this site |
 | **Federated** | Posts from connected RSC sites |
-| **Following** | You, and the people and feeds you follow |
+| **Following** | You, the people you follow, and the feeds you subscribe to |
 | **Explore** | Everything |
 
 The site may have renamed them. New posts appear without reloading. When
@@ -250,7 +250,7 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
 
 Write a hashtag in your text, such as `#tidepools`, and it is a link. Press it, and a small menu asks where you want to go: **All posts with #tidepools**, from members and from feeds, or **Only from** the person or feed whose post you are reading.
 
-- **Follow** on either page brings new posts with that tag into your **Following**. A line above them says which tag it was. Only you see which tags you follow. You can stop on the same page, or under **What you follow** (see [Channels](#channels)).
+- **Follow** on either page brings new posts with that tag into your **Following**. A line above them says which tag it was. Only you see which tags you follow. You can stop on the same page, or in the tab **Following** of your own profile, where only you see them.
 - **Feed** is an RSS feed of the same posts, for any feed reader.
 - Capital letters make no difference: `#TidePools` and `#tidepools` are the same tag. A number alone is none.
 - Tags that a feed sends apart from its text stand small below the post.
@@ -279,33 +279,41 @@ Press **New**, then **Event**. Only the name and the day it starts are needed. T
 
 **Add to calendar**, on the page of every event, gives a file that Apple's, Google's and other calendars read. It does not follow later changes: add the event again after one.
 
-## Follow
+## Follow and subscribe
 
-- **A person here:** open the menu under your picture, then *Profile* and *Following & followers*.
-  Enter their name under *Follow someone*.
+You follow people and subscribe to feeds. Somebody on another RSC site is a person too.
+
+- **A person here:** press *Follow* on their profile, or enter their name in the tab *Following* of your own profile.
 - **A website or a feed:** press **Add a feed** above a timeline and enter an address, such
   as `example.com` or `https://example.com/feed.xml`. If it is a feed, you are subscribed at once.
   If it is a website, RSC lists its feeds: tick the ones you want. If RSC cannot read the address,
   it says why. First posts arrive within a few minutes.
-- **Many feeds:** *Import OPML* on your following page takes the export of another feed reader.
+- **Many feeds:** *Import OPML* in the tab *Feeds* of your profile takes the export of another feed reader.
 
-A feed that stopped bringing posts shows *not working* on your following page. Open it to read why,
+A feed that stopped bringing posts shows *not working* in your tab *Feeds*. Open it to read why,
 and use *Find the feed again*: RSC tries the address and looks for other feeds on the site. If you
 choose another feed, it takes the place of the old one, whose posts may go.
 
-What you follow is public, and so is its OPML file.
+Everybody can see on your profile whom you follow and which feeds you subscribe to, and can take the list as an OPML file. Which tags you follow is private.
+
+To change many feeds at once, press **Select** in your tab *Feeds*, tick them, and choose **Add to**, **Remove from** or **Unsubscribe**. A feed that is in no channel any more goes back to your first channel, and you stay subscribed.
 
 ### Channels
 
-Channels sort what you follow. They stand in a row above **Following**, with the number of posts you have not read. Only you see them.
+Channels sort what you follow. They stand in a row above **Following**, with the number of posts you have not read. Only you see them, unless you show one on your profile.
 
 - **People** holds everybody you follow, also people on other RSC sites. Everything else starts in **Feeds**, which you can rename.
-- **Edit** at the end of the row opens *What you follow*. Make channels there, and press the button beside a person, feed or tag to choose where it goes. It can be in several channels.
+- **Edit** at the end of the row opens the tab *Channels* of your profile, where you make, rename and sort them. In the tabs *Following* and *Feeds*, press the button beside a person, feed or tag to choose where it goes. It can be in several channels.
 - When you add a feed, you can choose its channel at once.
 - If you delete a channel, you still follow everything. What was only in there moves to the first channel.
 - A post is read when you open it, play it, or press **Mark all as read**. Scrolling past it does not count. What is read in one channel is read in all.
 - Posts from before you followed somebody do not count as unread.
 - Without JavaScript, only *Mark all as read* marks posts as read.
+
+Each channel can have an **OPML feed**, a list of its feeds and people for other feed readers. Press **…** beside the channel and *Make an address*. A reader that can follow such a list gets every change by itself.
+
+- Whoever has the address can open the list, without a login. Nobody can guess it. *New address* ends the old one.
+- *Show on my profile* makes the channel public: its name, and the feeds and people in it. Programs that look for blogrolls find it too. If you take it off again, its address ends and it gets a new one.
 
 ## Conversations
 

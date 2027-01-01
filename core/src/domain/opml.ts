@@ -2,7 +2,7 @@ import { generateOpml } from 'feedsmith'
 import { feedUrls } from './feed.ts'
 import type { User } from './types.ts'
 
-export function buildFollowingOpml(displayName: string, following: User[], publicUrl: string | null): string {
+export function buildFollowingOpml(title: string, following: User[], publicUrl: string | null): string {
   const outlines: Array<{ type: 'rss'; text: string; xmlUrl: string }> = []
   for (const u of following) {
     if (u.kind === 'remote' && u.feedUrl) {
@@ -12,7 +12,6 @@ export function buildFollowingOpml(displayName: string, following: User[], publi
     }
     // local && !publicUrl → omitted (H4): a relative URL is junk to any aggregator.
   }
-  const title = `${displayName} — following`
   // feedsmith's generateOpml throws "Invalid input OPML" on an empty outline
   // list, but a user who follows nobody has a valid (empty) subscription list.
   // Emit it directly so the export route never 500s; parseOpml round-trips it

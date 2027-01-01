@@ -4,8 +4,8 @@ import { addressOf, copyOf, filesIn, isSilent, offlineAt, opensPage, savable, ti
 const at = (p: string) => new URL(p, 'https://rsc.test')
 
 test('only what somebody reads', () => {
-	for (const p of ['/', '/?tab=local&before=x', '/for-you', '/post/a-b', '/u/ann', '/u/ann/following', '/p/x1', '/tag/rss', '/about']) expect(savable(at(p)), p).toBe(true)
-	for (const p of ['/settings', '/settings/website', '/admin', '/login', '/register', '/apps/allow', '/new', '/share?url=x', '/share/done', '/quote?post=1', '/post/a/edit', '/post/a/history', '/post/a/event.ics', '/u/ann/feed.xml', '/api/auth/x', '/accounts', '/offline', '/post/']) expect(savable(at(p)), p).toBe(false)
+	for (const p of ['/', '/?tab=local&before=x', '/for-you', '/post/a-b', '/u/ann', '/u/ann/following', '/u/ann/feeds', '/u/ann/channels', '/p/x1', '/tag/rss', '/about']) expect(savable(at(p)), p).toBe(true)
+	for (const p of ['/settings', '/settings/website', '/admin', '/login', '/register', '/apps/allow', '/new', '/share?url=x', '/share/done', '/quote?post=1', '/post/a/edit', '/post/a/history', '/post/a/event.ics', '/u/ann/feed.xml', '/u/ann/opml/k.opml', '/u/ann/following.opml', '/api/auth/x', '/accounts', '/offline', '/post/']) expect(savable(at(p)), p).toBe(false)
 })
 test('only whole pages, no frame in the post of a stranger', () => {
 	const opens = (mode: RequestMode, destination: RequestDestination, p = '/post/a') => opensPage({ mode, destination }, at(p))

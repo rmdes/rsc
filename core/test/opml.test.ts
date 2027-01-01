@@ -6,13 +6,13 @@ const remote = (h: string, feed: string): User => ({ id: h, kind: 'remote', hand
 const local = (h: string): User => ({ id: h, kind: 'local', handle: h, displayName: h, feedUrl: null, createdAt: '2026-01-01T00:00:00.000Z', authUserId: null })
 
 test('export emits remote feedUrl and minted local feed.xml when public URL is set', () => {
-  const opml = buildFollowingOpml('Alice', [remote('news', 'https://ex.com/f.xml'), local('bob')], 'https://cast.example')
+  const opml = buildFollowingOpml('Alice — following', [remote('news', 'https://ex.com/f.xml'), local('bob')], 'https://cast.example')
   expect(opml).toContain('xmlUrl="https://ex.com/f.xml"')
   expect(opml).toContain('xmlUrl="https://cast.example/users/bob/feed.xml"')
 })
 
 test('export omits local-user outlines when no public URL (H4)', () => {
-  const opml = buildFollowingOpml('Alice', [remote('news', 'https://ex.com/f.xml'), local('bob')], null)
+  const opml = buildFollowingOpml('Alice — following', [remote('news', 'https://ex.com/f.xml'), local('bob')], null)
   expect(opml).toContain('https://ex.com/f.xml')
   expect(opml).not.toContain('bob')
 })
@@ -20,7 +20,7 @@ test('export omits local-user outlines when no public URL (H4)', () => {
 test('export of a user who follows nobody yields valid empty OPML, not a throw', () => {
   // feedsmith's generateOpml rejects an empty outline list; an empty subscription
   // list is nonetheless valid OPML. Regression: this 500'd the export route.
-  const opml = buildFollowingOpml('Rick & Co', [], 'https://cast.example')
+  const opml = buildFollowingOpml('Rick & Co — following', [], 'https://cast.example')
   expect(opml).toContain('<opml')
   expect(opml).toContain('<body></body>')
   expect(opml).toContain('Rick &amp; Co — following') // title is XML-escaped

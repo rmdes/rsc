@@ -162,16 +162,19 @@ export interface PublicLocalFollow {
 	id: string
 	handle: string
 	displayName: string
+	avatar?: string
 }
 export interface PublicSourceFollow {
 	kind: 'source'
 	sourceId: string
 	url: string
 	displayName: string
+	logo?: string
+	isPerson?: true
 }
 export type PublicFollowingEntry = PublicLocalFollow | PublicSourceFollow
 export interface OwnerFollowingView {
-	localFollows: (PublicLocalFollow & { avatar?: string })[]
+	localFollows: PublicLocalFollow[]
 	sourceSubscriptions: OwnerSourceFollow[]
 }
 

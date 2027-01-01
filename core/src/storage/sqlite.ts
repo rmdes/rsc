@@ -1379,6 +1379,16 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS logical_items_v2_created ON logical_items_v2(created_at)`,
     `INSERT OR IGNORE INTO read_until (user_id, at) SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users WHERE kind = 'local'`,
   ],
+  // Migration 55 (2027-01-01): the OPML feed of a channel. No row: nobody asked for one.
+  [
+    `CREATE TABLE IF NOT EXISTS channel_opml (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      channel_id TEXT NOT NULL,
+      key TEXT NOT NULL UNIQUE,
+      is_public INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, channel_id)
+    ) WITHOUT ROWID`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

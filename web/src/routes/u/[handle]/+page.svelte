@@ -4,6 +4,8 @@
 	import AppLinks from '#lib/AppLinks.svelte'
 	import Post from '#lib/Post.svelte'
 	import ProfileHeader from '#lib/ProfileHeader.svelte'
+	import ProfileTabs from '#lib/ProfileTabs.svelte'
+	import Blogrolls from '#lib/Blogrolls.svelte'
 	import PostBody from '#lib/PostBody.svelte'
 	import LinkCard from '#lib/LinkCard.svelte'
 	import CopiesLine from '#lib/CopiesLine.svelte'
@@ -12,6 +14,8 @@
 	import { openThreads } from '#lib/threads.svelte.ts'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
+	// A remote author's numbers mean something else, so they are not shown.
+	const local = $derived(data.stats?.kind === 'local' ? data.stats : null)
 	// P3 (backlog): this page never got the v2 journal live stream (see the home
 	// page's $effect) — snapshot-only, reload to refresh.
 	const posts = $derived(data.timeline)
@@ -46,6 +50,7 @@
 	<link rel="alternate" type="application/rss+xml" title="@{data.handle}" href="/u/{data.handle}/feed.xml" />
 </svelte:head>
 {#if data.stats?.kind === 'local'}<AppLinks />{/if}
+<Blogrolls handle={data.handle} channels={data.stats?.channels} />
 
 <!-- The person, whose page this is, and beside them the feed of their posts. A site that logs somebody in with this
      address, or shows who answered, looks for a person here, not for a list that holds one. -->
@@ -58,24 +63,12 @@
 		following={data.following}
 		error={form?.error}
 		hasFeeds={!(data.isOwner && data.me?.isWaiting)}
+		followers={local?.followers}
 	/>
+	{#if local}<ProfileTabs handle={data.handle} stats={local} on="posts" hasChannels={data.isOwner && !data.me?.isAnonymous} />{/if}
 	<div class="h-feed">
 	{#if data.displayName}<a class="p-author h-card" href="/u/{data.handle}" hidden>{data.displayName}</a>{/if}
 
-	{#if data.stats && data.stats.kind === 'local'}
-		<!-- Remote/aggregate authors are gated out entirely, not just the posts
-		     cell: `posts` only ever counts LOCAL rows (always 0 for remote,
-		     contradicting a full timeline above it — worse than no stat), and
-		     `following` has no meaning for a remote/aggregate feed-as-user either
-		     (it has no locally-tracked subscriptions of its own). `followers` IS
-		     correct for a remote author, but hiding the whole row is the simpler,
-		     safer call over half-showing a 3-column grid. -->
-		<dl class="lens-stats">
-			<div><dt class="k">Posts</dt><dd class="n">{data.stats.posts}</dd></div>
-			<div><dt class="k">Following</dt><dd class="n">{data.stats.following}</dd></div>
-			<div><dt class="k">Followers</dt><dd class="n">{data.stats.followers}</dd></div>
-		</dl>
-	{/if}
 
 	{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
 

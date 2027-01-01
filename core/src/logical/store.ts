@@ -13,7 +13,7 @@ import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
 import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
-import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, orderChannels, placeNew, renameChannel, setLinks, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
+import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, newAddress, orderChannels, placeNew, renameChannel, setLinks, setPublic, sortFeeds, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
 import { countUnread, markAllRead, markRead, newestArrival, unreadAmong } from './unread.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
@@ -449,6 +449,17 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
         return { channels: channelsOf(tx, userId).map((c) => ({ ...c, unread: unread[c.id] })), all: unread.all, follows }
       })
     },
+    // Those on the member's profile, or the one with this key in its address. holds: feeds by their id, members by theirs.
+    sharedChannels(userId: string, key?: string): { name: string; opml: string; holds: string[] }[] {
+      return db.read((tx) => {
+        const shared = channelsOf(tx, userId).filter((c) => (key === undefined ? c.isPublic : c.opml === key))
+        const follows = shared.length ? contentsOf(tx, userId).filter((f) => f.kind !== 'tag') : []
+        return shared.map((c) => ({ name: c.name, opml: c.opml!, holds: follows.filter((f) => f.channels.includes(c.id)).map((f) => f.ref) }))
+      })
+    },
+    newAddress: (userId: string, id: string): boolean => db.write((tx) => newAddress(tx, userId, id)),
+    setPublic: (userId: string, id: string, on: boolean): boolean => db.write((tx) => setPublic(tx, userId, id, on)),
+    sortFeeds: (userId: string, id: string, refs: string[], on: boolean): boolean => db.write((tx) => sortFeeds(tx, userId, id, refs, on)),
     hasChannel: (userId: string, id: string): boolean => db.read((tx) => channelsOf(tx, userId).some((c) => c.id === id)),
     addChannel: (userId: string, name: string): Channel => db.write((tx) => addChannel(tx, userId, name)),
     renameChannel: (userId: string, id: string, name: string): Channel | null => db.write((tx) => renameChannel(tx, userId, id, name)),

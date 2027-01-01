@@ -5,36 +5,21 @@ vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }))
 vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
-const { default: Page } = await import('./+page.svelte')
+const { default: Page } = await import('../feeds/+page.svelte')
 
-const page = (isOwner: boolean, isWaiting: boolean) => {
-	const data = { handle: 'new', isOwner, me: { user: { id: 'u1', handle: isOwner ? 'new' : 'other' }, isAnonymous: false, isWaiting }, timeline: [], rows: [], nextCursor: null }
-	return render(Page, { props: { data, form: null } } as never).body
-}
+const top = (isOwner: boolean) => ({ handle: 'new', displayName: 'New', isOwner, isMember: true, picture: null, following: null, stats: { posts: 0, following: 0, feeds: 1, followers: 0, kind: 'local' } })
+const sorted = { channels: [{ id: 'feeds', name: 'Feeds', kind: 'feeds', unread: 0 }], all: 0, follows: [{ kind: 'feed', ref: 's1', since: '', isPerson: false, waiting: false, channels: ['feeds'] }] }
 
 test('an owner who is waiting gets no links that answer 404', () => {
-	const waiting = page(true, true)
-	expect(waiting).not.toContain('>profile<')
-	expect(waiting).not.toContain('export OPML')
+	const page = (isOwner: boolean, isWaiting: boolean) => render(Page, { props: { data: { handle: 'new', top: top(isOwner), me: { user: { handle: isOwner ? 'new' : 'other' }, isAnonymous: false, isWaiting }, feeds: [], shared: [], ...(isOwner && { sorted }) }, form: null } } as never).body
+	expect(page(true, true)).not.toMatch(/feed\.xml|following\.opml/)
 	// approved, or a waiting visitor on somebody else's page
-	for (const body of [page(true, false), page(false, true)]) {
-		expect(body).toContain('href="/u/new"')
-		expect(body).toContain('href="/u/new/following.opml"')
-	}
-})
-
-test('a followed post that answers a web page shows the address, unmarked', () => {
-	const post = { id: 'a1', title: null, content: 'hi', contentHtml: '<p>I agree</p>', url: null, publishedAt: '2026-12-29T00:00:00.000Z', source: 'local', author: { id: 'u2', handle: 'mira', displayName: 'Mira', kind: 'local' }, replyAddress: 'https://jane.example/moving' }
-	const data = { handle: 'new', isOwner: false, me: null, timeline: [post], rows: [], nextCursor: null }
-	const { body } = render(Page, { props: { data, form: null } } as never)
-	expect(body).toContain('href="https://jane.example/moving"')
-	expect(body).not.toContain('u-in-reply-to')
+	for (const body of [page(true, false), page(false, true)]) for (const link of ['/u/new/feed.xml', '/u/new/following.opml']) expect(body).toContain(`href="${link}"`)
 })
 
 const rowsPage = (isOwner: boolean, problem?: object, form: object | null = null) => {
-	const rows = [{ kind: 'source', sourceId: 's1', url: 'https://a.test/f', label: 'https://a.test/f', pending: false, commandId: 'c1', ...(problem && { problem }) }]
-	const data = { handle: 'new', isOwner, me: { user: { id: 'u1', handle: 'new' }, isAnonymous: false }, timeline: [], rows, nextCursor: null }
-	return render(Page, { props: { data, form } } as never).body
+	const feeds = [{ kind: 'source', sourceId: 's1', url: 'https://a.test/f', label: 'https://a.test/f', pending: false, commandId: 'c1', ...(problem && { problem }) }]
+	return render(Page, { props: { data: { handle: 'new', top: top(isOwner), me: { user: { id: 'u1', handle: 'new' }, isAnonymous: false }, feeds, shared: [], chosen: null, select: null, ...(isOwner && { sorted }) }, form } } as never).body
 }
 const REFUSED = { reason: 'refused', status: 403, lastReadAt: '2026-12-12T08:00:00.000Z' }
 

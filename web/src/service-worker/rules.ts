@@ -1,7 +1,7 @@
 import { shareIn } from '../lib/share.ts'
 
 // What the service worker may keep (spec 2027-01-01-offline §1). A new route is not kept until it is added here.
-const KEPT = [/^\/$/, /^\/for-you$/, /^\/about$/, /^\/post\/[^/]+$/, /^\/u\/[^/]+(\/following)?$/, /^\/p\/[^/]+$/, /^\/tag\/[^/]+$/]
+const KEPT = [/^\/$/, /^\/for-you$/, /^\/about$/, /^\/post\/[^/]+$/, /^\/u\/[^/]+(\/(following|feeds|channels))?$/, /^\/p\/[^/]+$/, /^\/tag\/[^/]+$/]
 export const savable = (url: URL): boolean => KEPT.some((r) => r.test(url.pathname))
 // A page opened in full. A frame in a stranger's post keeps its own headers, by which the server knows it (lib/server/opened.ts).
 export const opensPage = ({ mode, destination }: Pick<Request, 'mode' | 'destination'>, url: URL): boolean =>

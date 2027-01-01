@@ -11,7 +11,7 @@ import {
   listSources, transitionSource, overview, settings, removePost, deleteOwnPost, unfollow, subscribe, unsubscribe, rename,
 } from './logical-routes.ts'
 import type { AdminApiDeps, LogicalRouteDeps } from './logical-routes.ts'
-import { isString, readJsonBody } from './logical-routes/shared.ts'
+import { idList, isString, readJsonBody } from './logical-routes/shared.ts'
 import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountLinkCardRoutes } from '../link-cards/routes.ts'
@@ -46,7 +46,7 @@ import { decodeCursor, fingerprintRequest } from '../domain/source-repository.ts
 import type { Cursor, Refusal, SourceRepository } from '../domain/source-repository.ts'
 import type { SourceService } from '../domain/source-service.ts'
 import { MAY_PASS } from '../domain/fetch-reason.ts'
-import type { AttributionMode, AuditCategory, User } from '../domain/types.ts'
+import type { AttributionMode, AuditCategory, PublicFollowingEntry, User } from '../domain/types.ts'
 import type { FeedContext } from '../domain/feed.ts'
 import type { Service } from '../domain/service.ts'
 import type { Auth } from '../auth.ts'
@@ -625,6 +625,10 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2, (me, kind, ref, channels) => deps.logical.store.placeNew(me, kind, ref, channels)))
 
   app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, unsubscribe(v2))
+  app.post('/me/subscriptions/remove', authed, registeredOnly(), jsonWrite, async (c) => {
+    const ids = idList((await readJsonBody(c))?.sourceIds)
+    return ids ? c.json({ removed: v2.unsubscribeAll(c.get('coreUser').id, ids) }) : c.json({ error: 'sourceIds invalid' }, 400)
+  })
 
   app.post('/me/subscriptions/:sourceId/find', authed, registeredOnly(), jsonWrite, async (c) => {
     const result = await v2.findAgain(c.get('coreUser').id, c.req.param('sourceId') ?? '')
@@ -652,10 +656,15 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
 
   app.get('/me/following', authed, async (c) => c.json(await v2.ownerFollowing(c.get('coreUser').id)))
 
+  const idOf = (e: PublicFollowingEntry): string => (e.kind === 'local' ? e.id : e.sourceId)
   app.get('/users/:handle/follows', async (c) => {
     const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
     if (!user) return c.json({ error: 'unknown user' }, 404)
-    return c.json({ following: await v2.publicFollowing(user.id) })
+    // channels: only those on the member's profile.
+    // A channel holds more than is public: blocked feeds, hidden people.
+    const following = await v2.publicFollowing(user.id), shown = new Set(following.map(idOf))
+    const channels = deps.logical.store.sharedChannels(user.id).map((ch) => ({ ...ch, holds: ch.holds.filter((id) => shown.has(id)) }))
+    return c.json({ following, ...(channels.length && { channels }) })
   })
 
   app.get('/users/:handle/stats', async (c) => {
@@ -664,30 +673,42 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     const [posts, followers, following] = await Promise.all([
       service.countPostsByAuthor(user.id),
       service.countFollowers(user.id),
-      v2.publicFollowing(user.id).then((f) => f.length)
+      v2.publicFollowing(user.id)
     ])
+    const channels = deps.logical.store.sharedChannels(user.id).map(({ name, opml }) => ({ name, opml }))
+    const people = following.filter((f) => f.kind === 'local' || f.isPerson).length
     // `kind` lets the caller decide whether these counts are meaningful at all:
     // `posts` only ever reflects LOCAL rows in `posts` (a remote/aggregate
     // author's items live in logical_items_v2, never here), so a remote
     // user's posts count is always 0 regardless of how much they've actually
     // published — the UI gates on this rather than showing a fabricated/known-wrong number.
-    return c.json({ posts, followers, following, kind: user.kind, displayName: user.displayName, profile: publicProfile(service, user.id) })
+    return c.json({ posts, followers, following: people, feeds: following.length - people, ...(channels.length && { channels }), kind: user.kind, displayName: user.displayName, profile: publicProfile(service, user.id) })
   })
+
+  // buildFollowingOpml reads only kind/displayName/handle/feedUrl; the v2
+  // projection carries no other User field, hence the cast.
+  const opml = (c: Context, title: string, entries: PublicFollowingEntry[]) =>
+    c.body(buildFollowingOpml(title, entries.map((e) =>
+      e.kind === 'local'
+        ? { kind: 'local', handle: e.handle, displayName: e.displayName }
+        : { kind: 'remote', displayName: e.displayName, feedUrl: e.url },
+    ) as unknown as User[], feeds.publicUrl), 200, { 'content-type': 'text/xml; charset=utf-8' })
 
   app.get('/users/:handle/following.opml', async (c) => {
     const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
     if (!user) return c.json({ error: 'unknown user' }, 404)
     // publicFollowing filters to active subscriptions on allowed sources in
     // SQL, so nothing else can reach the export.
-    const entries = await v2.publicFollowing(user.id)
-    // buildFollowingOpml reads only kind/displayName/handle/feedUrl; the v2
-    // projection carries no other User field, hence the cast.
-    const following = entries.map((e) =>
-      e.kind === 'local'
-        ? { kind: 'local', handle: e.handle, displayName: e.displayName }
-        : { kind: 'remote', displayName: e.displayName, feedUrl: e.url },
-    ) as unknown as User[]
-    return c.body(buildFollowingOpml(user.displayName, following, feeds.publicUrl), 200, { 'content-type': 'text/xml; charset=utf-8' })
+    return opml(c, `${user.displayName} — following`, await v2.publicFollowing(user.id))
+  })
+  // One channel, for whoever knows its address. The same list and the same rules.
+  app.get('/users/:handle/opml/:key', async (c) => {
+    const user = await resolvePublicUser(c, c.req.param('handle') ?? '')
+    const [channel] = user ? deps.logical.store.sharedChannels(user.id, c.req.param('key').replace(/\.opml$/, '')) : []
+    if (!user || !channel) return c.json({ error: 'unknown channel' }, 404)
+    const holds = new Set(channel.holds)
+    c.header('x-robots-tag', 'noindex')
+    return opml(c, `${channel.name} — ${user.displayName}`, (await v2.publicFollowing(user.id)).filter((e) => holds.has(idOf(e))))
   })
 
   app.get('/admin/sources', listSources(v2repo))

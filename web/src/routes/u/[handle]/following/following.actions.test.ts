@@ -1,5 +1,7 @@
 import { test, expect, vi } from 'vitest'
 import { actions, load } from './+page.server.ts'
+import { load as loadFeeds } from '../feeds/+page.server.ts'
+import { load as loadChannels } from '../channels/+page.server.ts'
 
 function formRequest(action: string, fields: Record<string, string>): Request {
 	const body = new URLSearchParams(fields)
@@ -91,92 +93,59 @@ test('import NEVER mints a session — registered-only, core 403s anonymous', as
 	expect((res as { data: { error: string } }).data.error).toBe('not authenticated')
 })
 
-test('following load lowercases the handle and computes isOwner', async () => {
-	const fetch = vi.fn(async (url: string | URL) =>
-		String(url).includes('/me/following')
-			? new Response(JSON.stringify({ localFollows: [{ kind: 'local', id: 'f1', handle: 'w', displayName: 'W' }], sourceSubscriptions: [] }), { status: 200 })
-			: String(url).includes('/me/channels')
-				? Response.json({ channels: [], all: 0, follows: [] })
-			: String(url).includes('/follows')
-				? new Response(JSON.stringify({ following: [] }), { status: 200 })
-				: new Response(JSON.stringify({ timeline: [], nextCursor: null }), { status: 200 })
-	)
-	const me = { user: { id: 'me1', handle: 'alice', displayName: 'Alice', kind: 'local' as const }, isAnonymous: false }
-	const owner = (await load({ fetch, params: { handle: 'Alice' }, url: new URL('http://x/u/Alice/following'), parent: async () => ({ me }), cookies: { getAll: () => [] } } as never)) as { handle: string; isOwner: boolean }
-	expect(owner.handle).toBe('alice')
-	expect(owner.isOwner).toBe(true)
-	// Their own posts are in the tab Following.
-	const river = () => fetch.mock.calls.map((c) => String(c[0])).filter((s) => s.includes('/timeline'))
-	expect(river()).toEqual([])
-	const visitor = (await load({ fetch, params: { handle: 'bob' }, url: new URL('http://x/u/bob/following'), parent: async () => ({ me }), cookies: { getAll: () => [] } } as never)) as { isOwner: boolean }
-	expect(visitor.isOwner).toBe(false)
-	expect(river()).toEqual([expect.stringContaining('followed_by=bob')])
-	expect(fetch.mock.calls.filter((c) => String(c[0]).includes('/me/channels'))).toHaveLength(1)
-})
-
 // --- v2 source registry -----------------------------------------------------
 
 const me = { user: { id: 'me1', handle: 'alice', displayName: 'Alice', kind: 'local' as const }, isAnonymous: false }
-const sessionedLoad = (fetch: ReturnType<typeof vi.fn>, handle: string) => ({
-	fetch,
-	params: { handle },
-	url: new URL(`http://x/u/${handle}/following`),
-	parent: async () => ({ me }),
-	cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's1' }] }
+const STATS = { posts: 1, followers: 2, following: 2, feeds: 1, kind: 'local', displayName: 'Alice' }
+const MINE_TOO = { localFollows: [{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' }], sourceSubscriptions: [
+	{ sourceId: 's1', url: 'https://ex.com/f.xml', name: 'Ex', attributionMode: 'single_publisher', subscriptionState: 'active', availability: 'available' },
+	{ sourceId: 's2', url: 'https://peer.example/users/jo/rss.xml', attributionMode: 'aggregate', subscriptionState: 'pending', availability: 'awaiting_review' }
+] }
+const SORTED = { channels: [], all: 0, follows: [{ kind: 'feed', ref: 's2', isPerson: true, channels: ['people'] }, { kind: 'feed', ref: 's1', isPerson: false, channels: ['feeds'] }] }
+const PUBLIC = { channels: [{ name: 'Tech', opml: 'K', holds: ['s1'] }], following: [{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' }, { kind: 'source', sourceId: 's1', url: 'https://ex.com/f.xml', displayName: 'Ex Blog' }, { kind: 'source', sourceId: 's2', url: 'https://peer.example/users/jo/rss.xml', displayName: 'Jo', isPerson: true }] }
+const core = (over: Record<string, () => Response> = {}) => vi.fn(async (u: unknown, _init?: RequestInit) => {
+	const path = new URL(String(u)).pathname, answers: Record<string, () => Response> = { '/me/following': () => Response.json(MINE_TOO), '/me/channels': () => Response.json(SORTED), '/me/tags': () => Response.json({ tags: [] }), ...over }
+	return answers[path]?.() ?? (path.endsWith('/stats') ? Response.json(STATS) : path.endsWith('/follows') ? Response.json(PUBLIC) : new Response('{}', { status: 404 }))
+})
+const sessionedLoad = (fetch: ReturnType<typeof core>, handle: string, who: object | null = me) => ({
+	fetch, params: { handle }, locals: {} as { down?: boolean }, url: new URL(`http://x/u/${handle}/following`), parent: async () => ({ me: who }),
+	cookies: { getAll: () => (who ? [{ name: 'rsc.session_token', value: 's1' }] : []) }
+})
+type Row = { kind: 'local'; handle: string } | { kind: 'source'; sourceId: string; label: string; pending: boolean }
+const names = (rows: Row[]) => rows.map((r) => (r.kind === 'local' ? r.handle : `${r.label}${r.pending ? ' waits' : ''}`))
+const paths = (f: ReturnType<typeof core>) => f.mock.calls.map(([u]) => new URL(String(u)).pathname)
+
+test('the owner has people and feeds apart, asked with the session, whatever the case of the address', async () => {
+	const fetch = core(), people = (await load(sessionedLoad(fetch, 'Alice') as never)) as { people: Row[]; top: { isOwner: boolean } }, feeds = (await loadFeeds(sessionedLoad(fetch, 'alice') as never)) as { feeds: Row[]; commandIds: Record<string, string> }
+	expect([people.top.isOwner, names(people.people), names(feeds.feeds)]).toEqual([true, ['bob', 'https://peer.example/users/jo/rss.xml waits'], ['Ex']])
+	// Neither governance nor anything else of an admin.
+	expect(JSON.stringify([people, feeds])).not.toMatch(/governance|operation|provenance|adminRetained|attributionMode|availability|subscriptionState/)
+	for (const [u, init] of fetch.mock.calls.filter(([u]) => String(u).includes('/me/'))) expect(new Headers(init?.headers).get('cookie'), String(u)).toBe('rsc.session_token=s1')
+	expect(feeds.commandIds.import).not.toBe(feeds.commandIds.subscribe)
+	// A guest has neither channels nor feeds.
+	const guest = core(), asGuest = (await load(sessionedLoad(guest, 'alice', { ...me, isAnonymous: true }) as never)) as { people: Row[] }
+	expect([names(asGuest.people).includes('bob'), paths(guest).includes('/me/channels')]).toEqual([true, false])
 })
 
-type Row = { kind: 'local'; id: string; handle: string } | { kind: 'source'; sourceId: string; url: string; label: string; pending: boolean; commandId: string }
-
-test('the owner reads /me/following and sees pending as a neutral row', async () => {
-	const fetch = vi.fn(async (url: string | URL) =>
-		String(url).includes('/me/following')
-			? new Response(
-					JSON.stringify({
-						localFollows: [{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' }],
-						sourceSubscriptions: [
-							{ sourceId: 's1', url: 'https://ex.com/f.xml', attributionMode: 'single_publisher', subscriptionState: 'active', availability: 'available' },
-							{ sourceId: 's2', url: 'https://new.example/f.xml', attributionMode: 'aggregate', subscriptionState: 'pending', availability: 'awaiting_review' }
-						]
-					}),
-					{ status: 200 }
-				)
-			: String(url).includes('/follows')
-				? new Response(JSON.stringify({ following: [] }), { status: 200 })
-				: new Response(JSON.stringify({ timeline: [], nextCursor: null }), { status: 200 })
-	)
-	const result = (await load(sessionedLoad(fetch, 'alice') as never)) as { rows?: Row[]; commandIds?: { subscribe: string; import: string } }
-	expect(result.rows?.map((r) => (r.kind === 'source' ? [r.sourceId, r.pending] : [r.handle, false]))).toEqual([
-		['bob', false],
-		['s1', false],
-		['s2', true]
-	])
-	// Ordinary rows carry NO governance/operation/provenance/retention state.
-	for (const r of result.rows ?? []) expect(Object.keys(r).some((k) => /governance|operation|provenance|adminRetained|attributionMode|availability|subscriptionState/.test(k))).toBe(false)
-	const authed = fetch.mock.calls.find((c) => String(c[0]).includes('/me/following')) as unknown as [string, RequestInit]
-	expect(new Headers(authed[1].headers).get('cookie')).toBe('rsc.session_token=s1')
-	expect(result.commandIds?.subscribe).toMatch(/^[0-9a-f]{8}-/)
-	expect(result.commandIds?.import).not.toBe(result.commandIds?.subscribe)
+test('others get the public list only, without tags or the names of channels that are not on the profile', async () => {
+	for (const who of [me, null]) {
+		const fetch = core(), people = (await load(sessionedLoad(fetch, 'bob', who) as never)) as { people: Row[]; tags?: unknown; sorted?: unknown; follows: object }, feeds = (await loadFeeds(sessionedLoad(fetch, 'bob', who) as never)) as { feeds: Row[]; shared: unknown; sorted?: unknown }
+		expect([names(people.people), names(feeds.feeds), feeds.shared]).toEqual([['bob', 'Jo'], ['Ex Blog'], PUBLIC.channels])
+		expect([people.tags, people.sorted, feeds.sorted]).toEqual([undefined, undefined, undefined])
+		expect(paths(fetch).filter((p) => /channels|tags/.test(p))).toEqual([])
+		expect(people.follows).toEqual(who ? { handles: ['bob'], feeds: ['s1', 's2'] } : { handles: [], feeds: [] })
+	}
+	// The page with channels is for its owner only.
+	for (const [handle, who] of [['bob', me], ['alice', null], ['alice', { ...me, isAnonymous: true }]] as const) await expect(loadChannels(sessionedLoad(core(), handle, who) as never)).rejects.toMatchObject({ status: 303, location: `/u/${handle}` })
+	expect(await loadChannels(sessionedLoad(core(), 'alice') as never)).toMatchObject({ sorted: SORTED, origin: 'http://x' })
 })
 
-test('a visitor reads the public projection only — /me/following is never called', async () => {
-	const fetch = vi.fn(async (url: string | URL) =>
-		String(url).includes('/follows')
-			? new Response(
-					JSON.stringify({
-						following: [
-							{ kind: 'local', id: 'f1', handle: 'bob', displayName: 'Bob' },
-							{ kind: 'source', sourceId: 's1', url: 'https://ex.com/f.xml', displayName: 'Ex Blog' }
-						]
-					}),
-					{ status: 200 }
-				)
-			: new Response(JSON.stringify({ timeline: [], nextCursor: null }), { status: 200 })
-	)
-	const result = (await load(sessionedLoad(fetch, 'bob') as never)) as { isOwner: boolean; rows?: Row[] }
-	expect(result.isOwner).toBe(false)
-	expect(fetch.mock.calls.some((c) => String(c[0]).includes('/me/following'))).toBe(false)
-	expect(result.rows?.every((r) => r.kind === 'local' || r.pending === false)).toBe(true) // pending is unreachable, not merely hidden
-	expect(result.rows?.find((r) => r.kind === 'source')).toMatchObject({ sourceId: 's1', label: 'Ex Blog' })
+test('nobody by that name is a 404; a core that does not answer marks the page as down', async () => {
+	for (const l of [load, loadFeeds]) {
+		await expect(l(sessionedLoad(core({ '/users/bob/stats': () => new Response('{}', { status: 404 }) }), 'bob') as never)).rejects.toMatchObject({ status: 404 })
+		const event = sessionedLoad(core({ '/me/channels': () => new Response('{}', { status: 503 }) }), 'alice')
+		expect([await l(event as never), event.locals.down]).toEqual([expect.objectContaining({ coreDown: true }), true])
+	}
 })
 
 test('unsubscribe removes by stable source id and carries the form command id', async () => {
@@ -223,15 +192,6 @@ test('import carries the form command id as a header and returns the v2 counts',
 	expect(new Headers(importCall[1].headers).get('x-rsc-command-id')).toBe('cmd-7')
 })
 
-// Core hides a waiting person from everybody but themselves.
-test('the owner reads their own river and follows with the session, where there are no channels to ask for', async () => {
-	const fetch = vi.fn(async (...a: unknown[]) => String(a[0]).includes('/me/channels') ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ following: [], localFollows: [], sourceSubscriptions: [] })))
-	await load(sessionedLoad(fetch, 'alice') as never)
-	const cookieOf = (part: string) => new Headers((fetch.mock.calls.find((c) => String(c[0]).includes(part)) as [string, RequestInit])[1]?.headers).get('cookie')
-	expect(cookieOf('/me/following')).toBe('rsc.session_token=s1')
-	expect(cookieOf('followed_by=alice')).toBe('rsc.session_token=s1')
-})
-
 const NONE = { reason: 'not_found', status: 404, canForce: false, choices: [], more: false }
 
 test('find says that the feed works again, or what its site offers', async () => {
@@ -275,7 +235,7 @@ test('replace keeps the feed when the new address turns out to be the same feed'
 
 // --- channels ---------------------------------------------------------------
 const MINE = { all: 3, channels: [{ id: 'people', name: 'People', kind: 'people', unread: 1 }, { id: 'feeds', name: 'Feeds', kind: 'feeds', unread: 2 }, { id: 'c1', name: 'News', kind: 'own', unread: 0 }], follows: [] }
-const change = async (action: 'channel' | 'rename' | 'drop' | 'move' | 'place', fields: [string, string][], answer = () => Response.json({ ok: true })) => {
+const change = async (action: 'channel' | 'rename' | 'drop' | 'move' | 'place' | 'many' | 'address' | 'share' | 'join', fields: [string, string][], answer = () => Response.json({ ok: true })) => {
 	const fetch = vi.fn(async (_u: unknown, init?: RequestInit) => (!init?.method || init.method === 'GET' ? Response.json(MINE) : answer()))
 	const res = await actions[action](sessionedEvent(new Request('http://x/', { method: 'POST', body: new URLSearchParams(fields) }), fetch) as never)
 	return { res, sent: fetch.mock.calls.filter(([, i]) => i?.method && i.method !== 'GET').map(([u, i]) => [i!.method, new URL(String(u)).pathname, i!.body ? JSON.parse(String(i!.body)) : null]) }
@@ -292,4 +252,20 @@ test('channels are added, renamed, deleted and moved one place; People stays fir
 test('what somebody follows goes into every ticked channel; the words of core show when it says no', async () => {
 	expect((await change('place', [['kind', 'feed'], ['ref', 's1'], ['channel', 'feeds'], ['channel', 'c1']])).sent).toEqual([['PUT', '/me/channels/links', { kind: 'feed', ref: 's1', channels: ['feeds', 'c1'] }]])
 	expect((await change('channel', [['name', 'News']], () => Response.json({ error: 'There is a channel with this name already.' }, { status: 409 }))).res).toMatchObject({ status: 409, data: { error: 'There is a channel with this name already.' } })
+})
+
+test('the ticked feeds are sorted or left at once, 200 in a request, and the answer says how many', async () => {
+	expect(await change('many', [['feed', 's1'], ['feed', 's2'], ['feed', 's1'], ['add', 'c1']])).toEqual({ res: { ok: true, done: 'Added 2 feeds to News.' }, sent: [['POST', '/me/channels/c1/feeds', { add: ['s1', 's2'] }]] })
+	expect(await change('many', [['feed', 's1'], ['remove', 'c1']])).toEqual({ res: { ok: true, done: 'Removed 1 feed from News.' }, sent: [['POST', '/me/channels/c1/feeds', { remove: ['s1'] }]] })
+	const many = await change('many', [...Array.from({ length: 450 }, (_, i): [string, string] => ['feed', `f${i}`]), ['unsubscribe', '1']])
+	expect([many.sent.map(([, path, body]) => [path, body.sourceIds.length]), many.res]).toEqual([[200, 200, 50].map((n) => ['/me/subscriptions/remove', n]), { ok: true, done: 'Unsubscribed from 450 feeds.' }])
+	expect(await change('many', [['unsubscribe', '1']])).toMatchObject({ res: { status: 400 }, sent: [] })
+	expect((await change('many', [['feed', 's1'], ['add', 'gone']], () => Response.json({ error: 'unknown channel' }, { status: 404 }))).res).toMatchObject({ status: 404 })
+})
+
+test('an OPML address is made, and a channel shown or not; somebody elsewhere is followed by their feed', async () => {
+	expect((await change('address', [['id', 'c1']])).sent).toEqual([['POST', '/me/channels/c1/opml', null]])
+	expect((await change('share', [['id', 'c1'], ['on', '1']])).sent).toEqual([['PUT', '/me/channels/c1/opml', { isPublic: true }]])
+	expect((await change('share', [['id', 'c1']])).sent).toEqual([['PUT', '/me/channels/c1/opml', { isPublic: false }]])
+	expect((await change('join', [['url', 'https://peer.example/users/jo/rss.xml']], () => Response.json({ subscription: { sourceId: 's2', subscriptionState: 'active' } }, { status: 201 }))).sent).toEqual([['POST', '/me/subscriptions', { url: 'https://peer.example/users/jo/rss.xml', commandId: expect.any(String) }]])
 })

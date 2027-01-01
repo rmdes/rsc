@@ -34,6 +34,8 @@ const coreFetch = () =>
 			})
 		if (u.includes('/me/subscriptions')) return ok({ subscription: { sourceId: 's1', url: 'https://203.0.113.90/f.xml', attributionMode: 'single_publisher', subscriptionState: 'active', availability: 'available' } }, 201)
 		if (u.includes('/me/follows/opml')) return ok({ localFollowed: 0, active: 1, pending: 0, unavailable: 0, notSubscribable: 0, capSkipped: 0 })
+		if (u.includes('/stats')) return ok({ posts: 0, followers: 0, following: 0, feeds: 1, kind: 'local', displayName: 'X' })
+		if (u.includes('/me/channels')) return ok({ channels: [], all: 0, follows: [] })
 		if (u.includes('/follows')) return ok({ following: [{ kind: 'source', sourceId: 's1', url: 'https://203.0.113.90/f.xml', displayName: 'Ex Blog' }] })
 		if (u.includes('/admin/sources'))
 			return ok({
@@ -64,7 +66,7 @@ async function pages() {
 	vi.resetModules()
 	return {
 		home: await import('./+page.server.ts'),
-		following: await import('./u/[handle]/following/+page.server.ts'),
+		following: await import('./u/[handle]/feeds/+page.server.ts'),
 		admin: await import('./admin/feeds/+page.server.ts')
 	}
 }
@@ -81,17 +83,13 @@ test('all three pages switch together: subscribe, owner projection, unsubscribe,
 	expect(bodyOf(fetch, '/me/subscriptions')).toEqual({ url: 'https://203.0.113.90/f.xml', commandId: 'cmd-1' })
 
 	// The owner reads their own projection; pending renders as a neutral row.
-	const ownerData = (await following.load(followingEvent(fetch, 'alice') as never)) as { rows: Array<{ kind: string; sourceId?: string; pending?: boolean; handle?: string; commandId?: string }>; commandIds?: { subscribe: string; import: string } }
-	expect(ownerData.rows.map((r) => (r.kind === 'source' ? [r.sourceId, r.pending] : [r.handle, false]))).toEqual([
-		['bob', false],
-		['s1', false],
-		['s2', true]
-	])
+	const ownerData = (await following.load(followingEvent(fetch, 'alice') as never)) as { feeds: Array<{ sourceId: string; pending: boolean }> }
+	expect(ownerData.feeds.map((r) => [r.sourceId, r.pending])).toEqual([['s1', false], ['s2', true]])
 
 	// A visitor gets the public projection only — pending is unreachable.
-	const visitorData = (await following.load(followingEvent(fetch, 'bob') as never)) as { isOwner: boolean; rows: Array<{ kind: string; pending?: boolean; label?: string }> }
-	expect(visitorData.isOwner).toBe(false)
-	expect(visitorData.rows).toEqual([{ kind: 'source', sourceId: 's1', url: 'https://203.0.113.90/f.xml', label: 'Ex Blog', pending: false, commandId: '' }])
+	const visitorData = (await following.load(followingEvent(fetch, 'bob') as never)) as { top: { isOwner: boolean }; feeds: object[] }
+	expect(visitorData.top.isOwner).toBe(false)
+	expect(visitorData.feeds).toEqual([{ kind: 'source', sourceId: 's1', url: 'https://203.0.113.90/f.xml', label: 'Ex Blog', pending: false, commandId: '' }])
 
 	// Unsubscribe goes by STABLE SOURCE ID, carrying the rendered form's id.
 	expect(await following.actions.unsubscribe(formEvent('unsubscribe', { sourceId: 's1', commandId: 'cmd-9' }, fetch) as never)).toEqual({ ok: true })

@@ -139,16 +139,19 @@ export interface PublicLocalFollow {
   id: string
   handle: string
   displayName: string
+  avatar?: string // the version of their picture
 }
 export interface PublicSourceFollow {
   kind: 'source'
   sourceId: string
   url: string
   displayName: string
+  logo?: string
+  isPerson?: true // a member of a connected site
 }
 export type PublicFollowingEntry = PublicLocalFollow | PublicSourceFollow
 export interface OwnerFollowingView {
-  localFollows: (PublicLocalFollow & { avatar?: string })[] // avatar: the version of their picture
+  localFollows: PublicLocalFollow[]
   sourceSubscriptions: OwnerSourceFollow[]
 }
 export interface ListedUser { id: string; handle: string; displayName: string; kind: 'local' | 'remote'; emailVerified: boolean | null; createdAt: string; feedUrl: string | null; isGuest: boolean; isWaiting: boolean; banDomain: string | null }

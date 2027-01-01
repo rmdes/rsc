@@ -894,6 +894,26 @@ img.avatar.square {
 	padding: 0;
 }
 
+/* Lists of what one follows, and the field that adds to them (Following, Feeds, Channels). */
+.followed {
+	max-width: var(--column);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.add-one {
+	display: flex;
+	gap: var(--space-sm);
+	max-width: var(--column);
+	margin: var(--space-md) 0;
+}
+
+.add-one input {
+	flex: 1;
+	min-width: 0;
+}
+
 /* Behind "…". The button that opens it is its anchor; without anchors it stands in the middle. */
 .post-menu {
 	width: 16rem;
@@ -1398,28 +1418,6 @@ img.avatar.square {
 	color: var(--color-secondary);
 	font-size: var(--text-sm);
 	overflow-wrap: anywhere;
-}
-
-.lens-stats {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 var(--space-lg);
-	margin: 0 0 var(--space-lg);
-}
-
-.lens-stats > div {
-	display: flex;
-	gap: 6px;
-}
-
-.lens-stats .n {
-	order: -1;
-	margin: 0;
-	font-weight: 700;
-}
-
-.lens-stats .k {
-	color: var(--color-secondary);
 }
 
 /* Forms */
