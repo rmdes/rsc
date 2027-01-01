@@ -94,6 +94,26 @@ describe('hooks.server handle — deleted posts', () => {
 	})
 })
 
+describe('hooks.server handle — whose page it is', () => {
+	const sent = async (locals: Partial<App.Locals>, type = 'text/html') => {
+		const { event } = makeEvent({ pathname: '/', method: 'GET' })
+		const resolve = async () => { Object.assign(event.locals, locals); return new Response('x', { headers: { 'content-type': type } }) }
+		return (await handle({ event, resolve } as never)).headers.get('x-rsc-page')
+	}
+	test('a member, a visitor, and a page that core did not answer', async () => {
+		expect(await sent({ viewer: 'u1' })).toBe('u1')
+		expect(await sent({ viewer: '-' })).toBe('-')
+		expect(await sent({ viewer: '-', down: true })).toBe('down')
+	})
+	test('also on a page that answers 410', async () => {
+		expect(await sent({ viewer: 'u1', gone: true })).toBe('u1')
+	})
+	test('nothing where the layout did not run, and not on data', async () => {
+		expect(await sent({})).toBeNull()
+		expect(await sent({ viewer: 'u1' }, 'application/json')).toBeNull()
+	})
+})
+
 describe('hooks.server handle — large requests', () => {
 	const send = async (type: string, session: boolean, length = 5_000_000) => {
 		const resolve = vi.fn(async () => new Response('ok'))

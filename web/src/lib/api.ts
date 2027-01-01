@@ -198,6 +198,7 @@ export async function getInstanceConfig(f: typeof fetch): Promise<{
 	tabSubtitles: Record<string, string | null>
 	site: { name: string | null; description: string | null; imageUrl: string | null; icon: string | null }
 	palette: string | null
+	down?: true
 }> {
 	try {
 		const res = await f(`${base()}/instance/config`)
@@ -205,7 +206,7 @@ export async function getInstanceConfig(f: typeof fetch): Promise<{
 		const body = (await res.json()) as { mailEnabled?: boolean; guestPosting?: boolean; registrationOpen?: boolean; tabs?: { labels?: Record<string, string | null>; subtitles?: Record<string, string | null> }; site?: { name: string | null; description: string | null; imageUrl: string | null; icon?: string | null }; palette?: string | null }
 		return { mailEnabled: body.mailEnabled === true, guestPosting: body.guestPosting !== false, registrationOpen: body.registrationOpen !== false, tabLabels: body.tabs?.labels ?? {}, tabSubtitles: body.tabs?.subtitles ?? {}, site: { ...NO_SITE, ...body.site }, palette: body.palette ?? null }
 	} catch {
-		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {}, site: NO_SITE, palette: null }
+		return { mailEnabled: false, guestPosting: true, registrationOpen: true, tabLabels: {}, tabSubtitles: {}, site: NO_SITE, palette: null, down: true }
 	}
 }
 

@@ -6,6 +6,7 @@ import { withNumbers } from '#lib/server/numbers.ts'
 import { enrichEntries } from '#lib/server/render.ts'
 import { publishNew, readNew } from '#lib/server/new-post.ts'
 import { takeAfter } from '#lib/server/after.ts'
+import { isOpened } from '#lib/server/opened.ts'
 import { fetcher } from '#lib/server/session.ts'
 import { leftOf, missedOf, tellMissed } from '#lib/server/networks.ts'
 import { removePost } from '#lib/server/remove-post.ts'
@@ -20,7 +21,7 @@ const tabLens = (tab: Tab, meHandle: string | undefined): V2Lens => {
 	return {}
 }
 
-export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isDataRequest }) => {
+export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isDataRequest, request, locals }) => {
 	const before = url.searchParams.get('before') ?? undefined
 	// Post-redirect success flash for add-remote (same SSR pattern as login's ?reset=1).
 	const addedFeed = url.searchParams.get('feed') ?? undefined
@@ -31,7 +32,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 	const isFirstPage = !before
 	const { me } = await parent()
 	// Logged in because an app asked, or to share a page: back to that. Not when somebody only points at the link here.
-	const after = me && !me.isAnonymous && !isDataRequest ? takeAfter(cookies) : null
+	const after = me && !me.isAnonymous && !isDataRequest && isOpened(request) ? takeAfter(cookies) : null
 	if (after) redirect(303, after)
 	const tab = resolveTab(url.searchParams.get('tab'), me)
 	const authed = fetcher({ fetch, url, cookies })
@@ -73,6 +74,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent, cookies, isData
 			subscribeCommandId: crypto.randomUUID()
 		}
 	} catch {
+		locals.down = true
 		return { timeline: [], nextCursor: null, isFirstPage, coreDown: true, peers: [], addedFeed, ...waiting, tab }
 	}
 }

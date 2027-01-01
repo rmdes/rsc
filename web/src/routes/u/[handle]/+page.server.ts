@@ -8,7 +8,7 @@ import { enrichEntries } from '#lib/server/render.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { addFollow, getHandleStats, getOwnerFollowing, getOwnProfile, removeFollow } from '#lib/api.ts'
 
-export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies }) => {
+export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies, locals }) => {
 	const before = url.searchParams.get('before') ?? undefined
 	// Kept across the try so a river failure after stats succeeds still renders
 	// the coreDown page WITH its stats (same as before).
@@ -48,6 +48,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		// A redirect or a 404 is control flow, not a core failure — never swallow
 		// them into the coreDown fallback below.
 		if (isRedirect(e) || isHttpError(e)) throw e
+		locals.down = true
 		return { handle: params.handle, displayName: stats?.displayName ?? null, isOwner, picture: null, following: null, timeline: [], nextCursor: null, coreDown: true, stats }
 	}
 }

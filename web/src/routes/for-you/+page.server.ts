@@ -9,7 +9,7 @@ import { fetcher, hasSession } from '#lib/server/session.ts'
 // Changes nothing: the browser loads this as soon as somebody points at the link. And no
 // parent(): the menu is asked for again once the page is seen, and that would run this
 // again and take the marks away.
-export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
+export const load: PageServerLoad = async ({ fetch, url, cookies, locals }) => {
 	if (!hasSession(cookies)) redirect(303, '/login')
 	const before = url.searchParams.get('before')
 	const isFirstPage = !before
@@ -29,6 +29,7 @@ export const load: PageServerLoad = async ({ fetch, url, cookies }) => {
 	} catch (err) {
 		const { status } = err as { status?: number }
 		if (status === 401 || status === 403) redirect(303, '/login') // logged out by now, or a guest
+		locals.down = true
 		return { entries: [], nextCursor: null, isFirstPage, asOf: null, unseen: false, coreDown: true }
 	}
 }

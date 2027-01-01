@@ -7,6 +7,7 @@ import { COOKIE_AGE } from '#lib/remember.ts'
 import { keepAfter, waitsFor } from '#lib/server/after.ts'
 import { tellMissed } from '#lib/server/networks.ts'
 import { publishNew, readNew } from '#lib/server/new-post.ts'
+import { isOpened } from '#lib/server/opened.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -42,7 +43,7 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	// One's own words need no page and no account: the page says itself who may write.
 	if (!POST_TYPES[type].about) return { ...page, who: 'member' as const }
 	// Old browsers do not send the header.
-	const real = !isDataRequest && (request.headers.get('sec-fetch-dest') ?? 'document') === 'document'
+	const real = !isDataRequest && isOpened(request)
 	// What was shared opens again after logging in (routes/share does the same). `back`: false if it cannot, the address being too long.
 	const loggedOff = <W extends 'out' | 'guest'>(who: W) => {
 		const keeps = shared && !!to && real

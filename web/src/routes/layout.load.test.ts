@@ -148,3 +148,20 @@ test('the connections of this browser: asked for only with the unlock cookie, an
 	const down = await at('/', { networks: () => new Response('no', { status: 500 }) })
 	expect([down.copies, down.me]).toEqual([undefined, expect.objectContaining({ isAnonymous: false })])
 })
+
+test('whose page it is: a member by id, everybody else "-", and down where core did not answer', async () => {
+	const at = async (o: { session?: boolean; me?: () => Response; config?: () => Response } = {}) => {
+		const locals: App.Locals = {}
+		const fetch = async (u: unknown) => (String(u).includes('/instance/config') ? (o.config?.() ?? configResponse(true)) : (o.me?.() ?? Response.json({ user: { id: 'u1', handle: 'a' }, isAnonymous: false })))
+		const cookies = { get: () => undefined, getAll: () => (o.session === false ? [] : [{ name: 'rsc.session_token', value: 's1' }]) }
+		await load({ depends, locals, fetch, cookies, url: new URL('http://x/') } as never)
+		return [locals.viewer, locals.down]
+	}
+	expect(await at()).toEqual(['u1', undefined])
+	expect(await at({ session: false })).toEqual(['-', undefined])
+	expect(await at({ me: () => Response.json({ user: { id: 'g1', handle: 'g' }, isAnonymous: true }) })).toEqual(['-', undefined])
+	expect(await at({ me: () => new Response('no', { status: 401 }) })).toEqual(['-', undefined])
+	expect(await at({ me: () => new Response('no', { status: 500 }) })).toEqual(['-', true])
+	expect(await at({ config: () => new Response('no', { status: 500 }) })).toEqual(['u1', true])
+	expect(await at({ session: false, config: () => new Response('no', { status: 500 }) })).toEqual(['-', true])
+})

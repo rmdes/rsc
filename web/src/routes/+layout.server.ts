@@ -22,6 +22,8 @@ async function otherAccounts(f: typeof fetch, cookies: Cookies) {
 export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, locals, request }) => {
 	depends('app:me') // the number at "for you" goes as soon as that page is seen
 	const cfg = await getInstanceConfig(fetch)
+	if (cfg.down) locals.down = true
+	locals.viewer = '-'
 	const { labels: tabLabels, subtitles: tabSubtitles } = mergeTabCopy({ labels: cfg.tabLabels, subtitles: cfg.tabSubtitles })
 	const mailEnabled = cfg.mailEnabled
 	const tab = (me: Parameters<typeof resolveTab>[1]) => resolveTab(url.searchParams.get('tab'), me)
@@ -36,9 +38,11 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, loc
 	try {
 		const f = fetcher({ fetch, url, cookies })
 		const [me, accounts, choice] = await Promise.all([getMe(f), otherAccounts(f, cookies), copyChoice({ fetch, url, cookies, request })])
+		if (me && !me.isAnonymous) locals.viewer = me.user.id
 		const copies = choice && me && !me.isAnonymous && !me.isWaiting ? { ...choice, member: me.user.id } : undefined
 		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {
+		locals.down = true
 		return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	}
 }

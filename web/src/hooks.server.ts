@@ -41,6 +41,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 			return html.replace('%rsc.look%', `data-palette="${palette}"${mode === 'auto' ? '' : ` data-theme="${mode}"`}`)
 		}
 	})
+	// The service worker keeps pages for one member (service-worker/keeper.ts).
+	if (event.locals.viewer && response.headers.get('content-type')?.startsWith('text/html')) {
+		response.headers.set('x-rsc-page', event.locals.down ? 'down' : event.locals.viewer)
+	}
 	// A deleted post whose conversation is still shown: load cannot set a status without
 	// giving up the page. In-app navigation keeps its 200, or it would show an error page.
 	if (event.locals.gone && !event.isDataRequest && response.status === 200) {

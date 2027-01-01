@@ -26,7 +26,7 @@ const answer = (over = {}) => ({ entries: [mention, reply], nextCursor: 'c~1', a
 
 const core = (body: unknown, status = 200) => vi.fn(async (..._: unknown[]) => new Response(status === 204 ? null : JSON.stringify(body), { status }))
 const session = { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
-const event = (fetch: unknown, query = '', cookies: unknown = session) => ({ fetch, cookies, url: new URL(`http://web.test/for-you${query}`), parent: () => { throw new Error('the marks would vanish') } }) as never
+const event = (fetch: unknown, query = '', cookies: unknown = session) => ({ fetch, cookies, locals: {}, url: new URL(`http://web.test/for-you${query}`), parent: () => { throw new Error('the marks would vanish') } }) as never
 type Data = Awaited<ReturnType<typeof load>> & { entries: { why: string; post: { id: string; contentHtml: string } }[]; asOf: string | null }
 const loaded = async (body: unknown, query = '') => (await load(event(core(body), query))) as Data
 const site = { name: 'RSC', description: '', imageUrl: null }

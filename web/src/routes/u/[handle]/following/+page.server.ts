@@ -33,7 +33,7 @@ const publicRows = (entries: PublicFollowingEntry[]): FollowRow[] =>
 			: { kind: 'source', sourceId: e.sourceId, url: e.url, label: e.displayName || e.url, pending: false, commandId: '' }
 	)
 
-export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies }) => {
+export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies, locals }) => {
 	const handle = params.handle.toLowerCase() // handles are stored lowercase; a mixed-case URL must not demote the owner to visitor mode
 	const before = url.searchParams.get('before') ?? undefined
 	const { me } = await parent()
@@ -60,6 +60,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		}
 	} catch (e) {
 		if (isRedirect(e)) throw e
+		locals.down = true
 		return { handle, isOwner, timeline: [], nextCursor: null, coreDown: true }
 	}
 }

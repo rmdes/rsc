@@ -7,6 +7,8 @@ declare global {
 		interface Locals {
 			gone?: true // set by load: the page answers 410
 			look?: import('#lib/look.ts').Look // set by the layout's load for <html>
+			viewer?: string // whose page it is, for the service worker: a member's id, or '-' (layout's load)
+			down?: true // core did not answer: such a page is not kept
 		}
 		interface PageData {
 			meta?: import('#lib/types.ts').PageMeta

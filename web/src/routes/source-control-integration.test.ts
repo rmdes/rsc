@@ -49,8 +49,8 @@ const urlsOf = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.map((c) => 
 const bodyOf = (fetch: ReturnType<typeof vi.fn>, match: string) =>
 	JSON.parse(String(((fetch.mock.calls.find((c) => String(c[0]).includes(match)) ?? [])[1] as RequestInit).body))
 
-const homeEvent = (fetch: ReturnType<typeof vi.fn>) => ({ fetch, url: new URL('http://x/'), parent: async () => ({ me }), cookies })
-const followingEvent = (fetch: ReturnType<typeof vi.fn>, handle: string) => ({ fetch, params: { handle }, url: new URL(`http://x/u/${handle}/following`), parent: async () => ({ me }), cookies })
+const homeEvent = (fetch: ReturnType<typeof vi.fn>) => ({ fetch, locals: {}, request: new Request('http://x/'), url: new URL('http://x/'), parent: async () => ({ me }), cookies })
+const followingEvent = (fetch: ReturnType<typeof vi.fn>, handle: string) => ({ fetch, locals: {}, params: { handle }, url: new URL(`http://x/u/${handle}/following`), parent: async () => ({ me }), cookies })
 const adminEvent = (fetch: ReturnType<typeof vi.fn>) => ({ fetch, url: new URL('http://x/admin/feeds'), cookies })
 const formEvent = (action: string, fields: Record<string, string>, fetch: ReturnType<typeof vi.fn>) => ({
 	request: new Request(`http://x/?/${action}`, { method: 'POST', body: new URLSearchParams(fields) }),
