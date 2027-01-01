@@ -18,6 +18,7 @@ import { mountLinkCardRoutes } from '../link-cards/routes.ts'
 import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
 import { createPostCopies, mountNetworkRoutes, type NetworkRouteDeps } from '../networks/routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
+import { mountChannelRoutes } from './channel-routes.ts'
 import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { mountPageCardRoutes } from './page-card-routes.ts'
@@ -621,7 +622,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   const v2 = sources.service
   const v2repo = sources.repo
 
-  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2))
+  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2, (me, kind, ref, channels) => void deps.logical.store.setLinks(me, kind, ref, channels)))
 
   app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, unsubscribe(v2))
 
@@ -874,6 +875,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
 
   mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
   mountForYouRoutes(app, { store: deps.logical.store, authed })
+  mountChannelRoutes(app, { store: deps.logical.store, authed })
 
   app.post('/hub', formLimit, async (c) => {
     if (!deps.pushApi?.websub) return c.json({ error: 'not found' }, 404)

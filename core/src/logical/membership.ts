@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { RemoteSourceV2Row } from '../storage/source-sqlite.ts'
+import { keptQuery } from './database.ts'
 import { encodeCursor, clampLimit, type Cursor } from '../domain/source-repository.ts'
 type Db = InstanceType<typeof Database>
 
@@ -56,7 +57,7 @@ export interface ApprovedInstance { id: string; canonicalUrl: string; governance
 export function approvedInstanceFor(raw: Db, memberUrl: string): ApprovedInstance | null {
   const prefix = instancePrefix(memberUrl)
   if (!prefix) return null
-  const rows = raw.prepare(
+  const rows = keptQuery(raw,
     `SELECT s.id, s.canonical_url, s.governance, s.created_at FROM remote_sources_v2 s
      JOIN federation_relationships_v2 f ON f.source_id = s.id AND f.status = 'approved'
      WHERE s.canonical_url >= ? AND s.canonical_url < ?

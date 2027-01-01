@@ -38,6 +38,9 @@ function memberThere(tx: ReadTx, feed: string, name: string): Remote['person'] {
   return { name: known?.displayName ?? name, handle, site: host, picture: picture(profile, known?.avatar ?? null), profile }
 }
 
+// Whether following this feed is following a person of a connected site.
+export const isPersonsFeed = (tx: ReadTx, feed: string): boolean => parseable(feed) && URL.canParse(feed) && memberThere(tx, feed, '') !== null
+
 // The member who has proven that the feed's site is theirs. Its front page carries the mark, as in
 // ownSites (webmentions/store.ts): a verified github.com/ann says nothing about github.com.
 function provenMember(tx: ReadTx, feed: string): Remote['person'] {

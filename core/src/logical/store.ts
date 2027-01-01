@@ -13,6 +13,8 @@ import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
 import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
+import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, orderChannels, renameChannel, setLinks, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
+import { countUnread, markAllRead, markRead, newestArrival, unreadAmong } from './unread.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -63,6 +65,8 @@ export type ReadSeam = {
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
+  // Which of these posts a member has not read, and up to when a page read now is complete.
+  unreadOf(userId: string, ids: string[]): { unread: Set<string>; asOf: string }
   peoplePublic(): ListedPerson[]
   mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
   editableText(input: Parameters<typeof editableText>[1]): string | undefined
@@ -84,6 +88,7 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
+    unreadOf: (userId, ids) => ({ unread: unreadAmong(tx, userId, contentsOf(tx, userId), ids), asOf: newestArrival(tx) }),
     peoplePublic: () => peoplePublic(tx),
     mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
     editableText: (input) => editableText(tx, input),
@@ -430,18 +435,35 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     // Following a tag, or no more: then Following holds other posts.
     setTagFollow(input: FollowInput, on: boolean, now: string): void {
       db.write((tx) => {
+        if (!on) forgetLinks(tx, input.userId, 'tag', tagRef(input))
         if (on ? followTag(tx, input, now) : unfollowTag(tx, input)) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, now)
       })
     },
     followedTags(userId: string): TagFollow[] {
       return db.read((tx) => followedTags(tx, userId, (id) => resolvePublisher(tx, id)?.displayName))
     },
+    // A member's channels. None of this writes to the journal: nobody else's page changes, and a reset would reload every open one.
+    channels(userId: string): { channels: (Channel & { unread: number })[]; all: number; follows: Followed[] } {
+      return db.read((tx) => {
+        const follows = contentsOf(tx, userId), unread = countUnread(tx, userId, follows)
+        return { channels: channelsOf(tx, userId).map((c) => ({ ...c, unread: unread[c.id] })), all: unread.all, follows }
+      })
+    },
+    hasChannel: (userId: string, id: string): boolean => db.read((tx) => channelsOf(tx, userId).some((c) => c.id === id)),
+    addChannel: (userId: string, name: string): Channel => db.write((tx) => addChannel(tx, userId, name)),
+    renameChannel: (userId: string, id: string, name: string): Channel | null => db.write((tx) => renameChannel(tx, userId, id, name)),
+    deleteChannel: (userId: string, id: string): boolean => db.write((tx) => deleteChannel(tx, userId, id)),
+    orderChannels: (userId: string, ids: string[]): void => db.write((tx) => orderChannels(tx, userId, ids)),
+    setLinks: (userId: string, kind: FollowKind, ref: string, channels: string[]): boolean => db.write((tx) => setLinks(tx, userId, kind, ref, channels)),
+    markRead: (userId: string, ids: string[]): void => db.write((tx) => markRead(tx, userId, ids)),
+    markAllRead: (userId: string, channel: string, asOf: string): void => db.write((tx) => markAllRead(tx, userId, contentsOf(tx, userId), channel, asOf)),
     tagsOfMember(userId: string): string[] {
       return db.read((tx) => tagsOfMember(tx, userId))
     },
     removeLocalFollow(input: { followerId: string; followedId: string; now: string }): void {
       db.write((tx) => {
         const r = tx.prepare(`DELETE FROM follows WHERE follower_id = ? AND followed_id = ?`).run(input.followerId, input.followedId)
+        forgetLinks(tx, input.followerId, 'person', input.followedId)
         if (r.changes > 0) appendJournal(tx, { kind: 'reset', changeMask: 'barrier' }, input.now)
       })
     },

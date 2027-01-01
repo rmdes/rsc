@@ -151,6 +151,8 @@ export type TimelineLens =
   | { kind: 'local_author'; account: PublicLocalAccount }
   | { kind: 'publisher'; publisher: PublicPublisher }
   | { kind: 'federated' }
+  // One of a member's own channels; only for that member.
+  | { kind: 'channel'; account: PublicLocalAccount; channel: string }
   // author or publisher: only theirs. forFeed: without guests' posts, which stay on this site.
   | { kind: 'tag'; tag: string; author?: PublicLocalAccount; publisher?: PublicPublisher; forFeed?: true }
 

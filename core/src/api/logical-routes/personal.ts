@@ -10,7 +10,7 @@ import { apiKeyAuth } from '../auth.ts'
 import type { Service } from '../../domain/service.ts'
 import type { WriteLimits } from '../post-limit.ts'
 import type { SourceService } from '../../domain/source-service.ts'
-import { isString, readJsonBody, clampLimit, decodeBeforeCursor, MAX_API_KEYS_PER_USER } from './shared.ts'
+import { idList, isString, readJsonBody, clampLimit, decodeBeforeCursor, MAX_API_KEYS_PER_USER } from './shared.ts'
 import type { ApiKeyCreation } from './shared.ts'
 
 // =============================================================================
@@ -81,13 +81,16 @@ export const unfollow = (service: Service) => async (c: Context) => {
   return c.json({ ok: true }, 200)
 }
 
-export const subscribe = (sources: SourceService) => async (c: Context) => {
+// place: into the channels the member chose, for what they did not follow before.
+export const subscribe = (sources: SourceService, place?: (me: string, kind: 'feed' | 'person', ref: string, channels: string[]) => void) => async (c: Context) => {
   const body = await readJsonBody(c)
   if (!body) return c.json({ error: 'body invalid' }, 400)
   const { url, commandId } = body
   if (!isString(url, 1, 2048)) return c.json({ error: 'url invalid' }, 400)
   if (!isString(commandId, 1, 200)) return c.json({ error: 'commandId invalid' }, 400)
   if (body.check !== undefined && typeof body.check !== 'boolean') return c.json({ error: 'check invalid' }, 400)
+  const channels = body.channels === undefined ? null : idList(body.channels)
+  if (body.channels !== undefined && !channels) return c.json({ error: 'channels invalid' }, 400)
   let result
   try {
     result = await sources.subscribeByUrl(c.get('coreUser'), url, commandId, { check: body.check !== false })
@@ -98,6 +101,7 @@ export const subscribe = (sources: SourceService) => async (c: Context) => {
   switch (result.kind) {
     case 'source': {
       const subscription = result.subscription
+      if (channels && result.created) place?.(c.get('coreUser').id, 'feed', subscription.sourceId, channels)
       // Pending answers the neutral payload ONLY — never the owner
       // projection, which would leak that the source is under review.
       if (subscription.subscriptionState !== 'active') {
@@ -106,6 +110,7 @@ export const subscribe = (sources: SourceService) => async (c: Context) => {
       return c.json({ subscription }, result.created ? 201 : 200)
     }
     case 'local':
+      if (channels && result.created) place?.(c.get('coreUser').id, 'person', result.follow.id, channels)
       return c.json({ follow: result.follow }, result.created ? 201 : 200)
     case 'cap':
       return c.json({ error: 'subscription limit reached' }, 429)

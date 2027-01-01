@@ -14,6 +14,9 @@ export const NEUTRAL_404 = { model: MODEL, error: 'source unavailable' }
 export function isString(v: unknown, min: number, max: number): v is string {
   return typeof v === 'string' && v.length >= min && v.length <= max
 }
+// More than a page of posts, or than one can have channels.
+const MAX_IDS = 200
+export const idList = (v: unknown): string[] | null => (Array.isArray(v) && v.length <= MAX_IDS && v.every((x) => isString(x, 1, 64)) ? v : null)
 export async function readJsonBody(c: Context): Promise<Record<string, unknown> | null> {
   try {
     return await c.req.json()

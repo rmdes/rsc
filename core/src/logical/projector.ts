@@ -10,6 +10,7 @@ import type { LinkCardDto,
 } from './types.ts'
 import { snapshotJournalCursor } from './journal.ts'
 import { whoIs, type Publisher } from './person-of.ts'
+import { contentsOf, type FollowKind } from './channels.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
@@ -1004,12 +1005,16 @@ export function resolvePublisher(tx: ReadTx, publisherId: string): PublicPublish
 const REMOTE_SUBSCRIBED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN source_subscriptions_v2 sub ON sub.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND sub.owner_id = ? AND sub.state = 'active')`
 const REMOTE_FEDERATED = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id JOIN federation_relationships_v2 f ON f.source_id = s.id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND f.status = 'approved')`
 
+// Of a channel: a feed with a waiting subscription brings nothing.
+const FROM_SOURCES = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 ik JOIN deliveries_v2 d ON d.id = ik.key JOIN remote_sources_v2 s ON s.id = d.source_id WHERE ik.kind = 'delivery' AND ik.logical_item_id = li.id AND s.governance = 'allowed' AND d.source_id IN (SELECT value FROM json_each(?)))`
+const IN_TAGS = `f.tag || ' ' || ifnull(f.author_id, '') || ' ' || ifnull(f.publisher_id, '') IN (SELECT value FROM json_each(?))` // as tagRef
+
 // Conversation-entry (river) lenses include roots + unresolved replies and EXCLUDE
 // resolved replies; activity lenses (local_author, publisher) include resolved
 // replies (spec §3.5). The predicate is applied in SQL WITH visibility and lens
 // membership BEFORE ordering, cursor, and LIMIT — never post-page.
 function isRiverLens(kind: TimelineLens['kind']): boolean {
-  return kind === 'public' || kind === 'local' || kind === 'personal' || kind === 'federated'
+  return kind === 'public' || kind === 'local' || kind === 'personal' || kind === 'federated' || kind === 'channel'
 }
 
 const TAGGED = `SELECT logical_item_id FROM item_tags WHERE tag = ?`
@@ -1033,17 +1038,20 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
   const params: unknown[] = []
 
   const ofTag = lens.kind === 'tag' ? lens : null
-  const wantsLocal = lens.kind === 'public' || lens.kind === 'local' || lens.kind === 'personal' || lens.kind === 'local_author' || (ofTag !== null && !ofTag.publisher)
-  const wantsRemote = lens.kind === 'public' || lens.kind === 'personal' || lens.kind === 'federated' || lens.kind === 'publisher' || (ofTag !== null && !ofTag.author)
+  const inChannel = lens.kind === 'channel' ? contentsOf(tx, lens.account.id).filter((f) => !f.waiting && f.channels.includes(lens.channel)) : null
+  const refs = (kind: FollowKind): string => JSON.stringify(inChannel!.filter((f) => f.kind === kind).map((f) => f.ref))
+  const wantsLocal = lens.kind === 'public' || lens.kind === 'local' || lens.kind === 'personal' || lens.kind === 'local_author' || inChannel !== null || (ofTag !== null && !ofTag.publisher)
+  const wantsRemote = lens.kind === 'public' || lens.kind === 'personal' || lens.kind === 'federated' || lens.kind === 'publisher' || inChannel !== null || (ofTag !== null && !ofTag.author)
 
   // Only the member themselves gets the posts of tags they follow: nobody else is to learn of those.
-  const tagFollower = lens.kind === 'personal' && lens.account.id === viewer.localAccountId && followsTags(tx, lens.account.id) ? lens.account.id : null
+  const tagFollower = (lens.kind === 'personal' || lens.kind === 'channel') && lens.account.id === viewer.localAccountId && followsTags(tx, lens.account.id) ? lens.account.id : null
 
   if (wantsLocal) {
     let w = `p.source = 'local'`
     if (river) w += ` AND p.in_reply_to_post_id IS NULL`
     if (lens.kind === 'public' || lens.kind === 'local') w += ` AND NOT ${bareLike('p.id')}`
     if (lens.kind === 'personal') { w += ` AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?)${tagFollower ? ` OR ${BY_TAG_HERE}` : ''})`; params.push(lens.account.id, lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
+    if (lens.kind === 'channel') { w += ` AND p.author_id <> ? AND (p.author_id IN (SELECT value FROM json_each(?)) OR ${BY_TAG_HERE.replace('f.user_id = ?', `f.user_id = ? AND ${IN_TAGS}`)})`; params.push(lens.account.id, refs('person'), lens.account.id, refs('tag')) }
     if (lens.kind === 'local_author') { w += ` AND p.author_id = ?`; params.push(lens.account.id) }
     if (ofTag) { w += ` AND p.id IN (${TAGGED})${ofTag.forFeed ? ' AND p.local_only = 0' : ''}`; params.push(ofTag.tag) }
     if (ofTag?.author) { w += ` AND p.author_id = ?`; params.push(ofTag.author.id) }
@@ -1053,11 +1061,12 @@ export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: str
     let w = `li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL}`
     if (river) w += ` AND li.parent_state IN ('none','missing','ambiguous')`
     if (lens.kind === 'personal') { w += ` AND (${REMOTE_SUBSCRIBED}${tagFollower ? ` OR ${BY_TAG_THERE}` : ''})`; params.push(lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
+    if (lens.kind === 'channel') { w += ` AND (${FROM_SOURCES} OR ${BY_TAG_THERE.replace('f.user_id = ?', `f.user_id = ? AND ${IN_TAGS}`)})`; params.push(refs('feed'), lens.account.id, refs('tag')) }
     if (lens.kind === 'federated') { w += ` AND ${REMOTE_FEDERATED}` }
     if (lens.kind === 'public' || lens.kind === 'federated') w += ` AND NOT ${bareLike('li.id')}`
     // Made here too, and the post here stands in this same timeline.
     if (lens.kind === 'public') w += ` AND li.id NOT IN (${cameBack(`p.in_reply_to_post_id IS NULL AND NOT ${bareLike('p.id')}`)})`
-    if (lens.kind === 'personal') { w += ` AND li.id NOT IN (${cameBack('p.in_reply_to_post_id IS NULL AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?)' + (tagFollower ? ` OR ${BY_TAG_HERE}` : '') + ')')})`; params.push(lens.account.id, lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
+    if (lens.kind === 'personal' || lens.kind === 'channel') { w += ` AND li.id NOT IN (${cameBack('p.in_reply_to_post_id IS NULL AND (p.author_id = ? OR p.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ?)' + (tagFollower ? ` OR ${BY_TAG_HERE}` : '') + ')')})`; params.push(lens.account.id, lens.account.id, ...(tagFollower ? [tagFollower] : [])) }
     const publisher = lens.kind === 'publisher' ? lens.publisher : ofTag?.publisher
     if (ofTag) { w += ` AND li.id IN (${TAGGED}) AND li.id NOT IN (${cameBack('1')})`; params.push(ofTag.tag) }
     if (publisher) { w += ` AND ${claimedBy('li.id', '?')}`; params.push(publisher.id) }

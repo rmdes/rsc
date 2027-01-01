@@ -1353,6 +1353,32 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (author_id, key)
     ) WITHOUT ROWID`,
   ],
+  // Migration 54 (2027-01-01): channels, and what was read. Until now nobody has anything unread.
+  [
+    `CREATE TABLE IF NOT EXISTS channels (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      place INTEGER NOT NULL,
+      PRIMARY KEY (user_id, id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS channel_links (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      channel_id TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('feed', 'person', 'tag')),
+      ref TEXT NOT NULL,
+      PRIMARY KEY (user_id, channel_id, kind, ref)
+    ) WITHOUT ROWID`,
+    `CREATE TABLE IF NOT EXISTS item_reads (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      logical_item_id TEXT NOT NULL REFERENCES logical_items_v2(id) ON DELETE CASCADE,
+      PRIMARY KEY (user_id, logical_item_id)
+    ) WITHOUT ROWID`,
+    `CREATE INDEX IF NOT EXISTS item_reads_item ON item_reads(logical_item_id)`,
+    `CREATE TABLE IF NOT EXISTS read_until (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, at TEXT NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS logical_items_v2_created ON logical_items_v2(created_at)`,
+    `INSERT OR IGNORE INTO read_until (user_id, at) SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM users WHERE kind = 'local'`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

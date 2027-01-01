@@ -21,7 +21,7 @@ import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared
 // /post/:id/comments.xml) plus GET /post/:id (the v2-only single-item route).
 
 export interface LogicalReadDeps {
-  store: LogicalReader & Pick<LogicalStore, 'numbersOf' | 'goersOf'>
+  store: LogicalReader & Pick<LogicalStore, 'numbersOf' | 'goersOf' | 'hasChannel'>
   auth: Auth
   users: UserDirectory
   service: Service
@@ -37,10 +37,10 @@ const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
 // snapshot. Anything malformed collapses to the single 'invalid' answer.
 type LensSpec =
   | { kind: 'public' } | { kind: 'local' } | { kind: 'federated' }
-  | { kind: 'personal'; handle: string } | { kind: 'local_author'; handle: string }
+  | { kind: 'personal'; handle: string } | { kind: 'local_author'; handle: string } | { kind: 'channel'; id: string }
   | { kind: 'publisher'; publisherId: string } | { kind: 'tag'; tag: string; author?: string; publisherId?: string }
 
-const LENS_KEYS = ['origin', 'followed_by', 'author', 'publisher', 'federated'] as const
+const LENS_KEYS = ['origin', 'followed_by', 'author', 'publisher', 'federated', 'channel'] as const
 // v1/legacy selectors that are invalid in v2 (spec §3.5): source, feed_type,
 // top_level, and federated=false all return the same 'invalid lens'.
 const FORBIDDEN_KEYS = ['source', 'feed_type', 'top_level'] as const
@@ -71,6 +71,7 @@ function parseLensSpec(c: Context): LensSpec | 'invalid' {
   if (key === 'federated') return v === 'true' ? { kind: 'federated' } : 'invalid'
   if (key === 'followed_by') return { kind: 'personal', handle: v }
   if (key === 'author') return { kind: 'local_author', handle: v }
+  if (key === 'channel') return { kind: 'channel', id: v }
   return { kind: 'publisher', publisherId: v }
 }
 
@@ -119,7 +120,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const before = decodeBeforeCursor(c)
     if (before === 'invalid') return c.json({ error: 'invalid cursor' }, 400)
     const limit = clampLimit(c.req.query('limit'))
-    const viewer: ProjectionViewer = { localAccountId: await viewerAccount(c) }
+    const me = await viewerAccount(c), viewer: ProjectionViewer = { localAccountId: me }
+    // A channel exists for its owner only; for everybody else it is an address that is not there.
+    const owner = spec.kind === 'channel' && me !== null && store.hasChannel(me, spec.id) ? await service.getUser(me) : undefined
     const result = store.snapshot((tx) => {
       let lens: TimelineLens
       if (spec.kind === 'personal' || spec.kind === 'local_author') {
@@ -130,6 +133,9 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
         const pub = tx.resolvePublisher(spec.publisherId)
         if (!pub) return 'notfound' as const
         lens = { kind: 'publisher', publisher: pub }
+      } else if (spec.kind === 'channel') {
+        if (!owner) return 'notfound' as const
+        lens = { kind: 'channel', account: { id: owner.id, handle: owner.handle, displayName: owner.displayName }, channel: spec.id }
       } else if (spec.kind === 'tag') {
         const found = tagLens(tx, spec, viewer.localAccountId)
         if (!found) return 'notfound' as const
@@ -137,7 +143,11 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       } else {
         lens = { kind: spec.kind }
       }
-      return tx.projectTimeline({ lens, before, limit, viewer })
+      const page = tx.projectTimeline({ lens, before, limit, viewer })
+      // What they have not read is told to the member themselves, in what they follow.
+      if (me === null || !(lens.kind === 'channel' || (lens.kind === 'personal' && lens.account.id === me))) return page
+      const { unread, asOf } = tx.unreadOf(me, page.timeline.map((i) => i.id))
+      return { ...page, asOf, timeline: page.timeline.map((i) => (unread.has(i.id) ? { ...i, unread: true as const } : i)) }
     })
     if (result === 'notfound') return c.json(NOT_FOUND, 404)
     return c.json({ ...result, timeline: result.timeline.map(withCopies(result.timeline)) })

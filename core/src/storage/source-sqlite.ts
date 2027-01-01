@@ -8,6 +8,7 @@ import { appendJournal } from '../logical/journal.ts'
 import { scheduleFanout } from '../logical/fanout.ts'
 import { memberRows, memberRowsPage, approvedInstanceFor, approvedInstancePrefixes, prefixUpperBound, instanceSql, authorFeedSql, sourceClassifier, sourceGroup } from '../logical/membership.ts'
 import { deleteSource, previewDelete, type DeleteSourceResult } from '../logical/delete-source.ts'
+import { forgetLinks } from '../logical/channels.ts'
 import { isFetchReason } from '../domain/fetch-reason.ts'
 import { sameHost } from '../domain/same-page.ts'
 import { personVisibleSql } from './person-visible.ts'
@@ -729,6 +730,7 @@ export class SqliteSourceRepository {
         return result
       }
       raw.prepare(`DELETE FROM source_subscriptions_v2 WHERE id = ?`).run(sub.id)
+      forgetLinks(raw, input.ownerId, 'feed', input.sourceId)
 
       const result: UnsubscribeResult = { kind: 'removed', sourceRemoved: reapSourceIfOrphaned(raw, input.sourceId) }
       if (sub.state === 'active') journalPolicyReset(raw, input.now) // active removal changes Personal membership
