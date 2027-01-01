@@ -225,4 +225,13 @@ Two would have been serious: a restart of core looked like a logout and deleted 
 uploads, a changed draft gets a new number, longer time for pictures, whom a reply answers, files are read out of the page, an address without "Next", the offline page as a redirect, nothing reloads under
 somebody who writes, one lock for each draft, the draft of a share, back to an address with `#`, the cookie of `/`, pictures of other sites, codes instead of bare numbers. Approved behaviour did not change.
 
-Not checked yet, because only a real browser can tell: how long Android lets a `sync` run, how Chrome counts pictures of other sites, and that an installed iPhone app has its own storage. They are measured as soon as the worker stands; only three numbers depend on them.
+## Checked in Chrome
+
+Chrome on Linux, the built version, a new profile, 2027-01-01. Not checked: Android, Safari, and that an installed iPhone app has its own storage.
+
+- **Pictures of other sites:** 50 pictures of 34 KB count as 361 MB, about 7 MB each. Chrome adds a random amount to each. That is under 500 MB, so the limit stays 50.
+- **A `sync` may run three minutes.** With a server that did not answer, Chrome ended the worker after 184 seconds (180 and its start). Pictures sent by the worker therefore have 170 seconds, as set. The draft waits then, and its number keeps it from going out twice.
+  Measure it without DevTools on the worker: they take the limit away.
+- **The editor asks for five more files** after `import('carta-md')` and the others have settled, when `Carta` makes its highlighter: the core of Shiki, a light and a dark theme, the grammar for Markdown, and a file of 622 KB with the
+  regular expressions (wasm); 680 KB together. So loading the editor beforehand must also make the highlighter. A block of code in another language asks for the file of that language.
+- **Back to `/post/x#reply`** without a connection shows that page as it was kept, with the line on top.
