@@ -2,6 +2,7 @@ import { test, expect, vi, afterEach } from 'vitest'
 import { GET } from './+server.ts'
 
 const originalFetch = global.fetch
+const jar = (held: Record<string, string> = {}) => ({ getAll: () => Object.entries(held).map(([name, value]) => ({ name, value })) })
 
 afterEach(() => {
 	global.fetch = originalFetch
@@ -18,7 +19,7 @@ test('GET proxies the core journal stream with the right headers', async () => {
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream')
-	const res = await GET({ request } as never)
+	const res = await GET({ request, cookies: jar() } as never)
 
 	expect(fetchMock).toHaveBeenCalledWith('http://localhost:8787/stream', expect.objectContaining({ signal: request.signal }))
 	expect(res.headers.get('content-type')).toBe('text/event-stream')
@@ -38,7 +39,7 @@ test('GET forwards upstream error status', async () => {
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream')
-	const res = await GET({ request } as never)
+	const res = await GET({ request, cookies: jar() } as never)
 
 	expect(res.status).toBe(500)
 })
@@ -51,7 +52,7 @@ test('GET returns a retryable 503 when core is unreachable (fetch rejects)', asy
 	}) as unknown as typeof fetch
 
 	const request = new Request('http://x/stream')
-	const res = await GET({ request } as never)
+	const res = await GET({ request, cookies: jar() } as never)
 
 	expect(res.status).toBe(503)
 })
@@ -66,7 +67,7 @@ test('GET forwards the Last-Event-ID header upstream', async () => {
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream', { headers: { 'Last-Event-ID': 'post-42' } })
-	await GET({ request } as never)
+	await GET({ request, cookies: jar() } as never)
 
 	const init = (fetchMock as any).mock.calls[0][1] as RequestInit
 	expect(new Headers(init.headers).get('Last-Event-ID')).toBe('post-42')
@@ -82,7 +83,7 @@ test('GET forwards ?last= as Last-Event-ID (fresh EventSource cannot send the he
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream?last=post-42')
-	await GET({ request } as never)
+	await GET({ request, cookies: jar() } as never)
 
 	const init = (fetchMock as any).mock.calls[0][1] as RequestInit
 	expect(new Headers(init.headers).get('Last-Event-ID')).toBe('post-42')
@@ -98,7 +99,7 @@ test('GET prefers the Last-Event-ID header over ?last= when both are present', a
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream?last=stale', { headers: { 'Last-Event-ID': 'post-42' } })
-	await GET({ request } as never)
+	await GET({ request, cookies: jar() } as never)
 
 	const init = (fetchMock as any).mock.calls[0][1] as RequestInit
 	expect(new Headers(init.headers).get('Last-Event-ID')).toBe('post-42')
@@ -111,7 +112,7 @@ test('GET keeps the upstream content-type on error responses', async () => {
 	global.fetch = fetchMock as unknown as typeof fetch
 
 	const request = new Request('http://x/stream')
-	const res = await GET({ request } as never)
+	const res = await GET({ request, cookies: jar() } as never)
 
 	expect(res.status).toBe(500)
 	expect(res.headers.get('content-type')).toBe('application/json')
@@ -152,14 +153,14 @@ const streamOf = (frame: string, status = 200) =>
 // ignored, never rejected, and the upstream is the journal either way.
 test('a stale ?v2=1 is tolerated — still core /stream, Last-Event-ID still forwarded', async () => {
 	const fetchMock = streamOf('event: reset\ndata: {"model":"logical-v2","kind":"reset"}\n\n')
-	await GET({ request: new Request('http://x/stream?v2=1', { headers: { 'Last-Event-ID': 'jc-9' } }) } as never)
+	await GET({ request: new Request('http://x/stream?v2=1', { headers: { 'Last-Event-ID': 'jc-9' } }), cookies: jar() } as never)
 	expect(String((fetchMock as any).mock.calls[0][0])).toBe('http://localhost:8787/stream')
 	expect(new Headers(((fetchMock as any).mock.calls[0][1] as RequestInit).headers).get('Last-Event-ID')).toBe('jc-9')
 })
 
 test('v2: an upsert frame becomes event: upsert with an enriched, sanitized entry; id byte-verbatim', async () => {
 	streamOf(`event: upsert\nid: jc-1\ndata: ${JSON.stringify({ model: 'logical-v2', kind: 'upsert', logicalItemId: 'i1', item: v2item() })}\n\n`)
-	const res = await GET({ request: new Request('http://x/stream') } as never)
+	const res = await GET({ request: new Request('http://x/stream'), cookies: jar() } as never)
 	const text = await res.text()
 	expect(text).toContain('event: upsert\n')
 	expect(text).toContain('id: jc-1\n')
@@ -173,7 +174,7 @@ test('v2: an upsert frame becomes event: upsert with an enriched, sanitized entr
 test('v2: an upsert of a resolved reply carries the replyCounts overlay (rootReplyCount + threadRootId)', async () => {
 	const reply = v2item({ id: 'rep', parentResolutionState: 'resolved', parentLogicalItemId: 'root', threadRootId: 'root' })
 	streamOf(`event: upsert\nid: jc-2\ndata: ${JSON.stringify({ model: 'logical-v2', kind: 'upsert', logicalItemId: 'rep', item: reply, replyCounts: { rootLogicalItemId: 'root', rootConversationReplyCount: 4 } })}\n\n`)
-	const res = await GET({ request: new Request('http://x/stream') } as never)
+	const res = await GET({ request: new Request('http://x/stream'), cookies: jar() } as never)
 	const data = JSON.parse((await res.text()).split('data: ')[1].split('\n')[0])
 	expect(data.rootReplyCount).toBe(4)
 	expect(data.threadRootId).toBe('root')
@@ -181,7 +182,7 @@ test('v2: an upsert of a resolved reply carries the replyCounts overlay (rootRep
 
 test('v2: a remove frame becomes event: remove carrying the id (+ overlay when present)', async () => {
 	streamOf(`event: remove\nid: jc-3\ndata: ${JSON.stringify({ model: 'logical-v2', kind: 'remove', logicalItemId: 'gone', replyCounts: { rootLogicalItemId: 'root', rootConversationReplyCount: 2 } })}\n\n`)
-	const res = await GET({ request: new Request('http://x/stream') } as never)
+	const res = await GET({ request: new Request('http://x/stream'), cookies: jar() } as never)
 	const text = await res.text()
 	expect(text).toContain('event: remove\n')
 	const data = JSON.parse(text.split('data: ')[1].split('\n')[0])
@@ -192,14 +193,25 @@ test('v2: a remove frame becomes event: remove carrying the id (+ overlay when p
 
 test('v2: a reset frame passes through unchanged', async () => {
 	streamOf('event: reset\ndata: {"model":"logical-v2","kind":"reset"}\n\n')
-	const res = await GET({ request: new Request('http://x/stream') } as never)
+	const res = await GET({ request: new Request('http://x/stream'), cookies: jar() } as never)
 	expect(await res.text()).toContain('event: reset\n')
 })
 
 test('v2: a malformed upsert data fails closed — a reset frame replaces it, never a v1 cast', async () => {
 	streamOf('event: upsert\nid: jc-4\ndata: {"model":"logical-v2","kind":"upsert","logicalItemId":"i1","item":{"broken":true}}\n\n')
-	const res = await GET({ request: new Request('http://x/stream') } as never)
+	const res = await GET({ request: new Request('http://x/stream'), cookies: jar() } as never)
 	const text = await res.text()
 	expect(text).toContain('event: reset\n')
 	expect(text).not.toContain('event: upsert')
+})
+
+test('core learns who is asking, or nothing would ever belong in Following; the key to other networks stays out', async () => {
+	const ask = async (held: Record<string, string>) => {
+		const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(': hb\n\n', { status: 200 }))
+		global.fetch = fetchMock as unknown as typeof fetch
+		await GET({ request: new Request('http://x/stream', { headers: { 'last-event-id': '7' } }), cookies: jar(held) } as never)
+		return fetchMock.mock.calls[0][1].headers
+	}
+	expect(await ask({ 'rsc.session_token': 's', 'rsc.unlock': 'secret' })).toEqual({ 'Last-Event-ID': '7', cookie: 'rsc.session_token=s' })
+	expect(await ask({})).toEqual({ 'Last-Event-ID': '7' })
 })
