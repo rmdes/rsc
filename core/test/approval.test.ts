@@ -26,7 +26,7 @@ test('the 11th waiting post is refused; deleting one makes room', async () => {
   for (let i = 0; i < 10; i++) expect((await t.send('POST', '/posts', cookie, { content: `p${i}` })).status).toBe(202)
   const full = await t.send('POST', '/posts', cookie, { content: 'p10' })
   expect(full.status).toBe(409)
-  expect(await full.json()).toEqual({ error: 'You already have 10 posts waiting for review.' })
+  expect(await full.json()).toEqual({ error: 'You already have 10 posts waiting for review.', code: 'full' })
   const { posts } = (await (await t.send('GET', '/me/held-posts', cookie)).json()) as { posts: { id: string }[] }
   const other = await t.register('other@x.test')
   expect((await t.send('DELETE', `/me/held-posts/${posts[0].id}`, other)).status).toBe(404)

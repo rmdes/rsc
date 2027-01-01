@@ -259,7 +259,7 @@ test('version 44: feeds are read whole once more, for their logos; going back an
   first.pragma('user_version = 43')
   first.close()
   const second = (await createSqliteRepository(file)).raw
-  expect(second.pragma('user_version', { simple: true })).toBe(52)
+  expect(second.pragma('user_version', { simple: true })).toBe(53)
   expect(second.prepare(`SELECT count(*) FROM source_validators_v2`).pluck().get()).toBe(0)
   second.prepare(`INSERT INTO source_about VALUES ('s', ?, 0)`).run(A)
   second.pragma('user_version = 43')

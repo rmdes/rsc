@@ -20,6 +20,7 @@ import { dropCard, queueCard } from '../link-cards/store.ts'
 import { editableText, linkNames, recordMentions, safely } from './mentions.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
+import { keepNumber } from './once.ts'
 
 // Local-origin bridge (spec §2.6). `posts`/`post_revisions` stay the SOLE
 // authority for local content, revisions, and authorship; logical metadata never
@@ -128,7 +129,7 @@ function buildDto(
 // answersPage: the page of the webmention response this post answers.
 // replyPage: the web page a post with no parent here answers.
 // act: what the post does with another page. Through createAct only, which looks at that page first.
-export function createLocalPost(input: { tx: WriteTx; author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act; event?: EventDto }): LogicalItemDto {
+export function createLocalPost(input: { tx: WriteTx; author: User; title?: string; content: string; replyToId: string | null; now: string; publicUrl?: string | null; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; act?: Act; event?: EventDto; once?: string }): LogicalItemDto {
   const { tx, author, replyToId, now } = input
   // Guest posts never federate (migration 24). Stamped HERE and not derived
   // from the author on read, because onLinkAccount (auth.ts) re-points the same
@@ -162,6 +163,7 @@ export function createLocalPost(input: { tx: WriteTx; author: User; title?: stri
     `INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet, local_only)
      VALUES (?, ?, 'local', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?)`,
   ).run(id, author.id, randomUUID(), title, content, url, now, now, parentLogicalItemId ? input.answersPage ?? inReplyToRef : page?.url ?? null, parentLogicalItemId, threadRootId, isGuest ? 1 : 0)
+  keepNumber(tx, author.id, input.once, id, now)
   if (input.pictures?.length) setPictures(tx, author.id, { post: id }, input.pictures)
   if (input.event) tx.prepare(`INSERT INTO post_events (post_id, event) VALUES (?, ?)`).run(id, JSON.stringify(input.event))
   if (page?.cardId) tx.prepare('INSERT INTO post_page_cards (post_id, card_id) VALUES (?, ?)').run(id, page.cardId)
@@ -188,7 +190,7 @@ export interface Act { does: Exclude<Does, 'reply'>; about: string; answer?: Rsv
 
 // A like, repost, bookmark, RSVP or quote. Only a quote needs words. Of the others a member has one of each
 // for an address: the second one gives the first one's id. Null: what it is about may not be seen (any more).
-export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null }): { id: string; isNew: boolean; gotWords?: true; changed?: true } | null {
+export function createAct(input: { tx: WriteTx; author: User; act: Act; content: string; pictures?: PictureRef[]; now: string; publicUrl: string | null; once?: string }): { id: string; isNew: boolean; gotWords?: true; changed?: true } | null {
   const { tx, author, act: { does, about, answer } } = input
   const at = postAt(tx, about, '', input.publicUrl)
   if (at.gone) return null
@@ -216,6 +218,7 @@ export function createAct(input: { tx: WriteTx; author: User; act: Act; content:
       saveAct(tx, had, { does, about, words: true, answer }, true)
       const { unchanged } = editLocalPost({ tx, postId: had, authorId: author.id, content: input.content, now: input.now, publicUrl: input.publicUrl })
       if (unchanged && other) noteChange(tx, had, input.now)
+      keepNumber(tx, author.id, input.once, had, input.now)
       return { id: had, isNew: false, gotWords: true }
     }
     if (had) return { id: had, isNew: false }

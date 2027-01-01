@@ -10,6 +10,7 @@ import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page, User } from '../domain/types.ts'
 import { createLocalPost } from '../logical/local.ts'
+import { byNumber, keepNumber } from '../logical/once.ts'
 import { bareLike } from '../logical/item-visible.ts'
 import { itemOrdinaryVisible } from '../logical/projector.ts'
 import { WebmentionStore } from '../webmentions/store.ts'
@@ -59,6 +60,10 @@ export class SqlitePeople {
     return this.raw.prepare(`SELECT 1 FROM users u WHERE u.id = ? AND ${personVisibleSql('u')}`).get(userId) !== undefined
   }
 
+  byNumber(authorId: string, key: string) {
+    return byNumber(this.raw, authorId, key)
+  }
+
   isGuest(userId: string): boolean {
     return this.raw.prepare(`SELECT 1 FROM users u JOIN user au ON au.id = u.auth_user_id WHERE u.id = ? AND au.isAnonymous = 1`).get(userId) !== undefined
   }
@@ -84,7 +89,7 @@ export class SqlitePeople {
     this.raw.prepare(`UPDATE users SET approved_at = ? WHERE id = ? AND approved_at IS NULL`).run(now, userId)
   }
 
-  hold(input: { authorId: string; title?: string; content: string; replyToId: string | null; answers?: string; answerThere?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string }): 'held' | 'full' | 'too_long' {
+  hold(input: { authorId: string; title?: string; content: string; replyToId: string | null; answers?: string; answerThere?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; now: string; once?: string }): 'held' | 'full' | 'too_long' {
     if (input.content.length > MAX_HELD_CHARS) return 'too_long'
     return this.write(() => {
       const n = this.raw.prepare(`SELECT count(*) FROM held_posts WHERE author_id = ?`).pluck().get(input.authorId) as number
@@ -97,6 +102,7 @@ export class SqlitePeople {
       if (input.answerThere) this.raw.prepare(`INSERT INTO held_network_replies (held_post_id, answer) VALUES (?, ?)`).run(id, input.answerThere)
       if (input.replyPage) this.raw.prepare(`INSERT INTO held_page_replies (held_post_id, url, card_id) VALUES (?, ?, ?)`).run(id, input.replyPage.url, input.replyPage.cardId)
       if (input.pictures?.length) setPictures(this.raw, input.authorId, { held: id }, input.pictures)
+      keepNumber(this.raw, input.authorId, input.once, null, input.now)
       return 'held'
     })
   }

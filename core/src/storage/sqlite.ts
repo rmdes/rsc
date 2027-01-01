@@ -1342,6 +1342,17 @@ export const MIGRATIONS: string[][] = [
        json_each(tags_of(CAST(v.canonical_material AS TEXT), 'remote')) t
      WHERE li.origin = 'remote' AND li.structural_tombstone = 0`,
   ],
+  // 53: a post that is sent twice, because the first answer was lost, is made once. post_id: null while it waits for
+  // review; no foreign key, or a late repetition would publish a deleted post again.
+  [
+    `CREATE TABLE IF NOT EXISTS posted_once (
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      post_id TEXT,
+      at TEXT NOT NULL,
+      PRIMARY KEY (author_id, key)
+    ) WITHOUT ROWID`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

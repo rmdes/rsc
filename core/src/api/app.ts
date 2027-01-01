@@ -36,6 +36,7 @@ import { inRange, PICTURE_LIMITS, pictureRefs, readPictureLimits, type PictureRe
 import { createPictureStore, mountPictureRoutes, ownPictures } from './picture-routes.ts'
 import { mountSiteIconRoutes } from './site-icon.ts'
 import { FETCH_HISTORY_DAYS } from '../logical/fetch-history.ts'
+import { isNumber, isTaken } from '../logical/once.ts'
 import { eventInput, rsvpOf } from '../domain/event.ts'
 import { DomainError } from '../domain/types.ts'
 import { UNSEEN } from '../domain/profile.ts'
@@ -352,7 +353,15 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   app.post('/posts', authed, limits.posts, jsonWrite, async (c) => {
     const body = await readJsonBody(c)
     if (!body) return c.json({ error: 'body invalid' }, 400)
-    const { inReplyTo, answers, replyPage, quote, act, answerThere } = body
+    const { inReplyTo, answers, replyPage, quote, act, answerThere, once } = body
+    // Answered before anything is checked: what it replies to may be gone since it arrived.
+    if (once !== undefined && !isNumber(once)) return c.json({ error: 'once invalid' }, 400)
+    const before = () => {
+      const had = once === undefined ? undefined : service.byNumber(c.get('coreUser').id, once)
+      return had && c.json({ before: true, post: had.id ? { id: had.id } : null, held: !had.id }, 200)
+    }
+    const done = before()
+    if (done) return done
     const event = body.event === undefined ? undefined : eventInput(body.event)
     if (typeof event === 'string') return c.json({ error: `${event} invalid`, code: event }, 400)
     const content = body.content ?? ''
@@ -381,7 +390,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     let answered
     if (answers !== undefined && replyTarget) {
       const page = deps.webmentions?.publicUrl ? deps.webmentions.store.shownPage(answers, replyTarget.id) : undefined
-      if (!page) return c.json({ error: 'unknown response' }, 404)
+      if (!page) return c.json({ error: 'unknown response', code: 'response' }, 404)
       answered = { id: answers, page }
     }
     const me = c.get('coreUser')
@@ -399,11 +408,21 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
       content, title, pictures, event,
       ...(replyTarget ? { inReplyTo: { post: replyTarget, answers: answered, answerThere: isString(answerThere, 1, 64) ? answerThere : undefined } } : page && { inReplyTo: { page } }),
       ...(does && { does }),
+      once,
+    }).catch((err: unknown) => {
+      // The other of two at the same moment got there: this one ran into its number, or its pictures.
+      const first = isTaken(err) || err instanceof DomainError ? before() : undefined
+      if (first) return first
+      throw err
     })
+    if (result instanceof Response) return result
+    // Or into what it left: a full list, words that are there. Its number tells.
+    const first = result.kind !== 'published' && result.kind !== 'held' ? before() : undefined
+    if (first) return first
     if (result.kind === 'held') return c.json({ held: true }, 202)
     // Its words are not lost: the browser still has them.
     if (result.kind === 'had') return c.json({ error: 'done before', code: 'had', id: result.id }, 409)
-    if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.' }, 409)
+    if (result.kind === 'full') return c.json({ error: 'You already have 10 posts waiting for review.', code: 'full' }, 409)
     if (result.kind === 'too_long') return c.json({ error: 'Until your account is approved, a post can have at most 10,000 characters.' }, 400)
     if (result.kind !== 'published') return refusal(c) ?? c.json({ error: 'unknown post' }, 404)
     if (result.gotWords) {
@@ -546,6 +565,12 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ accounts })
   })
   app.get('/me/held-posts', authed, (c) => c.json({ posts: service.people.showHeld(c.get('coreUser').id) }))
+  // For web only: whether a post that was sent before arrived (routes/drafts).
+  app.get('/me/posted/:key', authed, (c) => {
+    const key = c.req.param('key') ?? ''
+    const had = isNumber(key) ? service.byNumber(c.get('coreUser').id, key) : undefined
+    return c.json(had ? { known: true, id: had.id } : { known: false })
+  })
   app.delete('/me/held-posts/:id', authed, (c) =>
     service.people.deleteHeld(c.get('coreUser').id, c.req.param('id') ?? '') ? c.json({ ok: true }) : c.json({ error: 'unknown post' }, 404))
 
