@@ -273,3 +273,18 @@ test('changed while it was on its way, and no answer: whoever has the lock next 
 	await worker
 	expect([words(), (await drafts.take(d.id))!.pictures.length]).toEqual([[['a', false]], 1])
 })
+
+test('while nobody knows who it is, nobody waits: every call answers at once, with the reason', async () => {
+	await drafts.begin(null)
+	const d = newDraft('', { content: 'a', state: 'waiting' })
+	expect(await drafts.save(d)).toBe(false)
+	expect(await drafts.send(d.id, { draft: d, pictures: [] })).toMatchObject({ kept: false, left: { state: 'open', why: expect.stringContaining('cannot tell who you are') } })
+	await expect(drafts.send(d.id)).rejects.toThrow('cannot tell who you are')
+	expect(await drafts.flush()).toEqual({ sent: [], stopped: true })
+	await drafts.forget('all')
+	expect([went, await box.store.all()]).toEqual([[], []])
+	// Then it is known, and what was begun is theirs.
+	await drafts.begin('u1')
+	expect(await drafts.save({ ...d, state: 'open' })).toBe(true)
+	expect(drafts.list).toMatchObject([{ content: 'a', member: 'u1' }])
+})

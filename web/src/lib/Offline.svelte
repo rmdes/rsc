@@ -17,9 +17,7 @@
 		return last && { location: last.location, words: !seen.length ? 'Your post is waiting for review.' : seen.length > 1 ? `Your ${seen.length} posts are out.` : 'Your post is out.' }
 	})
 
-	$effect(() => {
-		if (member !== null) void drafts.begin(member)
-	})
+	$effect(() => void drafts.begin(member))
 
 	// Also an open reply, and pictures without words: they are nowhere but on the page.
 	const writing = () => [...document.querySelectorAll('dialog[open], section.writing, form.composer li img, textarea')].some((e) => (e.checkVisibility?.() ?? true) && (!(e instanceof HTMLTextAreaElement) || e.value.trim())) || !!document.activeElement?.matches('input, textarea')

@@ -143,3 +143,9 @@ test('what is kept in memory is a copy, and goes with its pictures', async () =>
 	await store.remove(one.id)
 	expect([await store.all(), await store.get(one.id), await pictures()]).toEqual([[], undefined, 0])
 })
+
+test('a like goes to the own website only, whatever list the draft has', () => {
+	const copies = (over: Partial<Draft>) => formOf(d({ copies: ['site', 'mastodon'], ...over }), []).getAll('copy')
+	expect([copies({}), copies({ type: 'quote', about: { post: 'p' } }), copies({ type: 'reply', about: { post: 'p' } })]).toEqual(Array(3).fill(['site', 'mastodon']))
+	expect([copies({ type: 'like', about: { post: 'p' } }), copies({ type: 'rsvp', about: { post: 'p' }, goes: 'yes' })]).toEqual([['site'], ['site']])
+})

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte'
 	import { page } from '$app/state'
 	import { copyTicks } from './copy-ticks.svelte.ts'
 	import { lastKnown } from './known.ts'
@@ -9,11 +8,12 @@
 	// "Also post to", for the post of the surrounding form; read by lib/server/networks.ts. Boxes only for the
 	// networks connected in this browser (routes/+layout.server.ts); for the others it says so. Plain boxes, also without JavaScript.
 	// acts: for a like, repost or bookmark, which goes to the member's own website only, as they chose once.
-	// start: the ticks of a draft. changed: told once which are ticked (null: no boxes), then with each change.
-	let { acts = false, start, changed }: { acts?: boolean; start?: string[] | null; changed?: (ticked: string[] | null, byHand: boolean) => void } = $props()
+	// copies: where the page's own data may be without them for a while. start, off, hand, changed: as in copy-ticks.svelte.ts.
+	let { acts = false, copies, start, off = [], hand, changed }: { acts?: boolean; copies?: CopyChoice; start?: string[] | null; off?: string[]; hand?: (n: string, on: boolean) => void; changed?: (ticked: string[], byHand: boolean) => void } = $props()
 	const uid = $props.id()
 	const known = lastKnown<CopyChoice | undefined>()
-	const all = $derived(known(page.data?.meUnknown, page.data?.copies))
+	const before = $derived(known(page.data?.meUnknown, page.data?.copies))
+	const all = $derived(copies ?? before)
 	const choice = $derived.by(() => {
 		if (!all || !acts) return all
 		const site = all.networks.filter((n) => n.network === 'site')
@@ -21,13 +21,7 @@
 	})
 	const missing = $derived(((page.data?.me?.networks ?? []) as Network[])
 		.filter((n) => (!acts || n === 'site') && !all?.networks.some((c) => c.network === n)).map((network) => ({ network })))
-	const ticks = copyTicks(() => choice, uid, () => start)
-	let byHand = false
-	$effect(() => {
-		const now = choice ? ticks.list : null
-		untrack(() => changed?.(now, byHand))
-		byHand = false
-	})
+	const ticks = copyTicks(() => choice, uid, { start: () => start, off: () => off, hand: (...pressed) => hand?.(...pressed), changed: (...told) => changed?.(...told) })
 
 	// Whoever sent the form empties it once the post is out (ComposerDialog.svelte).
 	const watch = (el: HTMLElement) => {
@@ -45,7 +39,7 @@
 			<input type="hidden" name="copies" value={ticks.form} />
 			<input type="hidden" name="copiesFor" value={choice.member} />
 			{#each choice.networks as { network, address } (network)}
-				<label><input type="checkbox" name="copy" value={network} checked={ticks.on(network)} onchange={(e) => { byHand = true; ticks.set(network, e.currentTarget.checked) }} /> {network === 'site' ? address : NETWORK_NAMES[network]}</label>
+				<label><input type="checkbox" name="copy" value={network} checked={ticks.on(network)} onchange={(e) => ticks.set(network, e.currentTarget.checked)} /> {network === 'site' ? address : NETWORK_NAMES[network]}</label>
 			{/each}
 		{/key}
 		{#if !acts}<span class="public">Copies are public</span>{/if}

@@ -13,12 +13,16 @@ let went = $state.raw<Went[]>([])
 
 type Went = Extract<Said, { ok: true }>
 let member = ''
+let nobody = false // core has not said yet who this is
 let moved = false
 let channel: BroadcastChannel | undefined
 let begun!: () => void
 let ready = new Promise<void>((r) => (begun = r))
 let last: Promise<unknown> = ready // nothing is saved before it is known where
 
+const WHO = 'RSC does not answer, so it cannot tell who you are. Try again in a moment.'
+// Begun before it was known whose it is.
+const mine = (d: Draft): Draft => ({ ...($state.snapshot(d) as Draft), member: d.member || member })
 const post = byFetch({ text: 60_000, pictures: 300_000 })
 let store: DraftStore = idb
 const known = new Map<string, string>() // those that were there, with their last number, to notice that another tab sent or deleted one
@@ -109,8 +113,14 @@ export const drafts = {
 	// It went out, and not from here. Whoever sent it says more: perhaps it waits for review.
 	sayOut() { if (!went.length) note = 'Your post is out.' },
 
-	// '' for a visitor or guest. Again when somebody else is logged in.
-	begin(who: string): Promise<void> {
+	// '' for a visitor or guest. Again when somebody else is logged in. null: nobody knows; until then nothing is saved or sent,
+	// and whoever tries is told at once.
+	begin(who: string | null): Promise<void> {
+		if (who === null) {
+			nobody = true
+			return Promise.resolve()
+		}
+		nobody = false
 		member = who
 		ready = (async () => {
 			let all: Draft[] = []
@@ -135,7 +145,8 @@ export const drafts = {
 
 	// Pictures only if they changed. false: the device did not keep it, and has what it had before. Then give `send` a copy.
 	save(d: Draft, pictures?: DraftPicture[]): Promise<boolean> {
-		const draft = $state.snapshot(d) as Draft, given = plain(pictures), { id } = d
+		if (nobody) return Promise.resolve(false)
+		const draft = mine(d), given = plain(pictures), { id } = d
 		return inTurn(async () => {
 			try {
 				if (!given && draft.state === 'waiting' && unkept.get(id)) return false // it would go out without its pictures
@@ -179,28 +190,30 @@ export const drafts = {
 
 	// copy: what the page holds. It goes out if the device did not keep it. kept: false in the answer: it is in the page only, so leave it open.
 	async send(id: string, copy?: { draft: Draft; pictures: DraftPicture[] }, meanwhile?: Meanwhile): Promise<Sent> {
-		let sent: Went[] = []
-		const out = <T extends Sent>(got: T): T => {
-			if (got && 'sent' in got) sent = [got.sent]
-			return got
+		if (nobody) {
+			if (!copy) throw new Error(WHO)
+			return { left: { ...copy.draft, state: 'open', why: WHO }, round: 'stop', kept: false }
 		}
+		let sent: Went[] = []
 		try {
 			if (!copy || !unkept.has(id)) {
-				const got = out(await sendOne({ store, lock: held, post, meanwhile: (left) => {
+				const got = await sendOne({ store, lock: held, post, meanwhile: (left) => {
 					const now = meanwhile?.(left)
 					return now ? { draft: $state.snapshot(now.draft) as Draft, pictures: plain(now.pictures) } : null
-				} }, id))
+				} }, id)
+				if (got && 'sent' in got) sent = [got.sent]
 				if (works || !got || !('left' in got) || got.left.state !== 'waiting') return got
 				await store.change(id, (d) => d && { ...d, state: 'open' }) // not by itself while the page shows it
 				return { ...got, kept: false }
 			}
 			const own = memory(), older = await store.get(id).catch(() => undefined)
-			const draft: Draft = { ...following($state.snapshot(copy.draft) as Draft, older), state: 'waiting' }
+			const draft: Draft = { ...following(mine(copy.draft), older), state: 'waiting' }
 			await own.put(draft, plain(copy.pictures))
 			// The older one has the same number: if this page closes now, other words need another one.
 			await store.change(id, (d) => (d?.number === draft.number ? { ...d, tried: d.tried || Date.now() } : d)).catch(() => {})
-			const got = out(await sendOne({ store: own, lock: held, post }, id))
+			const got = await sendOne({ store: own, lock: held, post }, id)
 			if (got && 'sent' in got) {
+				sent = [got.sent]
 				await store.change(id, published({ number: draft.number, written: older?.written ?? NaN })).catch(() => {})
 				unkept.delete(id)
 			}
@@ -211,6 +224,7 @@ export const drafts = {
 	},
 
 	async flush(): ReturnType<typeof flush> {
+		if (nobody) return { sent: [], stopped: true }
 		await ready
 		const out = await flush({ store, lock: held, post }, member).catch(() => ({ sent: [], stopped: false }))
 		await changed(out.sent)
@@ -218,7 +232,7 @@ export const drafts = {
 	},
 
 	// Logging out. It takes no lock, or it could hang for minutes.
-	forget: (members: string[] | 'all'): Promise<void> => inTurn(async () => {
+	forget: (members: string[] | 'all'): Promise<void> => (nobody ? <T>(work: () => Promise<T>) => work() : inTurn)(async () => {
 		try {
 			const all = (await store.all()).filter((d) => members === 'all' || members.includes(d.member))
 			const gone = await Promise.allSettled(all.map(({ id }) => store.remove(id)))
@@ -246,9 +260,12 @@ export function keepDraft(get: () => Partial<Draft>) {
 		safe = false
 		settled = drafts.save(d, pictures).then((ok) => { if (draft === d) safe = ok && works })
 	}
+	// Closing the page does not wait for `soon`. With pagehide alone the write begins too late to be finished.
+	const LEAVING = ['beforeunload', 'visibilitychange', 'pagehide']
 	const same = (now: Partial<Draft>) => JSON.stringify(now) === JSON.stringify(saved)
 	function flush() {
 		clearTimeout(timer)
+		LEAVING.forEach((e) => removeEventListener(e, flush))
 		if (!draft || busy || !newer) return
 		const list = newer
 		newer = null
@@ -293,6 +310,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 			newer = list
 			clearTimeout(timer)
 			timer = setTimeout(flush, 300)
+			LEAVING.forEach((e) => addEventListener(e, flush))
 		},
 		flush,
 		// Whether the page may take up another draft: this one is kept, now at the latest, or `sure` says that it may go.
@@ -311,14 +329,14 @@ export function keepDraft(get: () => Partial<Draft>) {
 		async send(pictures: DraftPicture[], more = () => false): Promise<Outcome> {
 			flush()
 			busy = true
-			let moved: { draft: Draft; pictures?: DraftPicture[] } | undefined
+			const on: { moved?: { draft: Draft; pictures?: DraftPicture[] } } = {}
 			const meanwhile: Meanwhile = (left) => {
 				const now = untrack(get)
 				if (!newer && !more() && same(now)) return null
-				moved = { draft: edited(left, now), pictures: newer ?? undefined }
+				on.moved = { draft: edited(left, now), pictures: newer ?? undefined }
 				saved = now
 				newer = null
-				return moved
+				return on.moved
 			}
 			saved = untrack(get)
 			const d: Draft = (draft = { ...draft!, ...saved, state: 'waiting', why: undefined, link: undefined })
@@ -330,12 +348,13 @@ export function keepDraft(get: () => Partial<Draft>) {
 					return { sent: got && 'sent' in got ? got.sent : null }
 				}
 				const kept = !got || !('kept' in got)
-				if (moved || (left.state === 'waiting' && kept)) {
-					if (moved || meanwhile(left)) {
-						draft = moved!.draft
-						keep(moved!.pictures)
-						return { why: 'It is not out yet, and you have changed it since. It goes out when you press the button again.', changed: true }
-					}
+				if (!on.moved && left.state === 'waiting' && kept) meanwhile(left)
+				if (on.moved) {
+					draft = on.moved.draft
+					keep(on.moved.pictures)
+					return { why: 'It is not out yet, and you have changed it since. It goes out when you press the button again.', changed: true }
+				}
+				if (left.state === 'waiting' && kept) {
 					end()
 					return { waits: left.why ?? '' }
 				}

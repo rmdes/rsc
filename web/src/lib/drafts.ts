@@ -76,9 +76,11 @@ export function formOf(d: Draft, pictures: DraftPicture[]): FormData {
 		if (looked?.kind === 'card' && looked.card.event) f.set('event', '1')
 	}
 	if (d.copies) {
+		// A list that was chosen for a post: a like goes to the own website only (CopyTicks.svelte).
+		const act = kind.about && d.type !== 'quote' && (d.type !== 'reply' || answer)
 		f.set('copies', d.number)
 		f.set('copiesFor', d.member)
-		d.copies.forEach((n) => f.append('copy', n))
+		d.copies.filter((n) => !act || n === 'site').forEach((n) => f.append('copy', n))
 	}
 	if (kind.pictures && !answer && pictures.length) {
 		f.set('pictures', '1')

@@ -6,6 +6,7 @@ import { drafts, keepDraft } from './drafts.svelte.ts'
 
 let saved: [string, DraftPicture[] | undefined][], keeps: boolean
 beforeEach(() => {
+	for (const on of ['addEventListener', 'removeEventListener']) if (!(on in globalThis)) vi.stubGlobal(on, () => {})
 	saved = []
 	keeps = true
 	vi.spyOn(drafts, 'save').mockImplementation(async (d, pictures) => { saved.push([d.content, pictures]); return keeps })
@@ -145,4 +146,30 @@ test('making room for another draft: what the device did not keep is tried again
 	expect([await p.keep.leave([b], sure), sure.mock.calls.length, saved.at(-1)]).toEqual([false, 1, ['a', [b]]])
 	keeps = true
 	expect([await p.keep.leave([b], sure), sure.mock.calls.length]).toEqual([true, 1])
+})
+
+test('closing the page within that moment keeps the pictures too', () => {
+	const on = new EventTarget()
+	vi.stubGlobal('addEventListener', on.addEventListener.bind(on))
+	vi.stubGlobal('removeEventListener', on.removeEventListener.bind(on))
+	for (const leaving of ['beforeunload', 'visibilitychange', 'pagehide']) {
+		saved = []
+		const p = page(newDraft('u1', { content: 'a' }))
+		p.keep.soon([b])
+		on.dispatchEvent(new Event(leaving))
+		on.dispatchEvent(new Event('pagehide'))
+		expect(saved, leaving).toEqual([['a', [b]]])
+	}
+	vi.unstubAllGlobals()
+})
+
+test('nobody knows who it is: Post says so, and the words stay', async () => {
+	vi.mocked(drafts.save).mockRestore()
+	vi.mocked(drafts.send).mockRestore()
+	vi.stubGlobal('BroadcastChannel', class { postMessage() {} })
+	await drafts.begin(null)
+	const p = page(newDraft('', { content: 'a' }))
+	expect(await p.keep.send([])).toEqual({ why: expect.stringContaining('cannot tell who you are'), link: undefined })
+	expect([p.keep.draft!.content, p.keep.draft!.state, p.keep.safe]).toEqual(['a', 'open', false])
+	vi.unstubAllGlobals()
 })
