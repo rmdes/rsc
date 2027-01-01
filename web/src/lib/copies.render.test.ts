@@ -132,3 +132,10 @@ test('the own website: a box named by its address, alone for a like, and named t
 	expect(words(html(CopyTicks, { acts: true }))).toMatch(/^Your website is not connected/)
 	expect(words(html(CopiesLine, { post: post({ copies: [{ network: 'site', url: 'https://www.ann.example/1' }, ...both!] as never }) }))).toBe('Also on ann.example, Mastodon and Bluesky')
 })
+
+test('the boxes are those of whom the layout remembers, whatever the page knows', () => {
+	at.page.data = {}
+	const context = new Map([['rsc:who', () => ({ me: { networks: ['mastodon', 'bluesky'] }, copies })]])
+	const out = words(render(CopyTicks as never, { props: {}, context } as never).body.replace(/<!--.*?-->/g, ''))
+	expect(out).toMatch(/Also post to Mastodon/)
+})

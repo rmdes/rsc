@@ -287,19 +287,6 @@ test('another tab hears what a page sent; the page itself goes on, and says only
 	expect(drafts.note).toBe('')
 })
 
-test('changed while it was on its way, and no answer: whoever has the lock next does not send the older words', async () => {
-	await drafts.begin('u1')
-	const d = newDraft('u1', { content: 'a', state: 'waiting' })
-	await drafts.save(d)
-	let next: Promise<unknown> = Promise.resolve()
-	vi.stubGlobal('navigator', { locks: { request: (_: string, work: () => Promise<unknown>) => (next = next.then(work)) } })
-	answers = [() => { throw new TypeError('no connection') }, ok]
-	const first = drafts.send(d.id, undefined, (left) => ({ draft: { ...left, state: 'open', content: 'ab' }, pictures: [picture] })), worker = drafts.flush()
-	expect(await first).toMatchObject({ left: { content: 'ab', state: 'open' } })
-	await worker
-	expect([words(), (await drafts.take(d.id))!.pictures.length]).toEqual([[['a', false]], 1])
-})
-
 test('while nobody knows who it is, nobody waits: every call answers at once, with the reason', async () => {
 	await drafts.begin(null)
 	const d = newDraft('', { content: 'a', state: 'waiting' })

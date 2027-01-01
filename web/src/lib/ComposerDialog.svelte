@@ -19,15 +19,13 @@
 	import { noWhen, takesAnswers, type Rsvp } from './events'
 	import { LATER, isPage, typed } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
-	import type { CopyChoice } from './networks.ts'
 	import type { PictureLimits } from './types'
 
 	// The "New" window: the type first, and it decides the fields. The page /new is the same without JavaScript.
-	let { link, action, me, copies: choice, unknown = false }: {
+	let { link, action, me, unknown = false }: {
 		link: string // where the button leads without JavaScript
 		action: string // for a post of one's own words: back to the timeline
 		me: (NonNullable<Parameters<typeof typesFor>[0]> & { user: { id: string }; pictures?: PictureLimits | null }) | null
-		copies?: CopyChoice
 		unknown?: boolean // core did not say who this is, and nothing was known before
 	} = $props()
 
@@ -243,11 +241,12 @@
 		const missing = lacks({ type, title, content, goes, event, pictures: pictures.length })
 		if (missing) return say(missing)
 		sending = true
-		await post().finally(() => (sending = false))
+		await post()
 	}
 	async function post() {
 		const own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
-		const out = await keep.send(pictures, () => working > 0)
+		const out = await keep.send(pictures)
+		sending = false // before the focus goes to what is said: nothing that rests can take it
 		if ('why' in out) {
 			if (here) here = keep.draft?.about ?? here // the response it answered may be gone
 			if (isOpen) {
@@ -312,7 +311,7 @@
 				</div>
 			{/if}
 			<!-- It stays while another is shown: chosen pictures and ticks are kept. -->
-			<div class="panel" hidden={unknown || pane !== 'post'}>
+			<div class="panel" hidden={unknown || pane !== 'post'} inert={sending} aria-busy={sending}>
 				<TypePicker {types} {type} {pick} />
 				{#if pane === 'post'}{@render problem()}{/if}
 				{#if asks}
@@ -342,7 +341,7 @@
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				{#key round}
 					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
-						<NewFields pictures={me?.pictures} copies={choice} {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && !unknown && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
+						<NewFields pictures={me?.pictures} {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && !unknown && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 					</form>
 				{/key}
 			</div>

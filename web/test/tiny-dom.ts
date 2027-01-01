@@ -87,7 +87,15 @@ class Element extends Node {
 	removeAttribute(k: string) { this.attrs.delete(k) }
 	focus() {}
 	scrollIntoView() {}
+	open = false
+	showModal() { this.open = true }
+	close() {
+		this.open = false
+		this.dispatchEvent(new Event('close'))
+	}
 	reset() { this.dispatchEvent(new Event('reset')) }
+	get inert() { return this.attrs.has('inert') }
+	set inert(v: boolean) { if (v) this.attrs.set('inert', ''); else this.attrs.delete('inert') }
 	get hidden() { return this.attrs.has('hidden') }
 	set hidden(v: boolean) { if (v) this.attrs.set('hidden', ''); else this.attrs.delete('hidden') }
 	// What Svelte writes for its templates: always well-formed.

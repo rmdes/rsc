@@ -18,15 +18,13 @@ export const byFetch = (limitMs: { text: number; pictures: number }): Post => as
 	}
 }
 
-// meanwhile: what a page has made of a draft that goes on waiting. Written under the lock, or the worker could send the older words first.
-export type Meanwhile = (left: Draft) => { draft: Draft; pictures?: DraftPicture[] } | null
-type Out = { store: DraftStore; lock: Lock; post: Post; meanwhile?: Meanwhile }
+type Out = { store: DraftStore; lock: Lock; post: Post }
 // did: what it did with which post here, for the buttons of that post.
 export type Went = Extract<Said, { ok: true }> & { did?: { post: string; does: TypeName; goes: Rsvp | ''; words: boolean } }
 // kept: false where only the page that sent it still has it.
 export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop'; kept?: false } | null
 
-const one = ({ store, lock, post, meanwhile }: Out, id: string): Promise<{ got: Sent; round: 'go' | 'stop' }> =>
+const one = ({ store, lock, post }: Out, id: string): Promise<{ got: Sent; round: 'go' | 'stop' }> =>
 	lock(async () => {
 		let tried = 0, pictures: DraftPicture[] = []
 		const now = await store.change(id, (d, all) => {
@@ -46,10 +44,9 @@ const one = ({ store, lock, post, meanwhile }: Out, id: string): Promise<{ got: 
 			const { type: does, goes, content, about: { post } } = now
 			return { got: { sent: { ...(answer!.said as Went), ...(post && { did: { post, does, goes, words: !!content.trim() } }) } }, round }
 		}
-		const newer = (draft.state === 'waiting' && meanwhile?.(draft)) || { draft }
 		let ours = true // logging in or out and another tab's letters do not wait for the lock
-		await store.change(id, (d) => ((ours = d?.state === 'waiting' && d.written === now.written) ? newer.draft : d), newer.pictures).catch(() => {})
-		return { got: ours ? { left: newer.draft, round } : null, round }
+		await store.change(id, (d) => ((ours = d?.state === 'waiting' && d.written === now.written) ? draft : d)).catch(() => {})
+		return { got: ours ? { left: draft, round } : null, round }
 	})
 
 // null: it does not wait any more. Somebody else sent, opened, changed or deleted it.

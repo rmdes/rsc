@@ -75,7 +75,7 @@
 	{#if !who?.mustLogInToPost}
 		<!-- Write, reply to a web page, subscribe. Without JavaScript the link leads to the plain forms of the
 		     timeline page. -->
-		<ComposerDialog link="/new" action="/?tab={data.tab}&/compose" me={who?.me ?? null} copies={who?.copies} unknown={!who} />
+		<ComposerDialog link="/new" action="/?tab={data.tab}&/compose" me={who?.me ?? null} unknown={!who} />
 	{/if}
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>

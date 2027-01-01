@@ -202,7 +202,7 @@ test('the boxes and the member are those the layout remembers; without boxes the
 	const d = await put({ type: 'reply', about: { post: 'p1' }, content: 'x', copies: ['site'] })
 	const who = $state({ me: ME, mustLogInToPost: false, copies: boxes as object | undefined })
 	await below('reply', who)
-	expect([ticks().copies, ticks().start, box.pictures.at(-1).limits.perPost]).toEqual([boxes, ['site'], 2])
+	expect([ticks().start, box.pictures.at(-1).limits.perPost]).toEqual([['site'], 2])
 	who.copies = undefined // they say nothing from then on
 	await write(text(), 'xy')
 	expect(drafts.list[0]).toMatchObject({ id: d.id, content: 'xy', copies: ['site'] })
@@ -210,7 +210,7 @@ test('the boxes and the member are those the layout remembers; without boxes the
 	app = undefined
 	sessionStorage.setItem('rsc:here:new', d.id)
 	await page(at('note', '', { me: null }), { me: ME, mustLogInToPost: false, copies: boxes })
-	expect([fields().copies, fields().kept.copies, fields().pictures.perPost]).toEqual([boxes, ['site'], 2])
+	expect([fields().kept.copies, fields().pictures.perPost]).toEqual([['site'], 2])
 	fields().content = 'xyz'
 	await settle()
 	expect(drafts.list[0]).toMatchObject({ content: 'xyz', member: 'u1', copies: ['site'] })
@@ -257,21 +257,23 @@ test('the page /new, core away for a known member: on with the address alone', a
 	expect(drafts.list[0].about).toEqual({ url: 'https://a.example/x' }) // not as read
 })
 
-test('changed while it is on its way, and no answer: the form stays with the new words', async () => {
+const rests = () => !!body.find((e) => e.inert && e.getAttribute('aria-busy') === 'true')
+test('while it is on its way the fields rest, and afterwards they do not; a box can still be closed', async () => {
 	for (const where of ['below', '/new'] as const) {
-		let change = () => {}
-		vi.stubGlobal('fetch', async () => { change(); await settle(); throw new TypeError('no connection') })
+		let go!: () => void
+		vi.stubGlobal('fetch', () => new Promise((r) => (go = () => r(Response.json({ error: 'No.' }, { status: 400 })))))
 		if (where === 'below') await below('reply')
 		else await page(at('note'))
-		const field = (v: string) => (where === 'below' ? (text().value = v) : (fields().content = v))
-		field('first')
+		if (where === 'below') text().value = 'words'
+		else fields().content = 'words'
 		await settle()
-		change = () => { field('first and more'); (where === 'below' ? box.pictures.at(-1).changed : fields().pictured)([picture]) }
+		expect(rests()).toBe(false)
 		await press(where === 'below' ? 'composer' : '#new-form')
+		expect(rests()).toBe(true)
+		if (where === 'below') expect(body.find((e) => e.inert)!.find((e) => e.nodeName === 'button')).toBeUndefined()
+		go()
 		await settle()
-		expect(shown()).toContain('you have changed it since')
-		expect(drafts.list).toMatchObject([{ content: 'first and more', state: 'open' }])
-		expect((await drafts.take(drafts.list[0].id))!.pictures).toHaveLength(1)
+		expect([rests(), shown().includes('No.')]).toEqual([false, true])
 		for (const x of [...drafts.list]) await drafts.remove(x.id)
 		await unmount(app)
 		app = undefined

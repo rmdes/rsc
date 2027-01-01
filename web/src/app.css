@@ -1527,9 +1527,17 @@ button {
 	color: var(--color-destructive);
 }
 
+/* A form that is on its way. */
+[inert] {
+	opacity: 0.6;
+}
+
 :is(.btn, button):disabled {
 	opacity: 0.45;
 	cursor: not-allowed;
+}
+[inert] :is(.btn, button):disabled {
+	opacity: 1; /* paler once, not twice */
 }
 
 /* A button that reads as words. */

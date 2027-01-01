@@ -33,7 +33,8 @@ test('each letter saves once, and it does not run itself again', () => {
 	const p = page(newDraft('u1')), before = p.reads
 	for (const v of ['a', 'ab', 'abc']) p.write(v)
 	expect([words(), p.reads - before]).toEqual([['a', 'ab', 'abc'], 3])
-	p.keep.pictures([])
+	p.keep.soon([])
+	p.keep.flush()
 	flushSync()
 	expect(saved.slice(3)).toEqual([['abc', []]])
 })
@@ -135,32 +136,9 @@ test('pictures of a page that is being left: saved without the fields, which are
 })
 
 test('what became of it, in words', () =>
-	expect([{ waits: '' }, { waits: 'No room.' }, { why: 'No.' }, { why: 'x', changed: true as const }].map(wordsOf)).toEqual(["Saved in Drafts. It goes out when you're connected.", 'Saved in Drafts. No room.', "Couldn't be sent: No.", 'Saved in Drafts. You changed it while it was on its way, so it goes out when you post it again.']))
+	expect([{ waits: '' }, { waits: 'No room.' }, { why: 'No.' }].map(wordsOf)).toEqual(["Saved in Drafts. It goes out when you're connected.", 'Saved in Drafts. No room.', "Couldn't be sent: No."]))
 
-
-// Post a draft that waits afterwards; `during`: what somebody does meanwhile.
-const wait = async (p: ReturnType<typeof page>, during: () => void, more?: () => boolean) => {
-	vi.spyOn(drafts, 'send').mockImplementation(async (_, copy) => { during(); return { left: { ...copy!.draft, tried: 9 }, round: 'stop' } })
-	const out = await p.keep.send([], more)
-	flushSync()
-	return out
-}
 const b = { file: new Blob(['b']), name: 'b.jpg', alt: '' }
-
-test('Post: changed on the way and no answer: the new words are kept as an open draft, under a new number, and it says so', async () => {
-	const d = newDraft('u1', { content: 'a' }), p = page(d)
-	expect(await wait(p, () => p.write('ab'))).toMatchObject({ changed: true, why: expect.stringContaining('changed it since') })
-	expect(p.keep.draft).toMatchObject({ state: 'open', content: 'ab', was: [d.number], tried: 0 })
-	expect(saved.at(-1)).toEqual(['ab', undefined])
-	const q = page(newDraft('u1', { content: 'a' }))
-	expect(await wait(q, () => q.keep.soon([b]))).toMatchObject({ changed: true })
-	expect(saved.at(-1)).toEqual(['a', [b]])
-	// One that is still made smaller comes later.
-	const r = page(newDraft('u1', { content: 'a' }))
-	expect(await wait(r, () => {}, () => true)).toMatchObject({ changed: true })
-	r.keep.pictures([b])
-	expect(saved.at(-1)).toEqual(['a', [b]])
-})
 
 test('Post just after pictures changed: a draft that was sent before gets a new number', async () => {
 	const d = newDraft('u1', { content: 'a', tried: 5 }), p = page(d)
@@ -220,21 +198,4 @@ test('nobody knows who it is: Post says so, and the words stay', async () => {
 	expect(await p.keep.send([])).toEqual({ why: expect.stringContaining('cannot tell who you are'), link: undefined })
 	expect([p.keep.draft!.content, p.keep.draft!.state, p.keep.safe]).toEqual(['a', 'open', false])
 	vi.unstubAllGlobals()
-})
-
-test('Post, and the form is gone before there is an answer: the draft has what was written there, and nothing of what came after', async () => {
-	let content = $state('a'), type = $state<Draft['type']>('reply'), keep!: ReturnType<typeof keepDraft>
-	const leave = $effect.root(() => { keep = keepDraft(() => ({ type, content })) })
-	keep.begin(newDraft('u1', { type: 'reply', content: 'a' }))
-	flushSync()
-	vi.spyOn(drafts, 'send').mockImplementation(async (_, copy, meanwhile) => {
-		content = 'ab'
-		flushSync()
-		leave()
-		content = 'of another'
-		type = undefined as never
-		return { left: meanwhile!({ ...copy!.draft, tried: 9 })!.draft, round: 'stop' }
-	})
-	expect(await keep.send([])).toMatchObject({ changed: true })
-	expect(keep.draft).toMatchObject({ type: 'reply', content: 'ab' })
 })

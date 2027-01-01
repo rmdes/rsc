@@ -1,25 +1,23 @@
 <script lang="ts">
-	import { page } from '$app/state'
 	import { copyTicks } from './copy-ticks.svelte.ts'
-	import { lastKnown } from './known.ts'
 	import { NETWORK_NAMES, named } from './networks.ts'
-	import type { CopyChoice, Network } from './networks.ts'
+	import type { Network } from './networks.ts'
+	import { getWho } from './who.ts'
 
 	// "Also post to", for the post of the surrounding form; read by lib/server/networks.ts. Boxes only for the
 	// networks connected in this browser (routes/+layout.server.ts); for the others it says so. Plain boxes, also without JavaScript.
 	// acts: for a like, repost or bookmark, which goes to the member's own website only, as they chose once.
-	// copies: where the page's own data may be without them for a while. start, off, hand, changed: as in copy-ticks.svelte.ts.
-	let { acts = false, copies, start, off = [], hand, changed }: { acts?: boolean; copies?: CopyChoice; start?: string[] | null; off?: string[]; hand?: (n: string, on: boolean) => void; changed?: (ticked: string[], byHand: boolean) => void } = $props()
+	// start, off, hand, changed: as in copy-ticks.svelte.ts.
+	let { acts = false, start, off = [], hand, changed }: { acts?: boolean; start?: string[] | null; off?: string[]; hand?: (n: string, on: boolean) => void; changed?: (ticked: string[], byHand: boolean) => void } = $props()
 	const uid = $props.id()
-	const known = lastKnown<CopyChoice | undefined>()
-	const before = $derived(known(page.data?.meUnknown, page.data?.copies))
-	const all = $derived(copies ?? before)
+	const who = getWho()
+	const all = $derived(who().copies)
 	const choice = $derived.by(() => {
 		if (!all || !acts) return all
 		const site = all.networks.filter((n) => n.network === 'site')
 		return site.length ? { ...all, networks: site.map((n) => ({ ...n, ticked: all.acts !== false })) } : undefined
 	})
-	const missing = $derived(((page.data?.me?.networks ?? []) as Network[])
+	const missing = $derived(((who().me?.networks ?? []) as Network[])
 		.filter((n) => (!acts || n === 'site') && !all?.networks.some((c) => c.network === n)).map((network) => ({ network })))
 	const ticks = copyTicks(() => choice, uid, { start: () => start, off: () => off, hand: (...pressed) => hand?.(...pressed), changed: (...told) => changed?.(...told) })
 

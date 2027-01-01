@@ -51,7 +51,6 @@
 	}
 	// What the fields begin with, whenever they are made.
 	const kept = { get pictures() { return pictures }, get copies() { return copies } }
-	let working = $state(0) // pictures still being made smaller
 	let round = $state(0) // the pictures and ticks are made anew for a draft that has some
 
 	let gone = false
@@ -104,7 +103,7 @@
 			await opened
 			const missing = lacks({ type: kind, title: '', content, goes: '', event: false, pictures: 0 }), { id: draft = '' } = keep.draft ?? {}
 			if (missing || !draft) return say(missing)
-			const out = await keep.send(pictures, () => working > 0)
+			const out = await keep.send(pictures)
 			if (gone) {
 				drafts.say(out)
 				if ('sent' in out) await invalidateAll()
@@ -132,11 +131,13 @@
 	{@render above?.()}
 	{#if answers}<input type="hidden" name="answers" value={answers} />{/if}
 	{#if answerThere}<input type="hidden" name="answerThere" value={answerThere} />{/if}
-	<MarkdownComposer placeholder={kind === 'reply' ? 'write a reply' : 'say something about it'} post={kind === 'reply' ? id : undefined} describedby={error ? `${uid}-why` : undefined} bind:value={content} />
-	{#key round}
-		{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictured} bind:working />{/if}
-		<CopyTicks copies={who().copies} start={kept.copies} changed={ticked} />
-	{/key}
+	<div class="rests" inert={sending} aria-busy={sending}>
+		<MarkdownComposer placeholder={kind === 'reply' ? 'write a reply' : 'say something about it'} post={kind === 'reply' ? id : undefined} describedby={error ? `${uid}-why` : undefined} bind:value={content} />
+		{#key round}
+			{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictured} />{/if}
+			<CopyTicks start={kept.copies} changed={ticked} />
+		{/key}
+	</div>
 	<div class="end">
 		<button disabled={sending}>{sending ? 'Sending…' : kind === 'reply' ? 'Reply' : 'Quote'}</button>
 		{@render beside?.()}
@@ -144,5 +145,6 @@
 </form>
 
 <style>
+	.rests { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 	.end { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 </style>

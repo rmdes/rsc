@@ -8,7 +8,7 @@
 	import TypePicker from '#lib/TypePicker.svelte'
 	import { composer, lacks } from '#lib/composer.svelte.ts'
 	import { besideNew, drafts, keepDraft, wordsOf } from '#lib/drafts.svelte.ts'
-	import { newDraft, restoredText, zonesOf, type DraftPicture } from '#lib/drafts.ts'
+	import { newDraft, restoredText, zonesOf, type Draft, type DraftPicture } from '#lib/drafts.ts'
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
 	import { LATER, bookmarklet, unasked } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
@@ -75,7 +75,6 @@
 		pictures = list
 		keep.soon(list)
 	}
-	let working = $state(0) // pictures still being made smaller
 	// What the fields begin with, whenever they are made: they go while the page asks for an address.
 	const kept = { get pictures() { return pictures }, get copies() { return copies } }
 	let chosen = false // by hand, before the draft was there
@@ -123,9 +122,7 @@
 		error ||= d.why ?? '' // why it did not go out the last time
 		had ||= d.link ?? ''
 		keep.begin(d)
-		if (there) {
-			if (d.type !== type || !same) keep.known({ type: d.type, about: d.about }) // it came along to here, which is an edit
-		}
+		if (there && (d.type !== type || !same)) keep.known({ type: d.type, about: d.about }) // it came along to here, which is an edit
 		// Typed meanwhile, or refused without JavaScript.
 		content = restoredText(now.content, d.content, back?.content, text)
 		title = now.title || d.title
@@ -198,7 +195,7 @@
 			await opened
 			const missing = lacks({ type, title, content, goes, event, pictures: pictures.length }), draft = keep.draft?.id
 			if (missing || !draft) return say(missing)
-			const out = await keep.send(pictures, () => working > 0)
+			const out = await keep.send(pictures)
 			if (!('why' in out)) release(draft)
 			if (gone) return drafts.say(out)
 			if ('why' in out) {
@@ -221,7 +218,7 @@
 </script>
 
 <!-- Back may show this very page again, as it was when left: the draft may have gone on elsewhere. -->
-<svelte:window onpageshow={(e) => { if (!e.persisted || !keep.draft || !keep.safe) return; const { id } = keep.draft; clear(); opened = open(id) }} />
+<svelte:window onpageshow={(e) => { if (!e.persisted || !keep.draft || !keep.safe) return; const { id } = keep.draft; clear(); opened = open(id, true) }} />
 <svelte:head><title>New {type === 'rsvp' ? t.label : t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
 
 <div class="lens talk">
@@ -231,7 +228,7 @@
 	</header>
 
 	{#if over}
-		<div class="page">{#if drafts.waits(over.draft)}<p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.said}</p>{:else}<p><a class="btn" href="/new" data-sveltekit-reload>New post</a></p>{/if}</div>
+		<div class="page">{#if drafts.waits(over.draft)}<p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.said}</p>{:else}<p><a id="new-over" class="btn" href="/new" data-sveltekit-reload>New post</a></p>{/if}</div>
 	{:else}
 	{#if waits}
 		<div class="page">
@@ -239,7 +236,7 @@
 			<p><button type="button" onclick={() => invalidateAll()}>Try again</button></p>
 		</div>
 	{/if}
-	<div class="page" hidden={waits}>
+	<div class="page" hidden={waits} inert={sending} aria-busy={sending}>
 		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
 		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
 		{#if error}<p id="new-error" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href={had}>Look at it</a>{/if}</p>
@@ -327,7 +324,7 @@
 				<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
 					{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 					{#key round}
-						<NewFields shown={!asks && !waits} copies={who().copies} {type} {target} event={answerable} {goes} {kept} {pictured} bind:working {ticked} pictures={me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
+						<NewFields shown={!asks && !waits} {type} {target} event={answerable} {goes} {kept} {pictured} {ticked} pictures={me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
 					{/key}
 					{#if target && (type === 'reply' || type === 'rsvp')}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
 				</form>
