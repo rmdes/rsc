@@ -337,6 +337,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 	const same = (now: Partial<Draft>) => JSON.stringify(now) === JSON.stringify(saved)
 	function flush() {
 		clearTimeout(timer)
+		timer = undefined
 		LEAVING.forEach((e) => removeEventListener(e, flush))
 		if (!draft || busy || !newer) return
 		const list = newer
@@ -366,6 +367,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 		// The fields stand as in the draft by now.
 		begin(d: Draft) {
 			clearTimeout(timer)
+			timer = undefined
 			newer = null
 			draft = d
 			saved = untrack(get)
@@ -381,8 +383,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 		// The same a moment later, for a description that is typed: not the whole picture with each letter. `send` and `flush` do not wait for it.
 		soon(list: DraftPicture[]) {
 			newer = list
-			clearTimeout(timer)
-			timer = setTimeout(flush, 300)
+			timer ??= setTimeout(flush, 300) // not anew with each letter, or nothing would be kept while somebody types on
 			LEAVING.forEach((e) => addEventListener(e, flush))
 		},
 		flush,

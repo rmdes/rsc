@@ -108,6 +108,20 @@ test('pictures: with letters in between, once each, and nothing twice', async ()
 	}
 })
 
+test('a description is kept while somebody types on, not only after a pause', async () => {
+	vi.useFakeTimers()
+	try {
+		const p = page(newDraft('u1')), a = { file: new Blob(['x']), name: 'a', alt: '' }
+		for (const alt of ['a', 'a ', 'a h', 'a hi']) {
+			p.keep.soon([{ ...a, alt }])
+			await vi.advanceTimersByTimeAsync(200)
+		}
+		expect(saved.map(([, l]) => l![0].alt)).toEqual(['a ', 'a hi'])
+	} finally {
+		vi.useRealTimers()
+	}
+})
+
 test('pictures of a page that is being left: saved without the fields, which are those of the next page by then', () => {
 	let content = $state('mine'), keep!: ReturnType<typeof keepDraft>
 	const leave = $effect.root(() => { keep = keepDraft(() => ({ content })) })
