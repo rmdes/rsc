@@ -10,6 +10,7 @@
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
 	import { isWordless, saidOf } from './kinds'
+	import { tagPath } from '@rsc/render/src/hashtags.ts'
 	import { takesAnswers } from './events'
 	import AboutCard from './AboutCard.svelte'
 	import Byline from './Byline.svelte'
@@ -63,7 +64,7 @@
 		context?: boolean // what it answers elsewhere
 		sub?: boolean // below a heading of the page, so its title is one deeper
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
-		why?: { text: string; isNew: boolean } | null
+		why?: { text: string; isNew: boolean; tag?: string } | null
 		written?: Snippet
 		notes?: Snippet
 		more?: Snippet
@@ -133,6 +134,8 @@
 		return () => clearTimeout(timer)
 	})
 
+	const apart = $derived(post.tags?.filter((t) => !t.inText) ?? [])
+	const whose = $derived(!post.tags?.length ? null : post.source === 'local' ? { name: post.author.displayName, query: `?author=${encodeURIComponent(post.author.handle)}` } : post.publisherId ? { name: post.author.displayName, query: `?publisher=${encodeURIComponent(post.publisherId)}` } : null)
 	const titleName = $derived(['title', mf === 'entry' && 'p-name'])
 </script>
 
@@ -180,6 +183,9 @@
 			{/if}
 		</EventCard>
 	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
+	{#if mf}{#each post.tags ?? [] as t (t.name)}<data class="p-category" value={t.name} hidden></data>{/each}{/if}
+	<!-- What a feed sends apart from its text. -->
+	{#if apart.length}<p class="tags" hidden={cards}>{#each apart as t (t.name)}<a href={tagPath(t.name)} rel="tag">#{t.name}</a>{' '}{/each}</p>{/if}
 	<div hidden={cards}><CopiesLine {post} mf={mf !== null} /></div>
 	{@render notes?.()}
 {/snippet}
@@ -231,6 +237,7 @@
 	title={post.title && !post.event ? title : undefined}
 	{body}
 	{actions}
+	tagged={whose}
 	class={[mf === 'entry' && (post.event && !post.act ? (here ? 'h-event' : 'h-entry h-event') : 'h-entry'), mf === 'cite' && 'u-comment h-cite', here && 'highlight', cls]}
 >
 	{#if replies?.thread && !cards}<ReplyTree thread={replies.thread} parentId={post.id} />{/if}
@@ -238,5 +245,8 @@
 </PostFrame>
 
 <style>
+	.tags:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; font-size: var(--text-sm); }
+	.tags > :global(a) { padding-block: 6px; color: var(--color-secondary); text-decoration: none; overflow-wrap: anywhere; }
+	.tags > :global(a:hover) { text-decoration: underline; }
 	.calendar { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0 4px; padding: 0 var(--space-md); font-size: var(--text-sm); }
 </style>

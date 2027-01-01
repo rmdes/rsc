@@ -44,6 +44,8 @@ export type LogicalItemDto = {
 	pageCard?: PageCardInfo | null
 	linkCard?: LinkCardInfo | null
 	event?: EventInfo | null
+	tags?: { name: string; inText: boolean }[]
+	byTag?: string
 	postKind?: PostKind
 	titleIsText?: boolean
 	act?: Act | null
@@ -71,6 +73,7 @@ export type TimelineLens =
 	| { kind: 'local_author'; account: PublicLocalAccount }
 	| { kind: 'publisher'; publisher: PublicPublisher }
 	| { kind: 'federated' }
+	| { kind: 'tag'; tag: string; author?: { id: string; handle: string; displayName: string }; publisher?: { id: string; displayName: string } }
 
 export type LogicalTimelineEnvelope = { model: 'logical-v2'; lens: TimelineLens; timeline: LogicalItemDto[]; nextCursor: string | null; journalCursor: string }
 
@@ -287,6 +290,8 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		pageCard: dto.pageCard ?? null,
 		linkCard: dto.linkCard ?? null,
 		event: dto.event ?? null,
+		tags: dto.tags ?? [],
+		byTag: dto.byTag,
 		copies: dto.copies,
 		answersThere: dto.answersThere,
 		replyContextAuthor: dto.replyContext?.authorLabel ?? null,

@@ -148,6 +148,8 @@ Load-bearing invariants — don't break these without understanding why:
 - **A like, repost, bookmark or quote is a post** (`item_acts` says what it does and with which address), never a tick. Its
   address is found by core from the id of the post; the browser sends the id of the post or of the card core made of a page, and an address only where the page could not be read. Without words it stands only in Following, on its
   author's page and in their feed (a repost everywhere).
+- **A hashtag in the text is the tag** (`render/src/hashtags.ts` has the one rule, also for the copies). `item_tags` is only an index of it, made when a post is saved (`core/src/logical/tags.ts`), plus what a feed sends apart from its text: that never enters the
+  fingerprint, or a later tag would make a post look edited. Links are made when a page is shown, never in what our feeds send. Which tags somebody follows is told to nobody else: their posts are in a personal timeline only for its owner.
 - **An event's time is kept as it was written** (`core/src/domain/event.ts`): the clock at the place, with its zone only if one was given; never turned into UTC. It is known from a followed list of `h-event`s or from the post's own page. An RSVP is an act
   (`item_acts` with `item_answers`): one for each member and event, public like a like.
 - **An event made here is a post with a title and a row in `post_events`.** On its own page the post is an `h-event` and no `h-entry`, in lists both: XRay, which many sites use, sees no event where there is an entry. In our feed its date and place stand in the HTML as an `h-event` (`core/src/logical/event-text.ts`), which another RSC reads when it shows the post; `source:markdown` has them too, for

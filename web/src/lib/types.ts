@@ -25,6 +25,8 @@ export interface TimelineEntry {
 	pageCard?: PageCardInfo | null
 	// What RSC read on the page it points to.
 	linkCard?: LinkCardInfo | null
+	tags?: { name: string; inText: boolean }[]
+	byTag?: string // the reader follows this tag, and not the author
 	event?: EventInfo | null // the post is an event
 	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
 	copies?: { network: Network; url: string }[]

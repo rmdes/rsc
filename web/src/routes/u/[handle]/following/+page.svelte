@@ -3,6 +3,7 @@
 	import FeedChoices from '#lib/FeedChoices.svelte'
 	import SubscribeForm from '#lib/SubscribeForm.svelte'
 	import SubscribeOutcomes from '#lib/SubscribeOutcomes.svelte'
+	import { tagPath } from '@rsc/render/src/hashtags.ts'
 	import { reasonText } from '#lib/feed-reasons.ts'
 	import Post from '#lib/Post.svelte'
 	import PersonName from '#lib/PersonName.svelte'
@@ -131,13 +132,39 @@
 		{/if}
 	</section>
 
+	{#if data.tags?.length}
+		<section>
+			<h2>Tags you follow</h2>
+			<p class="subnav">Only you see these.</p>
+			<table class="table table-records">
+				<thead><tr><th>Tag</th><th>From</th><th>Action</th></tr></thead>
+				<tbody>
+					{#each data.tags as t (`${t.tag} ${t.author?.id ?? t.publisher?.id ?? ''}`)}
+						{@const query = t.author ? `?author=${encodeURIComponent(t.author.handle)}` : t.publisher ? `?publisher=${encodeURIComponent(t.publisher.id)}` : ''}
+						<tr>
+							<td data-label="Tag"><a href={tagPath(t.tag) + query}>#{t.tag}</a></td>
+							<td data-label="From">{t.author?.displayName ?? t.publisher?.displayName ?? 'everybody'}</td>
+							<td data-label="Action">
+								<form method="POST" action="?/untag" class="unfollow-form">
+									<input type="hidden" name="tag" value={t.tag} />
+									{#if t.author}<input type="hidden" name="author" value={t.author.handle} />{:else if t.publisher}<input type="hidden" name="publisher" value={t.publisher.id} />{/if}
+									<button>Unfollow</button>
+								</form>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</section>
+	{/if}
+
 	<section>
 		<h2>Timeline</h2>
 	<Views place="pages">
 		{#snippet children(view)}
 		<ul class={['timeline', view]}>
 			{#each posts as post (post.id)}
-				<Post {post} {view} sub me={data.me} replies={threads.of(post)} />
+				<Post {post} {view} why={post.byTag ? { text: 'You follow', tag: post.byTag, isNew: false } : null} sub me={data.me} replies={threads.of(post)} />
 			{:else}
 				<li class="timeline-empty">Nothing to show — posts from the people you follow will appear as they arrive, or the timeline couldn't load.</li>
 			{/each}

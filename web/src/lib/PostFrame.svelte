@@ -6,6 +6,8 @@
 	import type { View } from './views'
 	import { broken } from './broken'
 	import Avatar from './Avatar.svelte'
+	import TagMenu from './TagMenu.svelte'
+	import { tagPath } from '@rsc/render/src/hashtags.ts'
 	import RelativeTime from './RelativeTime.svelte'
 
 	// How a post stands in each view (lib/views.ts), whoever it is from. `body` is all of the post in every
@@ -25,12 +27,13 @@
 		body,
 		actions,
 		children,
+		tagged,
 		class: cls
 	}: {
 		view?: View
 		author: TimelineEntry['author']
 		datetime: string
-		why?: { text: string; isNew: boolean } | null // in For you: why it is there
+		why?: { text: string; isNew: boolean; tag?: string } | null // why it is there: in For you, and by a followed tag
 		words: Piece[] // in the cards with their links, in the list as one text
 		href?: string | null // the page of the post
 		picture?: string | null
@@ -41,20 +44,23 @@
 		body: Snippet
 		actions: Snippet
 		children?: Snippet
+		tagged?: { name: string; query: string } | null // whose posts a tag in it can lead to
 		class?: ClassValue
 	} = $props()
+	let li = $state<HTMLElement>()
 
 	const cards = $derived(view === 'cards' || view === 'rich')
 	const feed = $derived(author.kind === 'remote' && !author.person)
 </script>
 
 {#snippet reason()}
-	{#if why}<p class="why">{#if why.isNew}<span class="new-mark">new</span>{/if}{why.text}</p>{/if}
+	{#if why}<p class="why">{#if why.isNew}<span class="new-mark">new</span>{/if}{why.text}{#if why.tag}{' '}<a href={tagPath(why.tag)}>#{why.tag}</a>{/if}</p>{/if}
 {/snippet}
 <!-- A new element for each address, or what the last one reports late is taken for this one's. -->
 {#snippet image(src: string)}{#key src}<img class="picture" {src} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => gone?.(src))} />{/key}{/snippet}
 
-<li class={['post', feed ? 'feed' : 'person', cls]}>
+<li class={['post', feed ? 'feed' : 'person', cls]} bind:this={li}>
+	{#if li && tagged}<TagMenu at={li} whose={tagged} />{/if}
 	{#if view === 'list'}
 		<details>
 			<summary class="row">
@@ -103,5 +109,6 @@
 
 <style>
 	.why :global(.new-mark) { flex: none; }
+	.why a { color: inherit; }
 	.why { display: flex; align-items: center; gap: var(--space-sm); color: var(--color-secondary); font-size: var(--text-sm); }
 </style>

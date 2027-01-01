@@ -17,11 +17,13 @@ export interface V2Lens {
 	author?: string
 	publisher?: string
 	federated?: true
+	tag?: string // alone, or with author or publisher
 }
 
 function timelineUrl(opts: V2Lens & { before?: string }): string {
 	const url = new URL(`${base()}/timeline`)
 	const p: string[] = []
+	if (opts.tag) p.push(`tag=${encodeURIComponent(opts.tag)}`)
 	if (opts.origin) p.push(`origin=${opts.origin}`)
 	if (opts.followedBy) p.push(`followed_by=${encodeURIComponent(opts.followedBy)}`)
 	if (opts.author) p.push(`author=${encodeURIComponent(opts.author)}`)

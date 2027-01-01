@@ -171,7 +171,7 @@
 			<!-- Other sites read this list as a feed, so nothing else on the page may be an item. -->
 			<ul class={['timeline h-feed', view]}>
 				{#each posts as post (post.id)}
-					<Post {post} {view} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
+					<Post {post} {view} why={data.tab === 'personal' && post.byTag ? { text: 'You follow', tag: post.byTag, isNew: false } : null} mf="entry" me={data.me} remove="?tab={data.tab}&/deletePost" replies={threads.of(post)} />
 				{/each}
 			</ul>
 		{/snippet}

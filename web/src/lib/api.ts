@@ -101,6 +101,18 @@ async function refused(res: Response, what: string): Promise<Error> {
 
 const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
+// The tags the reader follows, of everybody or only of one member or feed. Nobody else can ask.
+export interface FollowedTag { tag: string; author: { id: string; handle: string; displayName: string } | null; publisher: { id: string; displayName: string } | null }
+export async function getTags(f: typeof fetch): Promise<FollowedTag[]> {
+	const res = await f(`${base()}/me/tags`)
+	if (!res.ok) throw await refused(res, 'tags')
+	return ((await res.json()) as { tags: FollowedTag[] }).tags
+}
+export async function setTag(f: typeof fetch, input: { tag: string; author?: string; publisher?: string; on: boolean }): Promise<void> {
+	const res = await f(`${base()}/me/tags`, post(input))
+	if (!res.ok) throw await refused(res, 'tags')
+}
+
 // Likes, reposts or bookmarks something. id: the member's own post that does. ask: their website, if they have not said yet
 // whether it goes there too.
 // answer: whether one goes, only with 'rsvp'.

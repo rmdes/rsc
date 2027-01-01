@@ -218,6 +218,17 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
   **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
 - The numbers count members here, other websites, connected sites, and what came back from Mastodon and Bluesky. One like counts once.
 
+## Tags
+
+Write a hashtag in your text, such as `#tidepools`, and it is a link. Press it, and a small menu asks where you want to go: **All posts with #tidepools**, from members and from feeds, or **Only from** the person or feed whose post you are reading.
+
+- **Follow** on either page brings new posts with that tag into your **Following**. A line above them says which tag it was. Only you see which tags you follow. You can stop on the same page, or in your list under **Following** on your profile.
+- **Feed** is an RSS feed of the same posts, for any feed reader.
+- Capital letters make no difference: `#TidePools` and `#tidepools` are the same tag. A number alone is none.
+- Tags that a feed sends apart from its text stand small below the post.
+- Your hashtags go to Mastodon and Bluesky in the text. Your own website gets them as categories too.
+- A tag that you pick in an app, such as Plume, goes to the end of your text as a hashtag. "Web design" becomes `#webdesign`.
+
 ## Events
 
 A post that is an event has a card with its date, time and place. If the event is in another time zone, your own time stands below. Say whether you go: **Going**, **Interested**, **Maybe** or **Can't go**.

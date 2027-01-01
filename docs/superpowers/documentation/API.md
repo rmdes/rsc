@@ -275,6 +275,20 @@ are in the timelines of those who follow and on the page of the feed or member, 
 reposts without words take no reply. In a post written here `content` is only the words: `""` for a like, repost or
 bookmark. What RSC learns from a post's own page comes later and sends no event on any stream.
 
+### Tags
+
+`tags`, on every item: `[{name, inText}]`, at most 50. `name` is the hashtag as it was first written, without the `#`; `inText` is `false` for one that a feed sent apart from its text. In the feeds of this site they are `<category>` (RSS) and `tags` (JSON).
+
+```
+GET    /timeline?tag=TAG                  # all public posts with it, also replies; upper and lower case are the same
+GET    /timeline?tag=TAG&author=HANDLE    # only of a member; or publisher=ID, only of a feed
+GET    /tag/TAG/feed.xml                  # the same as a feed, with the same two parameters
+GET    /me/tags                           # those the signed-in member follows; nobody else can ask
+POST   /me/tags                           # {tag, author?|publisher?, on: true|false}: follow or stop, for approved members
+```
+
+Posts of followed tags are in `followed_by=HANDLE` only when that member asks. Then `byTag` names the tag, unless they follow the author anyway.
+
 ### Likes, reposts, bookmarks, quotes and RSVPs
 
 Each is a post of the member's own. The web app makes them with these routes in core. They need a signed-in

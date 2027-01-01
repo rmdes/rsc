@@ -81,6 +81,8 @@ The footer has the site's own feed and the connected sites.
   "is interested", "might go" or "is not going", above the same card without the buttons.
 - The page of an event also has "Add to calendar" in the card and below it who goes (`Going.svelte`): Going, Interested and Maybe as small headings with their number, faces of 32px with the name and, from elsewhere, the site; "1 can't go" is
   folded. Cancelled: a line in the wash colour above the card, date and place crossed out, no buttons, and who had answered folded.
+- A hashtag is a link in the accent colour. A press opens a small menu at it (`TagMenu.svelte`): all posts, or only those of the post's author. Tags that a feed sends apart from its text are a small row in the secondary colour below the post. A post that stands in
+  Following only for a followed tag says so above its author.
 - The calendar icon with a check is an answer (RSVP), the one with days an event.
 - **New has ten types**, on a phone in two rows of five (nine in three rows of three, if pictures are off). An event has its name, start, end and place above the words, and says whose clock it goes by.
 - Below stands the same row everywhere (`ActionBar.svelte`): Reply, Repost, Quote, Like, Bookmark, and "…" at the right. Marks without words, each with a name for

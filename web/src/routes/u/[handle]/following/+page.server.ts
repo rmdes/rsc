@@ -1,6 +1,6 @@
 import type { PageServerLoad, Actions } from './$types'
 import { fail, isRedirect } from '@sveltejs/kit'
-import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain } from '#lib/api.ts'
+import { getFollowing, addFollow, removeFollow, getOwnerFollowing, unsubscribeSource, importOpmlV2, findFeedAgain, getTags, setTag } from '#lib/api.ts'
 import { getLogicalRiverOrEmpty } from '#lib/logical-api.ts'
 import type { FollowRow, OwnerFollowingView, PublicFollowingEntry } from '#lib/types.ts'
 import { withNumbers } from '#lib/server/numbers.ts'
@@ -47,6 +47,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 		// Cold-pod hazard: a throw in the awaits below leaves this rejection
 		// unhandled and kills the process (see the home load).
 		rowsP.catch(() => {})
+		const tagsP = isOwner && !me?.isAnonymous ? getTags(f).catch(() => []) : []
 		const { entries: timeline, nextCursor } = await getLogicalRiverOrEmpty(f, { before, followedBy: handle })
 		return {
 			handle,
@@ -54,6 +55,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, cookies
 			timeline: await withNumbers({ fetch, url, cookies }, enrichEntries(timeline)),
 			nextCursor,
 			rows: await rowsP,
+			tags: await tagsP,
 			commandIds: { subscribe: crypto.randomUUID(), import: crypto.randomUUID() }
 		}
 	} catch (e) {
@@ -93,6 +95,15 @@ export const actions = {
 			await unsubscribeSource(f, sourceId, String(form.get('commandId') ?? '') || crypto.randomUUID())
 		} catch (err) {
 			return fail(400, { error: err instanceof Error ? err.message : 'unsubscribe failed' })
+		}
+		return { ok: true }
+	},
+	untag: async (event) => {
+		const form = await event.request.formData(), of = (name: string) => String(form.get(name) ?? '') || undefined
+		try {
+			await setTag(fetcher(event), { tag: of('tag') ?? '', author: of('author'), publisher: of('publisher'), on: false })
+		} catch (err) {
+			return fail(400, { error: err instanceof Error ? err.message : 'unfollow failed' })
 		}
 		return { ok: true }
 	},

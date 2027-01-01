@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types'
 import { base } from '#lib/server/session.ts'
-import { renderPostHtml } from '#lib/server/render.ts'
+import { shownHtml } from '#lib/server/render.ts'
 import { asStreamEvent, logicalToEntry } from '#lib/logical-types.ts'
 
 const RESET_FRAME = 'event: reset\ndata: {"model":"logical-v2","kind":"reset"}\n\n'
@@ -56,7 +56,7 @@ export const GET: RequestHandler = async ({ request }) => {
 			const overlay = ev.kind !== 'reset' && ev.replyCounts ? { rootReplyCount: ev.replyCounts.rootConversationReplyCount, threadRootId: ev.replyCounts.rootLogicalItemId } : {}
 			if (ev.kind === 'upsert') {
 				const entry = logicalToEntry(ev.item)
-				const data = { ...entry, contentHtml: renderPostHtml(entry), ...overlay }
+				const data = { ...entry, contentHtml: shownHtml(entry), ...overlay }
 				return `event: upsert\n${head}data: ${JSON.stringify(data)}`
 			}
 			if (ev.kind === 'remove') {
