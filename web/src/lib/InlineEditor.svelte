@@ -23,7 +23,7 @@
 </script>
 
 <section class="writing" aria-label={kind === 'reply' ? 'Your reply' : 'Your quote'} tabindex="-1" {@attach focus}>
-	{#key id}
+	{#key `${kind}:${id}`}
 		<AnswerForm {id} {kind} {words} {done} action={kind === 'reply' ? `/post/${encodeURIComponent(id)}?/reply` : `/quote?post=${encodeURIComponent(id)}`}>
 			{#snippet beside()}<button type="button" class="outline" onclick={close}>Close</button>{/snippet}
 		</AnswerForm>

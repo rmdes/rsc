@@ -129,6 +129,7 @@ export function settle(d: Draft, answer: { status: number; said: Said | null } |
 
 // A draft of before, under its key in localStorage or sessionStorage (without "rsc:draft:"). null: nothing is in it.
 export function fromOld(key: string, old: Record<string, string | undefined>, member: string): Draft | null {
+	if (old.sent) return null // it is out
 	const { title = '', content = '' } = old, when = whenIn((k) => old[k])
 	if (![title, content, ...Object.values(when)].some((v) => v.trim())) return null
 	const [, kind, of = ''] = /^(reply|quote|share):(.*)$/s.exec(key) ?? []

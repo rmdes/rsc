@@ -2,7 +2,15 @@ import { defineConfig } from 'vitest/config'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 export default defineConfig({
-	plugins: [svelte()],
+	// For test/client-env.ts only: these are mocked wherever they are used, and that environment wants a file.
+	plugins: [svelte(), {
+		name: 'app-stubs',
+		enforce: 'pre',
+		resolveId(id) {
+			const file = { '$app/navigation': './test/env-stub.ts', '$app/state': './test/app-state.ts' }[id]
+			if (file && this.environment.name === 'client') return new URL(file, import.meta.url).pathname
+		}
+	}],
 	test: { include: ['src/**/*.test.ts'], server: { deps: { inline: ['svelte'] } } },
 	// For test/client-env.ts only: the Svelte that runs effects.
 	environments: { client: { resolve: { conditions: ['browser'] } } },

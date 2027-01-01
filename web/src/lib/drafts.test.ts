@@ -67,7 +67,7 @@ test('the drafts of before: New, a reply, a quote, a share', () => {
 	expect(fromOld('compose', { content: 'a', title: 't' }, 'u1')).toMatchObject({ type: 'article' })
 	expect(fromOld('reply:p1', { content: 'a' }, 'u1')).toMatchObject({ type: 'reply', about: { post: 'p1' } })
 	expect(fromOld('quote:p1', { content: 'a' }, 'u1')).toMatchObject({ type: 'quote', about: { post: 'p1' } })
-	expect(fromOld('reply-page', { content: 'a', sent: '1' }, 'u1')).toMatchObject({ type: 'reply', content: 'a', about: {} })
+	expect(fromOld('reply-page', { content: 'a' }, 'u1')).toMatchObject({ type: 'reply', content: 'a', about: {} })
 	expect(fromOld('share:https://a.example/', { content: 'a' }, 'u1')).toMatchObject({ type: 'bookmark', about: { url: 'https://a.example/' } })
 	expect(fromOld('share:words', { content: 'words' }, 'u1')).toMatchObject({ type: 'note' })
 	expect(fromOld('compose', { content: ' ' }, 'u1')).toBeNull()
@@ -150,3 +150,6 @@ test('a page that stays says what the answer says', () => {
 	const sent = (held: boolean, location: string) => marksOf({ ok: true, id: 'p', held, location })
 	expect([sent(false, '/post/p'), sent(true, '/?held=1'), sent(false, '/post/p?missed=site&missed=bluesky')]).toEqual(['', '?held=1', '?missed=site&missed=bluesky'])
 })
+
+test('a draft of before that was on its way is not kept: it is out', () =>
+	expect([fromOld('reply-page', { content: 'a', sent: '1' }, 'u1'), fromOld('reply-page', { content: 'a' }, 'u1')?.content]).toEqual([null, 'a']))

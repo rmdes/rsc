@@ -3,13 +3,13 @@
 	import { page } from '$app/state'
 	import { tick, untrack, type Snippet } from 'svelte'
 	import CopyTicks from './CopyTicks.svelte'
-	import { drafts, keepDraft, keepPictures, wordsOf, type Outcome } from './drafts.svelte.ts'
-	import { lacks, newDraft, restoredText, type DraftPicture } from './drafts.ts'
+	import { besideNew, drafts, keepDraft, keepPictures, wordsOf, type Outcome } from './drafts.svelte.ts'
+	import { lacks, newDraft, restoredText } from './drafts.ts'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
 
 	// A reply to a post here or a quote of it: below the post (InlineEditor.svelte) and on its page. It is kept in Drafts and
-	// goes out from there; the action is for who has no JavaScript. One form is for one post: key it by `id`.
+	// goes out from there; the action is for who has no JavaScript. One form is for one post: key it by `kind` and `id`.
 	// answers, answerThere: what the reply answers on other sites. refused: a text that came back without JavaScript.
 	// done: it is out, or waits under this id.
 	let { id, kind, action, words, answers, answerThere, refused, done, above, beside }: {
@@ -42,10 +42,12 @@
 		if (byHand) chosen = true
 		else keep.known({ copies: list })
 	}
-	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
+	// What the fields begin with, whenever they are made.
+	const kept = { get pictures() { return pictures.list }, get copies() { return copies } }
 	let round = $state(0) // the pictures and ticks are made anew for a draft that has some
 
 	let gone = false
+	let back = untrack(() => refused) ?? null
 	const fresh = () => newDraft(me && !me.isAnonymous ? me.user.id : '', { type: kind, about: { post: id } })
 	async function open() {
 		const { draft, pictures: list } = await drafts.openFor(fresh().member, kind, id)
@@ -53,15 +55,23 @@
 		const now = content, all = [...list, ...pictures.list]
 		content = draft.content
 		if (!chosen && draft.copies) ({ copies } = draft)
-		if (list.length || (draft.copies && !chosen)) {
-			kept = { pictures: all, copies }
-			round++
-		}
+		error ||= draft.why ?? '' // why it did not go out the last time
+		had ||= draft.link ?? ''
 		keep.begin(draft)
-		content = restoredText(now, draft.content, refused) // what was typed meanwhile is an edit
+		content = restoredText(now, draft.content, back ?? undefined) // what was typed meanwhile is an edit
 		if (pictures.list.length) pictures.changed(all)
 		else pictures.begin(all)
+		if (list.length || (draft.copies && !chosen)) round++
 	}
+	function clear() {
+		pictures.save()
+		pictures.begin([])
+		content = error = had = ''
+		copies = back = null
+		chosen = false
+		round++
+	}
+	besideNew(keep, clear, () => (opened = open()))
 	let opened: Promise<void>
 	$effect(() => {
 		opened = untrack(open)
@@ -116,8 +126,8 @@
 	{#if answerThere}<input type="hidden" name="answerThere" value={answerThere} />{/if}
 	<MarkdownComposer placeholder={kind === 'reply' ? 'write a reply' : 'say something about it'} post={kind === 'reply' ? id : undefined} describedby={error ? `${uid}-why` : undefined} bind:value={content} />
 	{#key round}
-		{#if limits}<PictureFields {limits} start={kept?.pictures} changed={pictures.changed} />{/if}
-		<CopyTicks start={kept?.copies} changed={ticked} />
+		{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictures.changed} />{/if}
+		<CopyTicks start={kept.copies} changed={ticked} />
 	{/key}
 	<div class="end">
 		<button disabled={sending}>{sending ? 'Sending…' : kind === 'reply' ? 'Reply' : 'Quote'}</button>

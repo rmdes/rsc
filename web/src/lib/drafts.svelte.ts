@@ -1,4 +1,4 @@
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type Draft, type DraftPicture, type DraftStore, type Said } from './drafts.ts'
 import { byFetch, flush, held, sendOne, type Sent } from './outbox.ts'
 
@@ -10,6 +10,7 @@ let works = $state(true)
 let onTheWay = $state(0)
 let note = $state('')
 let went = $state.raw<Went[]>([])
+let taken = $state('') // the one that New has open
 
 type Went = Extract<Said, { ok: true }>
 let member = ''
@@ -76,13 +77,56 @@ async function alone<T>(work: (locked: boolean) => Promise<T | undefined>): Prom
 const unfinished = (fits: (d: Draft) => boolean, fresh: Draft) => inTurn(async (): Promise<{ draft: Draft; pictures: DraftPicture[] }> => {
 	await ready
 	let pictures: DraftPicture[] = []
-	const found = list.find((d) => d.state !== 'waiting' && fits(d))
+	const found = list.find((d) => d.state !== 'waiting' && fits(d) && ![...forms].some((f) => f.draft?.id === d.id))
 	const draft = found && (await store.change(found.id, (d, all) => {
 		pictures = all
 		return d
 	}).catch(() => undefined))
 	return draft && draft.state !== 'waiting' ? { draft, pictures } : { draft: fresh, pictures: [] }
 })
+
+// A draft is open in one place of a page, or the older words of one would be saved over those of the other.
+const forms = new Set<ReturnType<typeof keepDraft>>()
+// New takes one, or deletes it: a form that has it saves what it has and lets go.
+async function letGo<T>(id: string, work: () => Promise<T>, opens: boolean): Promise<T> {
+	const form = [...forms].find((f) => f.draft?.id === id), before = taken
+	await form?.settled
+	if (opens && form?.draft && !form.safe) throw new Error('only the form has its last words')
+	taken = id
+	let ok = false
+	try {
+		await tick()
+		await last
+		const got = await work()
+		ok = opens && !!got
+		return got
+	} finally {
+		if (!ok && taken === id) taken = before === id ? '' : before
+	}
+}
+// For a form on a page. back: New has closed it; it may be gone, or wait.
+export function besideNew(keep: ReturnType<typeof keepDraft>, leave: () => void, back: (id: string) => void) {
+	let away = ''
+	$effect(() => {
+		forms.add(keep)
+		return () => void forms.delete(keep)
+	})
+	$effect(() => {
+		const now = taken
+		if (keep.busy) return // afterwards, then
+		untrack(() => {
+			if (away && now !== away) {
+				const id = away
+				away = ''
+				back(id)
+			} else if (now && keep.draft?.id === now) {
+				away = now
+				leave()
+				keep.drop()
+			}
+		})
+	})
+}
 
 // The drafts of before, once. A key goes only when its draft is kept.
 const PREFIX = 'rsc:draft:'
@@ -115,6 +159,8 @@ export const drafts = {
 	get busy() { return onTheWay > 0 },
 	get note() { return note },
 	set note(v: string) { note = v },
+	get taken() { return taken },
+	set taken(id: string) { taken = id },
 	// What went out by itself, until the page has said so.
 	get went() { return went },
 	set went(v: Went[]) { went = v },
@@ -166,20 +212,20 @@ export const drafts = {
 		})
 	},
 
-	remove: (id: string): Promise<'removed' | 'gone'> => alone(async (locked) => {
+	remove: (id: string): Promise<'removed' | 'gone'> => letGo(id, () => alone(async (locked) => {
 		let was: Draft | undefined
 		const left = await store.change(id, (d) => ((was = d)?.state === 'waiting' && !locked ? d : null))
 		if (left) return undefined
 		await changed()
 		return was ? 'removed' : 'gone'
-	}),
+	}), false),
 
 	waits: (id: string): boolean => list.some((d) => d.id === id && d.state === 'waiting'),
 	openFor: (member: string, type: 'reply' | 'quote', post: string) => unfinished((d) => d.member === member && d.type === type && d.about.post === post, newDraft(member, { type, about: { post } })),
 	openHere: (id: string | null, fresh: Draft) => unfinished((d) => d.id === id, fresh),
 
 	// To go on writing. One that waits does not go out meanwhile; its number stays until something is changed. null: it is gone.
-	take: (id: string): Promise<{ draft: Draft; pictures: DraftPicture[] } | null> => alone(async (locked) => {
+	take: (id: string): Promise<{ draft: Draft; pictures: DraftPicture[] } | null> => letGo(id, () => alone(async (locked) => {
 		let pictures: DraftPicture[] = []
 		const draft = await store.change(id, (d, all) => {
 			pictures = all
@@ -189,7 +235,7 @@ export const drafts = {
 		if (draft.state === 'waiting') return undefined
 		if (locked) await changed()
 		return { draft, pictures }
-	}),
+	}), true),
 
 	// copy: what the page holds. It goes out if the device did not keep it. kept: false in the answer: it is in the page only, so leave it open.
 	async send(id: string, copy?: { draft: Draft; pictures: DraftPicture[] }): Promise<Sent> {
@@ -274,6 +320,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 			saved = untrack(get)
 			safe = true
 		},
+		drop: end, // it is not written here any more
 		// Filled in by the page itself: no change.
 		known(over: Partial<Draft>) { saved = { ...saved, ...over } },
 		pictures(list: DraftPicture[]) {

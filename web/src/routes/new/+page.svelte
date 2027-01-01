@@ -7,8 +7,8 @@
 	import PasteAddress from '#lib/PasteAddress.svelte'
 	import TypePicker from '#lib/TypePicker.svelte'
 	import { composer } from '#lib/composer.svelte.ts'
-	import { drafts, keepDraft, keepPictures, wordsOf } from '#lib/drafts.svelte.ts'
-	import { lacks, newDraft, restoredText, zonesOf, type DraftPicture } from '#lib/drafts.ts'
+	import { besideNew, drafts, keepDraft, keepPictures, wordsOf } from '#lib/drafts.svelte.ts'
+	import { lacks, newDraft, restoredText, zonesOf } from '#lib/drafts.ts'
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
 	import { bookmarklet } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
@@ -62,7 +62,8 @@
 		}
 	})
 	const pictures = keepPictures(keep)
-	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
+	// What the fields begin with, whenever they are made: they go while the page asks for an address.
+	const kept = { get pictures() { return pictures.list }, get copies() { return copies } }
 	let chosen = false // by hand, before the draft was there
 	function ticked(list: string[] | null, byHand: boolean) {
 		copies = list
@@ -91,41 +92,48 @@
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	let gone = false
-	async function open(id: string | null) {
+	// again: this page had it, so without it the page is empty. Else it has what was shared.
+	async function open(id: string | null, again = false) {
 		const member = data.me && !data.me.isAnonymous ? data.me.user.id : ''
 		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }))
 		if (gone) return
+		const there = d.id === id, text = there || !again ? given : ''
+		content ||= text
 		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures.list], own = pictures.list.length > 0
-		;({ title, goes } = d)
-		content = d.content || given // what was only shared is no edit
+		const same = d.about.url === (url || data.to || undefined)
+		title = d.title
+		goes = same ? d.goes : '' // that was for another event
+		content = d.content || text // what was only shared is no edit
 		when = { ...d.when }
 		if (!chosen && d.copies) ({ copies } = d)
-		if (list.length || (d.copies && !chosen)) kept = { pictures: all, copies }
+		error ||= d.why ?? '' // why it did not go out the last time
+		had ||= d.link ?? ''
 		keep.begin(d)
-		if (d.id === id) {
-			if (d.type !== type || d.about.url !== (url || data.to || undefined)) keep.known({ type: d.type, about: d.about }) // it came along to here, which is an edit
-			round++
+		if (there) {
+			if (d.type !== type || !same) keep.known({ type: d.type, about: d.about }) // it came along to here, which is an edit
 		}
 		// Typed meanwhile, or refused without JavaScript.
-		content = restoredText(now.content, d.content, back?.content, given)
+		content = restoredText(now.content, d.content, back?.content, text)
 		title = now.title || d.title
 		when = back ? now.when : whenIn((k) => d.when[k as 'day'] || now.when[k as 'day'])
-		goes = now.goes || d.goes
+		goes ||= now.goes
 		if (own) pictures.changed(all)
 		else pictures.begin(all)
+		if (there) round++
 		hold(place, true)
 		release(d.id, place)
 	}
-	// Begins anew with this draft, whatever the fields hold.
-	function reopen(id: string | null, text = '') {
-		back = null
-		kept = undefined
-		content = text
-		title = goes = ''
-		when = noWhen()
+	function clear() {
+		pictures.save()
 		pictures.begin([])
-		opened = open(id)
+		keep.drop()
+		content = title = goes = error = had = ''
+		when = noWhen()
+		copies = back = null
+		chosen = false
+		round++
 	}
+	besideNew(keep, clear, (id) => (opened = open(id, true)))
 	let opened: Promise<void>
 	$effect(() => {
 		js = true
@@ -148,7 +156,8 @@
 		untrack(() => {
 			if (!over) return hold(at)
 			over = undefined
-			reopen(null)
+			clear()
+			opened = open(null, true)
 		})
 	})
 
@@ -196,7 +205,7 @@
 </script>
 
 <!-- Back may show this very page again, as it was when left: the draft may have gone on elsewhere. -->
-<svelte:window onpageshow={(e) => { if (e.persisted && keep.draft && keep.safe) reopen(keep.draft.id, given) }} />
+<svelte:window onpageshow={(e) => { if (!e.persisted || !keep.draft || !keep.safe) return; const { id } = keep.draft; clear(); opened = open(id) }} />
 <svelte:head><title>New {type === 'rsvp' ? t.label : t.label.toLowerCase()} — {data.site.name}</title></svelte:head>
 
 <div class="lens talk">

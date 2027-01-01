@@ -57,6 +57,7 @@
 			...zonesOf(when, untrack(() => keep.draft))
 		}
 	})
+	$effect(() => void (drafts.taken = (isOpen && keep.draft?.id) || ''))
 	const busy = $derived(reading || keep.busy)
 	let round = $state(0) // the form is made anew for each draft
 	const pictures = keepPictures(keep)

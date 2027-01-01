@@ -1,0 +1,184 @@
+// @vitest-environment client
+import { body } from '../../test/tiny-dom.ts'
+import { flushSync, mount, tick, unmount } from 'svelte'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { newDraft, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
+
+// A draft is open in one place of a page: New's window, the form below a post or on its page, or the page /new.
+type Any = any // eslint-disable-line
+const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, text: [] as Any[], fields: [] as Any[], pictures: [] as Any[] }))
+vi.mock('./drafts.ts', async (real) => {
+	const all = ['all', 'get', 'put', 'change', 'remove'] as const
+	return { ...(await real<typeof import('./drafts.ts')>()), idb: Object.fromEntries(all.map((k) => [k, (...a: unknown[]) => (box.store[k] as Any)(...a)])) }
+})
+// What the components give their fields. The last one is the one that is there.
+const into = (list: Any[]) => ({ default: (_: unknown, props: Any) => void list.push(props) })
+const none = { default: () => {} }
+vi.mock('./MarkdownComposer.svelte', () => into(box.text))
+vi.mock('./PictureFields.svelte', () => into(box.pictures))
+vi.mock('./NewFields.svelte', () => into(box.fields))
+vi.mock('./CopyTicks.svelte', () => none)
+vi.mock('./PageCard.svelte', () => none)
+vi.mock('./PasteAddress.svelte', () => none)
+vi.mock('./EventChoice.svelte', () => none)
+vi.mock('./TypePicker.svelte', () => none)
+vi.mock('$app/state', () => ({ page: { data: { me: { user: { id: 'u1' }, pictures: { perPost: 4, maxMb: 10 } } } } }))
+vi.mock('$app/navigation', () => ({ goto: async () => {}, invalidateAll: async () => {} }))
+const { memory } = await import('./drafts.ts')
+const { drafts } = await import('./drafts.svelte.ts')
+const { default: InlineEditor } = await import('./InlineEditor.svelte')
+const { default: NewPage } = await import('../routes/new/+page.svelte')
+
+const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r)); flushSync(); await tick() } }
+const picture = { file: new Blob(['x']), name: 'a.jpg', alt: '' }
+let app: Any, went: FormData[]
+beforeEach(async () => {
+	vi.stubGlobal('BroadcastChannel', class { postMessage() {} })
+	const kept = new Map<string, string>()
+	vi.stubGlobal('sessionStorage', new Proxy({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }, { ownKeys: () => [...kept.keys()], getOwnPropertyDescriptor: (_, k) => ({ configurable: true, enumerable: true, value: kept.get(k as string) }) }))
+	went = []
+	vi.stubGlobal('fetch', async (_: string, { body }: { body: FormData }) => (went.push(body), Response.json({ ok: true, id: 'p', held: false, location: '/post/p' })))
+	box.store = memory()
+	box.text.length = box.fields.length = box.pictures.length = 0
+	drafts.taken = ''
+	await drafts.begin('u1')
+})
+afterEach(async () => {
+	if (app) await unmount(app)
+	app = undefined
+	vi.unstubAllGlobals()
+})
+const put = async (over: Partial<Draft>, pictures: DraftPicture[] = []) => {
+	const d = newDraft('u1', over)
+	await drafts.save(d, pictures)
+	return d
+}
+const press = async (form: string) => { body.find((e) => e.nodeName === 'form' && e.getAttribute(form.startsWith('#') ? 'id' : 'class')!.includes(form.replace('#', '')))!.dispatchEvent(new Event('submit', { cancelable: true })); await settle() }
+const shown = () => body.textContent
+const text = () => box.text.at(-1), fields = () => box.fields.at(-1)
+// New's window takes it, changes it, and is closed.
+async function inNew(id: string, content: string, state: Draft['state'] = 'open') {
+	const got = (await drafts.take(id))!
+	await settle()
+	await drafts.save({ ...got.draft, content, state, written: Date.now() + 1 })
+	return async () => { drafts.taken = ''; await settle() }
+}
+const write = async (to: Any, v: string) => { to.value = v; await settle() }
+
+async function below(kind: 'reply' | 'quote') {
+	const props = $state({ id: 'p1', kind, words: 'x', sent: () => {}, waits: () => {}, close: () => {} })
+	app = mount(InlineEditor as Any, { target: body as Any, props })
+	await settle()
+	return props
+}
+test('a reply that New opened: the form below lets go, and has the words of New afterwards', async () => {
+	const d = await put({ type: 'reply', about: { post: 'p1' }, content: 'reply one' })
+	await below('reply')
+	expect(text().value).toBe('reply one')
+	await write(text(), 'reply one, longer')
+	const close = await inNew(d.id, 'finished in New')
+	expect(text().value).toBe('')
+	await close()
+	expect(text().value).toBe('finished in New')
+	await press('composer')
+	expect([went.length, went[0].get('content'), drafts.list]).toEqual([1, 'finished in New', []])
+})
+
+test('a reply that New sent, deleted or left waiting: the form below begins empty', async () => {
+	for (const how of ['gone', 'waits'] as const) {
+		const d = await put({ type: 'reply', about: { post: 'p1' }, content: 'reply one' })
+		await below('reply')
+		const close = await inNew(d.id, 'two', how === 'waits' ? 'waiting' : 'open')
+		if (how === 'gone') await drafts.remove(d.id)
+		await close()
+		expect(text().value).toBe('')
+		await write(text(), 'another')
+		expect(drafts.list.map((x) => [x.content, x.state]).sort()).toEqual(how === 'waits' ? [['another', 'open'], ['two', 'waiting']] : [['another', 'open']])
+		for (const x of [...drafts.list]) await drafts.remove(x.id)
+		await settle()
+		await unmount(app)
+		app = undefined
+	}
+})
+
+test('only the form has the last words: New does not get older ones', async () => {
+	const d = await put({ type: 'reply', about: { post: 'p1' }, content: 'kept' })
+	await below('reply')
+	const { change } = box.store
+	box.store.change = async () => { throw new Error('full') }
+	await write(text(), 'kept, and more')
+	await expect(drafts.take(d.id)).rejects.toThrow('last words')
+	box.store.change = change
+	expect([text().value, drafts.taken]).toEqual(['kept, and more', ''])
+})
+
+test('Reply, then Quote below the same post: each has its own draft', async () => {
+	await put({ type: 'quote', about: { post: 'p1' }, content: 'older quote' })
+	const props = await below('reply')
+	await write(text(), 'my reply')
+	props.kind = 'quote'
+	await settle()
+	expect(text().value).toBe('older quote')
+	await write(text(), 'newer quote')
+	expect(drafts.list.map((d) => [d.type, d.content]).sort()).toEqual([['quote', 'newer quote'], ['reply', 'my reply']])
+})
+
+test('a refused one says why', async () => {
+	await put({ type: 'reply', about: { post: 'p1' }, content: 'x', state: 'refused', why: 'That post is gone.', link: '/post/z' })
+	await below('reply')
+	expect(shown()).toContain('That post is gone. Look at it')
+	expect(body.find((e) => e.getAttribute('href') === '/post/z')).toBeTruthy()
+})
+
+const at = (type: string, to = '', over: object = {}) => ({ type, to, origin: 'http://x', who: 'member', me: { user: { id: 'u1' }, isAnonymous: false, pictures: { perPost: 4, maxMb: 10 } }, site: { name: 'RSC' }, shared: false, text: '', cut: false, looked: to ? { kind: 'bare', url: to, why: 'x' } : null, ...over })
+async function page(data: object) {
+	const props = $state({ data, form: null })
+	app = mount(NewPage as Any, { target: body as Any, props })
+	await settle()
+	return props
+}
+
+test('the page /new: New opened its draft, and it is that one afterwards', async () => {
+	const d = await put({ content: 'old' })
+	sessionStorage.setItem('rsc:here:new', d.id)
+	await page(at('note'))
+	expect(fields().content).toBe('old')
+	const close = await inNew(d.id, 'longer in New')
+	await close()
+	expect(fields().content).toBe('longer in New')
+	const waits = await inNew(d.id, 'waits', 'waiting')
+	await waits()
+	expect(fields().content).toBe('')
+	fields().content = 'o'
+	await settle()
+	expect(drafts.list.map((x) => [x.content, x.state]).sort()).toEqual([['o', 'open'], ['waits', 'waiting']])
+})
+
+test('the page /new: what was chosen is there again after the address was asked for', async () => {
+	const props = await page(at('note'))
+	fields().pictured([picture])
+	fields().ticked(['mastodon'], true)
+	await settle()
+	const before = box.fields.length
+	props.data = at('reply')
+	await settle()
+	props.data = at('note')
+	await settle()
+	expect(box.fields.length).toBe(before + 1)
+	expect([fields().kept.pictures, fields().kept.copies]).toEqual([[picture], ['mastodon']])
+})
+
+test('the page /new: an answer to one event is not chosen for another; the words come along', async () => {
+	const [A, B] = ['https://a.example/', 'https://b.example/']
+	for (const [to, goes] of [[A, 'yes'], [B, '']] as const) {
+		const d = await put({ type: 'rsvp', about: { url: A }, goes: 'yes', content: 'see you' })
+		sessionStorage.setItem('rsc:here:new', d.id)
+		await page(at('rsvp', to))
+		expect([fields().goes, fields().content]).toEqual([goes, 'see you'])
+		await settle()
+		expect(drafts.list.find((x) => x.id === d.id)).toMatchObject({ goes, about: { url: to } })
+		await unmount(app)
+		app = undefined
+	}
+})
+
