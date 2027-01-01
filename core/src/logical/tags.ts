@@ -1,17 +1,15 @@
 // The tags of posts: the hashtags in their text, and what a feed sends apart from it. One row for each; the
 // texts stay the authority, so this can always be made again.
 import { renderPostHtml, sanitize } from '@rsc/render/src/render.ts'
-import { splitTags, tagKey, tagOf, tagsIn } from '@rsc/render/src/hashtags.ts'
+import { MAX_TAGS, splitTags, tagKey, tagOf, tagsIn } from '@rsc/render/src/hashtags.ts'
 import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 
 export interface TagDto { name: string; inText: boolean } // name: as it was written first, without the #
 
-export const MAX_TAGS = 50 // for one post: a stranger's feed can send any number
-
 // As one list, for the table and for migration 52.
 export function tagsOfPost(post: { content: string; source: 'local' | 'remote'; categories?: unknown }): (TagDto & { tag: string })[] {
-  // Nearly no post has one, and rendering costs.
-  const html = !/(?:^|[\s\p{Ps}\p{Pi},>])#[\p{L}\p{M}\p{N}_]/u.test(post.content) ? '' : post.source === 'local' ? renderPostHtml(post) : sanitize(post.content)
+  // Rendering costs. No finer than this: what stands before a hashtag in the source (** or &nbsp;) says nothing of the text.
+  const html = !/#|&num;/i.test(post.content) ? '' : post.source === 'local' ? renderPostHtml(post) : sanitize(post.content)
   const tags = new Map(tagsIn(html).map((name) => [tagKey(name), { name, inText: true }]))
   for (const c of Array.isArray(post.categories) ? post.categories : []) {
     const name = tagOf(c)

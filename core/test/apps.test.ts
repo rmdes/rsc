@@ -236,6 +236,12 @@ test('categories are hashtags at the end of the text: made, changed and read bac
   expect(await change({ delete: ['category'] })).toBe('High tide')
   expect(await source()).not.toHaveProperty('category')
   expect(await change({ replace: { content: ['In the #text'] }, add: { category: ['text'] } })).toBe('In the #text')
+  // What is not about the text leaves it alone, letter for letter.
+  for (const content of ['Low #tide today\n\n#tide #sea', '#one\n#two', 'x\n\n#a\n\n#b']) {
+    const own = await s.make(key, { name: ['T'], content: [content] })
+    expect((await s.mp(key, { action: 'update', url: own.at, replace: { name: ['New'] } })).status).toBe(204)
+    expect(s.item(own.id)).toMatchObject({ title: 'New', content })
+  }
   const mark = await s.make(key, { 'bookmark-of': ['https://far.example/1'], category: ['read later'] })
   expect(s.item(mark.id)).toMatchObject({ content: '#readlater', act: { does: 'bookmark', words: true } })
 })

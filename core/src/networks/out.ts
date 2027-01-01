@@ -8,6 +8,7 @@ import type { ReadLink } from '../link-cards/worker.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { ACT_CLASS, attr } from '../logical/acts.ts'
 import { CANCELLED, whenWords } from '../logical/event-text.ts'
+import { tagsOfPost } from '../logical/tags.ts'
 import { ownEvent } from '../logical/projector.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { picturesOf, SqlitePictures } from '../storage/pictures-sqlite.ts'
@@ -100,7 +101,8 @@ export function createOut({ raw, publicUrl, itemOf, copiesOf, readLink, loadPhot
   }
 
   // Whether an older text had a hashtag: then the site may have a category that is gone now.
-  const hadTags = (postId: string): boolean => raw.prepare(`SELECT 1 FROM post_revisions WHERE post_id = ? AND content LIKE '%#%' LIMIT 1`).get(postId) !== undefined
+  const hadTags = (postId: string): boolean => 
+    (raw.prepare(`SELECT content FROM post_revisions WHERE post_id = ? AND content LIKE '%#%'`).pluck().all(postId) as string[]).some((content) => tagsOfPost({ content, source: 'local' }).length > 0)
 
   // As the author wrote it, and as what it is. A site that does not know the word for a quote still has the address.
   // had: the pictures it has there. Null where it has not been before.

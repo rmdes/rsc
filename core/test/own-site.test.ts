@@ -188,6 +188,11 @@ test('hashtags go there as categories too, and away again', async () => {
   await s.call('PATCH', `/posts/${id}`, { content: 'Low' })
   await s.settled()
   expect(s.sent().at(-1)).toEqual({ action: 'update', url, replace: { content: ['Low'] }, delete: ['category'] })
+  // A # that was no hashtag: a category that is there is the site's own.
+  const link = await s.publish({ content: 'See https://x.example/#a' })
+  await s.call('PATCH', `/posts/${link.id}`, { content: 'See it' })
+  await s.settled()
+  expect(s.sent().at(-1)).toEqual({ action: 'update', url: copy(s, link.id).url, replace: { content: ['See it'] } })
 })
 
 test('an event goes there as one, and its changes; a site without events says so', async () => {

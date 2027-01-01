@@ -311,7 +311,8 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     let content = replace.content !== undefined ? textOf(listed(replace.content)[0]) : removes.includes('content') && (Array.isArray(remove) || listed(remove.content).map(textOf).some((t) => t === now || t === words)) ? '' : words
     if (add.content !== undefined) content = [content, ...listed(add.content).map(textOf)].filter(Boolean).join('\n\n')
     const gone = removes.includes('category') ? (Array.isArray(remove) ? tags : listed(remove.category).flatMap((t) => tagOf(t) ?? [])).map(tagKey) : []
-    content = withTags(content, [...(replace.category !== undefined ? listed(replace.category) : tags.filter((t) => !gone.includes(tagKey(t)))), ...listed(add.category)])
+    const said = ['content', 'category'].some((n) => replace[n] !== undefined || add[n] !== undefined || removes.includes(n))
+    content = !said ? now : withTags(content, [...(replace.category !== undefined ? listed(replace.category) : tags.filter((t) => !gone.includes(tagKey(t)))), ...listed(add.category)])
     let wanted = replace.photo !== undefined ? listed(replace.photo) : list
     if (removes.includes('photo')) {
       const which = Array.isArray(remove) ? null : listed(remove.photo).map(addressOf)

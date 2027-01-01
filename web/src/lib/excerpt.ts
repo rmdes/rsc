@@ -10,16 +10,17 @@ type Words = Pick<TimelineEntry, 'content' | 'contentHtml'>
 export const excerpt = (post: Words): string => plaintext(post.contentHtml ?? post.content).slice(0, 600)
 
 // The same words with the links that stand in them.
-export interface Piece { text: string; href?: string }
+export interface Piece { text: string; href?: string; tag?: true } // tag: one of ours, see TagMenu.svelte
 export function pieces(post: Words): Piece[] {
 	const out: Piece[] = []
-	let href: string | undefined, room = 600, spaced = true
+	let href: string | undefined, tag = false, room = 600, spaced = true
 	for (const part of (post.contentHtml ?? post.content).split(/(<a\s[^<>]*>|<\/a>)/i)) {
 		if (room <= 0) break
 		if (/^<\/?a[\s>]/i.test(part)) {
 			const to = decodeEntities(/\shref="([^"]*)"/i.exec(part)?.[1] ?? '')
 			// Without contentHtml nothing was sanitized, so nothing becomes a link.
 			href = post.contentHtml !== undefined && (isWeb(to) || /^\/(?![/\\])/.test(to)) ? to : undefined
+			tag = href !== undefined && part.endsWith(' rel="tag">')
 			continue
 		}
 		let text = plaintext(`x${part}x`).slice(1, -1) // keeps the space at its ends
@@ -28,7 +29,7 @@ export function pieces(post: Words): Piece[] {
 		spaced = text.endsWith(' ')
 		text = text.slice(0, room)
 		room -= text.length
-		out.push(href ? { text, href } : { text })
+		out.push(href ? { text, href, ...(tag && { tag }) } : { text })
 	}
 	return out
 }

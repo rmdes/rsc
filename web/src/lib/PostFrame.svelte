@@ -88,7 +88,7 @@
 						{@render title?.()}
 						<!-- The words lead to the post, the links in them where they lead. The time leads to the post too, so the
 						     keyboard stops only at the links. Nothing is loaded for pointing at one: a stranger chose it. -->
-						{#if words.length}<p class={['excerpt', view === 'rich' && !picture && !title && 'loud']}>{#each words as w, i (i)}{#if w.href}<a href={w.href} rel="noreferrer" data-sveltekit-preload-data="off">{w.text}</a>{:else if href}<a class="whole" {href} tabindex="-1">{w.text}</a>{:else}{w.text}{/if}{/each}</p>{/if}
+						{#if words.length}<p class={['excerpt', view === 'rich' && !picture && !title && 'loud']}>{#each words as w, i (i)}{#if w.href}<a href={w.href} rel={w.tag ? 'tag' : 'noreferrer'} data-sveltekit-preload-data="off">{w.text}</a>{:else if href}<a class="whole" {href} tabindex="-1">{w.text}</a>{:else}{w.text}{/if}{/each}</p>{/if}
 					</div>
 					{#if view === 'cards' && picture}{@render image(picture)}{/if}
 				</div>

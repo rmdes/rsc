@@ -13,8 +13,9 @@
 	$effect(() =>
 		on(at, 'click', (e) => {
 			if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return
-			const a = e.target.closest<HTMLAnchorElement>('a[href^="/tag/"]')
-			if (!a || a.closest('.tag-menu, .why')) return
+			// Our own links only: the sanitizer gives every other one another rel. And of this post, not of one inside it.
+			const a = e.target.closest<HTMLAnchorElement>('a[rel="tag"]')
+			if (!a || a.closest('li.post') !== at) return
 			e.preventDefault()
 			const again = a === link
 			link = null

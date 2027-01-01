@@ -1,5 +1,5 @@
 import { kindOf } from '@rsc/render/src/enclosure.ts'
-import { tagOf } from '@rsc/render/src/hashtags.ts'
+import { MAX_TAGS, tagOf } from '@rsc/render/src/hashtags.ts'
 import type { EventDto } from '../domain/event.ts'
 import { picturesIn } from '../domain/html-pictures.ts'
 import { randomUUID, createHash } from 'node:crypto'
@@ -15,7 +15,7 @@ import { USER_AGENT } from '../domain/user-agent.ts'
 import { reasonFor, reasonForFailure } from '../domain/fetch-reason.ts'
 import { linkKey, sameHost, usersSite } from '../domain/same-page.ts'
 import { safely } from './mentions.ts'
-import { MAX_TAGS, settleShownTags } from './tags.ts'
+import { settleShownTags } from './tags.ts'
 import { normalizePermalink } from './roots.ts'
 import { normalizeUtc } from './projector.ts'
 import { webUrl } from '../webmentions/rules.ts'
@@ -766,7 +766,7 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
   // not chased (that is the churn path).
   const healMarkdown = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = ? WHERE id = ? AND json_extract(normalized_json, '$.contentMarkdown') IS NULL`)
 
-  const newTags = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = ? WHERE id = ? AND json_extract(normalized_json, '$.categories') IS NOT ?`)
+  const newTags = tx.prepare(`UPDATE observation_versions_v2 SET normalized_json = json_set(normalized_json, '$.categories', json(@tags)) WHERE id = @id AND ifnull(json_extract(normalized_json, '$.categories'), '[]') <> @tags`)
   const shownBy = tx.prepare(`SELECT id FROM logical_items_v2 li WHERE selected_delivery_id = @id AND id IN (SELECT logical_item_id FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND key = @id)`).pluck()
 
   // A /users/ feed that answered from another site, as RSC does for somebody who moved, has no
@@ -807,8 +807,8 @@ export function commitAcquisition(tx: WriteTx, input: CommitAcquisitionInput): A
         // fingerprint match: compare canonical material (spec §2.2).
         if (Buffer.compare(Buffer.from(priorVersion.canonical_material), Buffer.from(obs.canonicalMaterial)) === 0) {
           bumpVersion.run(committedAt, runId, priorVersion.id) // unchanged
-          // Nor are tags: other ones are taken over, and the post is not edited. First, for the whole blob is written below too.
-          if (norm.categories && newTags.run(obs.normalizedJson, priorVersion.id, JSON.stringify(norm.categories)).changes) {
+          // Nor are tags: other ones are taken over, and the post is not edited. Only they: the markdown beside them is what people read.
+          if (newTags.run({ id: priorVersion.id, tags: JSON.stringify(norm.categories ?? []) }).changes) {
             for (const itemId of shownBy.all({ id: deliveryId }) as string[]) safely(tx, `reading the tags of ${itemId}`, undefined, () => settleShownTags(tx, itemId, deliveryId))
           }
           // Markdown is not fingerprinted, so an item stored before capture existed

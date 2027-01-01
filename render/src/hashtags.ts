@@ -2,8 +2,10 @@
 // opening bracket, and not only digits. #TidePools and #tidepools are the same tag.
 export const HASHTAG = /(?<![^\s\p{Ps}\p{Pi},])#([\p{L}\p{M}\p{N}_]+)/gu
 const MAX = 64 // as on Bluesky
-export const isTag = (word: string): boolean => word.length <= MAX && /^[\p{L}\p{M}\p{N}_]+$/u.test(word) && /[^\p{N}_]/u.test(word)
 export const tagKey = (word: string): string => word.normalize('NFKC').toLowerCase()
+// Also by its key, which is its address: ½ is a number, and its key, 1⁄2, is none of those signs.
+export const isTag = (word: string): boolean => word.length <= MAX && /[^\p{N}_]/u.test(word) && [word, tagKey(word)].every((w) => /^[\p{L}\p{M}\p{N}_]+$/u.test(w))
+export const MAX_TAGS = 50 // in one post: a stranger's can hold any number
 export const tagPath = (word: string): string => `/tag/${encodeURIComponent(tagKey(word))}`
 
 // A category as a hashtag: "web design" is webdesign, and of "travel/north sea" the last part counts, as in Indiekit.
@@ -36,13 +38,14 @@ function* piecesOf(html: string): Generator<{ tag: string | null; raw: string; b
 const withBefore = (before: string, words: string, each: (word: string, whole: string) => string): string =>
   (before + words).replace(HASHTAG, (whole, word: string) => (isTag(word) ? each(word, whole) : whole)).slice(before.length)
 
-// Every hashtag that is no link yet becomes one. Only for HTML that has passed the gate (render.ts): a word of letters
+// Every hashtag that is no link yet becomes one, up to MAX_TAGS: a link is longer than its word, and a text of 5 MB can be
+// nothing but hashtags. Only for HTML that has passed the gate (render.ts): a word of letters
 // and digits is all that is put in.
 export function linkTags(html: string): string {
   if (!html.includes('#')) return html
-  let out = ''
+  let out = '', links = 0
   for (const { tag, raw, before, closed, linked } of piecesOf(html)) {
-    out += tag !== null || closed || linked ? raw : withBefore(before, raw, (word, whole) => `<a href="${tagPath(word)}" rel="tag">${whole}</a>`)
+    out += tag !== null || closed || linked || links >= MAX_TAGS ? raw : withBefore(before, raw, (word, whole) => (links++ >= MAX_TAGS ? whole : `<a href="${tagPath(word)}" rel="tag">${whole}</a>`))
   }
   return out
 }

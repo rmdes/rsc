@@ -24,6 +24,8 @@ test('what is a hashtag, and what is not', () => {
   expect(tagsIn('<p><a href="https://m.example/tags/foo" rel="noreferrer">#<span>Foo</span></a> <a href="https://x.example">see #bar here</a></p>')).toEqual(['Foo'])
   expect(['Web design', 'travel/north sea', 'AI-ethics', '2026', 'https://x.example/kind', '', 5, null].map(tagOf)).toEqual(['Webdesign', 'northsea', 'AIethics', null, null, null, null, null])
   expect(isTag('a b')).toBe(false)
+  expect(isTag('half½')).toBe(false) // its address would be no tag
+  expect(linkTags('#abc '.repeat(1000)).match(/<a /g)).toHaveLength(50)
 })
 
 test('a hashtag is a link where it stands, and nothing else changes', () => {
@@ -92,6 +94,11 @@ test('the page of a tag: posts of members and feeds, also replies, whatever the 
   expect(await s.tagged(`tag=tidepools&publisher=${publisher}`)).toHaveLength(2)
   for (const bad of ['tag=', 'tag=a%20b', 'tag=12', `tag=x&author=${ann.handle}&publisher=${publisher}`, 'tag=x&origin=local', 'tag=x&author=']) expect(await s.tagged(bad), bad).toBe(400)
   expect(await s.tagged('tag=x&author=nobody')).toBe(404)
+  // However it stands in the source: what is a link is also found.
+  const shown = ['**#bold**', '*#now* x', '\\#escaped', '&nbsp;#space', '| a |\n|---|\n| #cell |']
+  for (const text of shown) expect(s.item(await ann.post(text)).tags, text).toHaveLength(1)
+  await s.read('https://m.example/feed', rss(entry(7, '<category>foo</category>', '<p>Hi <a href="https://m.example/tags/foo" class="hashtag">#<span>foo</span></a> &#8220;x</p>')))
+  expect(s.item((await s.tagged('tag=foo') as string[])[0]).tags).toEqual([{ name: 'foo', inText: true }])
   await ann.go('PATCH', `/posts/${one}`, { content: 'Three kinds! #anemones' })
   await ann.go('DELETE', `/posts/${reply}`)
   expect(await s.tagged(`tag=tidepools&author=${ann.handle}`)).toEqual([])
@@ -110,6 +117,14 @@ test('tags that a feed sends later are taken over, and the post is not edited', 
   expect(s.item(id)).toMatchObject({ tags: [{ name: 'One', inText: false }], updatedAt: null })
   await s.read('https://t.example/feed', rss(entry(1, '<category>Two</category>')))
   expect(s.item(id)).toMatchObject({ tags: [{ name: 'Two' }], updatedAt: null })
+  await s.read('https://t.example/feed', rss(entry(1)))
+  expect(s.item(id)).toMatchObject({ tags: [], updatedAt: null }) // taken back
+  // Only the tags: other markdown under the same HTML is no quiet way to change what people read.
+  const md = (text: string, tag: string) => `<?xml version="1.0"?><rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>x</title><item><guid>https://t.example/8</guid><description>Same</description><source:markdown>${text}</source:markdown><category>${tag}</category></item></channel></rss>`
+  await s.read('https://md.example/feed', md('Good', 'a1'))
+  const [marked] = await s.tagged('tag=a1') as string[]
+  await s.read('https://md.example/feed', md('Evil', 'a2'))
+  expect(s.item(marked)).toMatchObject({ contentMarkdown: 'Good', tags: [{ name: 'a2' }], updatedAt: null })
   await s.read('https://t.example/feed', rss(entry(1, '<category>Two</category>', 'Now #three')))
   expect(s.item(id)).toMatchObject({ tags: [{ name: 'three', inText: true }, { name: 'Two', inText: false }], updatedAt: expect.any(String) })
   await s.read('https://a.example/feed', `<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><entry><id>a1</id><title>x</title><content>y</content><link href="https://a.example/1"/><category term="t1" label="T One"/><category term="t2"/></entry></feed>`)
@@ -169,6 +184,11 @@ test('following a tag: of everybody, of a member, of a feed; seen only by who fo
   expect((await bob.go('GET', '/me/tags')).body.tags).toEqual([
     { tag: 'cooking', author: { id: ann.id, handle: ann.handle, displayName: 'ann' }, publisher: null }, { tag: 'cooking', author: null, publisher: { id: publisher, displayName: 'Tidelog' } },
   ])
+  // Named is the tag that is followed of this author, not another one of the post.
+  await bob.follow('tide', { publisher })
+  const both = await ann.post('Soup #tide #cooking')
+  expect((await bob.following()).find((i) => i.id === both).byTag).toBe('cooking')
+  await bob.follow('tide', { publisher, on: false })
   // Whoever follows ann anyway is not told of the tag.
   await bob.go('POST', '/me/follows', { handle: ann.handle })
   expect((await bob.following()).find((i) => i.id === other)).not.toHaveProperty('byTag')

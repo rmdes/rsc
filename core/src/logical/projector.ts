@@ -1013,7 +1013,8 @@ function isRiverLens(kind: TimelineLens['kind']): boolean {
 }
 
 const TAGGED = `SELECT logical_item_id FROM item_tags WHERE tag = ?`
-const claimedBy = (item: string, publisher: string): string => `EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = ${item} AND pc.publisher_id = ${publisher} AND s2.governance = 'allowed')`
+// +: by the few claims of the item, never by all of a feed's.
+const claimedBy = (item: string, publisher: string): string => `EXISTS (SELECT 1 FROM publisher_claims_v2 pc JOIN remote_sources_v2 s2 ON s2.id = pc.source_id WHERE pc.logical_item_id = ${item} AND +pc.publisher_id = ${publisher} AND s2.governance = 'allowed')`
 // That somebody follows a tag of the post, of everybody or of whoever wrote this one.
 const BY_TAG_HERE = `EXISTS (SELECT 1 FROM item_tags t JOIN tag_follows f ON f.tag = t.tag WHERE t.logical_item_id = p.id AND f.user_id = ? AND f.publisher_id IS NULL AND (f.author_id IS NULL OR f.author_id = p.author_id))`
 const BY_TAG_THERE = `EXISTS (SELECT 1 FROM item_tags t JOIN tag_follows f ON f.tag = t.tag WHERE t.logical_item_id = li.id AND f.user_id = ? AND f.author_id IS NULL AND (f.publisher_id IS NULL OR ${claimedBy('li.id', 'f.publisher_id')}))`
@@ -1021,9 +1022,8 @@ const followsTags = (tx: ReadTx, userId: string): boolean => keptQuery(tx, `SELE
 // The tag by which a post comes to the viewer, if they do not follow its author anyway.
 function tagFor(tx: ReadTx, itemId: string, origin: 'local' | 'remote', viewerId: string | null): string | null {
   if (viewerId === null || !followsTags(tx, viewerId)) return null
-  const from = origin === 'local' ? `posts p WHERE p.id = @id AND ${BY_TAG_HERE.replace('?', '@me')}` : `logical_items_v2 li WHERE li.id = @id AND ${BY_TAG_THERE.replace('?', '@me')}`
-  if (!keptQuery(tx, `SELECT 1 FROM ${from}`).get({ id: itemId, me: viewerId })) return null
-  return keptQuery(tx, `SELECT t.name FROM item_tags t JOIN tag_follows f ON f.tag = t.tag AND f.user_id = ? WHERE t.logical_item_id = ? ORDER BY t.place LIMIT 1`).pluck().get(viewerId, itemId) as string
+  const whose = origin === 'local' ? `f.publisher_id IS NULL AND (f.author_id IS NULL OR f.author_id = (SELECT author_id FROM posts WHERE id = @id))` : `f.author_id IS NULL AND (f.publisher_id IS NULL OR ${claimedBy('@id', 'f.publisher_id')})`
+  return (keptQuery(tx, `SELECT t.name FROM item_tags t JOIN tag_follows f ON f.tag = t.tag AND f.user_id = @me WHERE t.logical_item_id = @id AND ${whose} ORDER BY t.place LIMIT 1`).pluck().get({ id: itemId, me: viewerId }) as string | undefined) ?? null
 }
 
 export function projectTimeline(tx: ReadTx, query: TimelineQuery, publicUrl: string | null = null): LogicalTimelineEnvelope {
