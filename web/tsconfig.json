@@ -1,6 +1,7 @@
 {
 	"extends": "$app/tsconfig",
 	"include": ["src", "*"],
+	"exclude": ["node_modules", "build", "src/service-worker"], // checked with its own tsconfig (npm run check)
 	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
 	"compilerOptions": {
 		"allowImportingTsExtensions": true,

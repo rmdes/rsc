@@ -1,0 +1,13 @@
+{
+	"extends": "$app/tsconfig/service-worker",
+	"include": ["."],
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
+	"compilerOptions": {
+		"allowImportingTsExtensions": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"moduleResolution": "bundler",
+		// drafts.ts brings in types of files that name window.
+		"lib": ["ESNext", "WebWorker", "DOM", "DOM.Iterable"]
+	}
+}
