@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { listSaved, pathOnly, savedAt, shortTitle } from './saved.ts'
+import { needsConnection, listSaved, pathOnly, savedAt, shortTitle } from './saved.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -29,4 +29,12 @@ test('a title in the list goes without the name of the site', () => {
 	const short = (href: string, title: string) => shortTitle(href, title, 'River', { local: 'Here' })
 	expect([short('/for-you', 'For you — River'), short('/post/1', 'A — River — River'), short('/post/1', 'By the River'), short('/', 'River'), short('/?before=x&tab=local', 'River'), short('/?tab=x', 'River')])
 		.toEqual(['For you', 'A — River', 'By the River', 'Timeline', 'Timeline · Here', 'Timeline'])
+})
+
+test.each([
+	// online, a kept page, method, waits → stopped
+	[true, false, 'post', false, false], [false, false, 'post', false, true], [true, true, 'post', false, true], [false, true, 'post', true, false],
+	[false, true, 'get', false, false], [true, true, 'get', false, false], [true, false, 'post', true, false]
+])('a form while online is %s, kept is %s: %s, waits %s', (online, kept, method, waits, stopped) => {
+	expect(needsConnection({ method, dataset: waits ? { waits: '' } : {} } as never, { online, kept })).toBe(stopped)
 })
