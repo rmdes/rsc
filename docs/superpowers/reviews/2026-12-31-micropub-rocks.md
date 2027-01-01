@@ -15,3 +15,5 @@ Two were faults and are repaired: a key without the needed right was refused wit
 bold and italic (202).
 
 Categories and check-ins are left out without a word: the app gets 201, and what somebody wrote there is lost.
+
+**2027-01-01, with tags:** the nine tests about categories pass too, each looked at on the page of its post: 30 of 36.
