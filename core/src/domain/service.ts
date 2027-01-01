@@ -34,6 +34,7 @@ export interface Entry {
   inReplyTo?: { post: Post; answers?: { id: string; page: string }; answerThere?: string } | { page: ReplyPage }
   does?: Act
   event?: EventDto // with a title; for registered, approved members only
+  published?: string // from an app: when it was written, never later than now
 }
 // had: the member did it before; changed: with another answer now. gotWords: that one had none, and has these now. unknown: what it is about may not be seen.
 export type SubmitResult = { kind: 'published'; post: PostWithAuthor; gotWords?: true } | { kind: 'had'; id: string; changed?: true } | { kind: 'unknown' | 'guest' | 'waiting' } | { kind: 'held' } | { kind: 'full' } | { kind: 'too_long' }
@@ -110,7 +111,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       return result
     },
 
-    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, more: { title?: string; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; event?: EventDto } = {}): Promise<PostWithAuthor> {
+    async createLocalPostAs(handle: string, displayName: string, content: string, replyTo?: Post, more: { title?: string; answersPage?: string; replyPage?: ReplyPage; pictures?: PictureRef[]; event?: EventDto; published?: string } = {}): Promise<PostWithAuthor> {
       const author = await ensureLocalUser(handle, displayName)
       // The command atomically commits the post + logical metadata +
       // journal upsert in one write. Read the stored post back (the write API's response shape)
@@ -127,12 +128,12 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
     // What the create routes call. A person who is not approved writes into the
     // waiting list instead; publishing (approval off) approves them, so whoever has a
     // public post is always approved.
-    async submitPost(author: User, { content, title, pictures, inReplyTo, does, event }: Entry): Promise<SubmitResult> {
+    async submitPost(author: User, { content, title, pictures, inReplyTo, does, event, published: writtenAt }: Entry): Promise<SubmitResult> {
       const now = new Date().toISOString()
       if (does) {
         const kind = service.mayNotAct(author.id)
         if (kind) return { kind }
-        const made = logical.createAct({ author, act: does, content, pictures, now })
+        const made = logical.createAct({ author, act: does, content, pictures, now, published: writtenAt })
         if (!made) return { kind: 'unknown' }
         repo.people.stampApproved(author.id, now)
         if (made.changed) bus.emitNewPost({ authorId: author.id, handle: author.handle, bareLike: logical.bareAct(made.id) !== null })
@@ -145,7 +146,7 @@ export function createService(repo: Repository, bus: EventBus, publicUrl: string
       if (!repo.people.isVisible(author.id)) {
         return { kind: repo.people.hold({ authorId: author.id, content, title, replyToId: replyTo?.id ?? null, answers: answers?.id, answerThere, replyPage, pictures, now }) }
       }
-      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, { title, answersPage: answers?.page, replyPage, pictures, event })
+      const post = await service.createLocalPostAs(author.handle, author.displayName, content, replyTo, { title, answersPage: answers?.page, replyPage, pictures, event, published: writtenAt })
       repo.people.stampApproved(author.id, now)
       return { kind: 'published', post }
     },

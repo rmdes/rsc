@@ -443,7 +443,8 @@ test('what is refused fetches and stores nothing, and photos from elsewhere have
 test('a post for later is refused, and nonsense in a list is no failure after the post is out', async () => {
   const s = await setup(), key = await s.connect(), in_ = (ms: number) => [new Date(Date.now() + ms).toISOString()]
   expect((await s.make(key, { content: ['later'], published: in_(3_600_000) }))).toMatchObject({ status: 400, body: { error_description: expect.stringContaining('at once') } })
-  for (const published of [in_(0), in_(-3_600_000), ['nonsense']]) expect((await s.make(key, { content: ['now'], published })).status).toBe(201)
+  for (const published of [in_(0), in_(-3_600_000), in_(60_000)]) expect((await s.make(key, { content: ['now'], published })).status).toBe(201)
+  for (const published of [['nonsense'], [''], [5], ['-000001-01-01T00:00:00Z'], ['+020000-01-01T00:00:00Z']]) expect((await s.make(key, { content: ['now'], published })).status, String(published)).toBe(400)
   expect((await s.make(key, { content: ['x'], 'mp-syndicate-to': [{ toString: 1 }], 'post-type': [{ toString: 1 }] })).status).toBe(201)
 })
 
@@ -507,6 +508,30 @@ test('an app reads back the tags, the addresses of the copies, and all posts', a
   s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, url, sent_at) VALUES (?, 'mastodon', ?, 'f', '1', 'https://m.example', 'sent', 'https://m.example/@ann/1', ?)`).run(ids[0], s.ann.id, new Date().toISOString())
   expect((await q(`q=source&url=${PUB}/post/${ids[0]}`)).body.properties).toMatchObject({ syndication: ['https://m.example/@ann/1'], category: ['Sea', 'Harbour'] })
   expect((await q(`q=source&url=${PUB}/post/${ids[1]}`)).body.properties).not.toHaveProperty('syndication')
+})
+
+test('a post keeps the date it was written, and still comes as new to whom it is for', async () => {
+  const s = await setup(), key = await s.connect(), bob = await s.member('bob'), bobs = await s.connect({}, bob), old = '2026-12-01T09:00:00.000Z'
+  const first = await s.make(key, { content: ['first'] }), start = Date.now()
+  const past = await s.make(key, { content: ['Written on the train #sea'], published: ['2026-12-01T10:00:00+01:00'] })
+  expect(s.item(past.id)).toMatchObject({ publishedAt: old, updatedAt: null })
+  const list = async (path: string) => ((await (await s.app.request(path)).json()) as any).timeline.map((i: any) => i.id)
+  expect(await list('/timeline')).toEqual([first.id, past.id])
+  expect(await (await s.app.request(`/users/${s.ann.handle}/feed.xml`)).text()).toContain('<pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>')
+  expect((await s.mp(key, undefined, `/micropub?q=source&url=${past.at}`)).body.properties.published).toEqual([old])
+  // Not later than now, where the clock of the app is a little fast.
+  expect(Date.parse(s.item((await s.make(key, { content: ['x'], published: [new Date(Date.now() + 120_000).toISOString()] })).id)!.publishedAt)).toBeLessThanOrEqual(Date.now())
+  const like = await s.make(key, { 'like-of': ['https://far.example/1'], published: [old] })
+  expect(s.item(like.id)!.publishedAt).toBe(old)
+  // Bob is told of an answer and a mention when they come, not when they were written.
+  const his = await s.make(bobs, { content: ['a question'] })
+  const reply = await s.make(key, { content: ['an answer'], 'in-reply-to': [his.at], published: [old] }), named = await s.make(key, { content: [`hello @${bob.handle}`], published: [old] })
+  const forYou = (await s.web('GET', '/me/for-you', undefined, bob)).body.entries
+  expect(forYou.map((e: any) => e.item.id).sort()).toEqual([reply.id, named.id].sort())
+  for (const e of forYou) expect(Date.parse(e.arrivedAt)).toBeGreaterThanOrEqual(start)
+  // An edit leaves the date.
+  await s.mp(key, { action: 'update', url: past.at, replace: { content: ['Corrected'] } })
+  expect(s.item(past.id)).toMatchObject({ publishedAt: old, content: 'Corrected' })
 })
 
 test('nobody allows without end', async () => {

@@ -235,11 +235,19 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return refs
   }
 
+  // `published`: for what was written offline, or comes from elsewhere.
+  function writtenAt(props: Props): number | null {
+    const said = props.published?.[0]
+    if (said === undefined) return null
+    const at = typeof said === 'string' ? Date.parse(said) : NaN
+    if (!(at >= Date.parse('0001-01-01') && at <= Date.parse('9999-12-31'))) throw wrong('published is no date, as 2026-12-31T10:00+01:00.')
+    return at
+  }
   // What RSC would show to everybody although the author wants something else.
   function deceives(type: unknown, props: Props): void {
     const one = (name: string): unknown => props[name]?.[0]
     if (one('post-status') !== undefined && one('post-status') !== 'published') throw wrong('RSC keeps no drafts: it would publish this at once.')
-    if (typeof one('published') === 'string' && Date.parse(one('published') as string) > Date.now() + CLOCKS_MS) throw wrong('RSC keeps no posts for later: it would publish this at once.')
+    if ((writtenAt(props) ?? 0) > Date.now() + CLOCKS_MS) throw wrong('RSC keeps no posts for later: it would publish this at once.')
     if (one('visibility') !== undefined && one('visibility') !== 'public') throw wrong('Posts on RSC are public.')
     if (type !== undefined && type !== 'h-entry' && type !== 'h-event') throw wrong('RSC takes posts (h-entry) and events (h-event).')
   }
@@ -308,7 +316,8 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   }
 
   async function create(c: Context, me: User, type: unknown, props: Props, files: File[]): Promise<Response> {
-    const entry = await entryOf(me, type, props, files), result = await service.submitPost(me, entry)
+    const entry = await entryOf(me, type, props, files), written = writtenAt(props)
+    const result = await service.submitPost(me, { ...entry, ...(written !== null && { published: new Date(Math.min(written, Date.now())).toISOString() }) })
     if (result.kind === 'had') {
       if (result.changed) copies.edited(c, result.id)
       return at(c, 201, result.id) // it stands there as the app wants it, and a create knows no other success

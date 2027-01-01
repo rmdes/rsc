@@ -35,7 +35,7 @@ What the app gets, and what becomes of the post:
 
 Also dropped without a word: `location` outside events, `syndication` sent with a post, `checkin`, a second `in-reply-to`. `insufficient_scope` does not say which scope.
 
-**Repaired the same day,** all but 4, which waits for a decision. For 1: an upload in the text becomes a picture of the post, below it; a picture from elsewhere stays
+**Repaired the same day,** all nine. For 4, decided by rmdes: the post keeps its date and stands there in the timeline; For you shows it when it came. For 1: an upload in the text becomes a picture of the post, below it; a picture from elsewhere stays
 in the text. For 5: an update with something RSC knows and something it does not is still done in part. An independent review of the repair found ten more
 faults, most in the new HTML reader (`core/src/apps/markdown.ts`); they are repaired too, with tests.
 

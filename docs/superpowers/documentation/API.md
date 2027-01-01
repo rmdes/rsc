@@ -642,6 +642,7 @@ key to copy. These addresses are not under `/api/v1`, and an API key does not wo
 | `photo` | An address, or `{"value", "alt"}`. RSC keeps its own copy. In a form also as a file, with the key in the header |
 | `rsvp` | `yes`, `no`, `maybe` or `interested`, with the event as `in-reply-to`. Sent again, it changes the answer |
 | `in-reply-to`, `like-of`, `repost-of`, `bookmark-of`, `quotation-of` | A page anywhere, or a post here. One of them for each post; a quote needs `content` |
+| `published` | When it was written, as `2026-12-31T10:00+01:00`. The post keeps that date, also its place in timelines and the date of its copies |
 | `mp-syndicate-to` | From `q=syndicate-to`, if the member allowed it |
 | `audio`, `video` | An address is added to the text as a link. A file is refused |
 
