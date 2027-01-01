@@ -58,5 +58,6 @@
 	.bar > button { min-height: 44px; padding: 0 15px; font-size: var(--text-sm); }
 	.confirm-gate { margin: 0; }
 	.confirm-gate[open] { flex: 1 0 100%; }
-	.post-menu { max-height: 50vh; overflow-y: auto; }
+	/* The bar is at the lower edge and its buttons at the left: above them, to the right. */
+	.post-menu { position-area: block-start span-inline-end; max-height: 50vh; overflow-y: auto; }
 </style>

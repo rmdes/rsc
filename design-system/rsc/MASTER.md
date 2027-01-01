@@ -95,6 +95,7 @@ The footer has the site's own feed and the connected sites.
   screen readers and on pointing; numbers at Reply, Repost and Like. What the reader has pressed is filled, in the accent. A press shows at once and goes back with a sentence if it was refused.
 - Reply and Quote open the editor right below the post, Reply together with the replies there are. In cards they lead to a page.
 - Behind "…": the original, copy the link, Edit, the feed, Remove. It is a native popover.
+- **A menu is wholly in sight, wherever its button stands**: below it, else above, else in the middle of the screen (`.post-menu`). A menu whose button is at the left opens to the right. Check in the newest Chrome too: versions differ in where a menu goes that fits nowhere.
 - **New on a phone** fits one screen: the card of the page is one row (picture 64px, site, title in two lines), the types are 52px high, the field for words is low and "Use another address"
   stands below the button. The button is in sight at 390 × 760.
 - **After a share** (`/share/done`): what was done as the heading, the row of the page, the copies, "Look at it" and "Undo" (outline) beside each other, and one line that says to go back.

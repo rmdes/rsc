@@ -931,8 +931,15 @@ img.avatar.square {
 		inset: auto;
 		margin: 4px 0;
 		position-area: block-end span-inline-start;
-		position-try-fallbacks: flip-block;
+		position-try-fallbacks: flip-block, --middle;
 	}
+}
+
+/* Where it fits on no side, it would stay below the edge of the screen and nobody would see it. */
+@position-try --middle {
+	position-area: none;
+	inset: 0;
+	margin: auto;
 }
 
 .post-menu > :is(a, button),
