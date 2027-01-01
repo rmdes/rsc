@@ -4,7 +4,7 @@ import { contentsOf } from '../src/logical/channels.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
-import { makeTestApp } from './approval-helper.ts'
+import { makeTestApp, PUB } from './approval-helper.ts'
 
 const HOUR = 3_600_000, ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 interface Entry { id: string; date?: string | null; tag?: string }
@@ -75,6 +75,15 @@ test('what one follows is in the first channel until it is put elsewhere; each m
   // With a choice of channels; not if it is followed already.
   const other = await ann.follow('https://other.example/feed', { channels: [daily], check: false }), again = await ann.call('POST', '/me/subscriptions', { url: 'https://other.example/feed', commandId: 'c2', channels: ['feeds'], check: false })
   expect([again.status, (await where())[other]]).toEqual([200, [daily]])
+  // The same form sent again leaves what was chosen since.
+  const form = { url: 'https://form.example/feed', commandId: 'c3', channels: [daily], check: false }, ref = (await ann.call('POST', '/me/subscriptions', form)).body.subscription.sourceId
+  await ann.call('PUT', '/me/channels/links', { kind: 'feed', ref, channels: [daily, 'feeds'] })
+  await ann.call('POST', '/me/subscriptions', form)
+  expect((await where())[ref].sort()).toEqual([daily, 'feeds'].sort())
+  // Somebody here by their feed: in People, and in a channel only if one was chosen.
+  const mine = `${PUB}/users/${bob.handle}/feed.xml`
+  expect((await ann.call('POST', '/me/subscriptions', { url: mine, commandId: 'c4', channels: ['feeds'] })).status).toBe(201)
+  expect((await where())[bob.id]).toEqual(['people'])
 })
 
 test('names and their order', async () => {
@@ -125,8 +134,15 @@ test('a channel shows its posts, and the numbers are those of its unread posts',
   await s.read(TECH); await s.read(POD)
   // The past of what was followed just now is not unread, with dates or without.
   expect(await ann.numbers()).toEqual({ all: 0, People: 0, Feeds: 0, News: 0 })
+  // What comes in the first hour is new, if it has a date of its own or was written here.
+  s.say(TECH, [{ id: 'old', date: ago(50 * HOUR) }, { id: 'pushed', date: ago(-1000) }])
+  s.raw.prepare(`UPDATE source_subscriptions_v2 SET created_at = ?`).run(ago(HOUR / 2))
+  await s.read(TECH); const early = await cat.post('Early #sea')
+  expect(await ann.numbers()).toEqual({ all: 2, People: 0, Feeds: 2, News: 1 })
+  s.say(TECH, [{ id: 'old', date: ago(50 * HOUR) }])
   s.since(40 * HOUR)
-  expect((await ann.page('channel=feeds')).posts.sort()).toEqual(['*past1', '*past2', 'old'].sort()) // as if it had been followed for long
+  await cat.call('DELETE', `/posts/${early}`)
+  expect((await ann.page('channel=feeds')).posts.sort()).toEqual(['*past1', '*past2', '*pushed', 'old'].sort()) // as if it had been followed for long
   await ann.call('POST', '/me/read', { channel: 'all', asOf: (await ann.page('channel=feeds')).asOf })
   expect((await ann.numbers()).all).toBe(0)
   await new Promise((r) => setTimeout(r, 5))
@@ -135,7 +151,7 @@ test('a channel shows its posts, and the numbers are those of its unread posts',
   const words = await bob.post('From Bob'), own = await ann.post('My own #sea'), tagged = await cat.post('Waves #sea')
   await bob.call('POST', '/posts', { content: 'A reply', inReplyTo: words })
   expect(await ann.numbers()).toEqual({ all: 4, People: 1, Feeds: 3, News: 2 })
-  expect((await ann.page(`channel=${news}`)).posts).toEqual(['*new', '*late', 'older than the follow', 'old'])
+  expect((await ann.page(`channel=${news}`)).posts).toEqual(['pushed', '*new', '*late', 'older than the follow', 'old'])
   expect((await ann.page('channel=people')).posts).toEqual(['*From Bob'])
   expect((await ann.page('channel=feeds')).posts).toEqual(expect.arrayContaining(['*Waves #sea', '*new', '*late', 'past1']))
   expect((await ann.page('channel=feeds')).posts).not.toContain('My own #sea')

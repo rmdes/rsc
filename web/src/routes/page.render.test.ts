@@ -69,7 +69,7 @@ test('waiting posts render with a plain delete form, and the flash says who can 
 	const held = [{ id: 'h1', content: '<img src=x> [a](https://b.test)', inReplyToId: 'p9', createdAt: '2026-12-28T00:00:00.000Z' }]
 	const { body } = render(Page, { props: { data: baseData({ held, heldFlash: true }), form: null } } as never)
 	expect(body).toContain('Your post is waiting for review. Only you can see it.')
-	expect(body).toContain('action="?tab=local&amp;/deleteHeld"')
+	expect(body).toContain('action="/?tab=local&amp;/deleteHeld"')
 	expect(body).toContain('name="id" value="h1"')
 	expect(body).toContain('href="/post/p9"')
 	expect(body).toContain('&lt;img src=x> [a](https://b.test)</pre>')

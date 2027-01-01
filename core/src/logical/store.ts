@@ -13,7 +13,7 @@ import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
 import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
-import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, orderChannels, renameChannel, setLinks, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
+import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, orderChannels, placeNew, renameChannel, setLinks, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
 import { countUnread, markAllRead, markRead, newestArrival, unreadAmong } from './unread.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
@@ -454,6 +454,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     renameChannel: (userId: string, id: string, name: string): Channel | null => db.write((tx) => renameChannel(tx, userId, id, name)),
     deleteChannel: (userId: string, id: string): boolean => db.write((tx) => deleteChannel(tx, userId, id)),
     orderChannels: (userId: string, ids: string[]): void => db.write((tx) => orderChannels(tx, userId, ids)),
+    placeNew: (userId: string, kind: FollowKind, ref: string, channels: string[]): void => db.write((tx) => placeNew(tx, userId, kind, ref, channels)),
     setLinks: (userId: string, kind: FollowKind, ref: string, channels: string[]): boolean => db.write((tx) => setLinks(tx, userId, kind, ref, channels)),
     markRead: (userId: string, ids: string[]): void => db.write((tx) => markRead(tx, userId, ids)),
     markAllRead: (userId: string, channel: string, asOf: string): void => db.write((tx) => markAllRead(tx, userId, contentsOf(tx, userId), channel, asOf)),

@@ -4,7 +4,7 @@
 
 	// In which channels something one follows is, and the way to change that. Everybody one follows stays in People. `leave`: the form that unfollows.
 	let { name, follow, channels, leave }: { name: string; follow: Followed; channels: Channel[]; leave: Snippet } = $props()
-	const key = $derived(`in-${follow.kind}-${follow.ref.replace(/[^\w-]/g, '_')}`)
+	const key = $props.id()
 	const there = $derived(channels.filter((c) => follow.channels.includes(c.id)))
 </script>
 

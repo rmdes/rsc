@@ -622,7 +622,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   const v2 = sources.service
   const v2repo = sources.repo
 
-  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2, (me, kind, ref, channels) => void deps.logical.store.setLinks(me, kind, ref, channels)))
+  app.post('/me/subscriptions', authed, registeredOnly(), limits.follows, jsonWrite, subscribe(v2, (me, kind, ref, channels) => deps.logical.store.placeNew(me, kind, ref, channels)))
 
   app.delete('/me/subscriptions/:sourceId', authed, jsonWrite, unsubscribe(v2))
 

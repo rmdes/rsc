@@ -25,8 +25,7 @@ export async function markRead(id: string): Promise<void> {
 	try {
 		// keepalive: the press may lead away from this page.
 		const res = await fetch('/?/read', { method: 'POST', headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }, body, keepalive: true })
-		if (res.ok) await invalidate(FOLLOWING)
-	} catch {
-		// Offline: it stays unread there, and nobody is bothered with that.
-	}
+		if (res.ok) return await invalidate(FOLLOWING)
+	} catch {} // Offline: it stays unread, and nobody is bothered with that.
+	done.delete(id)
 }

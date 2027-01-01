@@ -132,7 +132,7 @@ export const actions = {
 			const f = fetcher(event)
 			outcome = await subscribeToSource(f, { url, commandId, ...(channel && { channels: [channel] }) })
 		} catch (err) {
-			return fail(400, { url, error: err instanceof Error ? err.message : 'subscribe failed' })
+			return fail(400, { url, channel, error: err instanceof Error ? err.message : 'subscribe failed' })
 		}
 		if (outcome.kind === 'answer') return fail(422, { url, channel, answer: outcome.answer })
 		// Landing tab = where the outcome is visible (deliberate exception to tabHome).
@@ -143,7 +143,7 @@ export const actions = {
 	subscribePicked: async (event) => {
 		const { urls, commandId, typed, channels } = readPicked(await event.request.formData())
 		// The address goes back into the field, so the list is one press away.
-		if (urls.length === 0) return fail(400, { url: typed, error: 'Tick at least one feed.' })
+		if (urls.length === 0) return fail(400, { url: typed, channel: channels[0], error: 'Tick at least one feed.' })
 		const outcomes = await subscribePicked(fetcher(event), urls, commandId, channels)
 		if (outcomes.some((o) => o.error)) return fail(400, { outcomes })
 		throw redirect(303, outcomes.every((o) => o.pending) ? '/?tab=personal&sub=pending' : '/?tab=personal&sub=added')

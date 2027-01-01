@@ -112,6 +112,14 @@ export function setLinks(tx: WriteTx, userId: string, kind: FollowKind, ref: str
   return true
 }
 
+// Where the form for a new follow said. It always names a channel, the first one if nobody chose: a person is in People and needs none for that.
+// The form sent again changes nothing that was chosen since.
+export function placeNew(tx: WriteTx, userId: string, kind: FollowKind, ref: string, channels: string[]): void {
+  const placed = tx.prepare(`SELECT 1 FROM channel_links WHERE user_id = ? AND kind = ? AND ref = ? LIMIT 1`).get(userId, kind, ref)
+  const isPerson = contentsOf(tx, userId).find((f) => f.kind === kind && f.ref === ref)?.isPerson
+  if (!placed && !(isPerson && channels.every((id) => id === FEEDS))) setLinks(tx, userId, kind, ref, channels)
+}
+
 // Unfollowed: following it again begins anew.
 export function forgetLinks(tx: WriteTx, userId: string, kind: FollowKind, ref: string): void {
   tx.prepare(`DELETE FROM channel_links WHERE user_id = ? AND kind = ? AND ref = ?`).run(userId, kind, ref)

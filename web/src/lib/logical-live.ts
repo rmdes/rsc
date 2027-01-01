@@ -71,7 +71,7 @@ export function applyLiveEvent(state: LiveState, ev: LiveEvent, ctx: LiveCtx): L
 	if (ctx.pageIds.has(ev.entry.id) || state.live.some((p) => p.id === ev.entry.id)) {
 		// The stream never carries copies. A link card that came meanwhile waits for the next load: nothing grows under a reader.
 		const shown = ctx.posts.find((p) => p.id === ev.entry.id)
-		const entry = { ...ev.entry, linkCard: shown?.linkCard ? (ev.entry.linkCard ?? null) : null, copies: ev.entry.copies ?? shown?.copies, unread: shown?.unread }
+		const entry = { ...ev.entry, linkCard: shown?.linkCard ? (ev.entry.linkCard ?? null) : null, copies: ev.entry.copies ?? shown?.copies }
 		return { ...state, edited: { ...state.edited, [entry.id]: entry } }
 	}
 	if (!ctx.keep) return state

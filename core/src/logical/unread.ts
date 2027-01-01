@@ -1,8 +1,9 @@
 // What a member has not read yet of what they follow (plan 2027-01-01-channels). Read in one channel is read in all.
 import { cameBack } from '../networks/own-site.ts'
 import { channelsOf, type Followed, type FollowKind } from './channels.ts'
-import type { ReadTx, WriteTx } from './database.ts'
+import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
+import { normalizeUtc } from './projector.ts'
 
 export const ALL = 'all'
 const HOUR_MS = 3_600_000, SAME_MS = 60_000
@@ -38,17 +39,22 @@ function unread(tx: ReadTx, userId: string, contents: Followed[], ids?: string[]
   const followed = new Map(contents.map((f) => [`${f.kind} ${f.ref}`, f]))
   return rows.flatMap((r) => {
     const by = followed.get(`${r.kind} ${r.ref}`)
-    return by && isNew(r, by.since) ? { ...r, channels: by.channels } : []
+    return by && isNew(tx, r, by.since) ? { ...r, channels: by.channels } : []
   })
 }
 
 // Not the past of what was followed just now.
-function isNew({ kind, arrived, at }: Row, since: string): boolean {
+function isNew(tx: ReadTx, { id, kind, arrived, at }: Row, since: string): boolean {
   if (arrived <= since) return false
   if (kind === 'person') return true
   if (at <= since) return false
   // Without a date of its own it has the time it came: in the first hour that is a feed's whole past.
-  return !(Date.parse(arrived) - Date.parse(since) < HOUR_MS && Math.abs(Date.parse(arrived) - Date.parse(at)) < SAME_MS)
+  return !(Date.parse(arrived) - Date.parse(since) < HOUR_MS && Math.abs(Date.parse(arrived) - Date.parse(at)) < SAME_MS && !isDated(tx, id))
+}
+// A post written here has a date, and no entries.
+function isDated(tx: ReadTx, id: string): boolean {
+  const entries = keptQuery(tx, `SELECT json_extract(v.raw_evidence_json, '$.published') FROM logical_identity_keys_v2 ik JOIN observation_versions_v2 v ON v.delivery_id = ik.key WHERE ik.logical_item_id = ? AND ik.kind = 'delivery'`).pluck().all(id) as (string | null)[]
+  return !entries.length || entries.some((published) => normalizeUtc(published) !== null)
 }
 
 // For each channel, and ALL.

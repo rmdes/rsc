@@ -22,14 +22,14 @@ const follows = [
 	{ kind: 'person' as const, ref: 'u2', since, isPerson: true, waiting: false, channels: ['people', 'c1'] },
 	{ kind: 'feed' as const, ref: 's1', since, isPerson: false, waiting: false, channels: ['feeds', 'c1'] },
 	{ kind: 'feed' as const, ref: 's2', since, isPerson: true, waiting: false, channels: ['people'] },
-	{ kind: 'tag' as const, ref: 'roses  ', since, isPerson: false, waiting: false, channels: ['feeds'] }
+	...['roses', '日本', '中国'].map((t) => ({ kind: 'tag' as const, ref: `${t}  `, since, isPerson: false, waiting: false, channels: ['feeds'] }))
 ]
 const rows = [
 	{ kind: 'local' as const, id: 'u2', handle: 'mia', displayName: 'Mia' },
 	{ kind: 'source' as const, sourceId: 's1', url: 'https://www.far.example/feed.xml', label: 'Far', pending: false, commandId: 'k1' },
 	{ kind: 'source' as const, sourceId: 's2', url: 'https://rsc.example/users/jo/rss.xml', label: 'Jo', pending: true, commandId: 'k2' }
 ]
-const mine = () => render(WhatYouFollow, { props: { channels, follows, rows, tags: [{ tag: 'roses', author: null, publisher: null }], commandIds: { subscribe: 'a', import: 'b' }, form: null } }).body
+const mine = () => render(WhatYouFollow, { props: { channels, follows, rows, tags: ['roses', '日本', '中国'].map((tag) => ({ tag, author: null, publisher: null })), commandIds: { subscribe: 'a', import: 'b' }, form: null } }).body
 
 test('the row: each channel with its number, the chosen one marked, and one form that marks what is shown there as read', () => {
 	const row = (chosen: string | null, asOf: string | null = since) => render(Channels, { props: { channels, all: 1203, chosen, asOf, manage: '/u/ann/following' } }).body
@@ -45,12 +45,14 @@ test('the row: each channel with its number, the chosen one marked, and one form
 
 test('people and feeds stand apart, whether they come from here or from a feed, each with its channels', () => {
 	const html = mine(), [, sorted, people, feeds, tags] = html.split(/<h2[^>]*>/)
-	expect(words(sorted)).toMatch(/People 2 people .*Reading 1 feed, 1 tag .*1 feed, 1 person/)
+	expect(words(sorted)).toMatch(/People 2 people .*Reading 1 feed, 3 tags .*1 feed, 1 person/)
 	expect(words(people)).toContain('@mia')
 	expect(words(people)).toMatch(/Jo on rsc\.example · awaiting review/)
 	expect(words(feeds)).toMatch(/Far far\.example/)
 	expect(words(feeds)).not.toContain('Jo')
 	expect(words(tags)).toContain('#roses')
+	const ids = [...html.matchAll(/ id="([^"]+)" popover/g)].map(([, id]) => id)
+	expect([ids.length, new Set(ids).size]).toEqual([8, 8]) // each button opens its own
 	expect(html).toContain('aria-label="Channels of Far: Reading, &lt;b>News&lt;/b>"')
 	expect(html).not.toContain('<b>News</b>')
 })
@@ -69,11 +71,14 @@ test('a feed is known by the site of its address', () => {
 	expect(['https://www.a.example/f', 'https://feeds.b.example/x', 'https://blog.c.example/feed'].map(feedSite)).toEqual(['a.example', 'b.example', 'blog.c.example'])
 })
 
-test('a post is said to be read once, also when nothing answers', async () => {
-	const fetch = vi.fn(async () => { throw new Error('offline') })
+test('a post is said to be read once, and stays unread when nothing answers', async () => {
+	const fetch = vi.fn(async (): Promise<Response> => { throw new Error('offline') })
 	vi.stubGlobal('fetch', fetch)
 	await markRead('p1')
+	expect(isRead('p1')).toBe(false)
+	fetch.mockImplementation(async () => new Response('{}'))
 	await markRead('p1')
-	expect([isRead('p1'), isRead('p2'), fetch.mock.calls.length]).toEqual([true, false, 1])
+	await markRead('p1')
+	expect([isRead('p1'), isRead('p2'), fetch.mock.calls.length]).toEqual([true, false, 2])
 	vi.unstubAllGlobals()
 })

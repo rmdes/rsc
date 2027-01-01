@@ -29,9 +29,19 @@
 	let edited = $state<Record<string, TimelineEntry>>({})
 	// v2 remove is durable: entries land here so `posts` filters them out.
 	let removed = $state<Set<string>>(new Set())
+	// Another list: nothing that came into the one before.
+	let was: string | undefined
+	$effect.pre(() => {
+		if (was !== undefined && was !== here) {
+			live = []
+			edited = {}
+			removed = new Set()
+		}
+		was = here
+	})
 	// After one's own post the stream can be faster than the page's data, which then has it too.
 	const pageIds = $derived(new Set(data.timeline.map((p) => p.id)))
-	const posts = $derived([...live.filter((p) => !pageIds.has(p.id)), ...data.timeline].filter((p) => !removed.has(p.id)).map((p) => (edited[p.id] ? { ...edited[p.id], numbers: p.numbers } : p))) // the stream has no numbers
+	const posts = $derived([...live.filter((p) => !pageIds.has(p.id)), ...data.timeline].filter((p) => !removed.has(p.id)).map((p) => (edited[p.id] ? { ...edited[p.id], numbers: p.numbers, unread: p.unread } : p))) // the stream has neither
 
 	// The logical-v2 durable stream (spec §5.7). The proxy translates journal
 	// frames into upsert/remove/reset events carrying render-shape data; the
@@ -78,11 +88,7 @@
 						? { kind: 'upsert', entry: d as TimelineEntry, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 						: { kind: 'remove', id: d.id as string, rootReplyCount: d.rootReplyCount, threadRootId: d.threadRootId }
 				// The stream carries everything, so each tab keeps only its own.
-				const mine = ev.kind === 'upsert' && ev.entry.source === 'local' && ev.entry.author.id === data.me?.user.id
-				if (ev.kind === 'upsert' && data.following && keepEvent(ev.entry, 'personal') && !ev.entry.inReplyToPostId) {
-					if (!mine) ev.entry.unread = true
-					readSoon()
-				}
+				if (ev.kind === 'upsert' && data.following && keepEvent(ev.entry, 'personal') && !ev.entry.inReplyToPostId) readSoon()
 				// What is in a channel only core knows.
 				const keep = ev.kind === 'upsert' ? !chosen && keepEvent(ev.entry, data.tab) : true
 				const r = applyLiveEvent({ live, edited, removed }, ev, { posts, pageIds, keep })
@@ -142,7 +148,7 @@
 	{/if}
 
 	{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
-	{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="?tab={data.tab}&/subscribePicked" channels={'channel' in form && form.channel ? [String(form.channel)] : []} />{/if}
+	{#if form?.answer}<FeedChoices answer={form.answer} url={form.url} commandId={data.subscribeCommandId} action="{here}&/subscribePicked" channels={'channel' in form && form.channel ? [String(form.channel)] : []} />{/if}
 	{#if form?.outcomes}<SubscribeOutcomes outcomes={form.outcomes} />{/if}
 	<LeftCopies left={form && 'left' in form ? form.left : data.left} />
 	<MissedCopies missed={data.missedCopies} />
@@ -162,7 +168,7 @@
 						<pre class="held-text" tabindex="0" role="region" aria-label="Your waiting post {i + 1}">{p.content}</pre>
 						<HeldPictures pictures={p.pictures} />
 						{#if p.inReplyToId}<a class="source" href="/post/{p.inReplyToId}">in reply to</a>{/if}
-						<form method="POST" action="?tab={data.tab}&/deleteHeld" class="unfollow-form" use:enhance>
+						<form method="POST" action="{here}&/deleteHeld" class="unfollow-form" use:enhance>
 							<input type="hidden" name="id" value={p.id} />
 							<details class="confirm-gate">
 								<summary class="danger-link">Delete</summary>
@@ -189,7 +195,7 @@
 				<summary><Icon name="feed" /><span>Add a feed</span></summary>
 				<div>
 					{#if data.me && !data.me.isAnonymous}
-						<SubscribeForm id="sub-url" action="?tab={data.tab}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} channels={data.following?.channels.filter((c) => c.kind !== 'people')} channel={chosen && chosen !== 'people' ? chosen : ''} />
+						<SubscribeForm id="sub-url" action="{here}&/subscribe" commandId={data.subscribeCommandId} url={form?.url} channels={data.following?.channels.filter((c) => c.kind !== 'people')} channel={form && 'channel' in form && form.channel ? String(form.channel) : chosen && chosen !== 'people' ? chosen : ''} />
 					{:else}
 						<p class="auth-note"><a href="/register">Register</a> to add feeds.</p>
 					{/if}
