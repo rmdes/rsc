@@ -57,6 +57,9 @@ sideways. The tab that is open is bold ink. An administrator's text for a tab is
 the list of what did not go out (`DraftList.svelte`): rows with a line between them, type and time, first words in bold, below them in the secondary colour what it waits for, in `--color-destructive` why it was refused. Without JavaScript it leads to
 the same as a page, `/new`.
 
+**The line on top** (`Offline.svelte`), below the header on every page, `role="status"`, 44px, the gap of the header below it. It says from when a kept page is, that something is saved and goes out later, that it is out (with
+a link), or that RSC was updated. It never covers anything and has at most one button. The offline page lists what can be read, like the list of drafts.
+
 The menu under the picture: the account, others on this browser, the pages of one's own, light or dark, colours. Somebody without
 an account has "Log in", "Register" and the colours.
 

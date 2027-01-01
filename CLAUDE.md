@@ -108,6 +108,12 @@ Load-bearing invariants — don't break these without understanding why:
   public only while that post is. Pictures show in their own colours, never through a filter.
 - **Opening an address never posts.** Anybody can link to `/share` and `/new?shared=1`: they fill in New, and a person presses the button. `/share` sets a cookie only for a real page
   load. What was shared has a draft of its own (`shareKey` in `draft.ts`).
+- **The service worker asks the server first, always** (`web/src/service-worker/`), and nothing of its stores may hold up an answer. It keeps whole pages, only those in `rules.ts`, for ONE member: `x-rsc-page`
+  (`hooks.server.ts`) says whose a page is, another one deletes them all, and `down` (core did not answer) is never kept and no change of member. So a load that cannot load sets `locals.down`. It fetches pages quietly
+  by itself: a GET must never count as seen or read.
+- **With JavaScript every post goes out as a draft, by `POST /drafts`** (`web/src/lib/drafts.ts`, `outbox.ts`), from a page or the worker; the forms' own actions are for who has none. A draft is open in one place, goes only
+  to the account it was written in, and a network that somebody unticked is never ticked again.
+- **A post's number** (`once`, `core/src/logical/once.ts`) is written with the post in one transaction: in `createLocalPost`, in `hold`, and where `createAct` adds words. A known number is answered before anything is checked.
 - **The installed app's `id`, `start_url` and `scope` are `/`, for good:** phones know it by them. While core is down the manifest and the icon answer 503; the defaults would be taken for
   the site's new name and icon.
 - **A page's load never returns a name that the layout's load has** (`copies` twice broke whole pages: the New window on every page reads it; `routes/layout-keys.test.ts`).

@@ -2588,3 +2588,14 @@ rule says to do it only when a concrete need appears, for example a group
 gaining its own lifecycle or tests wanting one group without the rest.
 
 **Status:** deferred, not specced.
+
+## Drafts on every device
+
+**Mechanism:** the drafts of a member kept in core and shown on all their devices.
+
+**Grounding:** `docs/superpowers/specs/2027-01-01-offline-design.md` keeps them on the device only.
+
+**Tradeoff:** the server would hold unfinished, private text, and two devices can change one draft. Apps that send drafts by Micropub are refused
+today; they could then save them here.
+
+**Status:** left out by rmdes on 2027-01-01, not specced.
