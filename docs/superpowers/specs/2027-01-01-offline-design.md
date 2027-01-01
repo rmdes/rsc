@@ -1,7 +1,7 @@
 # RSC without a connection: reading, writing, Drafts
 
 Status: rev 2, 2027-01-01. The design was approved by rmdes in two parts (reading; writing, with the Drafts list). Rev 2 has the findings
-of a review against the code: see the end. This text waits for rmdes's approval; then comes the plan, and only then code.
+of a review against the code: see the end. Approved by rmdes 2027-01-01 16:59. Next: the plan, and only then code.
 
 Step 1 of the full PWA. Step 2 is pictures from the gallery in Android's share menu, step 3 is notifications. Each is live before the next begins.
 
@@ -90,13 +90,13 @@ One list for everything that did not go out. It is in the browser (IndexedDB `rs
 
 | | |
 |---|---|
-| `id` | a UUID. It is also the number the server checks (§4) and the id of its copies |
+| `id`, `number` | its place on the device, which stays; and a UUID that the server checks (§4), also the id of its copies |
 | `member` | whose it is; empty for a visitor or guest |
 | `state` | `open`, `waiting` or `refused`, with the reason |
 | what was entered | type, title, text, the event's fields, the answer to an event, the ticks for copies |
 | `about` | the post or page it is about: a post's id, or an address and what RSC read of it; the response it answers (`answers`, `answerThere`); a few words to show |
 | `pictures` | made smaller already, with their descriptions. In a store of their own, so that a letter typed does not write them again |
-| `written`, `tried` | when it was last changed, and when it was last sent |
+| `written`, `tried`, `was` | when it was last changed, when its number was first sent, and the numbers it had before: a draft that was sent and is then changed gets a new one |
 
 Saved with every change, as today. A draft in which nothing is filled in is removed, unless it waits (a like has no words). For an event the date or the place is enough to keep it.
 
@@ -159,8 +159,8 @@ The JSON has a `code` where the draft does not simply go out.
 | Answer | The draft |
 |---|---|
 | published, or waiting for review | is removed. The page says "Your post is out." with a link; if New is still open, it goes on as today |
-| published before; `written` is not later than `tried` | the same |
-| published before; changed since | `open`, with a new `id`: "It went out before you changed it." with a link to the post. Posting it again is then possible |
+| published before, with this number | the same |
+| published before, with one of the numbers in `was` | `open`: "It went out before you changed it." with a link to the post. Posting it again is then possible |
 | none, 408, 425, 429, 502, 503, 504 | waits; the round stops |
 | 401, `other` | waits; the round stops. The login page says so |
 | another 5xx; the list of 10 posts for review is full | waits; the next one is tried |
