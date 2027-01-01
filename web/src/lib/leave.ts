@@ -24,9 +24,9 @@ export async function leave(e: SubmitEvent, whose: string[] | 'all' = []): Promi
 	going = true
 	try {
 		const form = e.currentTarget as HTMLFormElement
-		const count = whose.length ? ((await within(drafts.count(whose))) ?? 0) : 0
-		if (count && !confirm(question(count))) return
-		await Promise.all([within(forgetPages()), count && within(drafts.forget(whose))])
+		const asked = whose.length ? ((await within(drafts.of(whose))) ?? []) : [] // only these: another tab may begin one meanwhile
+		if (asked.length && !confirm(question(asked.length))) return
+		await Promise.all([within(forgetPages()), asked.length && within(drafts.forget(asked))])
 		form.submit()
 	} finally {
 		going = false

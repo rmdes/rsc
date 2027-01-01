@@ -96,6 +96,12 @@ test.each([[['u1', 'u2'], undefined, '2 drafts wait until you log in again.'], [
 	const said = body.find((e: Any) => e.nodeName === 'p' && e.textContent.includes('until you log in'))
 	expect(said?.textContent ?? '').toBe(words)
 })
+test('a draft that another tab begins while the question is open stays', async () => {
+	menu()
+	vi.stubGlobal('confirm', () => (void box.store.put(newDraft('u1', { content: 'new' }) as Draft), true))
+	await go('/login?/logout')
+	expect(await kept()).toEqual(['c', 'd', 'new'])
+})
 test('No: nothing is deleted or sent, and one can press again', async () => {
 	menu()
 	yes = false
@@ -106,7 +112,7 @@ test('No: nothing is deleted or sent, and one can press again', async () => {
 	expect(did.at(-1)).toBe('sent')
 })
 test('no drafts of this account: no question; pressed twice: sent once', async () => {
-	await drafts.forget(['u1'])
+	await drafts.forget(await drafts.of(['u1']))
 	menu()
 	press('/login?/logout')
 	press('/login?/logout')

@@ -338,11 +338,10 @@ export const drafts = {
 	},
 
 	// Logging out. Without a lock, or it could hang for minutes.
-	count: (members: string[] | 'all'): Promise<number> => atOnce(async () => (await ofMembers(members)).length),
-	forget: (members: string[] | 'all'): Promise<void> => atOnce(async () => {
+	of: (members: string[] | 'all'): Promise<string[]> => atOnce(async () => (await ofMembers(members)).map(({ id }) => id)),
+	forget: (ids: string[]): Promise<void> => atOnce(async () => {
 		try {
-			const all = await ofMembers(members)
-			const gone = await Promise.allSettled(all.map(({ id }) => store.remove(id)))
+			const gone = await Promise.allSettled(ids.map((id) => store.remove(id)))
 			if (gone.some((g) => g.status === 'rejected')) throw new Error('not all drafts could be deleted')
 		} finally {
 			await changed()

@@ -178,10 +178,10 @@ test('forget: one that cannot be deleted is reported, and the others go', async 
 	const [a, b, theirs] = ['a', 'b', 'c'].map((content, n) => newDraft(n === 2 ? 'u2' : 'u1', { content }))
 	for (const d of [a, b, theirs]) await drafts.save(d)
 	box.fails.add(`remove:${a.id}`)
-	await expect(drafts.forget(['u1'])).rejects.toThrow()
+	await expect(drafts.forget(await drafts.of(['u1']))).rejects.toThrow()
 	expect((await box.store.all()).map((d) => d.content)).toEqual(['a', 'c'])
 	box.fails.clear()
-	await drafts.forget('all')
+	await drafts.forget(await drafts.of('all'))
 	expect([await box.store.all(), drafts.list]).toEqual([[], []])
 })
 
@@ -297,7 +297,7 @@ test('while nobody knows who it is, nobody waits: every call answers at once, wi
 	expect(await drafts.send(d.id, { draft: d, pictures: [] })).toMatchObject({ kept: false, left: { state: 'open', why: expect.stringContaining('cannot tell who you are') } })
 	await expect(drafts.send(d.id)).rejects.toThrow('cannot tell who you are')
 	expect(await drafts.flush()).toEqual({ sent: [], stopped: true })
-	await drafts.forget('all')
+	await drafts.forget(await drafts.of('all'))
 	expect([went, await box.store.all()]).toEqual([[], []])
 	// Then it is known, and what was begun is theirs.
 	await drafts.begin('u1')
