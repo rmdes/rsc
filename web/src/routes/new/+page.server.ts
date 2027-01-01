@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit'
 import { refusal } from '#lib/acts.ts'
 import { getMe, lookUpPage, type LookedUp } from '#lib/api.ts'
 import { EVENT_REFUSED } from '#lib/events.ts'
+import { unasked } from '#lib/link.ts'
 import { POST_TYPES, SHARED, typeOf } from '#lib/post-types.ts'
 import { COOKIE_AGE } from '#lib/remember.ts'
 import { keepAfter, waitsFor } from '#lib/server/after.ts'
@@ -46,8 +47,9 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	if (!me) return loggedOff('out')
 	if (me.isAnonymous) return loggedOff('guest')
 	if (!to || !real) return { ...page, who: 'member' as const }
+	// Without an answer one goes on with the address alone, as in New.
 	const looked = await lookUpPage(authed, to)
-		.catch((): LookedUp => ({ kind: 'refused', why: NO_ANSWER }))
+		.catch(({ status }: { status?: number }): LookedUp => (((!status || [502, 503, 504].includes(status)) && unasked(to)) || { kind: 'refused', why: NO_ANSWER }))
 	// After a refused reply its text is only in the answer to this request.
 	if (looked.kind === 'post' && type === 'reply' && request.method !== 'POST') redirect(303, `/post/${encodeURIComponent(looked.id)}#reply`)
 	return { ...page, who: 'member' as const, looked }

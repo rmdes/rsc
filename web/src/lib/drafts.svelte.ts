@@ -21,7 +21,7 @@ let begun!: () => void
 let ready = new Promise<void>((r) => (begun = r))
 let last: Promise<unknown> = ready // nothing is saved before it is known where
 
-const WHO = 'RSC does not answer, so it cannot tell who you are. Try again in a moment.'
+export const WHO = 'RSC does not answer, so it cannot tell who you are. Try again in a moment.'
 // Begun before it was known whose it is.
 const mine = (d: Draft): Draft => ({ ...($state.snapshot(d) as Draft), member: d.member || member })
 const post = byFetch({ text: 60_000, pictures: 300_000 })
@@ -323,6 +323,10 @@ export function keepDraft(get: () => Partial<Draft>) {
 	let timer: ReturnType<typeof setTimeout> | undefined
 	let saved: Partial<Draft> = {} // the fields as the draft has them; no state, or the effect would run itself again
 
+	// The fields of a form that is gone may be those of another one by now: then as they stood last.
+	let latest: Partial<Draft> = {}, gone = false
+	const fields = () => (gone ? latest : untrack(get))
+
 	function keep(pictures?: DraftPicture[]) {
 		const d = draft!
 		safe = false
@@ -345,7 +349,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 		safe = true
 	}
 	$effect(() => {
-		const now = get(), held = busy
+		const now = (latest = get()), held = busy
 		untrack(() => {
 			if (!draft || held || same(now)) return
 			saved = now
@@ -353,6 +357,7 @@ export function keepDraft(get: () => Partial<Draft>) {
 			keep()
 		})
 	})
+	$effect(() => () => void (gone = true))
 	return {
 		get draft() { return draft },
 		get busy() { return busy },
@@ -399,14 +404,14 @@ export function keepDraft(get: () => Partial<Draft>) {
 			busy = true
 			const on: { moved?: { draft: Draft; pictures?: DraftPicture[] } } = {}
 			const meanwhile: Meanwhile = (left) => {
-				const now = untrack(get)
+				const now = fields()
 				if (!newer && !more() && same(now)) return null
 				on.moved = { draft: edited(left, now), pictures: newer ?? undefined }
 				saved = now
 				newer = null
 				return on.moved
 			}
-			saved = untrack(get)
+			saved = fields()
 			const d: Draft = (draft = { ...draft!, ...saved, state: 'waiting', why: undefined, link: undefined })
 			try {
 				await drafts.save(d, pictures)

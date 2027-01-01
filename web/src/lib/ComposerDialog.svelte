@@ -16,7 +16,7 @@
 	import { drafts, keepDraft } from './drafts.svelte.ts'
 	import { newDraft, zonesOf, type About, type Draft, type DraftPicture } from './drafts.ts'
 	import { noWhen, takesAnswers, type Rsvp } from './events'
-	import { isWeb } from './link'
+	import { LATER, isPage, typed } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
 	import type { CopyChoice } from './networks.ts'
 	import type { PictureLimits } from './types'
@@ -42,7 +42,6 @@
 	let to = $state('')
 	type Found = Exclude<LookedUp, { kind: 'refused' }>
 	let found = $state.raw<Found | null>(null)
-	const LATER = 'RSC reads the page when this goes out.' // "Next" had no answer
 	const unread = $derived(found?.kind === 'bare' && found.why === LATER)
 	let here = $state.raw<About | null>(null) // a draft about a post here
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
@@ -215,9 +214,6 @@
 		}
 	}
 
-	// As core reads an address that somebody types.
-	const typed = (v: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`)
-	const isPage = (v: string) => isWeb(v) && /[^.]\.[^.]/.test(new URL(v).hostname)
 	const look: SubmitFunction = ({ cancel }) => {
 		if (busy) return cancel()
 		reading = true

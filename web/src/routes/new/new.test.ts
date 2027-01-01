@@ -68,8 +68,13 @@ describe('opening the page', () => {
 		expect(await open(core(looked), TO)).toMatchObject({ looked })
 	})
 
-	test('core unreachable: says so', async () => {
-		expect(await open(down(), TO)).toMatchObject({ who: 'member', looked: { kind: 'refused', why: 'The server could not be reached. Try again in a moment.' } })
+	test('core unreachable: on with the address alone, and says so; an address that is none, and an answer that is one, are refused', async () => {
+		const bare = { who: 'member', looked: { kind: 'bare', url: 'https://jane.example/moving?a=1&b=2', why: 'RSC reads the page when this goes out.' } }
+		expect(await open(down(), TO)).toMatchObject(bare)
+		for (const status of [502, 503, 504]) expect(await open(vi.fn(async () => Response.json({ error: 'x' }, { status })), TO)).toMatchObject(bare)
+		const refused = { who: 'member', looked: { kind: 'refused', why: 'The server could not be reached. Try again in a moment.' } }
+		expect(await open(down(), '?type=reply&to=hello')).toMatchObject(refused)
+		expect(await open(vi.fn(async () => Response.json({ error: 'x' }, { status: 500 })), TO)).toMatchObject(refused)
 	})
 })
 

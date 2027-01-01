@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation'
-	import { page } from '$app/state'
 	import { tick, untrack, type Snippet } from 'svelte'
 	import CopyTicks from './CopyTicks.svelte'
-	import { besideNew, drafts, keepDraft, type Outcome } from './drafts.svelte.ts'
+	import { WHO, besideNew, drafts, keepDraft, type Outcome } from './drafts.svelte.ts'
 	import { lacks } from './composer.svelte.ts'
 	import { newDraft, restoredText, type DraftPicture } from './drafts.ts'
 	import MarkdownComposer from './MarkdownComposer.svelte'
 	import PictureFields from './PictureFields.svelte'
+	import { getWho } from './who.ts'
 
 	// A reply to a post here or a quote of it: below the post (InlineEditor.svelte) and on its page. It is kept in Drafts and
 	// goes out from there; the action is for who has no JavaScript. One form is for one post: key it by `kind` and `id`.
@@ -27,7 +27,9 @@
 	} = $props()
 
 	const uid = $props.id()
-	const me = $derived(page.data?.me)
+	const who = getWho()
+	const me = $derived(who().me)
+	const unknown = $derived(!!who().unknown) // by itself: each time the page loads its data, who() is another object
 	const limits = $derived(me?.pictures)
 	let content = $state(untrack(() => refused) ?? '')
 	let error = $state(''), had = $state('') // had: where that leads
@@ -80,11 +82,11 @@
 	besideNew(keep, clear, () => (opened = open()))
 	let opened: Promise<void>
 	$effect(() => {
-		opened = untrack(open)
-		return () => {
-			gone = true
-			keep.flush()
-		}
+		if (!unknown) opened = untrack(open)
+	})
+	$effect(() => () => {
+		gone = true
+		keep.flush()
 	})
 
 	function say(why: string) {
@@ -94,8 +96,10 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault()
 		if (sending) return // a double tap would publish twice
+		error = had = drafts.note = ''
+		drafts.went = [] // the line on top would speak of another post
+		if (unknown) return say(WHO)
 		sending = true
-		error = had = ''
 		try {
 			await opened
 			const missing = lacks({ type: kind, title: '', content, goes: '', event: false, pictures: 0 }), { id: draft = '' } = keep.draft ?? {}
@@ -131,7 +135,7 @@
 	<MarkdownComposer placeholder={kind === 'reply' ? 'write a reply' : 'say something about it'} post={kind === 'reply' ? id : undefined} describedby={error ? `${uid}-why` : undefined} bind:value={content} />
 	{#key round}
 		{#if limits}<PictureFields {limits} start={kept.pictures} changed={pictured} bind:working />{/if}
-		<CopyTicks start={kept.copies} changed={ticked} />
+		<CopyTicks copies={who().copies} start={kept.copies} changed={ticked} />
 	{/key}
 	<div class="end">
 		<button disabled={sending}>{sending ? 'Sending…' : kind === 'reply' ? 'Reply' : 'Quote'}</button>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte'
-	import { goto } from '$app/navigation'
+	import { goto, invalidateAll } from '$app/navigation'
 	import EventChoice from '#lib/EventChoice.svelte'
 	import NewFields from '#lib/NewFields.svelte'
 	import PageCard from '#lib/PageCard.svelte'
@@ -10,14 +10,21 @@
 	import { besideNew, drafts, keepDraft, wordsOf } from '#lib/drafts.svelte.ts'
 	import { newDraft, restoredText, zonesOf, type DraftPicture } from '#lib/drafts.ts'
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
-	import { bookmarklet } from '#lib/link.ts'
+	import { LATER, bookmarklet, unasked } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
 	import { shareKey } from '#lib/share.ts'
+	import { getWho } from '#lib/who.ts'
 	import type { PageData, ActionData } from './$types'
 
 	// The "New" window as a page (lib/ComposerDialog.svelte): without JavaScript, for the bookmark, and for what is shared.
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
+	const who = getWho(() => data)
+	const me = $derived(who().me)
+	const unknown = $derived(!!who().unknown) // by itself: with each navigation who() is another object
+	// Core is away, but it is known who this is: on with the address alone.
+	const as = $derived(data.who === 'down' && !data.me && me && !me.isAnonymous ? 'member' : data.who)
+	const looked = $derived(data.looked ?? (as !== data.who ? unasked(data.to) : null))
 	// Only the answers of `publish` come to this page.
 	const answer = $derived(form && 'content' in form ? form : null)
 	// What was shared keeps its page while the type changes: by script in place, so that nothing is read again.
@@ -25,17 +32,19 @@
 	const type = $derived((data.shared && picked) || data.type)
 	const mark = $derived(data.shared ? `&shared=1${data.text ? `&text=${encodeURIComponent(data.text)}` : ''}` : '')
 	const t = $derived(POST_TYPES[type])
-	const refused = $derived(data.looked?.kind === 'refused' ? data.looked : null)
-	const found = $derived(data.looked?.kind === 'card' || data.looked?.kind === 'bare' ? data.looked : null)
+	const refused = $derived(looked?.kind === 'refused' ? looked : null)
+	const found = $derived(looked?.kind === 'card' || looked?.kind === 'bare' ? looked : null)
+	const unread = $derived(found?.kind === 'bare' && found.why === LATER)
 	const event = $derived(type === 'reply' && found?.kind === 'card' && !!found.card.event)
 	const answerable = $derived(event && found?.kind === 'card' && takesAnswers(found.card.event!))
 	let goes = $state<Rsvp | ''>(untrack(() => answer?.answer) ?? '')
-	const nowPost = $derived(data.looked?.kind === 'post' ? data.looked.id : null)
+	const nowPost = $derived(looked?.kind === 'post' ? looked.id : null)
 	const url = $derived(found?.kind === 'card' ? found.card.url : (found?.url ?? ''))
 	const target = $derived(!t.about ? null : found?.kind === 'card' && found.card.id ? { card: found.card.id } : found ? { url } : nowPost && type !== 'reply' ? { post: nowPost } : null)
-	const types = $derived(typesFor(data.me))
-	const may = $derived(types.includes(type) || (t.about && data.who !== 'member')) // those are told what to do below
-	const shown = $derived(may && (t.about ? data.who === 'member' && !!target : !data.mustLogInToPost))
+	const asks = $derived(t.about && !target)
+	const types = $derived(typesFor(me))
+	const may = $derived(types.includes(type) || (t.about && as !== 'member')) // those are told what to do below
+	const shown = $derived(may && (t.about ? as === 'member' && !!target : !who().mustLogInToPost))
 	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}${mark}`
 
 	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
@@ -57,7 +66,7 @@
 		void round
 		return {
 			type, title, content, when: $state.snapshot(when), goes, copies, shared: data.shared || undefined,
-			about: { url: url || data.to || undefined, looked: data.looked && data.looked.kind !== 'refused' ? data.looked : undefined, words: (found?.kind === 'card' && found.card.title) || undefined },
+			about: { url: url || data.to || undefined, looked: looked && looked.kind !== 'refused' && !unread ? looked : undefined, words: (found?.kind === 'card' && found.card.title) || undefined },
 			...zonesOf(when, untrack(() => keep.draft))
 		}
 	})
@@ -99,7 +108,7 @@
 	let gone = false
 	// again: this page had it, so without it the page is empty. Else it has what was shared.
 	async function open(id: string | null, again = false) {
-		const member = data.me && !data.me.isAnonymous ? data.me.user.id : ''
+		const member = me && !me.isAnonymous ? me.user.id : ''
 		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }))
 		if (gone) return
 		const there = d.id === id, text = there || !again ? given : ''
@@ -140,8 +149,10 @@
 	}
 	besideNew(keep, clear, (id) => (opened = open(id, true)))
 	let opened: Promise<void>
+	$effect(() => void (js = true))
+	const waits = $derived(js && unknown) // without JavaScript the form is there, and its answer says what is the matter
 	$effect(() => {
-		js = true
+		if (unknown) return
 		opened = untrack(() => {
 			let id: string | null = null
 			try {
@@ -149,10 +160,10 @@
 			} catch {}
 			return open(id)
 		})
-		return () => {
-			gone = true
-			keep.flush()
-		}
+	})
+	$effect(() => () => {
+		gone = true
+		keep.flush()
 	})
 	// "Use another address" and another type are links: this page stays, and goes on with the draft or begins one.
 	$effect(() => {
@@ -179,9 +190,10 @@
 	}
 	async function publish(e: SubmitEvent) {
 		e.preventDefault()
-		if (sending) return // a double click would publish twice
+		if (sending || unknown) return // a double click would publish twice
 		sending = past = true
-		error = had = ''
+		error = had = drafts.note = ''
+		drafts.went = [] // the line on top would speak of another post
 		try {
 			await opened
 			const missing = lacks({ type, title, content, goes, event, pictures: pictures.length }), draft = keep.draft?.id
@@ -215,13 +227,19 @@
 <div class="lens talk">
 	<header class="page-head">
 		<h1>New</h1>
-		{#if js && drafts.works && drafts.list.length && !data.mustLogInToPost}<button type="button" class="drafts" onclick={() => (composer.ask = { list: true })}>Drafts ({drafts.list.length})</button>{/if}
+		{#if js && drafts.works && drafts.list.length && !who().mustLogInToPost}<button type="button" class="drafts" onclick={() => (composer.ask = { list: true })}>Drafts ({drafts.list.length})</button>{/if}
 	</header>
 
 	{#if over}
 		<div class="page">{#if drafts.waits(over.draft)}<p id="new-over" class="notice confirm" role="status" tabindex="-1">{over.said}</p>{:else}<p><a class="btn" href="/new" data-sveltekit-reload>New post</a></p>{/if}</div>
 	{:else}
-	<div class="page">
+	{#if waits}
+		<div class="page">
+			<p class="notice" role="alert">RSC does not answer, so it cannot tell who you are. You can write here as soon as it does.</p>
+			<p><button type="button" onclick={() => invalidateAll()}>Try again</button></p>
+		</div>
+	{/if}
+	<div class="page" hidden={waits}>
 		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
 		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
 		{#if error}<p id="new-error" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href={had}>Look at it</a>{/if}</p>
@@ -234,12 +252,12 @@
 			</div>
 		{/if}
 
-		{#if !t.about && data.mustLogInToPost}
+		{#if !t.about && who().mustLogInToPost}
 			<p><a class="btn" href="/login">Log in</a></p>
 		{:else if !may}
-			<p>{data.me?.isWaiting ? 'This comes with your approval.' : 'Register to do that.'}</p>
-			{#if !data.me?.isWaiting}<p><a class="btn" href="/register">Register</a></p>{/if}
-		{:else if data.who === 'out'}
+			<p>{me?.isWaiting ? 'This comes with your approval.' : 'Register to do that.'}</p>
+			{#if !me?.isWaiting}<p><a class="btn" href="/register">Register</a></p>{/if}
+		{:else if as === 'out'}
 			{#if data.back}
 				<p>Log in first. This page then opens again.</p>
 				<p><a class="btn" href="/login">Log in</a></p>
@@ -247,26 +265,26 @@
 				<p>Log in first, then open this page again.</p>
 				<p><a class="btn" href="/login" target="_blank" rel="noopener">Log in in a new tab</a></p>
 			{/if}
-		{:else if data.who === 'down'}
+		{:else if as === 'down'}
 			{#if !answer?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
 			<p><a class="btn" href={here(type)} data-sveltekit-reload>Try again</a></p>
-		{:else if data.who === 'guest'}
+		{:else if as === 'guest'}
 			<p>Register to answer pages on other sites.{#if data.back}{' '}Or log in: this page then opens again.{/if}</p>
 			<p class="ways"><a class="btn" href="/register">Register</a>{#if data.back}<a class="btn" href="/login">Log in</a>{/if}</p>
 		{:else if nowPost && type === 'reply'}
 			<p>RSC has that page as a post now. <a href="/post/{encodeURIComponent(nowPost)}#reply">Reply to it there</a></p>
-		{:else if !t.about || target}
+		{:else}
 			{#if target}
 				<div class="answered">
 					{#if type === 'rsvp' || event}
 						{#if nowPost}<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(nowPost)}">Look at it</a></p>{/if}
-						<EventChoice found={data.looked} {url} form="new-form" always={type === 'rsvp'} bind:goes />
-						{#if found?.kind === 'bare'}<p class="notice" role="status">{found.why} You can still answer: the address is shown.</p>{/if}
+						<EventChoice found={looked} {url} form="new-form" always={type === 'rsvp'} bind:goes />
+						{#if found?.kind === 'bare'}<p class="notice" role="status">{found.why}{#if !unread}{' '}You can still answer: the address is shown.{/if}</p>{/if}
 					{:else if found?.kind === 'card'}
 						<PageCard {url} answers={type === 'reply'} card={found.card} authorSrc={found.authorPhoto} pictureSrc={found.picture} />
 					{:else if found}
 						<PageCard {url} answers={type === 'reply'} />
-						<p class="notice" role="status">{found.why} You can still publish: the address is shown.</p>
+						<p class="notice" role="status">{found.why}{#if !unread}{' '}You can still publish: the address is shown.{/if}</p>
 					{:else if nowPost}
 						<p>RSC has that page as a post. <a href="/post/{encodeURIComponent(nowPost)}">Look at it</a></p>
 					{/if}
@@ -276,40 +294,43 @@
 					<a href="/new?type={type}{mark}">Use another address</a>
 					{#if found?.kind === 'card'}<span class="hint">RSC read this page once. The card stays as you see it here.</span>{/if}
 				</p>
+			{:else if t.about}
+				{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
+				<!-- Reload: only a real page load reads the page, see load. -->
+				<form method="GET" action="/new" data-sveltekit-reload class="ask" onsubmit={(e) => hold(placeOf(String(new FormData(e.currentTarget).get('to')).trim()))}>
+					<input type="hidden" name="type" value={type} />
+					{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}
+					<div class="row">
+						<div class="address">
+							<label for="to" class="name">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
+							<input id="to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" value={data.to} required aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? 'to-why to-hint' : 'to-hint'} />
+						</div>
+						<PasteAddress input="to" set={(a) => ((document.getElementById('to') as HTMLInputElement).value = a)} />
+						<button>Read the page</button>
+					</div>
+					{#if refused}<p id="to-why" class="error" role="alert">{refused.why}</p>{/if}
+					<p id="to-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.</p>
+				</form>
+
+				{#if js && type === 'reply'}
+					<section>
+						<h2>Reply from any page you are reading</h2>
+						<p class="hint">Drag this button to your bookmarks bar. Click it on any page, and you arrive here with that page filled in.</p>
+						<a class="bookmark" href={bookmarklet(data.origin)} onclick={(e) => { e.preventDefault(); told = true }}>Reply on RSC</a>
+						<p class="hint" role="status">{told ? 'This works from your bookmarks bar. Drag it there, or bookmark this link from its context menu.' : ''}</p>
+					</section>
+				{/if}
 			{/if}
 
-			<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} enctype={data.me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
-				{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
-				{#key round}
-					<NewFields {type} {target} event={answerable} {goes} {kept} {pictured} bind:working {ticked} pictures={data.me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
-				{/key}
-				{#if type === 'reply' || type === 'rsvp'}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
-			</form>
-		{:else}
-			{#if js && content.trim()}<p class="notice confirm">Your unfinished text is kept. It is there again when RSC has read the page.</p>{/if}
-			<!-- Reload: only a real page load reads the page, see load. -->
-			<form method="GET" action="/new" data-sveltekit-reload class="ask" onsubmit={(e) => hold(placeOf(String(new FormData(e.currentTarget).get('to')).trim()))}>
-				<input type="hidden" name="type" value={type} />
-				{#if data.shared}<input type="hidden" name="shared" value="1" />{/if}
-				<div class="row">
-					<div class="address">
-						<label for="to" class="name">Address of the {type === 'rsvp' ? 'event' : 'page'}</label>
-						<input id="to" name="to" type="text" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://" value={data.to} required aria-invalid={refused ? 'true' : undefined} aria-describedby={refused ? 'to-why to-hint' : 'to-hint'} />
-					</div>
-					<PasteAddress input="to" set={(a) => ((document.getElementById('to') as HTMLInputElement).value = a)} />
-					<button>Read the page</button>
-				</div>
-				{#if refused}<p id="to-why" class="error" role="alert">{refused.why}</p>{/if}
-				<p id="to-hint" class="hint">RSC reads the page and shows you what it found. Nothing is published yet.</p>
-			</form>
-
-			{#if js && type === 'reply'}
-				<section>
-					<h2>Reply from any page you are reading</h2>
-					<p class="hint">Drag this button to your bookmarks bar. Click it on any page, and you arrive here with that page filled in.</p>
-					<a class="bookmark" href={bookmarklet(data.origin)} onclick={(e) => { e.preventDefault(); told = true }}>Reply on RSC</a>
-					<p class="hint" role="status">{told ? 'This works from your bookmarks bar. Drag it there, or bookmark this link from its context menu.' : ''}</p>
-				</section>
+			<!-- By script it stays while the page asks for an address: pictures and ticks are kept. -->
+			{#if js || !asks}
+				<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
+					{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
+					{#key round}
+						<NewFields shown={!asks && !waits} copies={who().copies} {type} {target} event={answerable} {goes} {kept} {pictured} bind:working {ticked} pictures={me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />
+					{/key}
+					{#if target && (type === 'reply' || type === 'rsvp')}<p class="hint">If {URL.parse(url)?.hostname} takes webmentions, RSC tells it about your {type === 'rsvp' || (answerable && goes) ? 'answer' : 'reply'}.</p>{/if}
+				</form>
 			{/if}
 		{/if}
 	</div>
@@ -321,6 +342,7 @@
 	.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-md); }
 	.drafts { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 	.page { display: grid; grid-template-columns: minmax(0, 47.5rem); gap: var(--space-lg); padding-block: var(--space-lg) var(--space-xl); }
+	.page[hidden] { display: none; }
 	.page p { margin: 0; }
 	.name { font-size: var(--text-sm); font-weight: 700; }
 	.hint { color: var(--color-secondary); font-size: var(--text-sm); }

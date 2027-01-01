@@ -120,7 +120,7 @@ const document = Object.assign(new Node(), {
 	createDocumentFragment: () => new Fragment(), importNode: (n: Any, deep: boolean) => n.cloneNode(deep),
 	getElementById: (id: string) => body.find((e) => e.getAttribute('id') === id) ?? null, querySelector: () => null
 })
-Object.assign(g, { Node, Element, HTMLElement: Element, HTMLInputElement: Element, HTMLMediaElement: class {}, Text, Comment, document, window: g })
+Object.assign(g, { Node, Element, HTMLElement: Element, HTMLInputElement: Element, HTMLMediaElement: class {}, customElements: { get: () => undefined }, Text, Comment, document, window: g })
 const wide = new EventTarget()
 g.addEventListener = wide.addEventListener.bind(wide)
 g.removeEventListener = wide.removeEventListener.bind(wide)

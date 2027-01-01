@@ -207,3 +207,20 @@ test('nobody knows who it is: Post says so, and the words stay', async () => {
 	expect([p.keep.draft!.content, p.keep.draft!.state, p.keep.safe]).toEqual(['a', 'open', false])
 	vi.unstubAllGlobals()
 })
+
+test('Post, and the form is gone before there is an answer: the draft has what was written there, and nothing of what came after', async () => {
+	let content = $state('a'), type = $state<Draft['type']>('reply'), keep!: ReturnType<typeof keepDraft>
+	const leave = $effect.root(() => { keep = keepDraft(() => ({ type, content })) })
+	keep.begin(newDraft('u1', { type: 'reply', content: 'a' }))
+	flushSync()
+	vi.spyOn(drafts, 'send').mockImplementation(async (_, copy, meanwhile) => {
+		content = 'ab'
+		flushSync()
+		leave()
+		content = 'of another'
+		type = undefined as never
+		return { left: meanwhile!({ ...copy!.draft, tried: 9 })!.draft, round: 'stop' }
+	})
+	expect(await keep.send([])).toMatchObject({ changed: true })
+	expect(keep.draft).toMatchObject({ type: 'reply', content: 'ab' })
+})

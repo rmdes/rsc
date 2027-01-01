@@ -6,7 +6,7 @@ import { newDraft, type Draft, type DraftPicture, type DraftStore } from './draf
 
 // A draft is open in one place of a page: New's window, the form below a post or on its page, or the page /new.
 type Any = any // eslint-disable-line
-const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, text: [] as Any[], fields: [] as Any[], pictures: [] as Any[] }))
+const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, text: [] as Any[], ticks: [] as Any[], fields: [] as Any[], pictures: [] as Any[] }))
 vi.mock('./drafts.ts', async (real) => {
 	const all = ['all', 'get', 'put', 'change', 'remove'] as const
 	return { ...(await real<typeof import('./drafts.ts')>()), idb: Object.fromEntries(all.map((k) => [k, (...a: unknown[]) => (box.store[k] as Any)(...a)])) }
@@ -17,7 +17,7 @@ const none = { default: () => {} }
 vi.mock('./MarkdownComposer.svelte', () => into(box.text))
 vi.mock('./PictureFields.svelte', () => into(box.pictures))
 vi.mock('./NewFields.svelte', () => into(box.fields))
-vi.mock('./CopyTicks.svelte', () => none)
+vi.mock('./CopyTicks.svelte', () => into(box.ticks))
 vi.mock('./PageCard.svelte', () => none)
 vi.mock('./PasteAddress.svelte', () => none)
 vi.mock('./EventChoice.svelte', () => none)
@@ -39,7 +39,9 @@ beforeEach(async () => {
 	went = []
 	vi.stubGlobal('fetch', async (_: string, { body }: { body: FormData }) => (went.push(body), Response.json({ ok: true, id: 'p', held: false, location: '/post/p' })))
 	box.store = memory()
-	box.text.length = box.fields.length = box.pictures.length = 0
+	drafts.went = []
+	drafts.note = ''
+	box.ticks.length = box.text.length = box.fields.length = box.pictures.length = 0
 	drafts.taken = ''
 	await drafts.begin('u1')
 })
@@ -65,9 +67,10 @@ async function inNew(id: string, content: string, state: Draft['state'] = 'open'
 }
 const write = async (to: Any, v: string) => { to.value = v; await settle() }
 
-async function below(kind: 'reply' | 'quote') {
+const around = (who: object | undefined) => (who ? { context: new Map([['rsc:who', () => who]]) } : {})
+async function below(kind: 'reply' | 'quote', who?: object) {
 	const props = $state({ id: 'p1', kind, words: 'x', sent: () => {}, waits: () => {}, close: () => {} })
-	app = mount(InlineEditor as Any, { target: body as Any, props })
+	app = mount(InlineEditor as Any, { target: body as Any, props, ...around(who) })
 	await settle()
 	return props
 }
@@ -131,9 +134,9 @@ test('a refused one says why', async () => {
 })
 
 const at = (type: string, to = '', over: object = {}) => ({ type, to, origin: 'http://x', who: 'member', me: { user: { id: 'u1' }, isAnonymous: false, pictures: { perPost: 4, maxMb: 10 } }, site: { name: 'RSC' }, shared: false, text: '', cut: false, looked: to ? { kind: 'bare', url: to, why: 'x' } : null, ...over })
-async function page(data: object) {
+async function page(data: object, who?: object) {
 	const props = $state({ data, form: null })
-	app = mount(NewPage as Any, { target: body as Any, props })
+	app = mount(NewPage as Any, { target: body as Any, props, ...around(who) })
 	await settle()
 	return props
 }
@@ -162,6 +165,13 @@ test('the page /new: what was chosen is there again after the address was asked 
 	const before = box.fields.length
 	props.data = at('reply')
 	await settle()
+	expect([shown().includes('Address of the page'), box.fields.length]).toEqual([true, before]) // not made anew: a picture may still be on its way in
+	props.data = at('note')
+	await settle()
+	expect(box.fields.length).toBe(before)
+	// Made anew, as where there is no form in between.
+	props.data = at('reply', 'https://a.example/', { looked: { kind: 'post', id: 'p9' } })
+	await settle()
 	props.data = at('note')
 	await settle()
 	expect(box.fields.length).toBe(before + 1)
@@ -182,3 +192,133 @@ test('the page /new: an answer to one event is not chosen for another; the words
 	}
 })
 
+
+// The rules of New's window hold in the other places too.
+const ME = { user: { id: 'u1' }, isAnonymous: false, pictures: { perPost: 2, maxMb: 10 } }
+const boxes = { form: 'f', member: 'u1', acts: null, networks: [] }
+const ticks = () => box.ticks.at(-1)
+
+test('the boxes and the member are those the layout remembers; without boxes the draft keeps its list', async () => {
+	const d = await put({ type: 'reply', about: { post: 'p1' }, content: 'x', copies: ['site'] })
+	const who = $state({ me: ME, mustLogInToPost: false, copies: boxes as object | undefined })
+	await below('reply', who)
+	expect([ticks().copies, ticks().start, box.pictures.at(-1).limits.perPost]).toEqual([boxes, ['site'], 2])
+	who.copies = undefined // they say nothing from then on
+	await write(text(), 'xy')
+	expect(drafts.list[0]).toMatchObject({ id: d.id, content: 'xy', copies: ['site'] })
+	await unmount(app)
+	app = undefined
+	sessionStorage.setItem('rsc:here:new', d.id)
+	await page(at('note', '', { me: null }), { me: ME, mustLogInToPost: false, copies: boxes })
+	expect([fields().copies, fields().kept.copies, fields().pictures.perPost]).toEqual([boxes, ['site'], 2])
+	fields().content = 'xyz'
+	await settle()
+	expect(drafts.list[0]).toMatchObject({ content: 'xyz', member: 'u1', copies: ['site'] })
+})
+
+test('nobody knows who it is: Post says so at once, nothing is written for a visitor, and the words are the member’s afterwards', async () => {
+	await drafts.begin(null)
+	const who = $state<Any>({ me: null, mustLogInToPost: false, unknown: true })
+	await below('reply', who)
+	await write(text(), 'typed')
+	await press('composer')
+	expect(shown()).toContain('cannot tell who you are')
+	expect(shown()).not.toContain('Sending…')
+	expect([await box.store.all(), went]).toEqual([[], []])
+	Object.assign(who, { me: ME, unknown: false })
+	await drafts.begin('u1')
+	await settle()
+	expect([text().value, drafts.list.map((x) => [x.content, x.member])]).toEqual(['typed', [['typed', 'u1']]])
+})
+
+test('the page /new, while nobody knows who it is: it says so, and goes on with what was typed', async () => {
+	await drafts.begin(null)
+	const who = $state<Any>({ me: null, mustLogInToPost: false, unknown: true })
+	await page(at('note', '', { me: null }), who)
+	expect(shown()).toContain('cannot tell who you are')
+	expect(fields().shown).toBe(false) // the editor cannot measure itself where it is not seen
+	fields().content = 'typed'
+	await settle()
+	await press('#new-form')
+	expect([await box.store.all(), went]).toEqual([[], []])
+	Object.assign(who, { me: ME, unknown: false })
+	await drafts.begin('u1')
+	await settle()
+	expect(shown()).not.toContain('cannot tell who you are')
+	expect(fields().shown).toBe(true)
+	expect([fields().content, drafts.list.map((x) => [x.content, x.member])]).toEqual(['typed', [['typed', 'u1']]])
+})
+
+test('the page /new, core away for a known member: on with the address alone', async () => {
+	await page(at('bookmark', 'https://a.example/x', { who: 'down', me: null, looked: null }), { me: ME, mustLogInToPost: false })
+	expect(shown()).toContain('RSC reads the page when this goes out.')
+	fields().content = 'later'
+	await settle()
+	expect(drafts.list[0].about).toEqual({ url: 'https://a.example/x' }) // not as read
+})
+
+test('changed while it is on its way, and no answer: the form stays with the new words', async () => {
+	for (const where of ['below', '/new'] as const) {
+		let change = () => {}
+		vi.stubGlobal('fetch', async () => { change(); await settle(); throw new TypeError('no connection') })
+		if (where === 'below') await below('reply')
+		else await page(at('note'))
+		const field = (v: string) => (where === 'below' ? (text().value = v) : (fields().content = v))
+		field('first')
+		await settle()
+		change = () => { field('first and more'); (where === 'below' ? box.pictures.at(-1).changed : fields().pictured)([picture]) }
+		await press(where === 'below' ? 'composer' : '#new-form')
+		await settle()
+		expect(shown()).toContain('you have changed it since')
+		expect(drafts.list).toMatchObject([{ content: 'first and more', state: 'open' }])
+		expect((await drafts.take(drafts.list[0].id))!.pictures).toHaveLength(1)
+		for (const x of [...drafts.list]) await drafts.remove(x.id)
+		await unmount(app)
+		app = undefined
+	}
+})
+
+test('a picture chosen just before the page goes is kept', async () => {
+	await below('reply')
+	await write(text(), 'x')
+	box.pictures.at(-1).changed([picture])
+	await unmount(app)
+	app = undefined
+	await settle()
+	expect((await drafts.take(drafts.list[0].id))!.pictures).toHaveLength(1)
+})
+
+test('"Your post is out." stands in one place', async () => {
+	await page(at('note'))
+	fields().content = 'x'
+	await settle()
+	vi.stubGlobal('fetch', async () => { throw new TypeError('no connection') })
+	await press('#new-form')
+	expect(shown()).toContain("Saved in Drafts. It goes out when you're connected.")
+	vi.stubGlobal('fetch', async () => Response.json({ ok: true, id: 'p', held: false, location: '/post/p' }))
+	await drafts.flush()
+	await settle()
+	expect([drafts.went.length, drafts.note, shown().includes('is out'), shown().includes('Saved in')]).toEqual([1, '', false, false]) // the line on top says it
+})
+
+test('the page loads its data anew: the draft is still the same one', async () => {
+	let who = $state.raw<object>({ me: ME, mustLogInToPost: false })
+	const context = new Map([['rsc:who', () => who]])
+	for (const where of ['below', '/new'] as const) {
+		const props = $state({ id: 'p1', kind: 'reply', words: 'x', sent: () => {}, waits: () => {}, close: () => {}, data: at('note'), form: null })
+		app = mount((where === 'below' ? InlineEditor : NewPage) as Any, { target: body as Any, props, context })
+		await settle()
+		const field = (v: string) => (where === 'below' ? (text().value = v) : (fields().content = v))
+		field('words')
+		await settle()
+		who = { me: { ...ME }, mustLogInToPost: false }
+		props.data = at('article')
+		await settle()
+		field('words, more')
+		await settle()
+		expect(drafts.list.map((d) => d.content), where).toEqual(['words, more'])
+		await drafts.remove(drafts.list[0].id)
+		await unmount(app)
+		app = undefined
+	}
+})

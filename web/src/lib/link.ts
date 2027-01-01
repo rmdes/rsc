@@ -1,5 +1,11 @@
 export const isWeb = (v: string | null | undefined): v is string => !!v && URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)
 
+// As core reads an address that somebody types.
+export const typed = (v: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`)
+export const isPage = (v: string) => isWeb(v) && /[^.]\.[^.]/.test(new URL(v).hostname)
+export const LATER = 'RSC reads the page when this goes out.' // nothing could be asked
+export const unasked = (v: string) => (isPage(typed(v)) ? { kind: 'bare' as const, url: typed(v), why: LATER } : null)
+
 // A link as its host and path, the host in its ASCII form, so a look-alike shows.
 export function linkText(link: string): string {
 	if (!URL.canParse(link)) return link

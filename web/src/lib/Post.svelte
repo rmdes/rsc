@@ -7,6 +7,7 @@
 	import { invalidateAll } from '$app/navigation'
 	import { page } from '$app/state'
 	import { drafts } from './drafts.svelte.ts'
+	import { getWho } from './who.ts'
 	import { aboutWords, cardPicture, excerpt, firstPicture, linkCard, pieces } from './excerpt'
 	import { isWeb, linkText } from './link'
 	import { answeredPage, replyTarget } from './wedge'
@@ -105,7 +106,8 @@
 	let js = $state(false)
 	$effect(() => void (js = true))
 	// The post of a conversation page has the page's own form for replies, with the same draft.
-	const inPlace = $derived(!cards && at !== 'page' && !page.data?.mustLogInToPost)
+	const who = getWho()
+	const inPlace = $derived(!cards && at !== 'page' && !who().mustLogInToPost)
 	function write(what: typeof writing) {
 		const was = writing
 		writing = was === what ? null : what

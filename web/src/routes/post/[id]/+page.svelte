@@ -13,6 +13,7 @@
 	import FromNetworks from '#lib/FromNetworks.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { isWordless } from '#lib/kinds.ts'
+	import { getWho } from '#lib/who.ts'
 	import { isWeb, linkText } from '#lib/link.ts'
 	import { tick } from 'svelte'
 	import { goto, invalidateAll } from '$app/navigation'
@@ -22,6 +23,7 @@
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
+	const who = getWho(() => data)
 	// Without JavaScript a refused reply comes back with its text.
 	const refused = $derived(form && 'content' in form && typeof form.content === 'string' ? form.content : undefined)
 	let waiting = $state.raw<{ id: string; post: string; said: string }>() // the last one, in Drafts
@@ -124,7 +126,7 @@
 	{#if posts.length > 0 && !viewed?.placeholder && !(viewed && isWordless(viewed))}
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
 		     a placeholder that only holds its replies together, nor to a like without words (the server refuses). -->
-		{#if data.mustLogInToPost}
+		{#if who().mustLogInToPost}
 			<p class="auth-note" id="reply">Guest posting is off here. <a href="/login">Log in</a> to reply.</p>
 		{:else}
 			<details class="panel" id="reply" bind:open={replyOpen}>

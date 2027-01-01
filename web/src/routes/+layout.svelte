@@ -10,6 +10,7 @@
 	import Player from '#lib/Player.svelte'
 	import MetaTags from '#lib/MetaTags.svelte'
 	import { lastKnown } from '#lib/known.ts'
+	import { setWho } from '#lib/who.ts'
 	import { page } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
 
@@ -18,6 +19,8 @@
 	// For writing: whoever it was before, while core does not answer.
 	const known = lastKnown<Pick<LayoutData, 'me' | 'mustLogInToPost' | 'copies'>>();
 	const who = $derived(known(data.meUnknown, { me: data.me, mustLogInToPost: data.mustLogInToPost, copies: data.copies }));
+
+	setWho(() => who ?? { me: null, mustLogInToPost: false, copies: undefined, unknown: true });
 
 	// Core counts what is new up to 100.
 	const upTo99 = (n: number | null | undefined) => (n ? (n > 99 ? '99+' : String(n)) : null);
