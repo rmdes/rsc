@@ -14,7 +14,6 @@ const { default: LinkCard } = await import('./LinkCard.svelte')
 const { default: ReplyTree } = await import('./ReplyTree.svelte')
 const { default: Home } = await import('../routes/+page.svelte')
 const { default: Profile } = await import('../routes/u/[handle]/+page.svelte')
-const { default: Following } = await import('../routes/u/[handle]/following/+page.svelte')
 const { default: ForYou } = await import('../routes/for-you/+page.svelte')
 const { default: Publisher } = await import('../routes/p/[publisherId]/+page.svelte')
 const { default: Thread } = await import('../routes/post/[id]/+page.svelte')
@@ -115,7 +114,6 @@ const top = post({ id: 'top', linkCard: null, contentHtml: '<p>top text</p>' })
 const surfaces: [string, (p: TimelineEntry) => { body: string }][] = [
 	['home', (p) => render(Home, { props: { data: { timeline: [p], site, peers: [], tab: 'local', tabLabels: {}, tabSubtitles: {}, me: at.page.data.me }, form: null } } as never)],
 	['profile', (p) => render(Profile, { props: { data: { handle: 'ann', displayName: 'Ann', stats, site, timeline: [p] }, form: null } } as never)],
-	['following', (p) => render(Following, { props: { data: { handle: 'ann', rows: [], timeline: [p] }, form: null } } as never)],
 	['for you', (p) => render(ForYou, { props: { data: { site, entries: [{ why: 'mention', arrivedAt: '', yours: null, post: p }] }, form: null } } as never)],
 	['publisher', (p) => render(Publisher, { props: { data: { publisher: { id: 'pub', displayName: 'P', canonicalFeedUrl: 'https://p.example/f' }, timeline: [p] } } } as never)],
 	['post page', (p) => render(Thread, { props: { data: { postId: 'p1', rootId: 'p1', thread: [p] }, form: null } } as never)],

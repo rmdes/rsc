@@ -28,7 +28,7 @@ updates are a progressive enhancement, not a requirement.
 
 **Your own feed reader.** Registered users subscribe to any RSS/JSON/Atom
 feed by URL (capped per user, admin-configurable), follow people, and manage
-it all — subscribe, unfollow, OPML import/export — from their following page.
+it all — subscribe, unfollow, OPML import/export — from the tabs of their profile.
 Feed titles become display names automatically on first fetch.
 
 **Rich posting.** A Markdown composer (built on [Carta](https://github.com/BearToCode/carta))
