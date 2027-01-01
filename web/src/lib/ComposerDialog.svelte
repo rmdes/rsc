@@ -62,6 +62,7 @@
 	$effect(() => void (drafts.taken = (isOpen && keep.draft?.id) || ''))
 	let sending = $state(false)
 	const busy = $derived(reading || sending)
+	let given = $state('') // a text that was shared, or that a link brought: it must not look like one's own
 	let round = $state(0) // the form is made anew for each draft
 	let pictures: DraftPicture[] = []
 	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
@@ -129,7 +130,7 @@
 		pictures = list
 		kept = { pictures: list, copies }
 		pane = 'post'
-		error = had = ''
+		error = had = given = ''
 		round++
 		keep.begin(d)
 	}
@@ -138,7 +139,8 @@
 	const mayLeave = () => !busy && !working && keep.safe
 	function open(asked: Ask = {}, may = mayLeave()) {
 		const fresh = may && !unknown
-		if (fresh) start('list' in asked ? {} : { type: asked.type, content: asked.text ?? '' })
+		if (fresh) start('list' in asked ? {} : { type: asked.type })
+		if (fresh && 'text' in asked) content = given = asked.text ?? '' // after it began, so that it is kept in Drafts
 		drafts.note = ''
 		if ('list' in asked && waiting) pane = 'drafts'
 		const address = 'to' in asked && fresh ? asked.to : undefined
@@ -342,6 +344,7 @@
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				{#key round}
 					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
+						{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 						<NewFields pictures={me?.pictures} copies={choice} {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && !unknown && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 					</form>
 				{/key}

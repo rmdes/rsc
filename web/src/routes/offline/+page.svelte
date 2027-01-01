@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { afterNavigate, goto } from '$app/navigation'
 	import { page } from '$app/state'
 	import { onMount } from 'svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
+	import { composer } from '#lib/composer.svelte.ts'
+	import { POST_TYPES, typeOf, typesFor } from '#lib/post-types.ts'
 	import { listSaved, pathOnly, reached, shortTitle } from '#lib/saved.ts'
+	import { getWho } from '#lib/who.ts'
 
 	// What the service worker shows for a page that was never opened. It is kept without its query.
 	const from = $derived(pathOnly(page.url.searchParams.get('from')))
@@ -10,6 +14,22 @@
 	let kept = $state.raw<Awaited<ReturnType<typeof listSaved>>>()
 	const heading = $derived(connected ? "You're connected" : "You're offline")
 	const site = $derived(page.data.site?.name ?? 'RSC')
+
+	// A share, or New, without an answer (service-worker/rules.ts). Anybody can write such a link: it only fills in.
+	const asked = $derived.by(() => {
+		const q = page.url.searchParams, type = typeOf(q.get('type')), { about } = POST_TYPES[type]
+		return q.has('type') ? { type, to: (about && q.get('to')) || undefined, text: (!about && q.get('text')) || undefined } : null
+	})
+	const who = getWho()
+	// While it is not known who this is, New waits by itself.
+	const may = $derived(!!asked && (who().unknown || (!who().mustLogInToPost && typesFor(who().me).includes(asked.type))))
+	const words = $derived(asked?.to ?? asked?.text)
+	// `to`, for page.url stays as it was: this runs again for the address without its query.
+	afterNavigate(({ to }) => {
+		if (!asked || !may || !to?.url.search) return
+		composer.ask = asked
+		void goto('/offline', { shallow: true, replace: true }) // once: a reload would open it again
+	})
 
 	onMount(() => {
 		const look = async () => void (connected = navigator.onLine && (await reached()))
@@ -34,6 +54,15 @@
 			<a href="/">Back to the timeline</a>
 		</p>
 	</header>
+	{#if asked && !may}
+		<p>{who().me?.isWaiting ? 'This comes with your approval.' : "Log in when you're connected to post this."}</p>
+		{#if words}
+			<div class="field">
+				<label for="shared">Copy it before you leave this page.</label>
+				<textarea id="shared" rows="4" readonly>{words}</textarea>
+			</div>
+		{/if}
+	{/if}
 	{#if kept}
 		<h2>What you can read</h2>
 		{#if kept.length}
