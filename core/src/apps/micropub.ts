@@ -9,6 +9,7 @@ import { titleOf } from '../api/app.ts'
 import type { createPictureStore } from '../api/picture-routes.ts'
 import type { PhotoAnswer } from '../cards/photo.ts'
 import { fixedWindow } from '../fixed-window.ts'
+import { decodeCursor } from '../domain/cursor.ts'
 import { eventInput, rsvpOf, type EventDto } from '../domain/event.ts'
 import { DomainError, type Post, type User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
@@ -18,10 +19,10 @@ import { withTags } from '../logical/tags.ts'
 import type { LogicalReader } from '../logical/store.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import type { createPostCopies } from '../networks/routes.ts'
-import { markdownOf } from '../networks/text.ts'
 import type { Network } from '../networks/types.ts'
 import { readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { webUrl } from '../webmentions/rules.ts'
+import { markdownOf } from './markdown.ts'
 import { deviceKey, sessionOf, type App, type Apps, type Right } from './store.ts'
 
 const MAX_TEXT = 100_000
@@ -62,13 +63,13 @@ const POST_TYPES = [
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const listed = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v])
 const tooLong = (): Refused => new Refused(413, 'invalid_request', 'That is too long: at most 100,000 characters.')
-// The text of a value: markdown as it stands, HTML as its words. RSC's posts are markdown, and foreign HTML would not survive.
+// The text of a value: markdown as it stands, HTML as markdown. RSC's posts are markdown, and foreign HTML would not survive.
 function textOf(v: unknown): string {
   if (typeof v === 'string') return v
   if (!isObject(v)) return ''
   if (typeof v.html !== 'string') return typeof v.value === 'string' ? v.value : ''
   if (v.html.length > MAX_TEXT) throw tooLong()
-  return markdownOf(v.html)
+  return markdownOf(v.html, MAX_TEXT)
 }
 // An address, also of a whole h-cite.
 function addressOf(v: unknown): string | null {
@@ -82,8 +83,9 @@ function fromForm(pairs: Iterable<[string, string | File]>): { props: Props; fil
   for (const [key, value] of pairs) {
     const name = key.replace(/\[\]$/, '')
     if (typeof value !== 'string') {
-      if (name === 'photo') files.push(value)
-      else if (name === 'file') files.push(value)
+      if (name === 'photo' || name === 'file') files.push(value)
+      // Not ignored: the words alone would look as if the film had come along.
+      else if ((name === 'video' || name === 'audio') && value.size) throw wrong('RSC keeps no video or sound files. Send the address of one.')
     } else if (['h', 'action', 'url', 'access_token'].includes(name)) rest[name] = value
     else (props[name] ??= []).push(value)
   }
@@ -99,7 +101,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   pictures: ReturnType<typeof createPictureStore>
   lookUp: (user: { id: string }, typed: string) => Promise<Found>
   fetchPicture: (url: string) => Promise<PhotoAnswer>
-  store: Pick<LogicalReader, 'snapshot'>
+  store: Pick<LogicalReader, 'snapshot'> & { tagsOfMember(userId: string): string[] }
 }): void {
   const fetches = fixedWindow(60 * 60_000, 40) // photos from elsewhere, for each member; as uploads (picture-routes.ts)
   const OPEN = { 'cache-control': 'no-store' }
@@ -172,6 +174,24 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return got.id
   }
 
+  // Pictures that stand in the text, as in a visual editor (the standard, 4.1.4): an upload that no post has yet becomes a picture of this
+  // one, or nobody could see it. All others stay where they are.
+  const IMAGE = `!\\[((?:\\\\.|[^\\[\\]\\\\])*)\\]\\(<?${picturePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\w-]{1,64})\\.jpg>?(?:\\s+"[^"\\n]*")?\\s*\\)`
+  const IMAGES = new RegExp(`\\[${IMAGE}\\]\\([^()\\s]*\\)|${IMAGE}`, 'g')
+  function uploadsIn(me: User, text: string): { text: string; uploads: { value: string; alt: string }[] } {
+    const named = [...text.matchAll(IMAGES)].map((m) => m[2] ?? m[4])
+    const free = named.length ? service.pictures.freeOf(named, me.id) : null
+    if (!free?.size) return { text, uploads: [] }
+    const found = new Map<string, string>()
+    const left = text.replace(IMAGES, (whole, alt1?: string, id1?: string, alt2?: string, id2?: string) => {
+      const id = id1 ?? id2!
+      if (!free.has(id)) return whole
+      if (!found.has(id)) found.set(id, (alt1 ?? alt2 ?? '').replace(/\\(.)/g, '$1'))
+      return ''
+    })
+    return { text: left.replace(/\n{3,}/g, '\n\n').trim(), uploads: [...found].map(([id, alt]) => ({ value: pictureUrl(id), alt })) }
+  }
+
   // The pictures of a post: those RSC has by its own address, others are fetched and drawn anew. had: of the post that is changed.
   async function photos(me: User, values: unknown[], files: File[], alts: unknown[], had: PictureRef[] = []): Promise<PictureRef[]> {
     const { perPost } = await readPictureLimits((k) => service.getSetting(k))
@@ -227,7 +247,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   }
 
   async function entryOf(me: User, type: unknown, props: Props, files: File[]): Promise<Entry> {
-    const written = textOf(props.content?.[0]) || textOf(props.summary?.[0]), named = textOf(props.name?.[0])
+    const { text: written, uploads: inText } = uploadsIn(me, textOf(props.content?.[0]) || textOf(props.summary?.[0])), named = textOf(props.name?.[0])
     // What cannot be shown here is still there for whoever reads: a sound or a film as a link.
     const media = [...(props.audio ?? []), ...(props.video ?? [])].flatMap((v) => addressOf(v) ?? [])
     const acts = DOES.filter(([name]) => props[name]?.length), goes = props.rsvp?.length ? rsvpOf(props.rsvp[0]) : undefined
@@ -238,8 +258,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     if (goes) acts.push(['in-reply-to', 'rsvp'])
     if (!goes && acts.length + (props['in-reply-to']?.length ? 1 : 0) > 1 && !(acts.length === 1 && acts[0][1] === 'quote')) throw wrong('A post is about one page: a reply, a like, a repost, a bookmark or a quote.')
     // Last, when nothing else is wrong: it fetches and stores.
-    const refs = () => photos(me, props.photo ?? [], files, props['mp-photo-alt'] ?? [])
-    const pictured = Boolean(props.photo?.length || files.length)
+    const sent = props.photo ?? [], uploads = inText.filter((u) => !sent.some((v) => addressOf(v) === u.value))
+    const refs = () => photos(me, [...sent, ...uploads], files, [...(props['mp-photo-alt'] ?? []).slice(0, sent.length), ...uploads.map((u) => u.alt), ...(props['mp-photo-alt'] ?? []).slice(sent.length)])
+    const pictured = Boolean(sent.length || uploads.length || files.length)
     const [act] = acts
     const alone = !act && !props['in-reply-to']?.length
     // An app may name every post. Only a post of one's own with a text has a title here; elsewhere it is mostly the title of the page.
@@ -276,7 +297,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const entry = await entryOf(me, type, props, files), result = await service.submitPost(me, entry)
     if (result.kind === 'had') {
       if (result.changed) copies.edited(c, result.id)
-      return at(c, 200, result.id)
+      return at(c, 201, result.id) // it stands there as the app wants it, and a create knows no other success
     }
     if (result.kind !== 'published') throw result.kind === 'unknown' ? wrong('That post is no longer here.') : new Refused(403, 'forbidden', 'This account may not post.')
     const to = new Set(listed(props['mp-syndicate-to']))
@@ -286,7 +307,7 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     copies.fromApp(c, result.post.id, wanted)
     return at(c, 201, result.post.id)
   }
-  const at = (c: Context, status: 200 | 201, id: string): Response => {
+  const at = (c: Context, status: 201, id: string): Response => {
     c.header('location', `${publicUrl}/post/${id}`)
     return c.body(null, status)
   }
@@ -300,9 +321,11 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     const [replace, add] = [body.replace ?? {}, body.add ?? {}], remove = body.delete ?? {}
     if (!isObject(replace) || !isObject(add) || !(isObject(remove) || Array.isArray(remove))) throw wrong('replace, add and delete are lists of properties.')
     for (const [name, v] of [...Object.entries(replace), ...Object.entries(add)]) if (!Array.isArray(v)) throw wrong(`${name} must be a list.`)
+    const removes = Array.isArray(remove) ? remove.filter((n) => typeof n === 'string') : Object.keys(remove)
+    const names = [...Object.keys(replace), ...Object.keys(add), ...removes]
+    if (!names.length) throw wrong('Say what to change, in JSON: replace, add or delete.')
     deceives(undefined, { ...(replace as Props), ...(add as Props) })
     if (replace.rsvp !== undefined || add.rsvp !== undefined) throw wrong('To change an answer, send the RSVP again.')
-    const removes = Array.isArray(remove) ? remove.filter((n) => typeof n === 'string') : Object.keys(remove)
     if (removes.includes('name') || (replace.name !== undefined && !titleOf(textOf(listed(replace.name)[0])))) throw wrong('An article keeps a title.')
     const had = service.pictures.ofPost(post.id), list = had.map((h) => ({ value: pictureUrl(h.id), alt: h.alt }) as unknown)
     const now = store.snapshot((tx) => tx.editableText({ postId: post.id, authorId: me.id, publicUrl, now: new Date().toISOString() })) ?? post.content
@@ -319,9 +342,19 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
       wanted = which ? wanted.filter((v) => !which.includes(addressOf(v))) : []
     }
     wanted = [...wanted, ...listed(add.photo)]
-    if (![...Object.keys(replace), ...Object.keys(add), ...removes].some((n) => KNOWN.includes(n))) return c.body(null, 204)
+    if (!names.some((n) => KNOWN.includes(n))) {
+      // Commands, and what is so already (see deceives), change nothing. Anything else was meant to.
+      const not = names.find((n) => !n.startsWith('mp-') && !(['post-status', 'visibility'].includes(n) && !removes.includes(n)))
+      if (not) throw wrong(`RSC cannot change "${not.slice(0, 60)}".`)
+      return c.body(null, 204)
+    }
+    const inText = replace.content !== undefined || add.content !== undefined ? uploadsIn(me, content) : null
+    if (inText) {
+      content = inText.text
+      wanted = [...wanted, ...inText.uploads.filter((u) => !wanted.some((v) => addressOf(v) === u.value))]
+    }
     if (content.length > MAX_TEXT) throw tooLong()
-    const refs = replace.photo !== undefined || add.photo !== undefined || removes.includes('photo') ? await photos(me, wanted, [], [], had) : undefined
+    const refs = replace.photo !== undefined || add.photo !== undefined || removes.includes('photo') || inText?.uploads.length ? await photos(me, wanted, [], [], had) : undefined
     const title = replace.name === undefined && add.name === undefined ? undefined : titleOf(textOf(listed(replace.name ?? add.name)[0])) ?? undefined
     if (title !== undefined && post.title === null) throw wrong('Only an article has a title.')
     let event: EventDto | undefined
@@ -388,11 +421,12 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
 
   const typeOf = (item: LogicalItemDto): string => (item.event ? 'h-event' : 'h-entry')
   const mediaEndpoint = `${publicUrl}/micropub/media`
-  function source(item: LogicalItemDto, only: string[]): Record<string, unknown[]> {
+  function source(item: LogicalItemDto, only: string[], copiesOf: ReturnType<typeof copies.addresses>): Record<string, unknown[]> {
+    const there = copiesOf.get(item.id)?.map((x) => x.url)
     const act = item.act && DOES.find(([, does]) => does === item.act!.does), photo = service.pictures.ofPost(item.id)
     const all: Record<string, unknown[]> = {
       url: [item.permalink], published: [item.publishedAt], ...(item.updatedAt && { updated: [item.updatedAt] }),
-      ...(splitTags(item.content ?? '').body && { content: [splitTags(item.content ?? '').body] }), ...(item.tags.length && { category: item.tags.map((t) => t.name) }), ...(item.title && { name: [item.title] }),
+      ...(splitTags(item.content ?? '').body && { content: [splitTags(item.content ?? '').body] }), ...(item.tags.length && { category: item.tags.map((t) => t.name) }), ...(item.title && { name: [item.title] }), ...(there?.length && { syndication: there }),
       ...(act && item.act!.url && { [act[0]]: [item.act!.url] }), ...(item.act?.answer && { 'in-reply-to': [item.act.url], rsvp: [item.act.answer] }), ...(!item.act && item.replyAddress && { 'in-reply-to': [item.replyAddress] }),
       ...(item.event && { start: [item.event.start], ...(item.event.end && { end: [item.event.end] }), ...(item.event.place && { location: [item.event.place] }) }),
       ...(photo.length && { photo: photo.map((p) => (p.alt ? { value: pictureUrl(p.id), alt: p.alt } : pictureUrl(p.id))) }),
@@ -402,23 +436,26 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
 
   app.get('/micropub', answers(async (c) => {
     const { me } = await enter(c)
+    const number = (most: number, usual: number): number => { const n = Number(c.req.query('limit') ?? usual); return Number.isInteger(n) && n > 0 ? Math.min(n, most) : usual }
     const targets = copies.targets(c).map((l) => ({ uid: l.network, name: l.network === 'site' ? l.address : NETWORK_NAMES[l.network], ...(l.ticked && { checked: true }) }))
     switch (c.req.query('q')) {
       case 'config': return c.json({ 'media-endpoint': mediaEndpoint, 'syndicate-to': targets, 'post-types': POST_TYPES, q: ['config', 'syndicate-to', 'post-types', 'source', 'category'] }, 200, OPEN)
       case 'syndicate-to': return c.json({ 'syndicate-to': targets }, 200, OPEN)
       case 'post-types': return c.json({ 'post-types': POST_TYPES }, 200, OPEN)
-      case 'category': return c.json({ categories: [] }, 200, OPEN)
+      case 'category': return c.json({ categories: store.tagsOfMember(me.id).slice(0, number(Infinity, Infinity)) }, 200, OPEN)
       case 'source': {
         const url = c.req.query('url'), only = [...(c.req.queries('properties[]') ?? []), ...(c.req.queries('properties') ?? [])]
         if (url !== undefined) {
           const item = itemOf((await ownPost(me, url)).id)
           if (!item) throw wrong('There is no such post of yours on RSC.')
-          const properties = source(item, only)
+          const properties = source(item, only, copies.addresses([item.id]))
           return c.json(only.length ? { properties } : { type: [typeOf(item)], properties }, 200, OPEN)
         }
-        const asked = Number(c.req.query('limit') ?? LISTED), n = Number.isInteger(asked) && asked > 0 ? Math.min(asked, 50) : LISTED
-        const { timeline } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'local_author', account: { id: me.id, handle: me.handle, displayName: me.displayName } }, before: null, limit: n, viewer: { localAccountId: null } }))
-        return c.json({ items: timeline.map((i) => ({ type: [typeOf(i)], properties: source(i, only) })) }, 200, OPEN)
+        const after = c.req.query('after'), from = after ? decodeCursor(after)?.tuple : undefined
+        if (after && from?.length !== 2) throw wrong('RSC did not give that "after".')
+        const { timeline, nextCursor } = store.snapshot((tx) => tx.projectTimeline({ lens: { kind: 'local_author', account: { id: me.id, handle: me.handle, displayName: me.displayName } }, before: from ? { version: 1, timelineSortAt: from[0], logicalItemId: from[1] } : null, limit: number(50, LISTED), viewer: { localAccountId: null } }))
+        const all = copies.addresses(timeline.map((i) => i.id))
+        return c.json({ items: timeline.map((i) => ({ type: [typeOf(i)], properties: source(i, only, all) })), ...(nextCursor && { paging: { after: nextCursor } }) }, 200, OPEN)
       }
       default: throw wrong('RSC does not know that question.')
     }

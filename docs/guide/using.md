@@ -331,6 +331,7 @@ Apps that post by [Micropub](https://indieweb.org/Micropub/Clients), such as the
 
 A post from an app is a post like any other, with the same types: note, article, photo, reply, quote, event, RSVP, repost, like, bookmark.
 An app has to know events itself to make one. RSC takes no drafts and no private posts from an app and says so, because it would show them to everybody.
+It takes no video or sound files either.
 
 With **Also post to your networks**, the app can send your posts on to your website, Mastodon and Bluesky, where you tick them in the app. That
 is offered on a device where they are connected.

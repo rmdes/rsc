@@ -12,7 +12,7 @@ import { HandleTakenError } from '../domain/types.ts'
 import { assertHandleUnreserved, keepOldHandle } from './schema.ts'
 import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
-import { followedTags, followTag, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
+import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -435,6 +435,9 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     },
     followedTags(userId: string): TagFollow[] {
       return db.read((tx) => followedTags(tx, userId, (id) => resolvePublisher(tx, id)?.displayName))
+    },
+    tagsOfMember(userId: string): string[] {
+      return db.read((tx) => tagsOfMember(tx, userId))
     },
     removeLocalFollow(input: { followerId: string; followedId: string; now: string }): void {
       db.write((tx) => {

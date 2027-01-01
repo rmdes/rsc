@@ -637,19 +637,20 @@ key to copy. These addresses are not under `/api/v1`, and an API key does not wo
 
 | Property | |
 |---|---|
-| `content` | Markdown. `{"html": …}` becomes text with its links |
+| `content` | Markdown. `{"html": …}` becomes markdown, with its headings, lists, quotes, code and tables. A picture in it that was uploaded to RSC becomes one of the post's; one from elsewhere stays in the text |
 | `name` | The title of an article |
 | `photo` | An address, or `{"value", "alt"}`. RSC keeps its own copy. In a form also as a file, with the key in the header |
 | `rsvp` | `yes`, `no`, `maybe` or `interested`, with the event as `in-reply-to`. Sent again, it changes the answer |
 | `in-reply-to`, `like-of`, `repost-of`, `bookmark-of`, `quotation-of` | A page anywhere, or a post here. One of them for each post; a quote needs `content` |
 | `mp-syndicate-to` | From `q=syndicate-to`, if the member allowed it |
-| `audio`, `video` | Added to the text as links |
+| `audio`, `video` | An address is added to the text as a link. A file is refused |
 
-`201` with the address in `Location`; `200` for a like, repost or bookmark that was there already. `action` can be `update` (`replace`, `add`, `delete` of `content`, `name`,
-`photo`) and `delete`. Other properties are ignored, but `post-status: draft`, a `published` in the future, a `visibility` other than `public` and events are refused: RSC would show them to everybody.
+`201` with the address in `Location`, also for a like, repost or bookmark that was there already. `action` can be `update` (`replace`, `add`, `delete` of `content`, `name`,
+`photo`) and `delete`. Other properties are ignored in a new post; an update that asks only for those, or for nothing, is refused. So are `post-status: draft`, a `published` in the future, a `visibility` other than `public`: RSC would show them to everybody.
 Errors have `error` and `error_description`. The [limits for posts](#posts) hold.
 
-**Questions:** `GET /micropub?q=` `config`, `source` (own posts; with `url` one of them), `syndicate-to`, `post-types`, `category`.
+**Questions:** `GET /micropub?q=` `config`, `source` (own posts; with `url` one of them), `syndicate-to`, `post-types`, `category` (the member's own tags, the most used first).
+`source` takes `limit` (at most 50) and gives `paging.after` while there are older posts; send it back as `after`. `syndication` has the addresses of the copies.
 
 **Pictures:** `POST /micropub/media` with the picture as `file`, `201` with its address. `GET /micropub/media?q=source` lists those in the member's posts.
 
