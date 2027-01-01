@@ -40,8 +40,8 @@
 		working += chosen.length
 		for (const f of chosen) {
 			const file = await shrink(f)
+			if (mine !== round) return // they were for a post that is out
 			working--
-			if (mine !== round) continue // they were for a post that is out
 			if (file.size > limits.maxMb * 1024 * 1024) said = `${f.name} is too large: at most ${limits.maxMb} MB.`
 			else if (items.length < limits.perPost) {
 				items.push(own(file))
@@ -78,7 +78,7 @@
 			void add([...e.dataTransfer.files])
 		}, { signal, capture: true })
 		// The post is out (ComposerDialog.svelte resets its form then).
-		form.addEventListener('reset', () => { round++; free(items); items = had.map((h) => ({ key: next++, ...h })); said = '' }, { signal })
+		form.addEventListener('reset', () => { round++; working = 0; free(items); items = had.map((h) => ({ key: next++, ...h })); said = '' }, { signal })
 		// Not without a picture that is still on its way in: sent as soon as it is there.
 		form.addEventListener('submit', (e) => {
 			if (working === 0) return
@@ -92,7 +92,7 @@
 				if (mine === round && !signal.aborted) tick().then(() => form.requestSubmit(by))
 			}, 50)
 		}, { signal, capture: true })
-		return () => { round++; done.abort(); free(untrack(() => items)) }
+		return () => { round++; working = 0; done.abort(); free(untrack(() => items)) }
 	})
 
 	// A file chosen by script goes into an ordinary field, so the form is sent as any other.

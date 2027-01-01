@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte'
 	import { page } from '$app/state'
 	import { copyTicks } from './copy-ticks.svelte.ts'
+	import { lastKnown } from './known.ts'
 	import { NETWORK_NAMES, named } from './networks.ts'
 	import type { CopyChoice, Network } from './networks.ts'
 
@@ -11,7 +12,8 @@
 	// start: the ticks of a draft. changed: told once which are ticked (null: no boxes), then with each change.
 	let { acts = false, start, changed }: { acts?: boolean; start?: string[] | null; changed?: (ticked: string[] | null, byHand: boolean) => void } = $props()
 	const uid = $props.id()
-	const all = $derived(page.data?.copies as CopyChoice | undefined)
+	const known = lastKnown<CopyChoice | undefined>()
+	const all = $derived(known(page.data?.meUnknown, page.data?.copies))
 	const choice = $derived.by(() => {
 		if (!all || !acts) return all
 		const site = all.networks.filter((n) => n.network === 'site')

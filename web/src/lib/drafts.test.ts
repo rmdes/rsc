@@ -53,6 +53,10 @@ test.each([
 	if (code === 'changed') expect(got.draft).toMatchObject({ was: [], why: 'c', link: '/post/p' })
 	if (code === 'had') expect(got.draft).toMatchObject({ why: 'had', link: '/post/p' })
 	if (code === 'full') expect(got.draft!.why).toBe('no room')
+	expect(!!got.draft?.why, 'no reason where there was no answer').toBe(!!answer && ![429, 503].includes(answer.status))
+	if (code === 'login') expect(got.draft!.why).toBe('You are no longer logged in. It goes out when you log in again.')
+	if (code === 'other') expect(got.draft!.why).toContain('another account')
+	if (answer?.status === 500) expect(got.draft!.why).toBe('Something went wrong on the server. RSC tries again.')
 	if (code === 'response') expect(got.draft!.about).toEqual({ post: 'p1' })
 })
 test('published: the draft goes', () =>

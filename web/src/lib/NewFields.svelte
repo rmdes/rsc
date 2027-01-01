@@ -12,7 +12,8 @@
 
 	// The fields of one type, for a form that posts to /new?/publish: the "New" window and the page /new. What was
 	// written stays when the type changes. target: what it is about; only core knows its address, if it could read it.
-	// kept: pictures and ticks of a draft to begin with. ticked: as in CopyTicks.svelte, of the boxes this type has.
+	// kept: pictures and ticks of a draft to begin with. Its ticks are for one kind of boxes; those of the other kind are then empty, or
+	// one could be ticked that was not. ticked: as in CopyTicks.svelte, of the boxes this type has.
 	let { type, target = null, pictures = null, shown = true, busy = false, event = false, goes = '', describedby, kept, pictured, working = $bindable(0), ticked, title = $bindable(''), content = $bindable(''), when = $bindable() }: {
 		type: TypeName
 		target?: { post: string } | { card: string } | { url: string } | null
@@ -37,7 +38,10 @@
 	const copied = $derived(!t.about || (type === 'reply' && !rsvp) || type === 'quote')
 	const takes = $derived(t.pictures && !rsvp)
 	const limits = $derived(pictures ?? page.data?.me?.pictures ?? null)
+	// The pictures as they are now, always in this one list: PictureFields begins with it again if `limits` was gone for a while.
+	const chosen = untrack(() => [...(kept?.pictures ?? [])])
 	const first = untrack(() => copied)
+	const other = untrack(() => kept?.copies && [])
 	const boxes: { copied: boolean; ticks: string[] | null }[] = [{ copied: true, ticks: null }, { copied: false, ticks: null }]
 	const chose = (box: (typeof boxes)[0]) => (list: string[] | null, byHand: boolean) => {
 		box.ticks = list
@@ -63,10 +67,10 @@
      ticks are the same as before when the type changes back. -->
 <div class="fields" class:first={type === 'photo'} class:about={t.about}>
 	<div class="words"><span id="{uid}-text" class="visually-hidden">Your text</span>{#if shown}<MarkdownComposer placeholder={rsvp ? 'say something with it, if you like' : t.placeholder} required={t.words && !(type === 'reply' && event)} {describedby} labelledby="{uid}-text" bind:value={content} />{/if}</div>
-	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} start={kept?.pictures} changed={pictured} bind:working /></fieldset>{/if}
+	{#if limits}<fieldset disabled={!takes} hidden={!takes}><PictureFields {limits} start={chosen} changed={(list) => { chosen.splice(0, chosen.length, ...list); pictured?.(list) }} bind:working /></fieldset>{/if}
 </div>
-<fieldset disabled={!copied} hidden={!copied}><CopyTicks start={first ? kept?.copies : null} changed={chose(boxes[0])} /></fieldset>
-<fieldset disabled={copied} hidden={copied}><CopyTicks acts start={first ? null : kept?.copies} changed={chose(boxes[1])} /></fieldset>
+<fieldset disabled={!copied} hidden={!copied}><CopyTicks start={first ? kept?.copies : other} changed={chose(boxes[0])} /></fieldset>
+<fieldset disabled={copied} hidden={copied}><CopyTicks acts start={first ? other : kept?.copies} changed={chose(boxes[1])} /></fieldset>
 <button disabled={busy}>{busy ? 'One moment…' : rsvp ? 'Send answer' : t.send}</button>
 
 <style>

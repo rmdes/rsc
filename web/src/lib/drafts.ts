@@ -98,7 +98,9 @@ export function settle(d: Draft, answer: { status: number; said: Said | null } |
 	if (said && 'ok' in said) return { draft: null, round: 'go' }
 	const why = said?.error || (status === 413 ? 'It is too large.' : 'That did not work.')
 	switch (said?.code) {
-		case 'login': case 'other': case 'session': return { draft: d, round: 'stop' }
+		case 'login': return { draft: { ...d, why: 'You are no longer logged in. It goes out when you log in again.' }, round: 'stop' }
+		case 'other': return { draft: { ...d, why: 'You are logged in with another account now. It goes out when you go back to the one you wrote it with.' }, round: 'stop' }
+		case 'session': return { draft: d, round: 'stop' }
 		case 'full': return { draft: { ...d, why }, round: 'go' } // it waits for room
 		case 'changed': return { draft: { ...d, state: 'open', was: [], why, link: said.link }, round: 'go' }
 		case 'response': {
@@ -106,7 +108,7 @@ export function settle(d: Draft, answer: { status: number; said: Said | null } |
 			return { draft: { ...d, state: 'open', about, why }, round: 'go' }
 		}
 	}
-	return status >= 500 ? { draft: d, round: 'go' } : { draft: { ...d, state: 'refused', why, link: said?.link }, round: 'go' }
+	return status >= 500 ? { draft: { ...d, why: 'Something went wrong on the server. RSC tries again.' }, round: 'go' } : { draft: { ...d, state: 'refused', why, link: said?.link }, round: 'go' }
 }
 
 // A draft of before, under its key in localStorage or sessionStorage (without "rsc:draft:"). null: nothing is in it.

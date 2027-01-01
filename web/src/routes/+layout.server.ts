@@ -43,6 +43,6 @@ export const load: LayoutServerLoad = async ({ fetch, cookies, url, depends, loc
 		return { me, accounts, copies, ...commonExtras, mustLogInToPost: mustLogInToPost(me), tab: tab(me), subscribeCommandId: subscribeCommandId(me) }
 	} catch {
 		locals.down = true
-		return { me: null, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
+		return { me: null, meUnknown: true, ...commonExtras, mustLogInToPost: mustLogInToPost(null), tab: tab(null), subscribeCommandId: subscribeCommandId(null) }
 	}
 }

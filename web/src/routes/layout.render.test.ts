@@ -129,3 +129,7 @@ it('the corner says the name of the site', () => {
 	const site = { origin: 'http://web.test', name: 'Garden & <b>Co</b>' };
 	expect(layout('/', null, { site }).body).toMatch(/<a class="nav-brand" href="\/"[^>]*>Garden &amp; &lt;b>Co&lt;\/b><\/a>/);
 });
+
+it('New is there while core does not say who it is, also where a visitor would have to log in', () => {
+	expect(layout('/', null, { mustLogInToPost: true, meUnknown: true }).body).toContain('class="btn new-post"');
+});

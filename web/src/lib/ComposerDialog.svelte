@@ -12,18 +12,20 @@
 	import SubscribeForm from './SubscribeForm.svelte'
 	import TypePicker from './TypePicker.svelte'
 	import type { LookedUp } from './api.ts'
-	import { composer, type Ask } from './composer.svelte.ts'
+	import { composer, lacks, unanswered, type Ask } from './composer.svelte.ts'
 	import { drafts, keepDraft } from './drafts.svelte.ts'
 	import { newDraft, type About, type Draft, type DraftPicture } from './drafts.ts'
 	import { noWhen, takesAnswers, zoneAt, type Rsvp } from './events'
 	import { isWeb } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
+	import type { PictureLimits } from './types'
 
 	// The "New" window: the type first, and it decides the fields. The page /new is the same without JavaScript.
-	let { link, action, me }: {
+	let { link, action, me, unknown = false }: {
 		link: string // where the button leads without JavaScript
 		action: string // for a post of one's own words: back to the timeline
-		me: (NonNullable<Parameters<typeof typesFor>[0]> & { user: { id: string } }) | null
+		me: (NonNullable<Parameters<typeof typesFor>[0]> & { user: { id: string }; pictures?: PictureLimits | null }) | null
+		unknown?: boolean // core did not say who this is, and nothing was known before
 	} = $props()
 
 	const uid = $props.id()
@@ -60,22 +62,15 @@
 			endZone: was && (was.when.endDay || was.when.day) === last && was.when.endTime === endTime ? was.endZone : zoneAt(last, endTime)
 		}
 	})
-	const busy = $derived(reading || keep.busy)
+	let sending = $state(false)
+	const busy = $derived(reading || sending)
 	let round = $state(0) // the form is made anew for each draft
 	let pictures: DraftPicture[] = []
 	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
 	let working = $state(0) // pictures still being made smaller: until then the form stays
-	let late: ReturnType<typeof setTimeout> | undefined // a description is typed: not the whole picture with each letter
-	function savePictures() {
-		if (!late || keep.busy) return
-		clearTimeout(late)
-		late = undefined
-		keep.pictures(pictures)
-	}
 	function pictured(list: DraftPicture[]) {
 		pictures = list
-		clearTimeout(late)
-		late = setTimeout(savePictures, 300)
+		keep.soon(list)
 	}
 	function ticked(list: string[] | null, byHand: boolean) {
 		copies = list
@@ -126,8 +121,6 @@
 	}
 
 	function fill(d: Draft, list: DraftPicture[]) {
-		clearTimeout(late)
-		late = undefined
 		picked = d.type
 		;({ title, content, goes, copies } = d)
 		when = { ...d.when }
@@ -145,8 +138,8 @@
 	const start = (over: Partial<Draft> = {}) => fill(newDraft(me && !me.isAnonymous ? me.user.id : '', over), [])
 	// Empty each time: what was begun is in Drafts. Only what is on its way, or what the device did not keep, is still here.
 	const mayLeave = () => !busy && !working && keep.safe
-	function open(asked: Ask = {}) {
-		const fresh = mayLeave()
+	function open(asked: Ask = {}, may = mayLeave()) {
+		const fresh = may && !unknown
 		if (fresh) start('list' in asked ? {} : { type: asked.type, content: asked.text ?? '' })
 		drafts.note = ''
 		if ('list' in asked && waiting) pane = 'drafts'
@@ -162,8 +155,14 @@
 	$effect(() => {
 		const asked = composer.ask
 		if (!asked || !enhanced) return
+		if (busy || working) return untrack(() => { if (!isOpen) open() }) // what was asked comes after it
 		composer.ask = null
-		untrack(() => open(asked))
+		untrack(async () => open(asked, 'list' in asked ? mayLeave() : await keep.leave(pictures, sure)))
+	})
+	const sure = () => confirm('This device could not keep what you are writing in New. Go on without it?')
+	// Core says again who this is.
+	$effect(() => {
+		if (!unknown && isOpen && !keep.draft && !busy) untrack(() => start())
 	})
 	function pick(next: TypeName) {
 		picked = next
@@ -172,7 +171,7 @@
 	// The button that was pressed is gone, or says nothing: on to what is new.
 	const attend = (id: string) => tick().then(() => document.getElementById(`${uid}-${id}`)?.focus())
 	function show(next: typeof pane) {
-		savePictures()
+		keep.flush()
 		pane = next
 		error = had = ''
 		attend('h')
@@ -182,7 +181,8 @@
 		attend('why')
 	}
 	function closed() {
-		savePictures()
+		if (dialog?.open) return // opened again already
+		keep.flush()
 		isOpen = false
 		pane = 'post'
 		error = had = ''
@@ -191,8 +191,7 @@
 	async function bring({ id }: Draft) {
 		if (drafts.busy || busy) return
 		if (working) return say('One moment, preparing your pictures…')
-		await keep.settled
-		if (!keep.safe && !confirm('This device could not keep what you are writing in New. Open this draft instead?')) return
+		if (!(await keep.leave(pictures, sure))) return
 		error = had = ''
 		try {
 			const got = await drafts.take(id)
@@ -233,48 +232,42 @@
 				dialog?.close()
 				await goto(`/post/${encodeURIComponent(looked.id)}#reply`)
 			} else if (looked?.kind === 'refused') error = looked.why
-			else if (looked || (result.type === 'error' && isPage(address))) {
+			else if (looked || (unanswered(result) && isPage(address))) {
 				found = looked ?? { kind: 'bare', url: address, why: LATER }
 				goes = ''
-			} else if (result.type === 'error') error = 'That is not a web address.'
+			} else if (unanswered(result)) error = 'That is not a web address.'
 			else error = result.type === 'failure' && typeof result.data?.error === 'string' ? result.data.error : 'Something went wrong'
 			if (error || found) attend(error ? 'why' : 'found')
 		}
 	}
 
-	// What the server would refuse. Without a connection that would come too late.
-	const lacks = () =>
-		type === 'photo' && !pictures.length ? 'Add a picture first.'
-		: type === 'rsvp' && !goes ? 'Choose an answer.'
-		: goes && (type === 'rsvp' || event) ? ''
-		: t.words && !content.trim() ? (event ? 'Choose an answer or write something.' : 'Write something first.') : ''
-
 	async function submit(e: SubmitEvent) {
 		e.preventDefault()
 		if (busy || !keep.draft) return // a double tap would publish twice
 		error = had = ''
-		const missing = lacks(), own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
+		const missing = lacks({ type, title, content, goes, event, pictures: pictures.length })
 		if (missing) return say(missing)
-		clearTimeout(late)
-		late = undefined
-		const out = await keep.send(pictures)
+		sending = true
+		await post().finally(() => (sending = false))
+	}
+	async function post() {
+		const own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
+		const out = await keep.send(pictures, () => working > 0)
 		if ('why' in out) {
 			if (here) here = keep.draft?.about ?? here // the response it answered may be gone
-			savePictures()
 			if (isOpen) {
 				had = out.link ?? ''
 				return say(out.why)
 			}
-			drafts.note = `Couldn't be sent: ${out.why}`
+			drafts.note = out.changed ? 'Saved in Drafts. You changed it while it was on its way, so it goes out when you post it again.' : `Couldn't be sent: ${out.why}`
 			return
 		}
-		clearTimeout(late)
-		late = undefined
 		dialog?.close()
-		if ('waits' in out) return void (drafts.note = out.waits ? `Saved in Drafts. ${out.waits}` : "Saved in Drafts. It goes out when you're connected.")
+		start() // or its pictures would stay in the closed window
+		if ('waits' in out) return void (drafts.note = `Saved in Drafts. ${out.waits || "It goes out when you're connected."}`)
 		if (!out.sent) {
 			await invalidateAll()
-			return void (drafts.note = 'Your post is out.')
+			return drafts.sayOut()
 		}
 		// Back to the timeline it was opened on, with what the answer says of it.
 		const said = new URL(out.sent.location, location.href).searchParams, back = new URLSearchParams([...(from ? [['tab', from]] : []), ...(out.sent.held ? [['held', '1']] : []), ...said.getAll('missed').map((n) => ['missed', n])])
@@ -314,12 +307,18 @@
 			{#if pane === 'drafts'}
 				<div class="panel">
 					{@render problem()}
-					{#if drafts.busy}<p class="notice" role="status">It is on its way. One moment…</p>{/if}
+					<div class="way" role="status">{#if drafts.busy}<p class="notice">It is on its way. One moment…</p>{/if}</div>
 					<DraftList list={drafts.list} open={bring} {remove} leave={() => dialog?.close()} />
 				</div>
 			{/if}
+			{#if unknown}
+				<div class="panel">
+					<p class="notice" role="alert">RSC does not answer, so it cannot tell who you are. You can write here as soon as it does.</p>
+					<button type="button" class="again" onclick={() => invalidateAll()}>Try again</button>
+				</div>
+			{/if}
 			<!-- It stays while another is shown: chosen pictures and ticks are kept. -->
-			<div class="panel" hidden={pane !== 'post'}>
+			<div class="panel" hidden={unknown || pane !== 'post'}>
 				<TypePicker {types} {type} {pick} />
 				{#if pane === 'post'}{@render problem()}{/if}
 				{#if asks}
@@ -348,7 +347,7 @@
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				{#key round}
 					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
-						<NewFields {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
+						<NewFields pictures={me?.pictures} {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && !unknown && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 					</form>
 				{/key}
 			</div>
@@ -365,6 +364,7 @@
 <style>
 	.panel { display: flex; flex: 1; flex-direction: column; gap: var(--space-md); }
 	[hidden] { display: none; }
+	.again { align-self: start; }
 	.side { display: flex; align-items: center; gap: var(--space-sm); }
 	.switch, .other { min-height: 44px; padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-accent); font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 	.other { justify-self: start; padding: 0; }
@@ -373,6 +373,7 @@
 	.row { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 	.row input { flex: 1 1 9rem; min-width: 0; min-height: 48px; font-size: var(--text-md); }
 	.hint { color: var(--color-secondary); font-size: var(--text-sm); }
+	.way:not(:has(p)) { margin-bottom: calc(-1 * var(--space-md)); }
 	.here { overflow-wrap: anywhere; }
 	p { margin: 0; }
 </style>

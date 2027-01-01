@@ -242,3 +242,34 @@ test('what went out by itself is said by every page, whoever sent it', async () 
 	hear({ data: [{ ok: true, id: 'q', held: false, location: '/post/q' }] }) // the worker
 	expect(drafts.went[0].id).toBe('q')
 })
+
+test('another tab hears what a page sent; the page itself goes on, and says only what nothing else says', async () => {
+	const told: unknown[] = []
+	let hear!: (e: { data: unknown }) => void
+	vi.stubGlobal('BroadcastChannel', class { set onmessage(f: typeof hear) { hear = f } postMessage(m: unknown) { told.push(m) } })
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', state: 'waiting' })
+	await drafts.save(d)
+	answers = [ok]
+	await drafts.send(d.id)
+	expect([(told.at(-1) as { id: string }[]).map((s) => s.id), drafts.went]).toEqual([['p'], []])
+	drafts.sayOut()
+	expect(drafts.note).toBe('Your post is out.')
+	hear({ data: [{ ok: true, id: null, held: true, location: '/?held=1' }] }) // it waits for review
+	expect(drafts.note).toBe('')
+	drafts.sayOut()
+	expect(drafts.note).toBe('')
+})
+
+test('changed while it was on its way, and no answer: whoever has the lock next does not send the older words', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', state: 'waiting' })
+	await drafts.save(d)
+	let next: Promise<unknown> = Promise.resolve()
+	vi.stubGlobal('navigator', { locks: { request: (_: string, work: () => Promise<unknown>) => (next = next.then(work)) } })
+	answers = [() => { throw new TypeError('no connection') }, ok]
+	const first = drafts.send(d.id, undefined, (left) => ({ draft: { ...left, state: 'open', content: 'ab' }, pictures: [picture] })), worker = drafts.flush()
+	expect(await first).toMatchObject({ left: { content: 'ab', state: 'open' } })
+	await worker
+	expect([words(), (await drafts.take(d.id))!.pictures.length]).toEqual([[['a', false]], 1])
+})
