@@ -80,15 +80,17 @@ export interface CopiesInput { to: string[]; form: string; member: string }
 // missed: ticked, but this browser is no longer connected to that network.
 // What an act is about: a post here, the card core made of a page, or the address of one it could not read.
 export type Target = { post: string } | { card: string } | { url: string }
-export interface CreatedPost { held: boolean; id: string | null; missed: Network[] }
-export async function createPost(f: typeof fetch, input: { content: string; title?: string; event?: EventInfo; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' | 'rsvp'; answer?: Rsvp } & Target; pictures?: PictureRef[]; copies?: CopiesInput }): Promise<CreatedPost> {
+// before: it had arrived already (once). Without an id it went to review some time, and may be public by now.
+export interface CreatedPost { held: boolean; id: string | null; missed: Network[]; before?: true }
+export async function createPost(f: typeof fetch, input: { content: string; title?: string; event?: EventInfo; inReplyTo?: string; answers?: string; answerThere?: string; replyPage?: { card: string } | { url: string }; quote?: string; act?: { does: ActName | 'quote' | 'rsvp'; answer?: Rsvp } & Target; pictures?: PictureRef[]; copies?: CopiesInput; once?: string }): Promise<CreatedPost> {
 	const res = await f(`${base()}/posts`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(input)
 	})
 	if (!res.ok) throw await refused(res, 'createPost')
-	const body = (await res.json().catch(() => null)) as { post?: { id?: string }; missed?: unknown } | null
+	const body = (await res.json().catch(() => null)) as { post?: { id?: string }; missed?: unknown; before?: unknown } | null
+	if (body?.before) return { before: true, held: false, id: body.post?.id ?? null, missed: [] }
 	const missed = Array.isArray(body?.missed) ? body.missed.filter(isNetwork) : []
 	return res.status === 202 ? { held: true, id: null, missed } : { held: false, id: body?.post?.id ?? null, missed }
 }
@@ -98,6 +100,9 @@ async function refused(res: Response, what: string): Promise<Error> {
 	const { error, code, id } = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; id?: unknown }
 	return Object.assign(new Error(typeof error === 'string' ? error : `${what} ${res.status}`), { status: res.status, code, id })
 }
+
+// Whether a post that was sent with this number arrived.
+export const posted = (f: typeof fetch, key: string) => call<{ known: boolean; id?: string | null }>(f, 'GET', `/me/posted/${encodeURIComponent(key)}`)
 
 const post = (body: object): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 

@@ -6,26 +6,10 @@ import { POST_TYPES, SHARED, typeOf } from '#lib/post-types.ts'
 import { COOKIE_AGE } from '#lib/remember.ts'
 import { keepAfter, waitsFor } from '#lib/server/after.ts'
 import { tellMissed } from '#lib/server/networks.ts'
-import { publishNew, readNew } from '#lib/server/new-post.ts'
+import { NO_ANSWER, publishNew, readNew, sentence } from '#lib/server/new-post.ts'
 import { isOpened } from '#lib/server/opened.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import type { Actions, PageServerLoad } from './$types'
-
-const NO_ANSWER = 'The server could not be reached. Try again in a moment.'
-const TOO_LONG = 'That is too long. A post can have at most 100,000 characters.'
-
-// Core's own words are for programs.
-function sentence(status: number | undefined, message: string, picture = false): string {
-	if (picture && status !== 401) return message // names the picture and why it was refused
-	if (!status) return NO_ANSWER
-	if (status >= 500) return 'Something went wrong on the server. Try again in a moment.'
-	if (status === 401) return 'You are no longer logged in. Log in in another tab, then publish again.'
-	if (status === 413 || message === 'content invalid') return TOO_LONG
-	if (message === 'unknown post' || message === 'post invalid') return refusal(404)
-	if (message === 'replyPage invalid') return 'RSC cannot use that address. Use another one.'
-	if (message === 'registration required') return 'Register to answer pages on other sites.'
-	return message
-}
 
 // Reads a page someone else may have chosen, just by being opened. Hence only for members,
 // and core counts it against their hour. Pointing at a link to here makes a data request:

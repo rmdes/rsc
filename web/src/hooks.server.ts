@@ -1,5 +1,6 @@
 import type { Handle, HandleFetch } from '@sveltejs/kit/hooks'
-import { error } from '@sveltejs/kit'
+import { error, json } from '@sveltejs/kit'
+import { refusal } from '#lib/acts.ts'
 import { getMe } from '#lib/api.ts'
 import { LOOK_COOKIE, readLook } from '#lib/look.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
@@ -27,6 +28,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// limit is for all: BODY_SIZE_LIMIT.
 	const large = Number(event.request.headers.get('content-length') ?? 0) > 1024 * 1024
 	if (large && !(event.request.headers.get('content-type')?.startsWith('multipart/form-data') && hasSession(event.cookies))) {
+		// A draft with pictures waits for the login (routes/drafts).
+		if (event.url.pathname === '/drafts' && !hasSession(event.cookies)) return json({ code: 'login', error: refusal(401) }, { status: 401 })
 		return new Response('Too large', { status: 413 })
 	}
 	// Node reads a form of very many fields for seconds. A real one has few, however long its text.
