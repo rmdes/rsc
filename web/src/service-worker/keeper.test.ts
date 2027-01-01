@@ -88,6 +88,24 @@ test('an answer from before the change is not kept and changes nothing back', as
 	await keeper.picture(new Request(`${origin}/held-pictures/1.jpg`), new Response('p'), true, 9)
 	expect([names('rsc-pages'), names('rsc-pictures'), await keeper.member()]).toEqual([['/post/b'], [], 'u2'])
 })
+test('leaving: everything goes, and what was asked for before it is not kept any more', async () => {
+	await all()
+	await keeper.leave(10)
+	expect([names('rsc-pages'), names('rsc-pictures'), names('rsc-elsewhere'), names('rsc-about'), await keeper.member()]).toEqual([[], [], [], ['/member'], ''])
+	await keeper.page(at('/post/b'), page('u1'), 9)
+	await keeper.picture(new Request(`${origin}/pictures/2`), new Response('p'), true, 9)
+	expect([names('rsc-pages'), names('rsc-pictures'), names('rsc-about')]).toEqual([[], [], ['/member']])
+	served['/offline'] = () => page('-')
+	await keeper.page(at('/'), page('-'), 11)
+	expect([names('rsc-pages'), names('rsc-about')]).toEqual([['/'], ['/member', '/offline']])
+	await keeper.leave(10) // one that comes late
+	expect(names('rsc-pages')).toEqual(['/'])
+})
+test('leaving while a page is being written: it does not land afterwards', async () => {
+	await keeper.page(at('/post/0'), page('u1'), 1)
+	await Promise.all([keeper.page(at('/post/a'), page('u1'), 2), keeper.leave(10)])
+	expect([names('rsc-pages'), await keeper.member()]).toEqual([[], ''])
+})
 test('at most 50 pages: the oldest goes, and a page that is opened again is the newest', async () => {
 	for (let n = 0; n < 50; n++) await keeper.page(at(`/post/${n}`), page('u1'), 1)
 	await keeper.page(at('/post/0'), page('u1'), 1)

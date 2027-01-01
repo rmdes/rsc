@@ -36,8 +36,8 @@ with syntax highlighting and a live preview. Line breaks, `:shortcode:`
 emoji, GFM tables/strikethrough, and syntax-highlighted code blocks all
 render through one [unified/remark](https://unifiedjs.com/) pipeline shared
 between the editor preview and the published post — so what you preview is
-what readers get. Composing opens in a resizable overlay with drafts that
-survive a reload. Every post is sanitized server-side before it ever reaches
+what readers get. Composing opens in a resizable overlay with a list of
+drafts, and without a connection: posts go out once there is one. Every post is sanitized server-side before it ever reaches
 a browser.
 
 **Live edits.** Authors can edit their own posts after publishing; each edit

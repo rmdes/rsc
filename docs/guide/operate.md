@@ -98,6 +98,23 @@ An older version refuses to start on a database that a newer one has updated. Th
 For some versions you can go back and keep newer posts. See
 [RUNNING.md](../superpowers/documentation/RUNNING.md#stale-db-warning).
 
+## Offline use
+
+Browsers keep pages and send waiting posts with a service worker, `/service-worker.js`. It always asks your server first, so there is nothing to clear after an upgrade: each browser takes the
+new version at its next visit. While you upgrade, people see the pages they had opened, and what they write goes out afterwards.
+
+If a service worker ever does harm, release a version that ends it: put this into `web/src/service-worker/index.ts` and build. Drafts stay on the devices.
+
+```ts
+import { self } from '$app/service-worker'
+
+self.addEventListener('install', () => void self.skipWaiting())
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+	for (const name of await self.caches.keys()) if (name.startsWith('rsc-')) await self.caches.delete(name)
+	await self.registration.unregister()
+})()))
+```
+
 ## Check that it works
 
 | Check | What it tells you |

@@ -58,6 +58,9 @@ the list of what did not go out (`DraftList.svelte`): rows with a line between t
 the same as a page, `/new`.
 While a post is on its way its fields rest (`inert`): paler, and nothing can be typed. Close stays usable.
 
+**The line on top** (`Offline.svelte`), below the header on every page, `role="status"`, 44px, the gap of the header below it. It says from when a kept page is, that something is saved and goes out later, that it is out (with
+a link), or that RSC was updated. It never covers anything and has at most one button. The offline page lists what can be read, like the list of drafts.
+
 The menu under the picture: the account, others on this browser, the pages of one's own, light or dark, colours. Somebody without
 an account has "Log in", "Register" and the colours.
 

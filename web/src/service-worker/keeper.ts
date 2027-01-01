@@ -56,6 +56,11 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 	async function forget() {
 		for (const name of [PAGES, PICTURES, ELSEWHERE, ABOUT]) await caches.delete(name)
 	}
+	async function change(who: string, since: number, mine: () => boolean) {
+		await forget()
+		const about = await caches.open(ABOUT)
+		if (mine()) await put(about, full('/member'), Response.json({ who, since }))
+	}
 
 	async function keep(url: URL, res: Response, began: number, offline = false): Promise<void> {
 		const who = res.headers.get('x-rsc-page'), wanted = offline || savable(url)
@@ -72,12 +77,11 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 		await inTurn(async (mine) => {
 			const m = await known()
 			if (m.who === who || began < m.since || !mine()) return
-			await forget()
-			const about = await caches.open(ABOUT)
-			if (mine()) await put(about, full('/member'), Response.json({ who, since: began }))
+			await change(who, began, mine)
 		})
 		await Promise.all([
-			offline || find(ABOUT, full('/offline')).then(async (there) => void (there ?? (await offlinePage()))),
+			// Not for an answer from before the change: whoever left would be back with it.
+			offline || find(ABOUT, full('/offline')).then(async (there) => void (there ?? (began >= (await known()).since && (await offlinePage())))),
 			wanted ? write(url, res, who, began, offline) : unread(res)
 		])
 	}
@@ -163,6 +167,10 @@ export function createKeeper({ caches, fetch, origin, limit = 20_000 }: { caches
 			}
 			for (const k of await files.keys()) if (mine() && !named.has(new URL(k.url).pathname)) await files.delete(k, { ignoreVary: true })
 		}),
-		forget
+		// Somebody logs out or switches, says the page: nobody is here until the next page comes, and what was asked for before
+		// `at` is not kept any more. It may come late, after that page.
+		leave: (at: number): Promise<void> => inTurn(async (mine) => {
+			if ((await known()).since <= at && mine()) await change('', at, mine)
+		})
 	}
 }

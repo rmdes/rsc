@@ -77,7 +77,20 @@ always up to date. The steps are also under **Settings > Install**; on a phone t
 - **iPhone:** log in first, in the browser you install from, since the app takes your login along once. Then press **Share** and **Add to Home Screen**. If the
   app asks you to log in later, use your password: a login link from an email opens in the browser there.
 
-It needs a connection: nothing is kept for reading offline.
+### Without a connection
+
+RSC also works on the train, in the app and in an ordinary browser. There is nothing to turn on.
+
+- **Read:** pages you opened are kept on your device, with their pictures: timelines, For you, posts with their conversations, people and tags. That is the last 50 pages. A line on top says
+  from when a page is. For a page you never opened you see a list of what is there.
+- **Write:** posts, replies, quotes, likes, bookmarks and answers to events wait under [Drafts](#drafts) and go out by themselves. On Android with Chrome this happens even while RSC is closed, and can
+  take some minutes. On an iPhone, and in other browsers, it happens when you open RSC again. A post has the time at which it went out.
+- **What needs a connection:** videos and podcasts, changing or removing what is published, following, settings.
+
+As soon as you are connected you see the real page again. If you are writing just then, RSC waits and offers **Show what is new**. A post that somebody removed can still stand on a kept
+page until you open that page with a connection.
+
+Kept pages belong to your account: logging out or switching accounts deletes them from the device.
 
 ### Colours
 
@@ -118,11 +131,23 @@ What you wrote stays when you change the type. **Add a feed** in the same window
 choose with its buttons instead.
 
 Text is written in Markdown. Type `/` for formatting, `:` for emoji and `@`
-to mention someone. An unfinished post stays in your browser as a
-draft.
+to mention someone.
 
 Behind **…** under your own posts are **Edit** and **Remove**. Everyone can see earlier versions of an edited
 post, so remove a post if something in it should not be seen.
+
+### Drafts
+
+Whatever did not go out is in one list: **New**, then **Drafts**. A dot on **New** shows that there is something in it.
+
+- **Not finished:** you wrote something and closed New, or a reply box. Press it to go on, with its pictures and everything you chose. New itself opens empty.
+- **Waiting for a connection:** you pressed the button, and it goes out by itself. If you open it, it waits for you to press again.
+- **Couldn't be sent:** with the reason, for example because the post you answered is gone. Change it, or delete it.
+
+If a post had gone out before you changed it, RSC tells you, and your new words stay in the list. Nothing goes out twice.
+
+Drafts are only on the device where you wrote them, and logging out deletes them; RSC asks first. Switching accounts keeps them. Safari on an iPhone may delete them if you do not open the site for a week; in
+the installed app they stay. The app and Safari have separate drafts.
 
 ### Share a page to RSC
 

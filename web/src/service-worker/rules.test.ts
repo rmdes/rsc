@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addressOf, copyOf, filesIn, isSilent, opensPage, savable, titleIn, withMark } from './rules.ts'
+import { addressOf, copyOf, filesIn, isSilent, offlineAt, opensPage, savable, titleIn, withMark } from './rules.ts'
 
 const at = (p: string) => new URL(p, 'https://rsc.test')
 
@@ -38,3 +38,12 @@ test('no answer', () => {
 test('the time goes into the html tag, and nothing else changes', () =>
 	expect(withMark('<!doctype html>\n<html lang="en" data-palette="rsc"><p><html ', '2027-01-01T13:20:00.000Z', 'offline')).toBe('<!doctype html>\n<html data-saved="2027-01-01T13:20:00.000Z" data-why="offline" lang="en" data-palette="rsc"><p><html '))
 test('the title as it is read', () => expect([titleIn('<title>\n Q&amp;A &lt;b> · RSC</title><title>x</title>'), titleIn('<p>')]).toEqual(['Q&A <b> · RSC', '']))
+test('the offline page takes along what was to be shared or written', () => {
+	const to = (p: string) => { const u = at(offlineAt(at(p))); return [u.pathname, Object.fromEntries(u.searchParams)] }
+	expect(to('/post/a?x=1&y=2')).toEqual(['/offline', { from: '/post/a?x=1&y=2' }])
+	expect(to('/share?title=Ice&text=See+https%3A%2F%2Fa.example%2F%3Fb%3D1%26c%3D2&url=')).toEqual(['/offline', { type: 'bookmark', to: 'https://a.example/?b=1&c=2' }])
+	expect(to('/share?text=Tea+%26+ice')).toEqual(['/offline', { type: 'note', text: 'Tea & ice' }])
+	expect([to('/share'), to('/new')]).toEqual(Array(2).fill(['/offline', { type: 'note' }]))
+	expect(to('/new?type=reply&to=https://a.example/&shared=1&cut=1')).toEqual(['/offline', { type: 'reply', to: 'https://a.example/' }])
+	expect(to('/new?type=note&text=Tea&from=/x')).toEqual(['/offline', { type: 'note', text: 'Tea' }])
+})

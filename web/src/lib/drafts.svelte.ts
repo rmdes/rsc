@@ -92,6 +92,10 @@ const unfinished = (fits: (d: Draft) => boolean, fresh: Draft) => inTurn(async (
 	return draft && draft.state !== 'waiting' ? { draft, pictures } : { draft: fresh, pictures: [] }
 })
 
+// Logging out must not wait for who it is.
+const atOnce = <T>(work: () => Promise<T>): Promise<T> => (nobody ? work() : inTurn(work))
+const ofMembers = async (members: string[] | 'all') => (await store.all()).filter((d) => members === 'all' || members.includes(d.member))
+
 // A draft is open in one place of a page, or the older words of one would be saved over those of the other.
 const forms = new Set<ReturnType<typeof keepDraft>>()
 // New takes one, or deletes it: a form that has it saves what it has and lets go.
@@ -322,10 +326,11 @@ export const drafts = {
 		return out
 	},
 
-	// Logging out. It takes no lock, or it could hang for minutes.
-	forget: (members: string[] | 'all'): Promise<void> => (nobody ? <T>(work: () => Promise<T>) => work() : inTurn)(async () => {
+	// Logging out. Without a lock, or it could hang for minutes.
+	count: (members: string[] | 'all'): Promise<number> => atOnce(async () => (await ofMembers(members)).length),
+	forget: (members: string[] | 'all'): Promise<void> => atOnce(async () => {
 		try {
-			const all = (await store.all()).filter((d) => members === 'all' || members.includes(d.member))
+			const all = await ofMembers(members)
 			const gone = await Promise.allSettled(all.map(({ id }) => store.remove(id)))
 			if (gone.some((g) => g.status === 'rejected')) throw new Error('not all drafts could be deleted')
 		} finally {

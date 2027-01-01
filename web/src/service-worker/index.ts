@@ -5,7 +5,7 @@ import { idb } from '#lib/drafts.ts'
 import { byFetch, flush, held } from '#lib/outbox.ts'
 import { answer } from './answer.ts'
 import { createKeeper } from './keeper.ts'
-import { copyOf, opensPage, PATIENT, savable, within } from './rules.ts'
+import { copyOf, offlineAt, opensPage, PATIENT, savable, within } from './rules.ts'
 
 // Asks the server first; what it keeps is for when there is no answer. Everything it does not name here it leaves alone.
 const keeper = createKeeper({ caches: self.caches, fetch: (...a) => self.fetch(...a), origin: self.location.origin })
@@ -49,7 +49,7 @@ async function away(url: URL): Promise<Response> {
 	const offline = await within(keeper.saved(new URL('/offline', url)), PATIENT)
 	if (!offline) return Response.error()
 	if (url.pathname === '/offline') return offline // without a mark: it is not a page from before
-	return Response.redirect(new URL(`/offline?from=${encodeURIComponent(url.pathname + url.search)}`, url).href, 302)
+	return Response.redirect(new URL(offlineAt(url), url).href, 302)
 }
 
 async function picture(e: FetchEvent, url: URL): Promise<Response> {
@@ -66,6 +66,7 @@ async function picture(e: FetchEvent, url: URL): Promise<Response> {
 }
 
 self.addEventListener('message', (e) => {
+	if (typeof e.data?.leaves === 'number') meanwhile(e, keeper.leave(e.data.leaves).finally(() => e.ports[0]?.postMessage(0)))
 	if (!dev && typeof e.data?.keep === 'string') meanwhile(e, keeper.quietly(e.data.keep))
 })
 // Chrome on Android, also with RSC closed. A refusal to settle makes it try again later.
