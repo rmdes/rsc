@@ -6,6 +6,7 @@
 	import { addressOf } from '../service-worker/rules.ts'
 	import { drafts, isOut } from './drafts.svelte.ts'
 	import { fetchEditor } from './editor.ts'
+	import { player } from './player.svelte.ts'
 	import { needsConnection, reached, savedAt } from './saved.ts'
 
 	// member: null while nobody knows who it is. The line on top: whether this is the page itself or a copy from before, and what has just gone out.
@@ -118,8 +119,11 @@
 		}
 		current()
 		drafts.went = []
-		// Core is down: a page from before is better than an error, and only a full load gives it.
-		if (page.status === 503 || page.data.coreDown) return void window.caches?.match(addressOf(new URL(location.href)), { cacheName: 'rsc-pages' }).then((kept) => kept && location.reload())
+		// Core is down: a page from before is better than an error, and only a full load gives it. That would end what is playing.
+		if (page.status === 503 || page.data.coreDown) {
+			if (!player.playing) void window.caches?.match(addressOf(new URL(location.href)), { cacheName: 'rsc-pages' }).then((kept) => kept && location.reload())
+			return
+		}
 		keep()
 	})
 </script>

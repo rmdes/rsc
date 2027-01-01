@@ -108,10 +108,10 @@ describe('hooks.server handle — whose page it is', () => {
 	test('also on a page that answers 410', async () => {
 		expect(await sent({ viewer: 'u1', gone: true })).toBe('u1')
 	})
-	test('the browser itself keeps no page: Back after logging out would bring it back', async () => {
+	test.each([['u1', 'private, no-store'], ['-', null]])('the browser itself keeps no page of a member (%s), or Back after logging out would bring it back', async (viewer, cache) => {
 		const { event } = makeEvent({ pathname: '/', method: 'GET' })
-		const resolve = async () => { event.locals.viewer = 'u1'; return new Response('x', { headers: { 'content-type': 'text/html', etag: '"a"' } }) }
-		expect((await handle({ event, resolve } as never)).headers.get('cache-control')).toBe('private, no-store')
+		const resolve = async () => { event.locals.viewer = viewer; return new Response('x', { headers: { 'content-type': 'text/html', etag: '"a"' } }) }
+		expect((await handle({ event, resolve } as never)).headers.get('cache-control')).toBe(cache)
 	})
 	test('nothing where the layout did not run, and not on data', async () => {
 		expect(await sent({})).toBeNull()

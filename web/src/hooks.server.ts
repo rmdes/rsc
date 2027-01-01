@@ -48,7 +48,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (event.locals.viewer && response.headers.get('content-type')?.startsWith('text/html')) {
 		response.headers.set('x-rsc-page', event.locals.down ? 'down' : event.locals.viewer)
 		// Or Back would show a page of somebody who has logged out, from the browser's own store, and the worker would keep it again.
-		response.headers.set('cache-control', 'private, no-store')
+		if (event.locals.viewer !== '-') response.headers.set('cache-control', 'private, no-store')
 	}
 	// A deleted post whose conversation is still shown: load cannot set a status without
 	// giving up the page. In-app navigation keeps its 200, or it would show an error page.

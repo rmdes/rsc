@@ -95,6 +95,9 @@ An older version refuses to start on a database that a newer one has updated. Th
 - **Docker:** `git checkout <old commit>`, then follow [Restore](#restore).
 - **Cloudron:** restore the backup that was made before the update.
 
+A version from before offline use (January 2027) leaves the newer service worker in people's browsers, where it no longer notices when somebody logs out. Build that version with the file under
+[Offline use](#offline-use) that ends it.
+
 For some versions you can go back and keep newer posts. See
 [RUNNING.md](../superpowers/documentation/RUNNING.md#stale-db-warning).
 

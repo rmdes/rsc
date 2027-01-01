@@ -83,7 +83,7 @@ export const actions = {
 			// runs again and reads the page anew; what comes next depends on what it finds.
 			if (status === 409 && message === 'that page has to be read again') return fail(409, { error: 'That page has to be read again.', ...kept, again: true })
 			if (code === 'had') return fail(409, { error: `You have a ${type} of that already, with words. You can change them there.`, ...kept, had: id })
-			return fail(status && status < 500 ? 400 : 500, { error: type === 'event' && code && EVENT_REFUSED[code] ? EVENT_REFUSED[code] : code ? refusal(status, code) : sentence(status, message, picture), ...kept })
+			return fail(status && status < 500 ? 400 : 500, { error: type === 'event' && code && EVENT_REFUSED[code] ? EVENT_REFUSED[code] : code && code !== 'full' ? refusal(status, code) : sentence(status, message, picture), ...kept })
 		}
 		if (url.searchParams.get('shared') === '1') {
 			// Not an RSVP: the next page is hardly an event too.

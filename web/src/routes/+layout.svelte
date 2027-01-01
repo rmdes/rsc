@@ -80,7 +80,7 @@
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>
 
-<Offline member={!who ? null : who.me && !who.me.isAnonymous ? who.me.user.id : ''} writes={!who?.mustLogInToPost} />
+<Offline member={!who ? null : who.me && !who.me.isAnonymous ? who.me.user.id : ''} writes={!!who?.me && !who.me.isAnonymous} />
 
 {@render children()}
 

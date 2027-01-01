@@ -83,6 +83,11 @@ describe('publishing', () => {
 		actions.publish({ fetch, cookies: session, url: new URL(`http://web.test/new${TO}&/publish`), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams({ type: 'reply', ...fields }) }) } as never)
 	const sent = (fetch: ReturnType<typeof core>) => JSON.parse(String((fetch.mock.calls[0][1] as RequestInit).body))
 
+	test('a full list of posts that wait says so, in core\'s words', async () => {
+		const said = 'You already have 10 posts waiting for review.'
+		expect(await publish(core({ error: said, code: 'full' }, 409), { content: 'Yes', card: 'c1' })).toMatchObject({ status: 400, data: { error: said, content: 'Yes' } })
+	})
+
 	test('sends the text and the card\'s id, never what the card says, and goes to the post', async () => {
 		const fetch = core({ post: { id: 'p1' } }, 201)
 		expect(await location(publish(fetch, { content: ' Yes ', card: 'c1', url: 'https://other.example/', title: 'Forged' }))).toEqual([303, '/post/p1?replied=1'])

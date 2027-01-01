@@ -107,7 +107,7 @@ Load-bearing invariants — don't break these without understanding why:
   no byte a member sent is ever served. It belongs to one post, goes with it (`post_pictures`), and is
   public only while that post is. Pictures show in their own colours, never through a filter.
 - **Opening an address never posts.** Anybody can link to `/share` and `/new?shared=1`: they fill in New, and a person presses the button. `/share` sets a cookie only for a real page
-  load. What was shared has a draft of its own (`shareKey` in `draft.ts`).
+  load. What was shared has a draft of its own (`shareKey` in `share.ts`).
 - **The service worker asks the server first, always** (`web/src/service-worker/`), and nothing of its stores may hold up an answer. It keeps whole pages, only those in `rules.ts`, for ONE member: `x-rsc-page`
   (`hooks.server.ts`) says whose a page is, another one deletes them all, and `down` (core did not answer) is never kept and no change of member. So a load that cannot load sets `locals.down`. It fetches pages quietly
   by itself: a GET must never count as seen or read.
