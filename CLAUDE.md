@@ -174,6 +174,7 @@ Load-bearing invariants — don't break these without understanding why:
   Its HTML becomes markdown in `core/src/apps/markdown.ts`; an upload in its text becomes a picture of the post, or nobody could see it.
 - **A post on its author's own site (Micropub, `core/src/networks/site.ts`) is known only by the address the site gave for it** (`own-site.ts`): that alone leaves its feed entry out where the post here
   stands, counts its like once and keeps webmentions single. The entry stays a post of its own in the database. Never a title, text or other link.
+  That site also tells others by webmention, and RSC stays silent; but an RSVP only if its page there says the answer (`answerThere` in `webmentions/worker.ts`), as many themes leave it out.
 - **Feeds/federation are the only core paths reachable DIRECTLY** (`Caddyfile`'s
   `@core` matcher / `cloudron/nginx.conf`: per-user feeds, comments feeds,
   following OPML, WebSub+rssCloud callbacks, `/hub`, `/webmention`, and for apps `/micropub`, `/indieauth/*`, `/.well-known/oauth-authorization-server`). Everything else reaches

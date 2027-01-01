@@ -4,7 +4,8 @@ import Database from 'better-sqlite3'
 import { expect, test, vi } from 'vitest'
 import { createApp } from '../src/api/app.ts'
 import { createSourceService } from '../src/domain/source-service.ts'
-import { readPageLogin } from '../src/domain/read-page.ts'
+import type { PageAnswer } from '../src/domain/fetch-page.ts'
+import { readPageLogin, readPageResponse } from '../src/domain/read-page.ts'
 import { createWebsiteClient } from '../src/domain/website-login.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
@@ -470,6 +471,56 @@ test('the site tells the others; RSC does only if the site has refused', async (
   await s.call('PATCH', `/posts/${id}`, { content: 'Yes!' })
   await run()
   expect(told).toHaveLength(1)
+  await wm.stop()
+})
+
+test('an RSVP is told from here too, unless the page on the own website says it', async () => {
+  const s = await setup(), told: string[] = [], clock = { at: Date.now() + 120_000 }, pages: string[] = []
+  // As Indiekit's own page of an RSVP was seen on 2027-01-01: the event, and no answer.
+  const page = (answer = '') => `<article class="h-entry">${answer && `<data class="p-rsvp" value="${answer}">x</data>`}<div class="u-in-reply-to h-cite"><a class="u-url" href="${FAR}">The event</a></div><span class="p-author h-card"><a class="p-name u-url" href="https://ann.example/">Ann</a></span></article>`
+  let there: PageAnswer = { kind: 'gone' }
+  const wm = createWebmentionWorker({
+    store: s.webmentions, publicUrl: PUB, readPageResponse, fetchPage: async (url) => { pages.push(url); return there.kind === 'page' ? { ...there, url } : there },
+    notify: async (source, _t, may) => { if (!may(FAR, FAR)) return 'stopped'; told.push(source); return 'sent' }, now: () => new Date(clock.at),
+  })
+  const run = async (later = 0) => { clock.at += later; for (let i = 0; i < 4; i++) await wm.runDue() }
+  await s.connect()
+  s.net.setActsToSite(s.ann.id, true)
+  const QUARTER = 15 * 60_000 + 1000
+  const going = async (answer: string, url = FAR) => { const { body } = await s.call('POST', '/acts', { does: 'rsvp', answer, url }); await s.settled(); return body.post?.id ?? body.id }
+
+  // Not built yet: it waits. Then the page is there and says it: RSC stays silent.
+  await going('yes')
+  await run()
+  expect([told, pages.length]).toEqual([[], 1])
+  there = { kind: 'page', html: page('yes'), url: '' }
+  await run(QUARTER)
+  await run(QUARTER * 100)
+  expect([told, pages.length]).toEqual([[], 2])
+  // Changed, and the page still says the old one for a while.
+  const id = await going('no')
+  await run()
+  expect(told).toEqual([])
+  there = { kind: 'page', html: page(), url: '' }
+  await run(QUARTER)
+  expect(told).toEqual([`${PUB}/post/${id}`])
+  // Told once, it is told of changes from here, whatever the page says.
+  there = { kind: 'page', html: page('maybe'), url: '' }
+  const asked = pages.length
+  await going('maybe')
+  await run()
+  expect([told.length, pages.length]).toEqual([2, asked])
+  await wm.stop()
+})
+
+test('an RSVP is told from here if the page on the own website never comes', async () => {
+  const s = await setup(), told: string[] = [], clock = { at: Date.now() + 120_000 }
+  const wm = createWebmentionWorker({ store: s.webmentions, publicUrl: PUB, readPageResponse, fetchPage: async () => ({ kind: 'gone' }), notify: async (source, _t, may) => { if (!may(FAR, FAR)) return 'stopped'; told.push(source); return 'sent' }, now: () => new Date(clock.at) })
+  await s.connect()
+  s.net.setActsToSite(s.ann.id, true)
+  for (const body of [{ does: 'rsvp', answer: 'yes', url: FAR }, { does: 'like', url: FAR }]) await s.call('POST', '/acts', body)
+  await s.settled()
+  for (const [later, count] of [[0, 0], [16, 0], [61, 1], [3000, 1]]) { clock.at += later * 60_000; for (let i = 0; i < 4; i++) await wm.runDue(); expect(told.length, `${later}`).toBe(count) }
   await wm.stop()
 })
 
