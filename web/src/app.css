@@ -493,7 +493,7 @@ a.account-self:hover .nav-menu-identity {
 	box-shadow: 0 1px 4px rgb(0 0 0 / 0.13);
 }
 
-/* A new version is out (+layout.svelte). It stays in sight on a long page. */
+/* Offline, a new version, what went out (Offline.svelte). It stays in sight on a long page. */
 .update {
 	position: sticky;
 	top: 0;
@@ -501,9 +501,26 @@ a.account-self:hover .nav-menu-identity {
 	background: var(--color-surface);
 }
 
+.update:has(p) {
+	margin-bottom: var(--space-3); /* as the header leaves below itself */
+}
+
 .update p {
+	align-content: center;
+	min-height: 44px;
 	margin-block: 0;
 	font-size: var(--text-sm);
+}
+
+.update p:not(:last-child) {
+	min-height: 0;
+	padding-top: var(--space-sm);
+}
+
+.update a {
+	display: inline-block;
+	align-content: center;
+	min-height: 44px;
 }
 
 .update button {

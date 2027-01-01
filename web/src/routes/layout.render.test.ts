@@ -3,12 +3,12 @@ import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 
 const route = vi.hoisted(() => ({ id: '/' as string }));
-const nav = vi.hoisted(() => ({ arrived: (() => {}) as (n: object) => void, goto: vi.fn() }));
+const nav = vi.hoisted(() => ({ arrivals: [] as ((n: object) => void)[], goto: vi.fn() }));
 const updated = vi.hoisted(() => ({ current: false }))
 vi.mock('$app/state', () => ({ page: { route, url: new URL('http://web.test/'), data: {}, params: {} }, navigating: {}, updated }));
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }));
 vi.mock('$app/env', () => ({ browser: false }));
-vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afterNavigate: (f: typeof nav.arrived) => void (nav.arrived = f), beforeNavigate: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: nav.goto, invalidateAll: vi.fn(), afterNavigate: (f: (n: object) => void) => void nav.arrivals.push(f), beforeNavigate: vi.fn() }));
 import { loadDraft, saveDraft } from '#lib/draft.ts';
 const { default: Layout } = await import('./+layout.svelte');
 
@@ -70,8 +70,9 @@ describe('"responses" in the menu', () => {
 it('the draft of a reply to a web page goes only when it was sent and has arrived', () => {
 	const store = new Map<string, string>();
 	vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
-	layout('/');
-	const arrive = (path: string) => nav.arrived({ to: { url: new URL(path, 'http://web.test') } });
+	nav.arrivals = [];
+	void layout('/').body; // nothing is rendered before it is read
+	const arrive = (path: string) => nav.arrivals[0]({ to: { url: new URL(path, 'http://web.test') } });
 
 	saveDraft('reply-page', { content: 'words', sent: '1' }, 'tab');
 	arrive('/post/p1'); // the request may have failed
@@ -97,6 +98,10 @@ describe('the notice of a new version', () => {
 		updated.current = false;
 		expect(body).toMatch(/RSC was updated\.[\s\S]*<button type="button"[^>]*>Reload<\/button>/);
 	});
+});
+
+it('the line on top is a status, there and empty while nothing is to be said', () => {
+	expect(layout('/').body).toMatch(/<div class="update" role="status">(<!--.*?-->|\s)*<\/div>/);
 });
 
 describe('the + of the phone', () => {

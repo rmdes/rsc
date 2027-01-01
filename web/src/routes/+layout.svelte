@@ -6,9 +6,10 @@
 	import AccountMenu from '#lib/AccountMenu.svelte'
 	import { TABS } from '#lib/tabs.ts'
 	import { barColours } from '#lib/look.ts'
+	import Offline from '#lib/Offline.svelte'
 	import Player from '#lib/Player.svelte'
 	import MetaTags from '#lib/MetaTags.svelte'
-	import { page, updated } from '$app/state'
+	import { page } from '$app/state'
 	import { afterNavigate, goto } from '$app/navigation'
 	import { loadDraft, saveDraft } from '#lib/draft.ts'
 
@@ -74,12 +75,7 @@
 	<AccountMenu me={data.me} accounts={data.accounts} registrationOpen={data.registrationOpen} />
 </nav>
 
-<!-- A page left open keeps the version it was loaded with. SvelteKit looks for a newer one on every
-     load, when the tab is looked at again, and once an hour. It never reloads by itself: somebody may
-     be writing. -->
-<div class="update" role="status">
-	{#if updated.current}<p>RSC was updated. <button type="button" onclick={() => location.reload()}>Reload</button> to get the new version.</p>{/if}
-</div>
+<Offline member={data.me && !data.me.isAnonymous ? data.me.user.id : ''} />
 
 {@render children()}
 

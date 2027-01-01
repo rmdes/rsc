@@ -35,7 +35,7 @@ async function page(e: FetchEvent, url: URL): Promise<Response> {
 	try {
 		res = await (kept ? Promise.race([asked, new Promise<null>((slow) => setTimeout(() => slow(null), LONG))]) : asked)
 	} catch {
-		return kept ? marked(kept, 'offline') : away(url)
+		return kept ? marked(kept, self.navigator.onLine ? 'server' : 'offline') : away(url)
 	}
 	return kept && (!res || isSilent(res)) ? marked(kept, 'server') : res!
 }
