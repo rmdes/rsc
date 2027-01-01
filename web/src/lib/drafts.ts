@@ -40,14 +40,20 @@ const renumbered = (d: Draft): Draft => ({ ...d, number: crypto.randomUUID(), wa
 export const edited = (d: Draft, over: Partial<Draft>): Draft => ({
 	...(d.tried ? renumbered(d) : d), ...over, state: 'open', why: undefined, link: undefined, written: Date.now()
 })
-// What a page saves, over what is kept: another tab may have sent it or changed it since. gone: it was there, and is not any more.
-export function following(d: Draft, kept: Draft | undefined, gone = false): Draft {
+const sentAs = (d: Draft, numbers: string[]): Draft => {
+	const more = numbers.filter((n) => n !== d.number && !d.was.includes(n))
+	return more.length ? { ...d, was: [...d.was, ...more] } : d
+}
+// What a page saves, over what is kept: another tab may have sent it or changed it since, under numbers of its own.
+// gone: the last number of one that was there and is not any more.
+export function following(d: Draft, kept: Draft | undefined, gone?: string): Draft {
 	if (kept?.was.includes(d.number)) d = { ...d, number: kept.number, was: kept.was, tried: 0 }
-	return !d.tried && (kept ? kept.tried && kept.number === d.number : gone) ? renumbered(d) : d
+	const next = !d.tried && (kept ? kept.tried && kept.number === d.number : gone) ? renumbered(d) : d
+	return sentAs(next, kept ? [...kept.was, ...(kept.tried ? [kept.number] : [])] : gone ? [gone] : [])
 }
 // What becomes of it once `sent` is published. Words that were written meanwhile stay.
 export const published = (sent: Pick<Draft, 'number' | 'written'>) => (d: Draft | undefined): Draft | null | undefined =>
-	!d || d.written === sent.written ? null : d.number === sent.number ? { ...renumbered(d), state: 'open' } : d
+	!d || d.written === sent.written ? null : d.number === sent.number ? { ...renumbered(d), state: 'open' } : sentAs(d, [sent.number])
 // Not meant to appear under that name, so it does not go out by itself.
 export const adopted = (d: Draft, member: string): Draft => ({ ...d, member, state: d.state === 'waiting' ? 'open' : d.state, copies: null })
 

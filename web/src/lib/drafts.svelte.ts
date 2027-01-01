@@ -18,7 +18,7 @@ let last: Promise<unknown> = ready // nothing is saved before it is known where
 
 const post = byFetch({ text: 60_000, pictures: 300_000 })
 let store: DraftStore = idb
-const known = new Set<string>() // those that were there, to notice that another tab sent or deleted one
+const known = new Map<string, string>() // those that were there, with their last number, to notice that another tab sent or deleted one
 const unkept = new Map<string, boolean>() // whose last save failed; true: its pictures too
 const plain = (pictures?: DraftPicture[]) => pictures?.map(({ file, name, alt }) => ({ file, name, alt }))
 
@@ -32,7 +32,7 @@ const others = () => {
 async function read() {
 	try {
 		const all = await store.all()
-		for (const { id } of all) known.add(id)
+		for (const { id, number } of all) known.set(id, number)
 		list = all.filter((d) => d.member === member).sort((a, b) => b.written - a.written)
 		elsewhere = all.filter((d) => d.member && d.member !== member).length
 	} catch {} // the list stays as it was
@@ -97,7 +97,8 @@ export const drafts = {
 		ready = (async () => {
 			let all: Draft[] = []
 			try {
-				all = await store.all()
+				// Some Safaris never answer, and every save waits for this.
+				all = await Promise.race([store.all(), new Promise<never>((_, fail) => setTimeout(fail, 3000))])
 			} catch {
 				works = false
 				store = memory() // for as long as this page is open
@@ -121,7 +122,7 @@ export const drafts = {
 			try {
 				if (!given && draft.state === 'waiting' && unkept.get(id)) return false // it would go out without its pictures
 				const now = await store.change(id, (kept, all) => {
-					const next = following(draft, kept, known.has(id))
+					const next = following(draft, kept, known.get(id))
 					return isEmpty(next, all.length) ? null : next
 				}, given)
 				if (now && !list.length) void navigator.storage?.persist?.()

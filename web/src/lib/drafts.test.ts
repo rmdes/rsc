@@ -100,7 +100,16 @@ test('a page saves over what another tab did: words under a number that was sent
 	expect(following({ ...mine, content: 'more!' }, { ...sent, tried: 7 }).was).toEqual([mine.number, sent.number])
 	expect(following({ ...mine, tried: 5 }, { ...mine, tried: 5 }).number).toBe(mine.number) // nothing was changed
 	expect(following(mine, undefined)).toBe(mine)
-	expect(following(mine, undefined, true).was).toEqual([mine.number]) // published by another tab, perhaps
+	expect(following(mine, undefined, mine.number).was).toEqual([mine.number]) // published by another tab, perhaps
+})
+
+test('two tabs changed one that was tried, each under its own number: each learns the other’s', () => {
+	const a = d({ number: 'a', was: ['n'], tried: 5, written: 1 }), b = d({ number: 'b', was: ['n'], written: 2 })
+	expect(following(b, a)).toMatchObject({ number: 'b', was: ['n', 'a'] })
+	expect(following(b, { ...a, number: 'a2', was: ['n', 'a'], tried: 0 }).was).toEqual(['n', 'a']) // a2 was never sent
+	expect(published(a)(b)).toMatchObject({ number: 'b', was: ['n', 'a'] })
+	expect(following(b, undefined, 'a').was).toEqual(['n', 'b', 'a'])
+	expect(following({ ...b, tried: 5 }, undefined, 'a')).toMatchObject({ number: 'b', was: ['n', 'a'] })
 })
 
 test('published: it goes, unless there are other words by now', () => {

@@ -193,3 +193,35 @@ test('removed after a save that failed: nothing of it stays', async () => {
 	box.fails.clear()
 	expect([await drafts.remove(d.id), await box.store.all(), drafts.list]).toEqual(['removed', [], []])
 })
+
+test('another tab sent it under a number of its own, and it is gone: that number is remembered', async () => {
+	await drafts.begin('u1')
+	const d = newDraft('u1', { content: 'a', number: 'mine' })
+	await box.store.put({ ...d, number: 'theirs', tried: 5 })
+	await drafts.flush() // reads the list
+	await box.store.remove(d.id)
+	await drafts.save(d)
+	expect((await kept(d.id))!.was).toEqual(['mine', 'theirs'])
+})
+
+test('a database that never answers: after three seconds the page keeps them itself, for good', async () => {
+	vi.useFakeTimers()
+	try {
+		const { all } = box.store
+		let late!: () => void
+		box.store.all = () => new Promise((r) => (late = () => r(all())))
+		void drafts.begin('u1')
+		const d = newDraft('u1', { content: 'a' })
+		let saved: boolean | undefined
+		void drafts.save(d).then((k) => (saved = k))
+		await vi.advanceTimersByTimeAsync(2900)
+		expect([saved, drafts.works]).toEqual([undefined, true])
+		await vi.advanceTimersByTimeAsync(200)
+		expect([saved, drafts.works, drafts.list.length]).toEqual([true, false, 1])
+		late()
+		await vi.advanceTimersByTimeAsync(10)
+		expect([drafts.works, drafts.list.length, await all()]).toEqual([false, 1, []])
+	} finally {
+		vi.useRealTimers()
+	}
+})
