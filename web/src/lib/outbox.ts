@@ -19,8 +19,8 @@ export const byFetch = (limitMs: { text: number; pictures: number }): Post => as
 }
 
 type Out = { store: DraftStore; lock: Lock; post: Post }
-// did: what it did with which post here, for the buttons of that post.
-export type Went = Extract<Said, { ok: true }> & { did?: { post: string; does: TypeName; goes: Rsvp | ''; words: boolean } }
+// did: what it did, and with which post here, for the buttons of that post.
+export type Went = Extract<Said, { ok: true }> & { did?: { post?: string; does: TypeName; goes: Rsvp | ''; words: boolean } }
 // kept: false where only the page that sent it still has it.
 export type Sent = { sent: Went } | { left: Draft; round: 'go' | 'stop'; kept?: false } | null
 
@@ -42,7 +42,7 @@ const one = ({ store, lock, post }: Out, id: string): Promise<{ got: Sent; round
 		if (!draft) {
 			await store.change(id, published(now)).catch(() => {})
 			const { type: does, goes, content, about: { post } } = now
-			return { got: { sent: { ...(answer!.said as Went), ...(post && { did: { post, does, goes, words: !!content.trim() } }) } }, round }
+			return { got: { sent: { ...(answer!.said as Went), did: { post, does, goes, words: !!content.trim() } } }, round }
 		}
 		let ours = true // logging in or out and another tab's letters do not wait for the lock
 		await store.change(id, (d) => ((ours = d?.state === 'waiting' && d.written === now.written) ? draft : d)).catch(() => {})

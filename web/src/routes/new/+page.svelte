@@ -105,15 +105,17 @@
 	// Set once mounted: without JavaScript there is no draft, and the bookmark could do nothing.
 	let js = $state(false)
 	let gone = false
-	// again: this page had it, so without it the page is empty. Else it has what was shared.
-	async function open(id: string | null, again = false) {
+	const ours = (d: Draft) => d.about.url === (url || data.to || undefined) && !d.about.post
+	// again: this page had it, and takes it back only if it is still for this page. text: what is there without it.
+	async function open(id: string | null, again = false, text = given) {
 		const member = me && !me.isAnonymous ? me.user.id : ''
-		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }))
+		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }), (d) => !again || (d.type === type && ours(d)))
 		if (gone) return
-		const there = d.id === id, text = there || !again ? given : ''
+		const there = d.id === id
+		if (there) text = given
 		content ||= text
 		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures], own = pictures.length > 0
-		const same = d.about.url === (url || data.to || undefined)
+		const same = ours(d)
 		title = d.title
 		goes = same ? d.goes : '' // that was for another event
 		content = d.content || text // what was only shared is no edit
@@ -144,7 +146,7 @@
 		chosen = false
 		round++
 	}
-	besideNew(keep, clear, (id) => (opened = open(id, true)))
+	besideNew(keep, clear, (id) => (opened = open(id, true, '')))
 	let opened: Promise<void>
 	$effect(() => void (js = true))
 	const waits = $derived(js && unknown) // without JavaScript the form is there, and its answer says what is the matter
@@ -170,7 +172,7 @@
 			if (!over) return hold(at)
 			over = undefined
 			clear()
-			opened = open(null, true)
+			opened = open(null, true, '')
 		})
 	})
 
@@ -193,18 +195,18 @@
 		drafts.went = [] // the line on top would speak of another post
 		try {
 			await opened
-			const missing = lacks({ type, title, content, goes, event, pictures: pictures.length }), draft = keep.draft?.id
+			const missing = lacks({ type, title, content, goes, event, pictures: pictures.length }), draft = keep.draft?.id, was = type
 			if (missing || !draft) return say(missing)
 			const out = await keep.send(pictures)
 			if (!('why' in out)) release(draft)
-			if (gone) return drafts.say(out)
+			if (gone) return drafts.say(out, was)
 			if ('why' in out) {
 				had = out.link ?? ''
 				return say(out.why)
 			}
 			// After a share the confirmation takes the place of this page: one step back then leads to the app one came from.
 			if ('sent' in out && out.sent) return await goto(out.sent.location, { refreshAll: true, replace: data.shared })
-			if ('sent' in out) drafts.sayOut()
+			if ('sent' in out) drafts.sayOut(type)
 			over = { said: 'waits' in out ? wordsOf(out) : '', draft }
 			attend('new-over')
 		} finally {

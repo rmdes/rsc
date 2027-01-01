@@ -53,7 +53,7 @@
 
 	// Every edit is kept in Drafts; dismissing the dialog can never lose writing.
 	const keep = keepDraft(() => ({
-		type, title, content, when: $state.snapshot(when), goes, copies,
+		type, title, content, when: $state.snapshot(when), goes, copies, shared: undefined,
 		about: here ?? { url: url || to.trim() || undefined, looked: unread ? undefined : (found ?? undefined), words: (found?.kind === 'card' && found.card.title) || undefined },
 		...zonesOf(when, untrack(() => keep.draft))
 	}))
@@ -221,7 +221,8 @@
 			reading = false
 			const looked = result.type === 'success' ? (result.data?.looked as LookedUp) : null, address = typed(to.trim())
 			if (looked?.kind === 'post' && type === 'reply') {
-				to = '' // no draft of an address alone
+				here = { post: looked.id } // the form there goes on with the draft
+				await tick()
 				dialog?.close()
 				await goto(`/post/${encodeURIComponent(looked.id)}#reply`)
 			} else if (looked?.kind === 'refused') error = looked.why
@@ -244,7 +245,7 @@
 		await post()
 	}
 	async function post() {
-		const own = !t.about, from = new URLSearchParams(action.split('?')[1]).get('tab')
+		const own = !t.about, was = type, from = new URLSearchParams(action.split('?')[1]).get('tab')
 		const out = await keep.send(pictures)
 		sending = false // before the focus goes to what is said: nothing that rests can take it
 		if ('why' in out) {
@@ -260,7 +261,7 @@
 		if ('waits' in out) return drafts.say(out)
 		if (!out.sent) {
 			await invalidateAll()
-			return drafts.say(out)
+			return drafts.say(out, was)
 		}
 		// Back to the timeline it was opened on, with what the answer says of it.
 		const said = new URL(out.sent.location, location.href).searchParams, back = new URLSearchParams([...(from ? [['tab', from]] : []), ...(out.sent.held ? [['held', '1']] : []), ...said.getAll('missed').map((n) => ['missed', n])])

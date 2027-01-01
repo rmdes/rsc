@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte'
 	import { version } from '$app/env'
 	import { addressOf } from '../service-worker/rules.ts'
-	import { drafts } from './drafts.svelte.ts'
+	import { drafts, isOut } from './drafts.svelte.ts'
 	import { fetchEditor } from './editor.ts'
 	import { needsConnection, reached, savedAt } from './saved.ts'
 
@@ -14,7 +14,7 @@
 	let back = $state(false) // there is a connection again, but somebody writes here
 	const out = $derived.by(() => {
 		const seen = drafts.went.filter((s) => !s.held), last = (seen.length ? seen : drafts.went).at(-1)
-		return last && { location: last.location, words: !seen.length ? 'Your post is waiting for review.' : seen.length > 1 ? `Your ${seen.length} posts are out.` : 'Your post is out.' }
+		return last && { location: last.location, words: !seen.length ? 'Your post is waiting for review.' : seen.length > 1 ? `Your ${seen.length} posts are out.` : isOut(last.did?.does) }
 	})
 
 	$effect(() => void drafts.begin(member))

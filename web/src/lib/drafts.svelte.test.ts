@@ -249,14 +249,14 @@ test('the draft for a reply: the newest of this member that does not wait, with 
 	const older = of('older', { written: 1 }), newer = of('newer', { written: 2, state: 'refused' })
 	for (const d of [of('waits', { written: 9, state: 'waiting' }), of('not theirs', { member: 'u2', written: 8 }), of('a quote', { type: 'quote', written: 7 }), of('elsewhere', { about: { post: 'p2' }, written: 6 }), older]) await box.store.put(d)
 	void drafts.save(newer, [picture]) // still on its way to the store
-	expect(await drafts.openFor('u1', 'reply', 'p1')).toMatchObject({ draft: { id: newer.id, content: 'newer' }, pictures: [{ name: 'a.jpg' }] })
-	expect((await drafts.openFor('', 'reply', 'p1')).draft).toMatchObject({ content: '', member: '' })
+	expect(await drafts.openFor('u1', 'reply', { post: 'p1' })).toMatchObject({ draft: { id: newer.id, content: 'newer' }, pictures: [{ name: 'a.jpg' }] })
+	expect((await drafts.openFor('', 'reply', { post: 'p1' })).draft).toMatchObject({ content: '', member: '' })
 	await box.store.put({ ...newer, state: 'waiting' }) // by another tab, and this one does not know yet
-	const none = await drafts.openFor('u1', 'reply', 'p1')
+	const none = await drafts.openFor('u1', 'reply', { post: 'p1' })
 	expect(none.draft).toMatchObject({ content: '', member: 'u1', type: 'reply', about: { post: 'p1' }, state: 'open' })
 	expect(await kept(none.draft.id)).toBeUndefined()
 	box.fails.add('change')
-	expect((await drafts.openFor('u1', 'quote', 'p1')).draft.content).toBe('')
+	expect((await drafts.openFor('u1', 'quote', { post: 'p1' })).draft.content).toBe('')
 })
 
 test('the draft of a page by its id, unless it waits or is another member’s', async () => {
@@ -372,4 +372,23 @@ test('a store that fails while one is taken back: said in words for people', asy
 	await drafts.waitAct('p1', 'like', 'x')
 	box.fails.add('change')
 	await expect(drafts.takeBack('p1', 'like')).rejects.toThrow('That did not work. Try again in a moment.')
+})
+
+test('a draft that answers one response is found only there, and the ordinary form has its own', async () => {
+	await drafts.begin('u1')
+	const of = (content: string, about: object) => newDraft('u1', { type: 'reply', content, about: { post: 'p1', ...about } })
+	for (const d of [of('to the author', {}), of('to Jane', { answers: 'w1', words: 'Jane' }), of('to Jo', { answerThere: 'n1' })]) await drafts.save(d)
+	const at = async (about: object) => (await drafts.openFor('u1', 'reply', { post: 'p1', ...about })).draft
+	expect([(await at({})).content, (await at({ answers: 'w1' })).content, (await at({ answerThere: 'n1' })).content]).toEqual(['to the author', 'to Jane', 'to Jo'])
+	expect(await at({ answers: 'w2' })).toMatchObject({ content: '', about: { post: 'p1', answers: 'w2' } })
+})
+
+test('what went out is called what it is', async () => {
+	const { isOut } = await import('./drafts.svelte.ts')
+	expect([isOut('like'), isOut('repost'), isOut('bookmark'), isOut('rsvp'), isOut('reply'), isOut()]).toEqual(['Your like is out.', 'Your repost is out.', 'Your bookmark is out.', 'Your answer is out.', 'Your post is out.', 'Your post is out.'])
+	await drafts.begin('u1')
+	await drafts.save(newDraft('u1', { type: 'bookmark', about: { url: 'https://a.example/' }, state: 'waiting' }))
+	answers = [ok]
+	await drafts.flush()
+	expect(drafts.went[0].did?.does).toBe('bookmark') // also where it is no post here
 })

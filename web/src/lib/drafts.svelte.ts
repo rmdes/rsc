@@ -1,7 +1,8 @@
 import { tick, untrack } from 'svelte'
 import { refusal, type ActName } from './acts.ts'
-import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
+import { adopted, edited, following, fromOld, idb, isEmpty, memory, newDraft, published, type About, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
 import type { Rsvp } from './events.ts'
+import type { TypeName } from './post-types.ts'
 import { byFetch, flush, held, sendOne, type Sent, type Went } from './outbox.ts'
 
 // The drafts as the pages see them. Every change goes to the store first; then this page, the other tabs and the
@@ -110,8 +111,8 @@ async function letGo<T>(id: string, work: () => Promise<T>, opens: boolean): Pro
 		if (!ok && taken === id) taken = before === id ? '' : before
 	}
 }
-// For a form on a page. back: New has closed it; it may be gone, or wait.
-export function besideNew(keep: ReturnType<typeof keepDraft>, leave: () => void, back: (id: string) => void) {
+// For a form on a page. back: New has closed it; it may be gone, or wait. empty: then New may have begun one for this form.
+export function besideNew(keep: ReturnType<typeof keepDraft>, leave: () => void, back: (id: string) => void, empty = () => false) {
 	let away = ''
 	$effect(() => {
 		forms.add(keep)
@@ -129,7 +130,7 @@ export function besideNew(keep: ReturnType<typeof keepDraft>, leave: () => void,
 				away = now
 				leave()
 				keep.drop()
-			}
+			} else if (!now && keep.draft && empty()) back(keep.draft.id)
 		})
 	})
 }
@@ -171,10 +172,10 @@ export const drafts = {
 	get went() { return went },
 	set went(v: Went[]) { went = v },
 	// It went out, and not from here. Whoever sent it says more: perhaps it waits for review.
-	sayOut() { if (!went.length) note = 'Your post is out.' },
+	sayOut(type?: TypeName) { if (!went.length) note = isOut(type) },
 	// What became of it, for a page that shows nothing else of it any more.
-	say(out: Outcome) {
-		if ('sent' in out) drafts.sayOut()
+	say(out: Outcome, type?: TypeName) {
+		if ('sent' in out) drafts.sayOut(type)
 		else note = wordsOf(out)
 	},
 
@@ -241,8 +242,9 @@ export const drafts = {
 	}), false),
 
 	waits: (id: string): boolean => list.some((d) => d.id === id && d.state === 'waiting'),
-	openFor: (member: string, type: 'reply' | 'quote', post: string) => unfinished((d) => d.member === member && d.type === type && d.about.post === post, newDraft(member, { type, about: { post } })),
-	openHere: (id: string | null, fresh: Draft) => unfinished((d) => d.id === id, fresh),
+	// about: with the response it answers, or a reply to Jane would go to the author.
+	openFor: (member: string, type: 'reply' | 'quote', about: About) => unfinished((d) => d.member === member && d.type === type && (['post', 'answers', 'answerThere'] as const).every((k) => d.about[k] === about[k]), newDraft(member, { type, about })),
+	openHere: (id: string | null, fresh: Draft, fits: (d: Draft) => boolean = () => true) => unfinished((d) => d.id === id && fits(d), fresh),
 
 	// A like, repost, bookmark or answer to an event that was pressed without a connection.
 	waitingAct: (post: string, does: ActName | 'rsvp'): Draft | undefined => list.find((d) => d.state === 'waiting' && d.type === does && d.about.post === post),
@@ -442,6 +444,8 @@ export function keepDraft(get: () => Partial<Draft>) {
 	}
 }
 
+const CALLED: Partial<Record<TypeName, string>> = { like: 'like', repost: 'repost', bookmark: 'bookmark', rsvp: 'answer' }
+export const isOut = (type?: TypeName) => `Your ${(type && CALLED[type]) ?? 'post'} is out.`
 // Where something else says that it is out, drafts.say is the one to call.
 export const wordsOf = (out: Exclude<Outcome, { sent: unknown }>): string =>
 	'waits' in out ? `Saved in Drafts. ${out.waits || "It goes out when you're connected."}` : `Couldn't be sent: ${out.why}`

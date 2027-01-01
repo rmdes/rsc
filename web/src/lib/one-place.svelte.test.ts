@@ -6,7 +6,7 @@ import { newDraft, type Draft, type DraftPicture, type DraftStore } from './draf
 
 // A draft is open in one place of a page: New's window, the form below a post or on its page, or the page /new.
 type Any = any // eslint-disable-line
-const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, text: [] as Any[], ticks: [] as Any[], fields: [] as Any[], pictures: [] as Any[] }))
+const box = vi.hoisted(() => ({ store: null as unknown as DraftStore, text: [] as Any[], ticks: [] as Any[], fields: [] as Any[], pictures: [] as Any[], types: [] as Any[], list: [] as Any[], look: null as Any }))
 vi.mock('./drafts.ts', async (real) => {
 	const all = ['all', 'get', 'put', 'change', 'remove'] as const
 	return { ...(await real<typeof import('./drafts.ts')>()), idb: Object.fromEntries(all.map((k) => [k, (...a: unknown[]) => (box.store[k] as Any)(...a)])) }
@@ -21,12 +21,17 @@ vi.mock('./CopyTicks.svelte', () => into(box.ticks))
 vi.mock('./PageCard.svelte', () => none)
 vi.mock('./PasteAddress.svelte', () => none)
 vi.mock('./EventChoice.svelte', () => none)
-vi.mock('./TypePicker.svelte', () => none)
+vi.mock('./TypePicker.svelte', () => into(box.types))
+vi.mock('./DraftList.svelte', () => into(box.list))
+vi.mock('./SubscribeForm.svelte', () => none)
+vi.mock('$app/forms', () => ({ enhance: (_: unknown, submit: unknown) => void (box.look = submit) }))
 vi.mock('$app/state', () => ({ page: { data: { me: { user: { id: 'u1' }, pictures: { perPost: 4, maxMb: 10 } } } } }))
 vi.mock('$app/navigation', () => ({ goto: async () => {}, invalidateAll: async () => {} }))
 const { memory } = await import('./drafts.ts')
 const { drafts } = await import('./drafts.svelte.ts')
 const { default: InlineEditor } = await import('./InlineEditor.svelte')
+const { default: ComposerDialog } = await import('./ComposerDialog.svelte')
+const { composer } = await import('./composer.svelte.ts')
 const { default: NewPage } = await import('../routes/new/+page.svelte')
 
 const settle = async () => { for (let i = 0; i < 8; i++) { await new Promise((r) => setTimeout(r)); flushSync(); await tick() } }
@@ -323,4 +328,60 @@ test('the page loads its data anew: the draft is still the same one', async () =
 		await unmount(app)
 		app = undefined
 	}
+})
+
+test('the page /new: New made another thing of its draft. It stays as it is, and the page begins empty', async () => {
+	const d = await put({ content: 'my note' })
+	sessionStorage.setItem('rsc:here:new', d.id)
+	await page(at('note'))
+	const got = (await drafts.take(d.id))!
+	await settle()
+	await drafts.save({ ...got.draft, type: 'reply', about: { url: 'https://a.example/' }, written: Date.now() + 1 })
+	drafts.taken = ''
+	await settle()
+	expect(fields().content).toBe('')
+	fields().content = 'another'
+	await settle()
+	expect(drafts.list.map((x) => [x.type, x.content, x.about.url]).sort()).toEqual([['note', 'another', undefined], ['reply', 'my note', 'https://a.example/']])
+})
+
+async function theWindow() {
+	vi.stubGlobal('location', new URL('http://x/'))
+	vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+	vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} })
+	app = mount(ComposerDialog as Any, { target: body as Any, props: { link: '/new', action: '/?tab=local&/compose', me: ME } })
+	await settle()
+	composer.ask = {}
+	await settle()
+}
+
+test('New: a reply to the address of a post here goes on below that post', async () => {
+	await below('reply') // it may be this very page
+	const there = app
+	await theWindow()
+	box.types.at(-1).pick('reply')
+	fields().content = 'my reply'
+	await settle()
+	await box.look({ cancel() {} })({ result: { type: 'success', data: { looked: { kind: 'post', id: 'p1' } } } })
+	await settle()
+	expect(drafts.list).toMatchObject([{ type: 'reply', content: 'my reply', about: { post: 'p1' } }])
+	expect(text().value).toBe('my reply')
+	await unmount(there)
+	box.text.length = 0
+	const inNew = app
+	await below('reply') // or another
+	expect(text().value).toBe('my reply')
+	await unmount(inNew)
+})
+
+test('New: what was begun by a share is not one any more', async () => {
+	const d = await put({ content: 'shared', shared: true })
+	await theWindow()
+	composer.ask = { list: true }
+	await settle()
+	await box.list.at(-1).open(d)
+	await settle()
+	expect(fields().content).toBe('shared')
+	await press('composer')
+	expect([went.length, went[0].get('shared')]).toEqual([1, null])
 })

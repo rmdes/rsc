@@ -7,7 +7,7 @@ export default defineConfig({
 		name: 'app-stubs',
 		enforce: 'pre',
 		resolveId(id) {
-			const file = { '$app/navigation': './test/env-stub.ts', '$app/state': './test/app-state.ts' }[id]
+			const file = { '$app/forms': './test/app-forms.ts', '$app/navigation': './test/env-stub.ts', '$app/state': './test/app-state.ts' }[id]
 			if (file && this.environment.name === 'client') return new URL(file, import.meta.url).pathname
 		}
 	}],

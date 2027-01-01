@@ -57,7 +57,7 @@
 	let back = untrack(() => refused) ?? null
 	const fresh = () => newDraft(me && !me.isAnonymous ? me.user.id : '', { type: kind, about: { post: id } })
 	async function open() {
-		const { draft, pictures: list } = await drafts.openFor(fresh().member, kind, id)
+		const { draft, pictures: list } = await drafts.openFor(fresh().member, kind, { post: id, answers, answerThere })
 		if (gone) return
 		const now = content, all = [...list, ...pictures], own = pictures.length > 0
 		content = draft.content
@@ -78,7 +78,7 @@
 		chosen = false
 		round++
 	}
-	besideNew(keep, clear, () => (opened = open()))
+	besideNew(keep, clear, () => (opened = open()), () => !content.trim() && !pictures.length)
 	let opened: Promise<void>
 	$effect(() => {
 		if (!unknown) opened = untrack(open)
