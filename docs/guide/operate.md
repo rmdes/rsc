@@ -98,6 +98,9 @@ An older version refuses to start on a database that a newer one has updated. Th
 A version from before offline use (January 2027) leaves the newer service worker in people's browsers, where it no longer notices when somebody logs out. Build that version with the file under
 [Offline use](#offline-use) that ends it.
 
+Phones that have learned to share photos send everything they share, also pages, in a way that a version from before that (January 2027) refuses. Sharing to RSC then fails until the phone has read the
+older description of the site again, which takes a day or two.
+
 For some versions you can go back and keep newer posts. See
 [RUNNING.md](../superpowers/documentation/RUNNING.md#stale-db-warning).
 

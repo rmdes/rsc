@@ -19,6 +19,7 @@ export const GET: RequestHandler = async ({ fetch }) => {
 		display: 'standalone', background_color: ground, theme_color: ground,
 		icons: ['192x192', '512x512'].flatMap((sizes) => ['any', 'maskable'].map((purpose) => ({ src, sizes, type: 'image/png', purpose }))),
 		shortcuts: [{ name: 'New note', url: '/new?type=note' }, { name: 'Bookmark', url: '/new?type=bookmark' }, { name: 'For you', url: '/for-you' }],
-		share_target: { action: '/share', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'title', text: 'text', url: 'url' } }
+		// The service worker takes this POST (service-worker/take.ts). GET /share stays for apps that were installed before.
+		share_target: { action: '/share', method: 'POST', enctype: 'multipart/form-data', params: { title: 'title', text: 'text', url: 'url', files: [{ name: 'pictures', accept: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] }] } }
 	}), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'no-cache' } })
 }
