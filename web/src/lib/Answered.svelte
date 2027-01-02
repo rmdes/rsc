@@ -9,7 +9,7 @@
 	// Every word is a stranger's: text only. `you`: the reader's own. `line`: in a conversation, where all that stands above. `address`: as the post's
 	// in-reply-to in the page's microformats, with the address that its webmention names.
 	let { answered, start = null, you = false, line = false, address = null }: { answered: Answered; start?: Start | null; you?: boolean; line?: boolean; address?: string | null } = $props()
-	const place = $derived([answered.handle ?? (answered.site && `on ${answered.site}`), answered.from === 'mastodon' || answered.from === 'bluesky' ? `on ${SOURCE_NAMES[answered.from]}` : null].filter(Boolean).join(' '))
+	const place = $derived([answered.handle ?? (answered.site && answered.site !== answered.name && `on ${answered.site}`), answered.from === 'mastodon' || answered.from === 'bluesky' ? `on ${SOURCE_NAMES[answered.from]}` : null].filter(Boolean).join(' '))
 	// A path here, or an address elsewhere.
 	const to = (url: string | null) => (url?.startsWith('/') || isWeb(url) ? url : null)
 	const rel = (url: string | null) => (url?.startsWith('/') ? undefined : 'nofollow noopener')

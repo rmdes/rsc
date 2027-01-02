@@ -1,11 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte'
+	import { page } from '$app/state'
 	import type { ThreadReply, ThreadResponses, TimelineEntry } from './types'
 	import type { ThereAnswer } from './networks.ts'
 	import { childrenOf } from './wedge'
 	import Post from './Post.svelte'
 	import ReplyTree from './ReplyTree.svelte'
 	import AnswerActions from './AnswerActions.svelte'
+	import FarActions from './FarActions.svelte'
 	import NetworkAnswer from './NetworkAnswer.svelte'
 	import ResponseReply from './ResponseReply.svelte'
 	import ThreadPlaceholder from './ThreadPlaceholder.svelte'
@@ -35,6 +37,7 @@
 		own?: Snippet // for its author, under the highlighted post
 		rows?: Snippet // who liked it and so on, under the highlighted post
 	} = $props()
+	const admin = $derived(!!page.data?.me?.isAdmin)
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
 	const responsesTo = (id: string) => responses?.replies.filter((r) => r.postId === id) ?? []
@@ -56,7 +59,9 @@
 <ul class="replies">
 	{#each kids as kid (kid.id)}
 		{#if 'response' in kid}
-			<ResponseReply response={kid.response} mf={below}>{@render under(kid.id)}</ResponseReply>
+			{@const far = kid.response.far && admin ? kid.response : null}
+			<ResponseReply response={kid.response} mf={below} more={far ? hide : undefined}>{@render under(kid.id)}</ResponseReply>
+			{#snippet hide()}{#if far}<FarActions address={far.page} name={far.authorName} action="?/far" />{/if}{/snippet}
 		{:else if 'answer' in kid && there}
 			{@const who = there.moderates(kid.answer.postId)}
 			<NetworkAnswer answer={kid.answer}>

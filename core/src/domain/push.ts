@@ -5,7 +5,7 @@ import type { LogicalReader } from '../logical/store.ts'
 import type { LocalPostEvent } from './bus.ts'
 import { checkCallbackUrl } from './push-guard.ts'
 import type { LookupFn } from './push-guard.ts'
-import { feedUrls, firehoseUrl, renderRssFeed, renderJsonFeed, renderFirehoseRss, hubLinkUrl, feedChannel, feedLimit, injectReplyCounts } from './feed.ts'
+import { feedUrls, firehoseUrl, renderRssFeed, renderJsonFeed, renderFirehoseRss, hubLinkUrl, feedChannel, feedLimit, injectReplyCounts, type FeedContext } from './feed.ts'
 import type { PushProtocol, User } from './types.ts'
 
 const PUSH_TIMEOUT_MS = 10_000
@@ -185,8 +185,8 @@ async function publishPing(hubUrl: string, topic: string, fetchFn: typeof fetch)
   })
 }
 
-export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
-  const { repo, config, store } = deps
+export function createPush(deps: PushDeps & { store: LogicalReader; told?: FeedContext['told'] }): Push {
+  const { repo, config, store, told } = deps
   const fetchFn = deps.fetchFn ?? fetch
   const subscribers = async (protocol: PushProtocol, topic: string) =>
     (await repo.listActiveSubscriptions(topic, new Date().toISOString())).filter((s) => s.protocol === protocol)
@@ -217,7 +217,7 @@ export function createPush(deps: PushDeps & { store: LogicalReader }): Push {
         }
 
         if (config.websub.mode === 'self') {
-          const ctx = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
+          const ctx = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud, told }
           // The SAME projector calls and renderers as the pulled routes
           // (api/logical-routes/read.ts), so a fat-ping body is byte-equal to a
           // pull of the same topic (pinned by logical-feeds.test.ts "push == pull").

@@ -42,6 +42,8 @@ const HTML: Want = { accept: FETCH_HEADERS.accept, type: /^(text\/html|applicati
 // For what a page says of itself, which stands at its beginning: the rest of a long one is left out.
 export const HTML_BEGINNING: Want = { ...HTML, beginning: true }
 export const JSON_ANSWER: Want = { accept: 'application/json', type: /^(application|text)\/([a-z0-9.+-]*\+)?(json|javascript)(\+oembed)?\s*(;|$)/i, maxChars: 100_000, not: 'that address does not give JSON' }
+// The comments feed of a post on another RSC (conversations/worker.ts).
+export const FEED_ANSWER: Want = { accept: 'application/rss+xml', type: /^(application|text)\/([a-z0-9.+-]*\+)?xml\s*(;|$)/i, maxChars: 5_000_000, not: 'that address is not a feed' }
 // The page of an app (apps/client.ts), which may also be JSON.
 export const APP_PAGE: Want = { ...HTML, accept: 'application/json, text/html;q=0.9', type: /^(text\/html|application\/xhtml\+xml|application\/([a-z0-9.+-]*\+)?json)\s*(;|$)/i, beginning: true }
 

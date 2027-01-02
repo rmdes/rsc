@@ -1418,6 +1418,53 @@ export const MIGRATIONS: string[][] = [
        SELECT id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM logical_items_v2 WHERE origin = 'remote' AND parent_state IN ('missing', 'ambiguous') AND hidden_at IS NULL AND structural_tombstone = 0
      ON CONFLICT (logical_item_id) DO UPDATE SET state = 'waiting', attempts = 0, due_at = excluded.due_at, queued_at = excluded.queued_at WHERE state <> 'removed'`,
   ],
+
+  // Migration 58 (2027-01-02): what connected sites tell of the answers to their posts (core/src/conversations). address: of the post there.
+  // version: '' when it says there are none any more. quiet: how often it was the same. conversation_hidden: what an admin hid, kept apart, or it
+  // would be back once the site is connected anew.
+  [
+    `CREATE TABLE IF NOT EXISTS conversations (
+      address TEXT PRIMARY KEY,
+      feed_url TEXT NOT NULL,
+      version TEXT NOT NULL,
+      due_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      quiet INTEGER NOT NULL DEFAULT 0
+    ) WITHOUT ROWID`,
+    `CREATE INDEX IF NOT EXISTS conversations_due_idx ON conversations(due_at)`,
+    `CREATE INDEX IF NOT EXISTS webmentions_changed_idx ON webmentions(changed_at)`,
+    `CREATE INDEX IF NOT EXISTS network_answers_changed_idx ON network_answers(changed_at)`,
+    `CREATE TABLE IF NOT EXISTS conversation_answers (
+      id TEXT PRIMARY KEY,
+      conversation TEXT NOT NULL REFERENCES conversations(address) ON DELETE CASCADE,
+      address TEXT NOT NULL,
+      parent TEXT,
+      name TEXT NOT NULL,
+      network TEXT,
+      handle TEXT,
+      profile TEXT,
+      picture TEXT,
+      feed TEXT,
+      content TEXT NOT NULL,
+      published_at TEXT NOT NULL,
+      UNIQUE (conversation, address)
+    )`,
+    `CREATE INDEX IF NOT EXISTS conversation_answers_address_idx ON conversation_answers(address)`,
+    `CREATE TABLE IF NOT EXISTS conversation_hidden (
+      address TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      content TEXT NOT NULL,
+      conversation TEXT NOT NULL,
+      hidden_at TEXT NOT NULL
+    ) WITHOUT ROWID`,
+    `CREATE TABLE IF NOT EXISTS conversation_replies (
+      conversation TEXT NOT NULL REFERENCES conversations(address) ON DELETE CASCADE,
+      reply TEXT NOT NULL,
+      answers TEXT NOT NULL,
+      PRIMARY KEY (conversation, reply)
+    ) WITHOUT ROWID`,
+    `CREATE INDEX IF NOT EXISTS conversation_replies_reply_idx ON conversation_replies(reply)`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

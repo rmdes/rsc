@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import FarActions from '#lib/FarActions.svelte'
 	import RelativeTime from '#lib/RelativeTime.svelte'
 	import Said from '#lib/Said.svelte'
 	import ResponseList from '#lib/ResponseList.svelte'
@@ -59,6 +60,20 @@
 	</div>
 </details>
 
+{#if data.far.length}
+	<details class="panel" open>
+		<summary>Hidden in conversations</summary>
+		<div>
+			<p class="field-hint">Answers to posts of connected sites, which those sites tell. You hid them on the page of the post.</p>
+			<ul class="far">
+				{#each data.far as a (a.address)}
+					<li><p><strong>{a.name}</strong>: {a.text || 'no text'}{#if a.post}{' '}<a href="/post/{encodeURIComponent(a.post)}">The conversation</a>{/if}</p><FarActions address={a.address} name={a.name} action="?/far" hidden /></li>
+				{/each}
+			</ul>
+		</div>
+	</details>
+{/if}
+
 <details class="panel">
 	<summary>Latest decisions</summary>
 	<div>
@@ -105,6 +120,9 @@
 </details>
 
 <style>
+	.far { margin: 0; padding: 0; list-style: none; }
+	.far li { padding: var(--space-sm) 0; overflow-wrap: anywhere; }
+	.far p { margin: 0; }
 	.switch {
 		display: flex;
 		align-items: center;

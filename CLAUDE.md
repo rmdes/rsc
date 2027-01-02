@@ -178,8 +178,12 @@ Load-bearing invariants — don't break these without understanding why:
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only
   exception: a post that came by feed from the page's own site keeps its webmention away while
   it is visible, its source allowed, or while it has `hidden_at` (`SEEN_BY_FEED` in `store.ts`);
-  another site's copy never does. Nothing received by webmention enters a timeline, a feed, the
-  firehose or a reply count.
+  another site's copy never does. Nothing received by webmention enters a timeline, a feed of posts, the
+  firehose or the reply count of a post (`directReplyCount`). The one feed it is in is the comments feed of the post it answers, see the next point.
+- **The site of a post tells its whole conversation, and only connected sites ask** (`core/src/conversations/`): `comments.xml` also carries the shown answers from websites, Mastodon
+  and Bluesky (`told.ts`), marked with `rsc:` elements that only RSC reads, and a change of them is pushed like a post (`teller.ts`). Another RSC asks only when `rsc:version` in a feed of that site has changed, and again after a day, then less and less, never when somebody opens a
+  page, and never at an address the feed gives. What it learns stands in `conversation_answers` and only in the conversation: never read those tables for a timeline, a feed, a number or
+  For you. `farBelow` is the only place that decides what may be seen of it: not what stands in the same conversation here already (by address; the same page elsewhere on this site does not count), nor whom an admin blocked in any of the three moderations. A site says only of its own posts what they answer.
 - **Nothing on the server can open a member's Mastodon, Bluesky or website keys** (`core/src/networks/`). What opens
   them is only on the member's devices, which share one random key: each has it sealed with its own cookie `rsc.unlock` (`devices.ts`), which web hands to core as `x-rsc-unlock` on the calls
   that need it and on no others (`web/src/lib/server/unlock.ts`; `cookieHeader` and `handleFetch` keep it out).

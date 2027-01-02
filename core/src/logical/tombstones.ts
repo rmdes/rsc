@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ReadTx, WriteTx } from './database.ts'
+import { keptQuery, type ReadTx, type WriteTx } from './database.ts'
 import type { CommandEnvelope, AuditCategory } from '../domain/types.ts'
 import { checkCommand, storeCommand } from '../domain/source-repository.ts'
 import { projectItem } from './projector.ts'
@@ -282,8 +282,8 @@ export function trimSourceToCap(tx: WriteTx, input: { sourceId: string; maxCount
 // (spec §5.1). Task 7 is the first caller. A tombstoned URL is indistinguishable
 // from any other unavailable URL — no oracle.
 export function isTombstoned(tx: ReadTx, url: string): boolean {
-  if (tx.prepare(`SELECT 1 FROM blocked_source_tombstones_v2 WHERE canonical_url = ? LIMIT 1`).get(url)) return true
-  if (tx.prepare(`SELECT 1 FROM tombstone_aliases_v2 WHERE url = ? LIMIT 1`).get(url)) return true
+  if (keptQuery(tx, `SELECT 1 FROM blocked_source_tombstones_v2 WHERE canonical_url = ? LIMIT 1`).get(url)) return true
+  if (keptQuery(tx, `SELECT 1 FROM tombstone_aliases_v2 WHERE url = ? LIMIT 1`).get(url)) return true
   return false
 }
 

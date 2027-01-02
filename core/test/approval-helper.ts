@@ -10,6 +10,9 @@ import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliationAsync } from '../src/logical/reconcile.ts'
 import { createVerificationRunner } from '../src/logical/verification.ts'
 import { createApp } from '../src/api/app.ts'
+import { ConversationStore } from '../src/conversations/store.ts'
+import { createTold } from '../src/conversations/told.ts'
+import { NetworkStore } from '../src/networks/store.ts'
 import { WebmentionStore } from '../src/webmentions/store.ts'
 import type { WebmentionRouteDeps } from '../src/webmentions/routes.ts'
 import type { NetworkRouteDeps } from '../src/networks/routes.ts'
@@ -44,9 +47,12 @@ export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: Fak
   const sourceService = web
     ? createSourceService(repo, publicUrl, lookupFn, (url) => store.isTombstoned(url), undefined, { check: createFeedChecker({ fetchFn: fetchFn as unknown as typeof fetch, lookupFn, isRefused }), gate: createCheckGate() })
     : createSourceService(repo, publicUrl)
+  const conversations = new ConversationStore(repo.raw)
+  const told = createTold({ webmentions: webmentions.store, networks: new NetworkStore(repo.raw), permalinkOf: (id) => (repo.raw.prepare(`SELECT url FROM posts WHERE id = ?`).pluck().get(id) as string | undefined) ?? null, repliesByFeed: (ids) => store.snapshot((tx) => tx.repliesByFeed(ids)) })
   const app = createApp({
     service, token: 'secret', auth, users: repo, adminEmails,
-    feeds: { publicUrl, hubUrl: null, rssCloud: false },
+    feeds: { publicUrl, hubUrl: null, rssCloud: false, told },
+    conversations,
     sources: { service: sourceService, repo: repo.sources },
     logical: { store, acquisition: createAcquisition({ db }) },
     ...over,
@@ -60,7 +66,7 @@ export async function makeTestApp({ publicUrl = PUB, web, ...over }: { web?: Fak
     })
   const me = async (cookie: string) => (await (await send('GET', '/me', cookie)).json()) as { user: { id: string; handle: string; displayName: string }; isWaiting: boolean }
   return {
-    app, repo, bus, db, store, service, auth, sent, mailer, send, me, fetchFn, lookupFn, webmentions: webmentions.store,
+    app, repo, bus, db, store, service, auth, sent, mailer, send, me, fetchFn, lookupFn, webmentions: webmentions.store, conversations, told,
     guest: () => anonSession(app),
     register: (email: string) => registeredSession(app, email, repo),
     admin: () => registeredSession(app, 'boss@x.test', repo),

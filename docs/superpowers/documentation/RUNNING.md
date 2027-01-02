@@ -822,7 +822,7 @@ feed item as `<source:comments count="N" feedUrl="…"/>`, pointing at:
 
 | Method | Route | Notes |
 |---|---|---|
-| `GET` | `/post/<id>/comments.xml` | RSS feed of direct replies to `<id>` — the Winer-native "threadwalker" pull side. Always serves regardless of `RSC_PUBLIC_URL`; only the `<source:comments>` advertisement pointing at it requires `RSC_PUBLIC_URL` and is omitted without it. |
+| `GET` | `/post/<id>/comments.xml` | RSS feed of direct replies to `<id>` — the Winer-native "threadwalker" pull side. Also the answers from websites, Mastodon and Bluesky that the page of the post shows; `?answer=<key>` is the feed of what answers one of those, `?deep=1` the whole conversation at once, which connected RSC sites read. Always serves regardless of `RSC_PUBLIC_URL`; only the `<source:comments>` advertisement pointing at it requires `RSC_PUBLIC_URL` and is omitted without it. |
 | `GET` | `/post/<id>/thread` | The whole conversation (root + all descendants) as JSON. `404` if unknown, `410` for a deleted post, with the conversation around it if there is one. |
 | `PATCH` | `/posts/<id>` | Edit your own local post (session auth required, owner + source=`local` gate). No-op on unchanged content; records edit with prior version retained. |
 | `GET` | `/posts/<id>/revisions` | Edit history for `<id>`; returns `{ post, revisions }` (prior versions oldest→newest, then the current post). Public; 404 if unknown. |

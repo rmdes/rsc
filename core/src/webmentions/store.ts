@@ -13,7 +13,7 @@ import type { Rsvp } from '../domain/event.ts'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { readAgain } from '../link-cards/store.ts'
 import { aboutKey, storedAct } from '../logical/acts.ts'
-import type { WriteTx } from '../logical/database.ts'
+import { keptQuery, type WriteTx } from '../logical/database.ts'
 import { projectItem } from '../logical/projector.ts'
 
 export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; picture?: string | null; content: string; publishedAt: string; answer?: Rsvp; wordless?: boolean } // answer: of an RSVP; wordless: the page says nothing else
@@ -45,9 +45,10 @@ const MAX_RULES = 1000
 
 // The items whose permalink this page is, under the usual spellings.
 export function itemsAt(raw: Database.Database, page: string): string[] {
-  return raw.prepare(
-    `SELECT DISTINCT k.logical_item_id FROM (SELECT ? AS page) w JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${SPELLINGS})`,
-  ).pluck().all(page) as string[]
+  const rows = keptQuery(raw,
+    `SELECT DISTINCT k.logical_item_id AS id FROM (SELECT ? AS page) w JOIN logical_identity_keys_v2 k ON k.kind = 'permalink' AND k.key IN (${SPELLINGS})`,
+  ).all(page) as { id: string }[]
+  return rows.map((r) => r.id)
 }
 
 // Due at that time, from the first attempt on. The job may be running, so its next_attempt_at,
@@ -417,21 +418,28 @@ export class WebmentionStore {
 
   // Replies, for the conversation. Who else it was is in the rows below the post (logical/numbers.ts).
   forThread(postIds: string[]): { replies: PublicResponse[] } {
-    const ids = JSON.stringify(this.raw.prepare(
+    const ids = JSON.stringify((keptQuery(this.raw,
       `SELECT w.id FROM webmentions w
        WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${STANDS_ELSEWHERE}
        ORDER BY w.published_at, w.rowid LIMIT ${MAX_REPLIES}`,
-    ).pluck().all(JSON.stringify(postIds)))
-    const replies = this.raw.prepare(
+    ).all(JSON.stringify(postIds)) as { id: string }[]).map((w) => w.id))
+    const replies = keptQuery(this.raw, 
       `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt, ${ITS_PICTURE},
          (SELECT answer FROM webmention_answers WHERE webmention_id = w.id) AS answer
        FROM webmentions w WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at, rowid`,
     ).all(ids) as (Omit<PublicResponse, 'answers' | 'answer'> & { answer: Rsvp | null })[]
-    const answers = this.raw.prepare(
+    const answers = keptQuery(this.raw, 
       `SELECT w.id, p.id AS answer FROM webmentions w JOIN posts p ON p.in_reply_to_post_id = w.post_id AND p.in_reply_to = w.page
        WHERE w.id IN (SELECT value FROM json_each(?)) AND p.source = 'local' ORDER BY p.published_at, p.id`,
     ).all(ids) as { id: string; answer: string }[]
     return { replies: replies.map(({ answer, ...r }) => ({ ...r, ...(answer && { answer }), answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })) }
+  }
+
+  // Which of these posts have any that forThread shows.
+  withReplies(postIds: string[]): string[] {
+    return (keptQuery(this.raw,
+      `SELECT DISTINCT w.post_id AS id FROM webmentions w WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${STANDS_ELSEWHERE}`,
+    ).all(JSON.stringify(postIds)) as { id: string }[]).map((w) => w.id)
   }
 
   // The response a member's post answers, only while it is shown.

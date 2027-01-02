@@ -229,6 +229,8 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt`, `picture` (an https address on
   the person's own site, or `null`), `network` (`mastodon` or `bluesky` if a bridge such as Bridgy sent it from there, else `null`)
   and `answers`, the ids of the members' posts that answer it.
+  With `far: true` a connected site tells it of its own post: it is not stored here as a webmention, has a `handle` if it is from a network, `postId` can also be the id of another such answer, and
+  `to=<id>` does not work for it.
 - `rows`: who liked, reposted, quoted, bookmarked or mentioned the post that was asked for, from here and elsewhere together, each
   once. One row for each `kind` (`like`, `repost`, `quote`, `bookmark`, `mention`) that has any: `count`, the same number as at the buttons,
   and `people`, at most 100, members first: `name`, `from` (`null` for a member, `web`, `mastodon` or `bluesky`), `handle`, `site`, `url` (their

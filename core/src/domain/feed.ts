@@ -1,3 +1,4 @@
+import type { Tell, Told } from '../conversations/told.ts'
 import { generateRssFeed, generateJsonFeed } from 'feedsmith'
 import type { WebSubMode } from '../config.ts'
 import type { LogicalItemDto, TimelineLens } from '../logical/types.ts'
@@ -8,10 +9,14 @@ import { safeReplyRef } from '../logical/projector.ts'
 import { ACT_CLASS, attr } from '../logical/acts.ts'
 import { eventHtml, eventMarkdown } from '../logical/event-text.ts'
 
+// A name for what only RSC says in feeds; nothing has to be there.
+export const RSC_NS = 'https://github.com/rmdes/rsc/ns'
+
 export interface FeedContext {
   publicUrl: string | null
   hubUrl: string | null
   rssCloud: boolean
+  told?: Tell // the answers that are no posts
 }
 
 // A personal feed's channel identity — all renderRssFeed/renderJsonFeed read of
@@ -301,7 +306,9 @@ function injectItemElements(xml: string, ads: Array<{ guid: string; fragment: st
   })
   if (!edits.length) return xml
   const out = withEdits(xml, edits)
-  return out.slice(out.indexOf('<rss'), out.indexOf('>', out.indexOf('<rss')) + 1).includes('xmlns:source=') ? out : out.replace('<rss ', '<rss xmlns:source="https://source.scripting.com/" ')
+  const root = out.slice(out.indexOf('<rss'), out.indexOf('>', out.indexOf('<rss')) + 1), lacks = (ns: string): boolean => !root.includes(`xmlns:${ns}=`)
+  const needed = (lacks('source') ? 'xmlns:source="https://source.scripting.com/" ' : '') + (lacks('rsc') && edits.some((e) => e.fragment.includes('rsc:')) ? `xmlns:rsc="${RSC_NS}" ` : '')
+  return needed ? out.replace('<rss ', `<rss ${needed}`) : out
 }
 
 // Each item of a feed made here, its texts blanked. key: its guid, CDATA-form raw or plain-form as escaped on the wire.
@@ -322,17 +329,28 @@ function withEdits(xml: string, edits: { at: number; fragment: string }[]): stri
   return out + xml.slice(cut)
 }
 
-export function injectSourceComments(xml: string, ads: Array<{ guid: string; count: number; feedUrl: string }>): string {
-  return injectItemElements(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"/>` })))
+// version: an attribute of RSC's own, for another RSC: whether the answers that are no posts are still those it has read.
+export function injectSourceComments(xml: string, ads: Array<{ guid: string; count: number; feedUrl: string; version?: string }>): string {
+  return injectItemElements(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"${ad.version ? ` rsc:version="${ad.version}"` : ''}/>` })))
+}
+// If they cannot be read, the feed is the posts all the same.
+function moreOf(items: LogicalItemDto[], ctx: FeedContext) {
+  try {
+    return ctx.told?.more(items.filter((d) => d.origin === 'local').map((d) => d.id))
+  } catch (err) {
+    console.error(err)
+  }
 }
 // source:comments for every item with direct replies, keyed by the item's EMITTED
 // guid. One function for the pulled routes AND push's fat-ping bodies, so both
 // count replies the same way (the projector's directReplyCount).
 export function injectReplyCounts(xml: string, items: LogicalItemDto[], ctx: FeedContext): string {
   if (!ctx.publicUrl) return xml
-  const pub = ctx.publicUrl
-  return injectSourceComments(xml, items.filter((d) => d.directReplyCount > 0)
-    .map((d) => ({ guid: emittedGuid(d), count: d.directReplyCount, feedUrl: commentsFeedUrl(pub, d.id) })))
+  const pub = ctx.publicUrl, more = moreOf(items, ctx)
+  return injectSourceComments(xml, items.flatMap((d) => {
+    const extra = more?.get(d.id), count = d.directReplyCount + (extra?.count ?? 0)
+    return count || extra ? [{ guid: emittedGuid(d), count, feedUrl: commentsFeedUrl(pub, d.id), version: extra?.version }] : []
+  }))
 }
 // The author's canonical feed URL for a core <source> element: a remote author's
 // own origin feed; a local author's feed on this instance (needs publicUrl).
@@ -386,12 +404,21 @@ export function renderTagFeed({ tag, author, publisher }: Extract<TimelineLens, 
   ), items, ctx)
 }
 
-export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto[], ctx: FeedContext): string {
+// about: what else RSC says of an entry, by its guid: of an answer that is no post, who it is from; of a reply, which of those it answers.
+export function injectAuthors(xml: string, about: { guid: string; author?: Told; answers?: string }[]): string {
+  return injectItemElements(xml, about.map(({ guid, author: a, answers }) => ({
+    guid,
+    fragment: (a ? `<rsc:author${[['network', a.network], ['handle', a.handle], ['url', a.profile], ['picture', a.picture]].map(([k, v]) => (v ? ` ${k}="${xmlAttrEscape(v)}"` : '')).join('')}/>` : '') + (answers ? `<rsc:answers>${xmlEscape(answers)}</rsc:answers>` : ''),
+  })))
+}
+
+// at: the address of this feed, when it is that of an answer or the one of the whole conversation.
+export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto[], ctx: FeedContext, at = ''): string {
   const body = item.content ?? '' // load-bearing ?? '': Array.from(null) would throw
   const chars = Array.from(body) // code-point safe: .length/.slice on a string split surrogate pairs
   const label = item.title ?? (chars.length > 60 ? `${chars.slice(0, 60).join('')}…` : body)
   const named = label ? `"${label}"` : 'a post without words'
-  const self = ctx.publicUrl ? commentsFeedUrl(ctx.publicUrl, item.id) : null
+  const self = ctx.publicUrl ? commentsFeedUrl(ctx.publicUrl, item.id) + at : null
   return finalizeRss(generateRssFeed(
     {
       title: `Comments on ${named}`,

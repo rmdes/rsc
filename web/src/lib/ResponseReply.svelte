@@ -16,10 +16,10 @@
 
 	// A reply from another site, by webmention. It has no page here: the time leads to the original.
 	// `mf`: inside the page's main entry, so in its microformats. `children`: its answers.
-	// `answerable`: a mention has no Reply.
-	let { response, mf = false, answerable = true, view = 'full', why = null, written, children }: { response: ThreadReply; mf?: boolean; answerable?: boolean; view?: View; why?: { text: string; isNew: boolean } | null; written?: Snippet; children?: Snippet } = $props()
+	// `answerable`: a mention has no Reply. `more`: more to do with it.
+	let { response, mf = false, answerable = true, view = 'full', why = null, written, more, children }: { response: ThreadReply; mf?: boolean; answerable?: boolean; view?: View; why?: { text: string; isNew: boolean } | null; written?: Snippet; more?: Snippet; children?: Snippet } = $props()
 	// A bridge only carries it: then it is from that network.
-	const place = $derived(response.network ? [handleThere(response.authorUrl), `on ${NETWORK_NAMES[response.network]}`].filter(Boolean).join(' ') : undefined)
+	const place = $derived(response.network ? [response.handle ?? handleThere(response.authorUrl), `on ${NETWORK_NAMES[response.network]}`].filter(Boolean).join(' ') : undefined)
 	const person = $derived({ name: response.authorName, handle: null, site: response.site, picture: response.picture, profile: response.authorUrl })
 	const author = $derived({ id: '', handle: '', displayName: response.authorName, kind: 'remote' as const, person })
 	const goes = $derived(ANSWERS.find((a) => a.is === response.answer))
@@ -47,9 +47,12 @@
 	<PostBody post={response} {mf} brief={cards} cut={view === 'short' ? original : null} />
 {/snippet}
 {#snippet actions()}
-	<div class="actions">
-		{#if answerable}<a href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply"><Icon name="reply" />Reply</a>{/if}
-	</div>
+	{#if (answerable && !response.far) || more}
+		<div class="actions">
+			{#if answerable && !response.far}<a href="/post/{response.postId}?to={encodeURIComponent(response.id)}#reply"><Icon name="reply" />Reply</a>{/if}
+			{@render more?.()}
+		</div>
+	{/if}
 {/snippet}
 
 <PostFrame

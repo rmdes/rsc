@@ -1,6 +1,8 @@
 import type { Hono, Context } from 'hono'
 import { isTag, tagKey } from '@rsc/render/src/hashtags.ts'
-import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, renderTagFeed, injectReplyCounts, feedChannel, feedLimit } from '../../domain/feed.ts'
+import { renderFirehoseRss, renderRssFeed, renderJsonFeed, renderCommentsFeed, renderTagFeed, injectReplyCounts, injectSourceComments, injectAuthors, commentsFeedUrl, emittedGuid, feedChannel, feedLimit } from '../../domain/feed.ts'
+import type { FarReply } from '../../conversations/store.ts'
+import { asItem } from '../../conversations/told.ts'
 import type { LogicalReader, LogicalStore, ReadSeam } from '../../logical/store.ts'
 import type { Auth } from '../../auth.ts'
 import type { UserDirectory } from '../auth.ts'
@@ -108,6 +110,16 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     } catch (err) {
       console.error(err)
       return null
+    }
+  }
+
+  // What connected sites tell of the conversation: shown as the answers of other websites are, but without a Reply of their own here.
+  function farIn({ nodes }: LogicalThreadEnvelope): FarReply[] {
+    try {
+      return store.snapshot((tx) => tx.farBelow(nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : []))))
+    } catch (err) {
+      console.error(err)
+      return []
     }
   }
 
@@ -222,7 +234,8 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const said = store.snapshot((tx) => new Map([item, root?.kind === 'item' ? root.item : null].flatMap((i) => (i && isReply(i) ? [[i, tx.answeredOf(i)]] : []))))
     const rows = asked?.kind === 'item' ? rowsBelow(env.requestedLogicalItemId, there) : []
     const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: { ...copied(n.item), ...(said.has(n.item) && { answers: said.get(n.item) }) } } : n))
-    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), rows, fromNetworks: answers.length ? { answers } : null }, env.deleted ? 410 : 200)
+    const told = responsesTo(env), far = farIn(env)
+    return c.json({ ...env, nodes, ...(goes && { goes }), ...told, responses: { replies: [...told.responses.replies, ...far] }, rows, fromNetworks: answers.length ? { answers } : null }, env.deleted ? 410 : 200)
   })
 
   // --- POST /numbers: likes and reposts, for a page of posts ------------------
@@ -302,34 +315,35 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     return page?.items.length ? c.body(injectReplyCounts(renderTagFeed(page.lens, page.items, feeds), page.items, feeds), 200, XML) : c.json(NOT_FOUND, 404)
   })
 
-  // Comments feed: bounded thread projector for policy/safety, but serializes
-  // ordinary-visible DIRECT replies only (spec §4.6). Never serializes placeholders.
+  // Comments feed: ordinary-visible direct replies (spec §4.6), never placeholders, and the answers from websites, Mastodon and Bluesky that
+  // stand below the post on its page. ?answer: of one of those, what answers it. ?deep=1: the whole conversation at once, for another RSC.
   app.get('/post/:id/comments.xml', (c) => {
-    const id = c.req.param('id') ?? ''
+    const id = c.req.param('id') ?? '', to = c.req.query('answer'), deep = c.req.query('deep') === '1'
     const data = store.snapshot((tx) => {
       const item = tx.projectItem(id, ANON)
       if (!item) return null
-      const thread = tx.projectThread(id, ANON)
-      const replies = (thread?.nodes ?? [])
-        .filter((n): n is { kind: 'item'; item: LogicalItemDto } => n.kind === 'item' && n.item.parentLogicalItemId === id)
-        .map((n) => n.item)
-        // RSS convention is newest-first; projectThread returns depth-then-time ASC.
-        // Shaped like threading.ts byOrder with ONLY the time comparison reversed:
-        // same ASCENDING id tie-break, and an explicit 0 for equal ids. (The former
-        // one-liner returned -1 there, so it was not a valid comparator — unreachable
-        // in practice since ids are unique, but it read as house style and wasn't.)
-        // Feed bytes only — the web UI reads /post/:id/thread, not comments.xml, so
-        // the chronological conversation order users see is unaffected. injectComments
-        // keys by guid, so resorting here cannot mis-target an injection.
-        .sort((a, b) => {
-          if (a.publishedAt !== b.publishedAt) return a.publishedAt < b.publishedAt ? 1 : -1
-          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-        })
+      const below = new Set([id]), replies: LogicalItemDto[] = []
+      for (const n of tx.projectThread(id, ANON)?.nodes ?? []) {
+        const [nid, parent] = n.kind === 'item' ? [n.item.id, n.item.parentLogicalItemId] : [n.logicalItemId, n.parentLogicalItemId]
+        if (parent === null || !below.has(parent)) continue
+        below.add(nid)
+        if (n.kind === 'item' && (deep || parent === id)) replies.push(n.item)
+      }
       return { item, replies }
     })
     if (!data) return c.json({ error: 'unknown post' }, 404)
-    let xml = renderCommentsFeed(data.item, data.replies, feeds)
-    xml = injectReplyCounts(xml, data.replies, feeds)
+    const { item, replies } = data, { answers, answered } = (item.origin === 'local' && feeds.told?.of(id)) || { answers: [], answered: new Map<string, string>() }
+    const one = to === undefined ? null : answers.find((a) => a.key === to)
+    if (one === undefined) return c.json({ error: 'unknown answer' }, 404)
+    const told = deep ? answers : answers.filter((a) => a.parent === (one?.address ?? null))
+    // RSS convention is newest first; the order on the page is another one.
+    const items = [...(one ? [] : replies), ...told.map((a) => asItem(a, item, emittedGuid(item)))].sort((a, b) => (a.publishedAt !== b.publishedAt ? (a.publishedAt < b.publishedAt ? 1 : -1) : a.id < b.id ? -1 : 1))
+    let xml = injectReplyCounts(renderCommentsFeed(item, items, feeds, one ? `?answer=${encodeURIComponent(one.key)}` : deep ? '?deep=1' : ''), one ? [] : replies, feeds)
+    if (feeds.publicUrl && !deep) {
+      const at = commentsFeedUrl(feeds.publicUrl, id)
+      xml = injectSourceComments(xml, told.flatMap((a) => { const count = answers.filter((b) => b.parent === a.address).length; return count ? [{ guid: a.address, count, feedUrl: `${at}?answer=${encodeURIComponent(a.key)}` }] : [] }))
+    }
+    xml = injectAuthors(xml, [...told.map((a) => ({ guid: a.address, author: a })), ...replies.flatMap((r) => (answered.has(r.id) && !one ? [{ guid: emittedGuid(r), answers: answered.get(r.id)! }] : []))])
     return c.body(xml, 200, XML)
   })
 }
