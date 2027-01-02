@@ -267,7 +267,7 @@ describe('what waits for the member\'s OK', () => {
 		const waits = part(html(await open(all(0, 1))))
 		expect(waits).toContain('toot 1')
 		expect(waits).not.toMatch(/Nothing is waiting|<h3/)
-		expect(waits).toContain('Approve shows only this one. Others from that person wait too, until you choose another setting under Settings, Moderation.')
+		expect(waits).toContain('Approve shows only this one. Others from that person wait too. Another setting only counts for what comes later.')
 		expect(part(html(await open(all(0, 1, { there: 'show' }))))).toContain('Approve shows only this one. New ones are shown at once.')
 	})
 

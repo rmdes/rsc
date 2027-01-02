@@ -212,7 +212,7 @@ test('settings: if what came from the networks does not load, the rest stands an
 test('settings: what Approve does there, and how many wait beyond the list', async () => {
 	const many = words(await mine({ mode: 'hold', count: 250, waiting: [listed('a'), listed('b')] }))
 	expect(many).toContain('Waiting (250)')
-	expect(many).toContain('Approve shows only this one. Others from that person wait too, until you choose another setting above.')
+	expect(many).toContain('Approve shows only this one. Others from that person wait too. Another setting only counts for what comes later.')
 	expect(many).toContain('The newest 2 of 250. Decide about these, and the next ones come up.')
 	const few = words(await mine({ mode: 'hold', count: 2, waiting: [listed('a'), listed('b')] }))
 	expect(few).toContain('Waiting (2)')

@@ -86,13 +86,13 @@
 				<p class="notice">This is off: nothing from there is shown.</p>
 			{:else if there.waiting.length}
 				<h4>Waiting ({count})</h4>
-				<p class="field-hint">{approveThere(there.mode, 'above')}</p>
+				<p class="field-hint">{approveThere(there.mode)}</p>
 				<AnswerList items={there.waiting} state="waiting" action="?/answer&{place(own.at)}" />
 				{#if count > there.waiting.length}<p class="notice">The newest {there.waiting.length} of {count}. Decide about these, and the next ones come up.</p>{/if}
 			{:else}
 				<p class="notice">Nothing is waiting.</p>
 			{/if}
-			{#if there.shown.length}
+			{#if there.mode !== 'off' && there.shown.length}
 				<details class="panel">
 					<summary>Shown ({there.shown.length})</summary>
 					<AnswerList items={there.shown} state="shown" action="?/answer&{place(own.at)}" />

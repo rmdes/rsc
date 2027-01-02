@@ -87,7 +87,7 @@
 			{#if web.length}<ResponseList items={web} nextCursor={null} at={{ state: 'waiting' }} answer={acted} {reach} bare />{/if}
 			{#if both}<h3><From there /></h3>{/if}
 			{#if there.length}
-				<p class="field-hint">{approveThere(thereMode, 'under Settings, Moderation')}</p>
+				<p class="field-hint">{approveThere(thereMode)}</p>
 				<AnswerList items={there} state="waiting" action="?/answer" />
 			{/if}
 			{#if count > web.length + there.length}<a class="all" href="/settings/moderation?state=waiting">All {count} that wait</a>{/if}

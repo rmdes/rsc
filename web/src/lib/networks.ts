@@ -103,8 +103,8 @@ export type AnswersMode = 'show' | 'hold' | 'off'
 // count: how many wait, also beyond the list; none while it is off.
 export interface MemberAnswers { mode: AnswersMode; count: number; waiting: Listed[]; shown: Listed[]; removed: Listed[]; blocked: BlockedThere[] }
 // Unlike for a website, it is never more than the one. Who was held before the setting changed still waits.
-export const approveThere = (mode: AnswersMode, where: string): string =>
-	`Approve shows only this one. ${mode === 'hold' ? `Others from that person wait too, until you choose another setting ${where}.` : 'New ones are shown at once.'}`
+export const approveThere = (mode: AnswersMode): string =>
+	`Approve shows only this one. ${mode === 'hold' ? 'Others from that person wait too. Another setting only counts for what comes later.' : 'New ones are shown at once.'}`
 // What came of a button there; the shape Said.svelte shows. `at`: the part of the page, as in ResponsesAnswer.
 export interface ThereSaid { at: 'list' | 'rules' | 'mode'; done?: string; error?: string }
 

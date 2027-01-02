@@ -128,8 +128,9 @@ Load-bearing invariants — don't break these without understanding why:
 - **The plain `permalink` key means the post of the link's own site** (`claimAddress` in
   `reconcile.ts`). Replies from other sites, mentions and webmentions look posts up by it.
 - **Reading `/for-you` changes nothing.** SvelteKit loads pages when somebody points at a
-  link, so only its `POST` marks as seen. The number and the list share one query
-  (`FOR_YOU_SQL`).
+  link, so only its `POST` marks as seen. What somebody wrote is one query (`WRITTEN` in `core/src/logical/projector.ts`), read by the page, the number and the apps alike. Likes, reposts, bookmarks and answers to events
+  without words are lines of the page only (`acts-for-you.ts`): they never count, and no app gets them. Nothing stands there twice, whatever ways it came (`CAME_BEFORE`, `TOLD_AT` in `seen-by-feed.ts`), and nothing of one's own.
+- **What waits for approval stands on top of For you** and counts in its number, for websites and networks alike; the rules are under Settings > Moderation. In core the two moderations stay separate: neither allows or blocks anything in the other. Nothing of a sender is loaded before they are approved.
 - **Preview tags have one writer, cards one drawing file.**
   `web/src/lib/MetaTags.svelte` writes every `og:`/`twitter:`/`description`/
   `canonical` tag from the `meta` a page's `load` returns (Svelte keeps both
@@ -170,7 +171,7 @@ Load-bearing invariants — don't break these without understanding why:
 - **An event made here is a post with a title and a row in `post_events`.** On its own page the post is an `h-event` and no `h-entry`, in lists both: XRay, which many sites use, sees no event where there is an entry. In our feed its date and place stand in the HTML as an `h-event` (`core/src/logical/event-text.ts`), which another RSC reads when it shows the post; `source:markdown` has them too, for
   older sites. Cancelling is for good. Who goes (`core/src/logical/going.ts`) joins two answers to one person only by the address of the answer, a proven front page, or an author's address or name on the answer's own site: any page can claim any author.
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
-  own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
+  own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked stands at no button, but who did stands below the post and in its author's For you.
   The rows with people below a post come from the same gathering (`gather` in `core/src/logical/numbers.ts`), or they would say another number.
 - **What a bridge sends of Mastodon or Bluesky and RSC reads there itself stands once:** what RSC read wins (`core/src/webmentions/bridged.ts`, `ALSO_THERE` in `seen-by-feed.ts`), known by the id in the bridge's address, a like or share also by the address of the person's profile, never by text or name.
 - **Pictures of people elsewhere are addresses, never copies:** https only, and a page shows them only of what is already shown, or whoever waits for approval would learn who looked.

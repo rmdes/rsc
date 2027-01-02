@@ -90,6 +90,9 @@ The footer has the site's own feed and the connected sites.
   folded. Cancelled: a line in the wash colour above the card, date and place crossed out, no buttons, and who had answered folded.
 - A hashtag is a link in the accent colour. A press opens a small menu at it (`TagMenu.svelte`): all posts, or only those of the post's author. Tags that a feed sends apart from its text are a small row in the secondary colour below the post. A post that stands in
   Following only for a followed tag says so above its author.
+- **For you** has three kinds of entries. What waits for approval is one section on top ("Waiting for your OK (2)") on `--color-surface`, in all views the same: the buttons Approve (filled), Hide (outline), Block (folded), and the addresses of an interaction folded, with a summary that says how many links and pictures there are. What has words is a post with its reason above ("Quoted your post"). What has none is a line (`ActsLine.svelte`): icon,
+  "**Jane** and 4 others liked", the time, the people (`Faces.svelte`, 36px as below a post), one's own post. In the list a line is one row that unfolds, in the cards one cell.
+- **Settings > Moderation** has for each part two kinds side by side or below each other, always in the same order and with their signs: websites (globe), then Mastodon and Bluesky.
 - On its own page a post has below it a card with one row for each kind of interaction (`Responders.svelte`): icon, number and word, then pictures of 36px, at most 20, members first, and "and 31 more". "Show names" folds out the same people as a
   list. Small screens put the pictures below the words if they do not fit. Lists of posts have only the numbers at the buttons.
 - Whoever is no member has a sign of 18px at the lower right of the picture (`SourceIcon.svelte`): a globe, or the logo of Mastodon or Bluesky. It is never the only sign: the name or the line beside it says it in words.

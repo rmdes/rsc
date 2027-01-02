@@ -241,11 +241,30 @@ often, for 30 days.
 
 - **Reply** answers from here. Tick the box of that network, and it becomes a real reply there.
 - **Hide** takes one answer away. **Block** takes away everything from that person, now and later.
-- Under **Settings > Other networks** you can show hidden things again, lift blocks, and act on people who only liked or
+- Under **Settings > Moderation** you can show hidden things again, lift blocks, and act on people who only liked or
   shared. There you can also choose to hold everything until you approve it, or switch it off.
 
-These people are not told that you hid or blocked them here. *Interactions* in the settings are something else: they
-come from websites.
+These people are not told that you hid or blocked them here.
+
+## For you
+
+**For you** has all that others do with what you wrote, from this site, connected sites, other websites, Mastodon and Bluesky.
+
+- **Waiting for your OK** stands on top, if something waits: see [Approve interactions](#approve-interactions).
+- **What has words** stands there in full: replies, mentions, quotes, an answer to your event with a few words.
+- **Likes, reposts, bookmarks and answers without words** are one line for each post: "Jane and 4 others liked", with their pictures and your post. In the **List** view press the line to see them.
+- An event you answered stands there again when its date or place changes, or when it is cancelled.
+
+The number in the menu counts what is new and has words, and what waits for your OK. The lines do not count. What is new counts as seen once you open the page; what waits counts until you decide.
+
+### Approve interactions
+
+The first interaction from each website waits until you approve it. So does everything from Mastodon and Bluesky, if you chose to hold it. Nobody but you sees what waits, and the sender does not learn that you looked.
+
+- **Approve** shows it. From a website it also shows everything else from that sender, now and later, unless you hold everything. From Mastodon and Bluesky it shows only this one.
+- **Hide** takes it away. **Block** also takes away what that person or site sends later.
+
+For you shows the newest five of each kind. All that wait, what you hid, and whom you allowed or blocked are under **Settings > Moderation**, where you also choose what may appear: one choice for websites, one for Mastodon and Bluesky.
 
 ## Repost, quote, like and bookmark
 
@@ -265,12 +284,12 @@ Press either to go there. On the page of a reply stands what came before it, fro
 ### Who did what with a post
 
 The page of a post shows below it who liked, reposted, quoted, bookmarked or mentioned it, one row for each. Press a picture to go to the
-person, or **Show names** for a list. A small sign at a picture says where somebody is: a globe for a website, and the signs of Mastodon and
+person, or **Show names** for a list. Bookmarks are public too: who made one stands there, and the button shows no number. A small sign at a picture says where somebody is: a globe for a website, and the signs of Mastodon and
 Bluesky. Members here have none.
 
 The replies follow, all in one conversation by time, wherever they were written. A post from a connected RSC site shows the answers that its own site knows, too. What reaches RSC twice, for example through Bridgy and from Bluesky itself, stands and counts once.
 
-Your browser loads the pictures of people from Mastodon, Bluesky or their own website; RSC keeps only the address. Somebody without a picture has a letter. Who bookmarked a post here is told to nobody.
+Your browser loads the pictures of people from Mastodon, Bluesky or their own website; RSC keeps only the address. Somebody without a picture has a letter.
 
 ## Tags
 
@@ -402,7 +421,7 @@ Reader apps that know [Microsub](https://indieweb.org/Microsub), such as [Monocl
 2. RSC asks what the app may do. **Read your channels** lets it see your channels, whom and what you follow, For you, and what you have read, and mark posts as read. **Change what you follow** lets it follow, subscribe, and change your channels.
 3. Press **Allow**.
 
-- The app shows For you as "Notifications", then People, Feeds and your own channels.
+- The app shows what has words in For you as "Notifications", then People, Feeds and your own channels.
 - What you read there is read here, and the other way round.
 - If you take a feed out of its last channel in an app, you are no longer subscribed. Here it would go to Feeds.
 - A feed that an admin has to let in first says so in the list of feeds, and brings no posts until then.
@@ -433,9 +452,8 @@ For scripts there are API keys on the same page. See [API.md](../superpowers/doc
 ## Interactions from other websites
 
 If you have a website that sends webmentions, you can answer posts from there. Answers to your
-own posts are under **Settings > Interactions**; while one waits for you, *interactions* is
-also in the bar at the top. The first one from each sender waits until you
-approve it.
+own posts stand below them and in **For you**. The first one from each sender waits there until you
+approve it: see [Approve interactions](#approve-interactions).
 
 ## Leave
 
