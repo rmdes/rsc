@@ -1,10 +1,10 @@
 # Likes, reposts, bookmarks and answers in For you
 
-Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 2, after a review against the code.
+Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 3, after a review against the code and one that tried the plan. New in rev 3: what has words is an entry of its own.
 
 For you shows who replied to you and who mentioned you. From now on it also shows who liked, reposted, quoted or bookmarked a post of yours, and who answered your event: members, people whose feeds RSC reads, other websites, Mastodon and Bluesky.
 
-**Decided:** one line for each post and kind · they do not raise the number in the menu, which keeps meaning "somebody wrote to you" · **all** bookmarks are told, also those of members, to the author and under the post.
+**Decided:** one line for each post and kind · **with words of its own** a quote, an answer to an event, a like or a bookmark by a member or a feed is an entry with its text, as a reply is, and counts in the number · lines do not raise the number in the menu, which keeps meaning "somebody wrote to you" · **all** bookmarks are told, also those of members, to the author and under the post.
 **Not here:** choosing what For you shows; telling about likes of a like without words; bookmarks as a number at the button.
 Built after the other session's "who answers whom" is live, since both change `projector.ts` and `for-you/+page.svelte`. No migration.
 
@@ -15,7 +15,7 @@ page, reads `WRITTEN` only and so gets no slower. `ACTS`, for the member's own p
 
 | From | Rows | Arrived |
 |---|---|---|
-| Members | `item_acts` about the address of the post, `like`, `repost`, `quote`, `bookmark`, `rsvp`, of other members who may be seen | `posts.created_at`; of an answer to an event `ifnull(edited_at, created_at)` |
+| Members | `item_acts` without words about the address of the post, `like`, `repost`, `bookmark`, `rsvp`, of other members who may be seen | `posts.created_at`; of an answer to an event `ifnull(edited_at, created_at)` |
 | Feeds | the same acts of items from elsewhere that may be seen, bookmarks too, which `BY_FEED` in `numbers.ts` leaves out today | `logical_items_v2.created_at` |
 | Websites | `webmentions` of the kinds `like`, `repost`, `bookmark`, and answers to an event without words (`webmention_answers`) | `changed_at` |
 | Mastodon, Bluesky | `network_answers` of the kinds `like` and `share` that are shown | `changed_at` |
@@ -25,16 +25,18 @@ page, reads `WRITTEN` only and so gets no slower. `ACTS`, for the member's own p
 - **Answers to an event** count only for a post that is one (`post_events`). One by webmention that has words is a reply, as today, and not told a second time in the line.
 - **Replies and mentions by members** get `personVisibleSql`, which they lack today.
 - **Likes that a network only counts** have no name and no time. They bring no line; where there is one, its number includes them, as under the post.
-- **Quotes and mentions:** a quote that also names the member is a mention, as today, and not told a second time as a quote. A page that is a `mention` by webmention stays what it is today.
+- **With words** (`item_acts.words`, so every quote): not in a line but in `WRITTEN`, as kind 5 after those of today, `why: 'act'`, drawn as the post it is, with "Quoted your post", "Answered your event", "Liked your post", "Reposted your post", "Bookmarked your post". If it also names the member it is a mention, as today, and there once.
+- A page that is a `mention` by webmention stays what it is today.
+- **One doing by two ways** (here and by the copy on the person's own website, or by feed and by webmention): the webmention brings no row of its own, or a like would be new again under another name.
 - A post that only likes, reposts or bookmarks without words is no post of one's own here: a like of it is not told.
 
-**One line:** rows are put together by post and kind. Its id is `<post>:<kind>`, `arrived` is that of the newest one, so a new like brings the line up again. Kind numbers from 5 on.
+**One line:** rows are put together by post and kind. Its id is `<post>:<kind>`, `arrived` is that of the newest one, so a new like brings the line up again. Kind number 6.
 `asOf` and the mark "new" go by all rows, as they stand on the page.
 **Apps** (`core/src/apps/microsub.ts`, channel Notifications) read `WRITTEN` only: their pages, cursor and number stay as they are, and they would fail on a line that is no entry.
 
 ## 2. What core answers
 
-`GET /me/for-you`: a new `why: 'acts'` with `acts: { kind: 'like' | 'repost' | 'quote' | 'bookmark' | 'rsvp', row: Row }` and `yours`, the post it is about. `row` is the one that stands under the post, in its order: `rowsOf`, with what
+`GET /me/for-you`: a new `why: 'acts'` with `acts: { does, newest, count, people, said? }` and `yours`, the post it is about. `people` and `count` are those that stand under the post, in its order, at most 20 with the newest among them: `rowsOf`, with what
 the networks add in `rowsBelow`, which becomes a function of its own that `/thread` and `for-you-routes.ts` share. `newest` is the name of who came last, for the sentence. `rsvp` is a type of its own beside `RowKind`: its people come from `goersOf`, and `said` tells how many go, perhaps, or not.
 `gather` and `goersOf` are told whom to leave out (the member, and their website) before they count and cut.
 If nothing is left of a line by then, it is skipped, as an item that cannot be shown is today.
@@ -44,10 +46,10 @@ no member had bookmarked a post of another one when this was decided (looked up 
 
 ## 3. What one sees
 
-A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, one's own post, and the time. New ones are marked as other entries are. The same in all five views; it is no post card.
+A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, one's own post (said as "Your post", since nobody replied), and the time. New ones are marked as other entries are. The same in all five views; it is no post card.
 
-- "**Jane** liked", "**Jane and 1 other** liked", "**Jane and 4 others** liked", Jane being the newest; reposted, quoted, bookmarked. Then the own post as in the other entries (`Answered.svelte`).
-- An event: "**Jane and 2 others** answered", then "2 go, 1 perhaps".
+- "**Jane** liked", "**Jane** and 1 other liked", "**Jane** and 4 others liked", Jane being the newest; reposted, bookmarked. Then the own post as in the other entries (`Answered.svelte`).
+- An event: "**Jane** and 2 others answered", then "2 go, 1 perhaps".
 - The pictures lead to the people, the words of the post to its page, where everybody stands.
 - Empty: "Nothing here yet. When somebody mentions you, or answers or likes one of your posts, you find it here."
 
