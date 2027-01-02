@@ -440,3 +440,16 @@ test('"Saved" does not stay once nothing waits for a connection any more', async
 	await drafts.flush()
 	expect(drafts.note).toBe('')
 })
+
+test('find: once it is known who this is, and then also what nobody owned, but nothing of somebody else', async () => {
+	const [shared, theirs] = [newDraft('', { type: 'photo', shared: true }), newDraft('u2', { content: 'theirs' })]
+	for (const d of [shared, theirs]) await box.store.put(d, [picture])
+	let found: Draft | undefined | 'not yet' = 'not yet'
+	const finding = drafts.find(shared.id).then((d) => (found = d))
+	await new Promise((r) => setTimeout(r))
+	expect(found).toBe('not yet')
+	await drafts.begin('u1')
+	await finding
+	expect(found).toMatchObject({ id: shared.id, member: 'u1', state: 'open' })
+	expect(await drafts.find(theirs.id)).toBeUndefined()
+})

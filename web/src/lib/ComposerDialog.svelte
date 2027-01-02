@@ -19,6 +19,7 @@
 	import { noWhen, takesAnswers, type Rsvp } from './events'
 	import { LATER, isPage, typed } from './link'
 	import { POST_TYPES, typesFor, type TypeName } from './post-types.ts'
+	import { CUT, LOST } from './share.ts'
 	import type { PictureLimits } from './types'
 
 	// The "New" window: the type first, and it decides the fields. The page /new is the same without JavaScript.
@@ -61,6 +62,7 @@
 	let sending = $state(false)
 	const busy = $derived(reading || sending)
 	let given = $state('') // a text that was shared, or that a link brought: it must not look like one's own
+	let told = $state.raw<string[]>([]) // what became of a share on the way here
 	let round = $state(0) // the form is made anew for each draft
 	let pictures: DraftPicture[] = []
 	let kept = $state.raw<{ pictures: DraftPicture[]; copies: string[] | null }>()
@@ -128,17 +130,21 @@
 		pictures = list
 		kept = { pictures: list, copies }
 		pane = 'post'
-		error = had = given = ''
+		given = ''
+		told = []
+		error = d.why ?? '' // why it did not go out, or is not whole
+		had = d.link ?? ''
 		round++
 		keep.begin(d)
 	}
 	const start = (over: Partial<Draft> = {}) => fill(newDraft(me && !me.isAnonymous ? me.user.id : '', over), [])
 	// Empty each time: what was begun is in Drafts. Only what is on its way, or what the device did not keep, is still here.
 	const mayLeave = () => !busy && !working && keep.safe
-	function open(asked: Ask = {}, may = mayLeave()) {
+	function open(asked: Exclude<Ask, { draft: string }> = {}, may = mayLeave()) {
 		const fresh = may && !unknown
 		if (fresh) start('list' in asked ? {} : { type: asked.type })
 		if (fresh && 'text' in asked) content = given = asked.text ?? '' // after it began, so that it is kept in Drafts
+		if (fresh && 'type' in asked) told = [asked.lost && LOST, asked.cut && CUT].filter((s) => !!s) as string[]
 		drafts.note = ''
 		if ('list' in asked && waiting) pane = 'drafts'
 		const address = 'to' in asked && fresh ? asked.to : undefined
@@ -150,12 +156,20 @@
 			tick().then(() => ask?.requestSubmit())
 		})
 	}
+	// From an address. One that waits stays so: taken, it would not go out any more.
+	async function reopen(id: string) {
+		const may = await keep.leave(pictures, sure)
+		open({}, may)
+		if (!may) return
+		const d = await drafts.find(id)
+		if (d && d.state !== 'waiting') await bring(d)
+	}
 	$effect(() => {
 		const asked = composer.ask
 		if (!asked || !enhanced) return
-		if (unknown || busy || working) return untrack(() => { if (!isOpen) open() }) // what was asked comes after it
+		if (unknown || busy || working || ('draft' in asked && drafts.busy)) return untrack(() => { if (!isOpen) open() }) // what was asked comes after it
 		composer.ask = null
-		untrack(async () => open(asked, 'list' in asked ? mayLeave() : await keep.leave(pictures, sure)))
+		untrack(async () => ('draft' in asked ? reopen(asked.draft) : open(asked, 'list' in asked ? mayLeave() : await keep.leave(pictures, sure))))
 	})
 	const sure = () => confirm('This device could not keep what you are writing in New. Go on without it?')
 	// Core says again who this is.
@@ -316,6 +330,7 @@
 			<!-- It stays while another is shown: chosen pictures and ticks are kept. -->
 			<div class="panel" hidden={unknown || pane !== 'post'} inert={sending} aria-busy={sending}>
 				<TypePicker {types} {type} {pick} />
+				{#each told as s (s)}<p class="notice" role="status">{s}</p>{/each}
 				{#if pane === 'post'}{@render problem()}{/if}
 				{#if asks}
 					<form method="POST" action="/new?/look" class="ask" data-waits bind:this={ask} use:enhance={look}>
@@ -344,7 +359,8 @@
 				<!-- One form for all types, so that pictures and ticks stay when the type changes. -->
 				{#key round}
 					<form id="{uid}-form" method="POST" action={t.about ? '/new?/publish' : action} class="composer" hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={submit}>
-						{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
+						{#if keep.draft?.shared}<p class="hint">This was shared to RSC.</p>
+						{:else if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 						<NewFields pictures={me?.pictures} {type} {target} {busy} event={answerable} {goes} {kept} {pictured} bind:working {ticked} shown={isOpen && !unknown && pane === 'post' && !asks} describedby={error ? `${uid}-why` : undefined} bind:title bind:content bind:when />
 					</form>
 				{/key}

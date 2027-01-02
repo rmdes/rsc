@@ -6,6 +6,7 @@
 	import { composer } from '#lib/composer.svelte.ts'
 	import { POST_TYPES, typeOf, typesFor } from '#lib/post-types.ts'
 	import { listSaved, pathOnly, reached, shortTitle } from '#lib/saved.ts'
+	import { isId } from '#lib/share.ts'
 	import { getWho } from '#lib/who.ts'
 
 	// What the service worker shows for a page that was never opened. It is kept without its query.
@@ -16,15 +17,16 @@
 
 	// A share, or New, without an answer (service-worker/rules.ts). Anybody can write such a link: it only fills in.
 	const asked = $derived.by(() => {
-		const q = page.url.searchParams, type = typeOf(q.get('type')), { about } = POST_TYPES[type]
-		return q.has('type') ? { type, to: (about && q.get('to')) || undefined, text: (!about && q.get('text')) || undefined } : null
+		const q = page.url.searchParams, draft = q.get('draft'), type = typeOf(q.get('type')), { about } = POST_TYPES[type]
+		if (isId(draft)) return { draft }
+		return q.has('type') ? { type, to: (about && q.get('to')) || undefined, text: (!about && q.get('text')) || undefined, cut: q.has('cut') || undefined, lost: q.has('lost') || undefined } : null
 	})
 	const who = getWho()
 	// While it is not known who this is, New waits by itself.
 	// What a member may do in general, New offers even if this type is not there.
 	const member = $derived(!!who().me && !who().me!.isAnonymous && !who().me!.isWaiting)
-	const may = $derived(!!asked && (who().unknown || member || (!who().mustLogInToPost && typesFor(who().me).includes(asked.type))))
-	const words = $derived(asked?.to ?? asked?.text)
+	const may = $derived(!!asked && (who().unknown || member || (!who().mustLogInToPost && typesFor(who().me).includes('draft' in asked ? 'photo' : asked.type))))
+	const words = $derived(!asked || 'draft' in asked ? undefined : (asked.to ?? asked.text))
 	// `to`, for page.url stays as it was: this runs again for the address without its query.
 	afterNavigate(({ to }) => {
 		if (!asked || !may || !to?.url.search) return
@@ -57,6 +59,7 @@
 	</header>
 	{#if asked && !may}
 		<p>{who().me?.isWaiting ? 'This comes with your approval.' : "Log in when you're connected to post this."}</p>
+		{#if 'draft' in asked && (!who().me || who().me?.isAnonymous)}<p>Your pictures are in Drafts when you have logged in.</p>{/if}
 		{#if words}
 			<div class="field">
 				<label for="shared">Copy it before you leave this page.</label>

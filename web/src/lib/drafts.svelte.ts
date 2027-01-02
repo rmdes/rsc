@@ -254,6 +254,11 @@ export const drafts = {
 		return was ? 'removed' : 'gone'
 	}), false),
 
+	// For an address that names one: known only once it is known who this is.
+	async find(id: string): Promise<Draft | undefined> {
+		await ready
+		return list.find((d) => d.id === id)
+	},
 	waits: (id: string): boolean => list.some((d) => d.id === id && d.state === 'waiting'),
 	// about: with the response it answers, or a reply to Jane would go to the author.
 	openFor: (member: string, type: 'reply' | 'quote', about: About) => unfinished((d) => d.member === member && d.type === type && (['post', 'answers', 'answerThere'] as const).every((k) => d.about[k] === about[k]), newDraft(member, { type, about })),

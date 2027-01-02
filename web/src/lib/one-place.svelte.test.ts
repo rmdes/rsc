@@ -3,6 +3,7 @@ import { body } from '../../test/tiny-dom.ts'
 import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { newDraft, type Draft, type DraftPicture, type DraftStore } from './drafts.ts'
+import { CUT, LOST } from './share.ts'
 
 // A draft is open in one place of a page: New's window, the form below a post or on its page, or the page /new.
 type Any = any // eslint-disable-line
@@ -424,4 +425,75 @@ test('the page /new, shared photos that wait: they go on waiting, and what is wr
 	}
 	await page(photo(d.id))
 	expect([fields().content, drafts.waits(d.id), drafts.list.length]).toEqual(['another', true, 2])
+})
+
+const isOpen = () => !!body.find((e) => e.nodeName === 'dialog' && (e as Any).open)
+const askFor = async (ask: NonNullable<typeof composer.ask>) => { composer.ask = ask; await settle() }
+test('New, shared photos from an address: they are there, and what was being written stays in Drafts', async () => {
+	const d = newDraft('', { type: 'photo', shared: true, content: 'At the lake', why: '1 picture could not be read.' })
+	await box.store.put(d, [picture])
+	await drafts.begin('u1')
+	await theWindow()
+	fields().content = 'half a note'
+	fields().pictured([{ ...picture, name: 'mine.jpg' }]) // saved only a moment later
+	await askFor({ draft: d.id })
+	expect([isOpen(), fields().type, fields().content, fields().kept.pictures]).toEqual([true, 'photo', 'At the lake', [picture]])
+	expect(shown()).toContain('1 picture could not be read.')
+	expect(shown()).toContain('This was shared to RSC.')
+	const mine = drafts.list.find((x) => x.content === 'half a note')!
+	expect((await box.store.change(mine.id, (x, all) => { expect(all.map((p) => p.name)).toEqual(['mine.jpg']); return x! }))!.state).toBe('open')
+	fields().content = 'At the lake, late'
+	await settle()
+	expect(shown()).not.toContain('This was shared to RSC.')
+	expect([went, drafts.list.length, drafts.list.find((x) => x.id === d.id)?.content]).toEqual([[], 2, 'At the lake, late'])
+})
+
+test('New, shared photos that wait or are gone: it is empty, and they go on waiting', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'sent off', state: 'waiting' }, [picture])
+	await theWindow()
+	for (const id of [d.id, crypto.randomUUID()]) {
+		await askFor({ draft: id })
+		expect([isOpen(), fields().content, fields().kept.pictures, drafts.waits(d.id)]).toEqual([true, '', [], true])
+		expect(shown()).not.toMatch(/shared to RSC|went out/)
+	}
+})
+
+test('New, shared photos while the device keeps nothing: one question, and No leaves the window as it is', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'At the lake' }, [picture])
+	await theWindow()
+	const { change } = box.store, asked = vi.fn(() => false)
+	vi.stubGlobal('confirm', asked)
+	box.store.change = async () => { throw new Error('full') }
+	fields().content = 'only here'
+	await settle()
+	await askFor({ draft: d.id })
+	box.store.change = change
+	expect([fields().content, asked.mock.calls.length]).toEqual(['only here', 1])
+})
+
+test('New, shared photos while another draft is on its way: they come after it', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'At the lake' }, [picture])
+	const other = await put({ content: 'on its way', state: 'waiting' })
+	await theWindow()
+	let free!: () => void
+	const lock = new Promise<void>((r) => (free = r))
+	vi.stubGlobal('navigator', { locks: { request: async (_: string, work: () => unknown) => (await lock, work()) } })
+	const removing = drafts.remove(other.id)
+	await settle()
+	expect(drafts.busy).toBe(true)
+	await askFor({ draft: d.id })
+	expect([isOpen(), fields().content]).toEqual([true, ''])
+	free()
+	await removing
+	await settle()
+	expect(fields().content).toBe('At the lake')
+})
+
+test('New, a share that did not arrive, or not whole: it says so, until something else is opened', async () => {
+	await theWindow()
+	await askFor({ type: 'note', text: 'Lake', lost: true, cut: true })
+	expect(fields().content).toBe('Lake')
+	for (const s of [LOST, CUT, 'This text was shared to RSC.']) expect(shown()).toContain(s)
+	await askFor({ type: 'note', text: 'Tea' })
+	for (const s of [LOST, CUT]) expect(shown()).not.toContain(s)
 })

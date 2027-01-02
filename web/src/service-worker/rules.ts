@@ -1,4 +1,4 @@
-import { shareIn } from '../lib/share.ts'
+import { isId, shareIn } from '../lib/share.ts'
 
 // What the service worker may keep (spec 2027-01-01-offline §1). A new route is not kept until it is added here.
 const KEPT = [/^\/$/, /^\/for-you$/, /^\/about$/, /^\/post\/[^/]+$/, /^\/u\/[^/]+(\/(following|feeds|channels))?$/, /^\/p\/[^/]+$/, /^\/tag\/[^/]+$/]
@@ -14,8 +14,9 @@ export function addressOf(url: URL): string {
 }
 // The offline page for an address: for a share, and for New, with what it opens New with there.
 export function offlineAt({ pathname, search, searchParams: q }: URL): string {
-	const own = () => Object.fromEntries(['type', 'to', 'text'].flatMap((k) => (q.get(k) ? [[k, q.get(k)!]] : [])))
-	const wanted: Record<string, string> = pathname === '/share' ? (shareIn(q) ?? { type: 'note' }) : pathname === '/new' ? { type: 'note', ...own() } : { from: pathname + search }
+	const draft = q.get('draft'), photos = isId(draft) && { type: 'photo', draft } // made by take.ts
+	const own = () => Object.fromEntries(['type', 'to', 'text', 'lost', ...(q.get('text') ? ['cut'] : [])].flatMap((k) => (q.get(k) ? [[k, q.get(k)!]] : [])))
+	const wanted: Record<string, string> = pathname === '/share' ? photos || (shareIn(q) ?? { type: 'note' }) : pathname === '/new' ? photos || { type: 'note', ...own() } : { from: pathname + search }
 	return `/offline?${new URLSearchParams(wanted)}`
 }
 // Only from the tags that SvelteKit writes in the head: the words of a post are in the page too, and may look the same.

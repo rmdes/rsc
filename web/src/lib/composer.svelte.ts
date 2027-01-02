@@ -1,8 +1,8 @@
 import type { Rsvp } from './events.ts'
 import { POST_TYPES, type TypeName } from './post-types.ts'
 
-// Opens the New window from anywhere: its list of drafts, or a new post with what is given. Read by ComposerDialog.svelte.
-export type Ask = { list: true } | { type?: TypeName; to?: string; text?: string }
+// Opens the New window from anywhere: its list of drafts, one of them, or a new post with what is given. Read by ComposerDialog.svelte.
+export type Ask = { list: true } | { draft: string } | { type?: TypeName; to?: string; text?: string; cut?: boolean; lost?: boolean }
 let ask = $state.raw<Ask | null>(null)
 export const composer = {
 	get ask() { return ask },

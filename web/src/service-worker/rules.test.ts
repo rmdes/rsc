@@ -46,4 +46,8 @@ test('the offline page takes along what was to be shared or written', () => {
 	expect([to('/share'), to('/new')]).toEqual(Array(2).fill(['/offline', { type: 'note' }]))
 	expect(to('/new?type=reply&to=https://a.example/&shared=1&cut=1')).toEqual(['/offline', { type: 'reply', to: 'https://a.example/' }])
 	expect(to('/new?type=note&text=Tea&from=/x')).toEqual(['/offline', { type: 'note', text: 'Tea' }])
+	const id = '0b9d5c1e-7f0a-4c55-9a53-1f6f6f1f2a10', photos = ['/offline', { type: 'photo', draft: id }]
+	expect([to(`/share?draft=${id}`), to(`/new?type=photo&shared=1&draft=${id}`)]).toEqual([photos, photos])
+	expect(to('/share?draft=x')).toEqual(['/offline', { type: 'note' }])
+	expect(to('/new?shared=1&lost=1&text=Lake&cut=1')).toEqual(['/offline', { type: 'note', text: 'Lake', lost: '1', cut: '1' }])
 })

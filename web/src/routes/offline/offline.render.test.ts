@@ -37,12 +37,16 @@ test('who may not post it gets the words to copy, who may gets New', () => {
 	expect(ask({ type: 'note' })).not.toContain('<textarea')
 	expect(ask({ type: 'bookmark', to: ICE }, { isAnonymous: true }, false)).toContain(LOG_IN) // a guest may write, and no more
 	expect(ask({ type: 'bookmark', to: ICE }, { isAnonymous: false, isWaiting: true }, false)).toMatch(/This comes with your approval\.[\s\S]*ice<\/textarea>/)
+	const draft = '0b9d5c1e-7f0a-4c55-9a53-1f6f6f1f2a10', IN_DRAFTS = 'Your pictures are in Drafts when you have logged in.'
+	for (const me of [null, { isAnonymous: true }]) expect(ask({ type: 'photo', draft }, me)).toMatch(new RegExp(`${LOG_IN}[\\s\\S]*${IN_DRAFTS}`))
+	expect(ask({ type: 'photo', draft })).not.toContain('<textarea')
+	for (const body of [ask({ type: 'photo', draft }, { isAnonymous: false, isWaiting: true }), ask({ type: 'photo', draft }, { isAnonymous: false }), ask({ type: 'photo', draft: 'x' }), ask({ type: 'note' })]) expect(body).not.toContain(IN_DRAFTS)
 	expect(composer.ask).toBeNull()
 	for (const body of [ask({ type: 'note', text: 'Tea' }, null, false), ask({ type: 'bookmark', to: ICE }, { isAnonymous: false }, false), ask({})]) expect(body).not.toMatch(/<textarea|Log in|approval/)
 })
 test('New opens once, with what fits its type', () => {
 	Object.assign(page.data, { me: { isAnonymous: false }, mustLogInToPost: false })
-	for (const [q, ask] of [['type=like&to=https://a.example/&text=x', { type: 'like', to: 'https://a.example/' }], ['type=note&to=https://a.example/&text=Tea', { type: 'note', text: 'Tea' }], ['type=__proto__', { type: 'note' }]] as const) {
+	for (const [q, ask] of [['type=like&to=https://a.example/&text=x', { type: 'like', to: 'https://a.example/' }], ['type=note&to=https://a.example/&text=Tea', { type: 'note', text: 'Tea' }], ['type=__proto__', { type: 'note' }], ['type=note&text=Tea&lost=1&cut=1', { type: 'note', text: 'Tea', lost: true, cut: true }], ['type=photo&draft=0b9d5c1e-7f0a-4c55-9a53-1f6f6f1f2a10', { draft: '0b9d5c1e-7f0a-4c55-9a53-1f6f6f1f2a10' }], ['type=photo&draft=x', { type: 'photo' }]] as const) {
 		page.url = new URL(`http://web.test/offline?${q}`)
 		composer.ask = null
 		nav.goto.mockClear()

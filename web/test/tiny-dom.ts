@@ -37,7 +37,7 @@ class Node extends EventTarget {
 	appendChild(n: Any) { return this.insertBefore(n, null) }
 	removeChild(n: Any) { n.remove(); return n }
 	append(...all: Any[]) { all.forEach((n) => this.appendChild(typeof n === 'string' ? new Text(n) : n)) }
-	before(...all: Any[]) { all.forEach((n) => this.parentNode.insertBefore(typeof n === 'string' ? new Text(n) : n, this)) }
+	before(...all: Any[]) { all.forEach((n) => this.parentNode?.insertBefore(typeof n === 'string' ? new Text(n) : n, this)) }
 	after(...all: Any[]) { const next = this.nextSibling; all.forEach((n) => this.parentNode.insertBefore(n, next)) }
 	remove() {
 		this.parentNode?.kids.splice(this.parentNode.kids.indexOf(this), 1)
