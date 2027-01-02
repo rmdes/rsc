@@ -1420,14 +1420,16 @@ export const MIGRATIONS: string[][] = [
   ],
 
   // Migration 58 (2027-01-02): what connected sites tell of the answers to their posts (core/src/conversations). address: of the post there.
-  // version: '' when it says there are none any more.
+  // version: '' when it says there are none any more. quiet: how often it was the same. conversation_hidden: what an admin hid, kept apart, or it
+  // would be back once the site is connected anew.
   [
     `CREATE TABLE IF NOT EXISTS conversations (
       address TEXT PRIMARY KEY,
       feed_url TEXT NOT NULL,
       version TEXT NOT NULL,
       due_at TEXT NOT NULL,
-      attempts INTEGER NOT NULL DEFAULT 0
+      attempts INTEGER NOT NULL DEFAULT 0,
+      quiet INTEGER NOT NULL DEFAULT 0
     ) WITHOUT ROWID`,
     `CREATE INDEX IF NOT EXISTS conversations_due_idx ON conversations(due_at)`,
     `CREATE TABLE IF NOT EXISTS conversation_answers (
@@ -1443,9 +1445,16 @@ export const MIGRATIONS: string[][] = [
       feed TEXT,
       content TEXT NOT NULL,
       published_at TEXT NOT NULL,
-      hidden INTEGER NOT NULL DEFAULT 0,
       UNIQUE (conversation, address)
     )`,
+    `CREATE INDEX IF NOT EXISTS conversation_answers_address_idx ON conversation_answers(address)`,
+    `CREATE TABLE IF NOT EXISTS conversation_hidden (
+      address TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      content TEXT NOT NULL,
+      conversation TEXT NOT NULL,
+      hidden_at TEXT NOT NULL
+    ) WITHOUT ROWID`,
     `CREATE TABLE IF NOT EXISTS conversation_replies (
       conversation TEXT NOT NULL REFERENCES conversations(address) ON DELETE CASCADE,
       reply TEXT NOT NULL,

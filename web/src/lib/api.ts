@@ -217,14 +217,14 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 }
 
 // Answers that connected sites tell of their own posts, hidden here by an admin. Every word is a stranger's.
-export interface HiddenFar { id: string; name: string; address: string; text: string; post: string | null }
+export interface HiddenFar { name: string; address: string; text: string; post: string | null }
 export async function listHiddenFar(f: typeof fetch): Promise<HiddenFar[]> {
 	const res = await f(`${base()}/admin/conversations/hidden`)
 	if (!res.ok) throw new Error(await errorMessage(res, `hidden answers ${res.status}`))
 	return (await res.json()).answers ?? []
 }
-export async function hideFarAnswer(f: typeof fetch, id: string, hidden: boolean): Promise<void> {
-	const res = await f(`${base()}/admin/conversations/answers/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden }) })
+export async function hideFarAnswer(f: typeof fetch, address: string, hidden: boolean): Promise<void> {
+	const res = await f(`${base()}/admin/conversations/hidden`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address, hidden }) })
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `hide ${res.status}`)), { status: res.status })
 }
 

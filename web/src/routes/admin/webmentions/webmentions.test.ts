@@ -103,10 +103,10 @@ test('approving and blocking name the other members', async () => {
 
 test('what an admin hid of the answers that connected sites tell stands at the end, as text, and can be shown again', async () => {
 	expect(await show()).not.toContain('Hidden in conversations')
-	const html = await show('', { hidden: [{ id: 'f1', name: '<b>Paul</b>', address: 'https://x.example/1', text: '<i>hi</i>', post: 'p9' }] })
+	const html = await show('', { hidden: [{ name: '<b>Paul</b>', address: 'https://x.example/1', text: '<i>hi</i>', post: 'p9' }] })
 	for (const part of ['Hidden in conversations', '&lt;b>Paul', '&lt;i>hi', 'href="/post/p9"', 'action="?/far"', 'value="show"']) expect(html).toContain(part)
-	const p = post({ id: 'f 1', do: 'show' })
+	const p = post({ address: 'https://x.example/1', do: 'show' })
 	expect(await actions.far(p.event)).toBeUndefined()
-	expect(p.sent()).toEqual([['POST', '/admin/conversations/answers/f%201', { hidden: false }]])
-	expect(await actions.far(post({ id: 'f1' }).event)).toMatchObject({ status: 400 })
+	expect(p.sent()).toEqual([['POST', '/admin/conversations/hidden', { address: 'https://x.example/1', hidden: false }]])
+	expect(await actions.far(post({ address: 'x' }).event)).toMatchObject({ status: 400 })
 })

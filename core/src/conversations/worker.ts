@@ -1,11 +1,11 @@
 // Reads, one after the other, the conversations that connected sites say have changed.
+import { setImmediate as breathe } from 'node:timers/promises'
 import { fixedWindow } from '../fixed-window.ts'
 import type { PageAnswer } from '../domain/fetch-page.ts'
 import { countingHost, siteOf } from '../webmentions/rules.ts'
 import { readConversation } from './read.ts'
 import type { ConversationJob, ConversationStore } from './store.ts'
 
-const NONE = { answers: [], replies: [] }
 const EVERY_MS = 15_000, HOUR_MS = 3_600_000
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -14,15 +14,16 @@ export function createConversationWorker({ store, fetchFeed, now = () => new Dat
   let stopped = false, running: Promise<number> | null = null, timer: NodeJS.Timeout | undefined
 
   async function work(job: ConversationJob): Promise<void> {
-    if (!store.isConnected(job.address)) return store.forget(job.address)
-    if (!job.version) return store.save(job, NONE, now().toISOString()) // nothing to ask for
-    if (!hosts.take(countingHost(siteOf(job.feedUrl)))) return store.putOff(job, now().toISOString(), new Date(hosts.endsAt()).toISOString())
+    const at = now().toISOString(), what = job.version ? store.standing(job) : 'forget' // '': there are none any more
+    if (what === 'forget') return store.forget(job.address)
+    if (what === 'later') return store.putOff(job, at)
+    if (!hosts.take(countingHost(siteOf(job.feedUrl)))) return store.putOffSite(job, at, new Date(hosts.endsAt()).toISOString())
     const got = await fetchFeed(`${job.feedUrl}?deep=1`)
     if (stopped) return // it waits for the next start
     // Gone with its post. Another site's answer says nothing of this one's conversation.
-    if (got.kind === 'gone') return store.save(job, NONE, now().toISOString())
-    if (got.kind !== 'page' || new URL(got.url).origin !== new URL(job.feedUrl).origin) return store.putOff(job, now().toISOString())
-    store.save(job, readConversation(got.html, job.address), now().toISOString())
+    if (got.kind === 'gone') return store.forget(job.address)
+    if (got.kind !== 'page' || new URL(got.url).origin !== new URL(job.feedUrl).origin) return store.putOff(job, at)
+    store.save(job, readConversation(got.html, job.address), at)
   }
 
   // Never rejects. At shutdown the database may be closed under it.
@@ -37,6 +38,7 @@ export function createConversationWorker({ store, fetchFeed, now = () => new Dat
           console.error('conversation not read:', message(err))
           store.putOff(job, now().toISOString())
         }
+        await breathe() // hundreds may be put off in a row
       }
     } catch (err) {
       if (!stopped) console.error('conversations failed:', message(err))

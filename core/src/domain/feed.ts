@@ -333,12 +333,20 @@ function withEdits(xml: string, edits: { at: number; fragment: string }[]): stri
 export function injectSourceComments(xml: string, ads: Array<{ guid: string; count: number; feedUrl: string; version?: string }>): string {
   return injectItemElements(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"${ad.version ? ` rsc:version="${ad.version}"` : ''}/>` })))
 }
+// If they cannot be read, the feed is the posts all the same.
+function moreOf(items: LogicalItemDto[], ctx: FeedContext) {
+  try {
+    return ctx.told?.more(items.filter((d) => d.origin === 'local').map((d) => d.id))
+  } catch (err) {
+    console.error(err)
+  }
+}
 // source:comments for every item with direct replies, keyed by the item's EMITTED
 // guid. One function for the pulled routes AND push's fat-ping bodies, so both
 // count replies the same way (the projector's directReplyCount).
 export function injectReplyCounts(xml: string, items: LogicalItemDto[], ctx: FeedContext): string {
   if (!ctx.publicUrl) return xml
-  const pub = ctx.publicUrl, more = ctx.told?.more(items.filter((d) => d.origin === 'local').map((d) => d.id))
+  const pub = ctx.publicUrl, more = moreOf(items, ctx)
   return injectSourceComments(xml, items.flatMap((d) => {
     const extra = more?.get(d.id), count = d.directReplyCount + (extra?.count ?? 0)
     return count || extra ? [{ guid: emittedGuid(d), count, feedUrl: commentsFeedUrl(pub, d.id), version: extra?.version }] : []

@@ -414,19 +414,19 @@ export class NetworkStore {
   // Everything stored for a post, in every state.
   cameBack(postId: string): { items: CameBack[]; counts: { network: Network; likes: number; shares: number }[] } {
     return {
-      items: this.raw.prepare(
+      items: keptQuery(this.raw,
         `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, (SELECT picture FROM network_pictures WHERE answer_id = network_answers.id) AS picture, text, url, published_at AS publishedAt, ${STATE} AS state, changed_at AS changedAt
          FROM network_answers WHERE post_id = ? ORDER BY kind, published_at, rowid`,
       ).all(postId) as CameBack[],
-      counts: this.raw.prepare(`SELECT network, likes, shares FROM network_reads WHERE post_id = ? ORDER BY network DESC`).all(postId) as { network: Network; likes: number; shares: number }[],
+      counts: keptQuery(this.raw, `SELECT network, likes, shares FROM network_reads WHERE post_id = ? ORDER BY network DESC`).all(postId) as { network: Network; likes: number; shares: number }[],
     }
   }
 
   // Below a post, for everybody. Null: nothing to show.
   fromNetworks(postId: string): FromNetworks | null {
-    const mode = this.raw.prepare(
-      `SELECT ifnull((SELECT mode FROM network_modes WHERE member_id = p.author_id), 'show') FROM posts p WHERE p.id = ? AND ${takesAnswers('p.author_id')}`,
-    ).pluck().get(postId) as Mode | undefined
+    const mode = (keptQuery(this.raw,
+      `SELECT ifnull((SELECT mode FROM network_modes WHERE member_id = p.author_id), 'show') AS mode FROM posts p WHERE p.id = ? AND ${takesAnswers('p.author_id')}`,
+    ).get(postId) as { mode: Mode } | undefined)?.mode
     if (!mode) return null
     const { items, counts } = this.cameBack(postId)
     const lines: FromNetworks['lines'] = []
@@ -461,14 +461,14 @@ export class NetworkStore {
   // answers: then it stands once, as below the first of `postIds` that has it, and not at all if it was removed
   // from either, also when the other post is not among these.
   answersIn(postIds: string[]): ThereAnswer[] {
-    const copied = this.raw.prepare(`SELECT DISTINCT post_id FROM network_reads WHERE post_id IN (SELECT value FROM json_each(?))`).pluck().all(JSON.stringify(postIds)) as string[]
+    const copied = (keptQuery(this.raw, `SELECT DISTINCT post_id AS id FROM network_reads WHERE post_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(postIds)) as { id: string }[]).map((r) => r.id)
     const all = new Map<string, ThereAnswer>(), keyOf = new Map<string, string>() // of each, the key of the one that stands
     for (const id of postIds.filter((i) => copied.includes(i))) for (const a of this.fromNetworks(id)?.answers ?? []) {
       if (!all.has(a.url)) all.set(a.url, a)
       keyOf.set(a.key, all.get(a.url)!.key)
     }
-    const removed = this.raw.prepare(`SELECT url FROM network_answers WHERE url IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND (state = 'removed' OR by_admin = 1)`).pluck().all(JSON.stringify([...all.keys()])) as string[]
-    for (const url of removed) all.delete(url)
+    const removed = keptQuery(this.raw, `SELECT url FROM network_answers WHERE url IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND (state = 'removed' OR by_admin = 1)`).all(JSON.stringify([...all.keys()])) as { url: string }[]
+    for (const { url } of removed) all.delete(url)
     const keys = new Set([...all.values()].map((a) => a.key))
     // The answer it answers may have gone; a key that is none of an answer is a post here.
     const parentOf = ({ parentKey: p }: ThereAnswer): string | null => (p === null || !keyOf.has(p) ? p : keys.has(keyOf.get(p)!) ? keyOf.get(p)! : null)
@@ -488,7 +488,12 @@ export class NetworkStore {
 
   // Which of these posts may have any: answersIn says which are shown.
   withAnswers(postIds: string[]): string[] {
-    return this.raw.prepare(`SELECT DISTINCT post_id FROM network_answers WHERE post_id IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND state = 'shown' AND by_admin = 0`).pluck().all(JSON.stringify(postIds)) as string[]
+    return (keptQuery(this.raw, `SELECT DISTINCT post_id AS id FROM network_answers WHERE post_id IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND state = 'shown' AND by_admin = 0`).all(JSON.stringify(postIds)) as { id: string }[]).map((r) => r.id)
+  }
+
+  // The posts here that reply to what came back to the copy of this one, with the address of that.
+  repliedTo(postId: string): { id: string; url: string }[] {
+    return keptQuery(this.raw, `SELECT r.post_id AS id, a.url FROM network_answers a JOIN network_replies r ON r.answer = a.id JOIN posts p ON p.id = a.post_id WHERE a.post_id = ? AND ${shownSql('a', 'p.author_id')} ORDER BY r.post_id`).all(postId) as { id: string; url: string }[]
   }
 
   // Which of these posts reply to an answer from there, while it is shown.

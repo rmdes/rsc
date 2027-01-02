@@ -61,7 +61,7 @@
 		{#if 'response' in kid}
 			{@const far = kid.response.far && admin ? kid.response : null}
 			<ResponseReply response={kid.response} mf={below} more={far ? hide : undefined}>{@render under(kid.id)}</ResponseReply>
-			{#snippet hide()}{#if far}<FarActions id={far.id} name={far.authorName} action="?/far" />{/if}{/snippet}
+			{#snippet hide()}{#if far}<FarActions address={far.page} name={far.authorName} action="?/far" />{/if}{/snippet}
 		{:else if 'answer' in kid && there}
 			{@const who = there.moderates(kid.answer.postId)}
 			<NetworkAnswer answer={kid.answer}>

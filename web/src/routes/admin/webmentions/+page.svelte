@@ -66,8 +66,8 @@
 		<div>
 			<p class="field-hint">Answers to posts of connected sites, which those sites tell. You hid them on the page of the post.</p>
 			<ul class="far">
-				{#each data.far as a (a.id)}
-					<li><p><strong>{a.name}</strong>: {a.text || 'no text'}{#if a.post}{' '}<a href="/post/{encodeURIComponent(a.post)}">The conversation</a>{/if}</p><FarActions id={a.id} name={a.name} action="?/far" hidden /></li>
+				{#each data.far as a (a.address)}
+					<li><p><strong>{a.name}</strong>: {a.text || 'no text'}{#if a.post}{' '}<a href="/post/{encodeURIComponent(a.post)}">The conversation</a>{/if}</p><FarActions address={a.address} name={a.name} action="?/far" hidden /></li>
 				{/each}
 			</ul>
 		</div>

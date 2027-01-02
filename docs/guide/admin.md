@@ -39,13 +39,13 @@ yours too, members of both can mention each other.
 ## One conversation on connected sites
 
 The site where a post was written knows all its answers, also those from websites, Mastodon and Bluesky. Connected RSC sites read them, so the page of a post shows the same conversation everywhere.
-Changes arrive within about half an hour, as often as RSC reads feeds (`RSC_INGEST_CYCLE_MINUTES`).
+Changes arrive within about half an hour, as often as RSC reads feeds (`RSC_INGEST_CYCLE_MINUTES`). A site with many conversations needs some hours for the first time: RSC asks for at most 60 an hour.
 
 - Each site tells only what its own page of the post shows: nothing that waits, is hidden, removed or blocked. What is removed there goes here too.
 - These answers stand only in the conversation, not in timelines or **For you**. To answer one, press its time: it leads to the original.
 - Whoever you blocked under **Webmentions**, **Other networks** or **Feeds** does not come in this way. To hide a single answer, press **Hide for everybody** below it. You find it again under
   **Admin > Webmentions**, *Hidden in conversations*.
-- A site that you block or revoke is asked no more, and what it told goes.
+- A site that you block or revoke is asked no more, and what it told goes. A paused one is not asked, and what is here stays.
 
 ## Feeds and instances
 

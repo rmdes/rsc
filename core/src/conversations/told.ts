@@ -28,22 +28,28 @@ export type Tell = ReturnType<typeof createTold>
 
 export function createTold({ webmentions, networks, permalinkOf, repliesByFeed }: {
   webmentions: Pick<WebmentionStore, 'forThread' | 'withReplies'> | null // null: webmentions are off
-  networks: Pick<NetworkStore, 'answersIn' | 'answersThere' | 'withAnswers'>
+  networks: Pick<NetworkStore, 'answersIn' | 'repliedTo' | 'withAnswers'>
   permalinkOf: (postId: string) => string | null
   repliesByFeed: (postIds: string[]) => Map<string, string[]> // from other sites: a site that is not connected with those does not know them
 }) {
-  function of(postId: string, below: string[] = []): ToldOfPost {
+  function of(postId: string): ToldOfPost {
     const replies = webmentions?.forThread([postId]).replies ?? [], there = networks.answersIn([postId])
-    const addressOf = new Map(there.map((a) => [a.key, a.url]))
+    // By key, as an address may have gone. What answers a reply that was deleted stands nowhere on the page, nor does what answers that; an
+    // answer is younger than what it answers.
+    const addressOf = new Map<string, string>()
+    const standing = there.filter((a) => {
+      const to = a.parentKey === null ? postId : addressOf.get(a.parentKey) ?? permalinkOf(a.parentKey)
+      return to !== null && addressOf.set(a.key, a.url)
+    })
     const answers: Told[] = [
       ...replies.map((r): Told => ({ key: r.id, address: r.page, parent: null, name: r.authorName, html: sanitize(r.content), publishedAt: r.publishedAt, network: r.network, handle: r.network && handleThere(r.authorUrl ?? ''), profile: r.authorUrl, picture: r.picture })),
-      ...there.map((a): Told => ({
+      ...standing.map((a): Told => ({
         key: a.key, address: a.url, parent: a.parentKey === null ? null : addressOf.get(a.parentKey) ?? permalinkOf(a.parentKey), name: a.name, html: `<p>${escape(a.text).replaceAll('\n', '<br>')}</p>`, publishedAt: a.publishedAt,
         network: a.network === 'site' ? null : a.network, handle: a.handle.startsWith('did:') ? null : `@${a.handle}`, profile: a.profile, picture: a.picture,
       })),
     ].filter((a) => webUrl(a.address))
     const shown = new Set(answers.map((a) => a.address))
-    const answered = new Map([...replies.flatMap((r) => r.answers.map((id): [string, string] => [id, r.page])), ...[...networks.answersThere(below)].map(([id, a]): [string, string] => [id, a.url])].filter(([, to]) => shown.has(to)))
+    const answered = new Map([...replies.flatMap((r) => r.answers.map((id): [string, string] => [id, r.page])), ...networks.repliedTo(postId).map((r): [string, string] => [r.id, r.url])].filter(([, to]) => shown.has(to)))
     return { answers, answered }
   }
 
@@ -53,7 +59,7 @@ export function createTold({ webmentions, networks, permalinkOf, repliesByFeed }
     return new Map([...some].flatMap((id) => {
       const { answers, answered } = of(id), others = byFeed.get(id) ?? []
       if (!answers.length && !others.length) return []
-      const version = createHash('sha256').update(JSON.stringify([answers.map((a) => [a.address, a.parent, a.name, a.html, a.picture]), [...answered], others])).digest('hex').slice(0, 12)
+      const version = createHash('sha256').update(JSON.stringify([answers, [...answered], others])).digest('hex').slice(0, 12)
       return [[id, { count: answers.filter((a) => a.parent === null).length, version }]]
     }))
   }

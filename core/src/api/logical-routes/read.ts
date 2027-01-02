@@ -349,7 +349,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       return { item, replies }
     })
     if (!data) return c.json({ error: 'unknown post' }, 404)
-    const { item, replies } = data, { answers, answered } = (item.origin === 'local' && feeds.told?.of(id, replies.map((r) => r.id))) || { answers: [], answered: new Map<string, string>() }
+    const { item, replies } = data, { answers, answered } = (item.origin === 'local' && feeds.told?.of(id)) || { answers: [], answered: new Map<string, string>() }
     const one = to === undefined ? null : answers.find((a) => a.key === to)
     if (one === undefined) return c.json({ error: 'unknown answer' }, 404)
     const told = deep ? answers : answers.filter((a) => a.parent === (one?.address ?? null))

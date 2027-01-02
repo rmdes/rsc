@@ -3,6 +3,7 @@ import { parseFeed } from 'feedsmith'
 import { expect, test } from 'vitest'
 import { createConversationWorker } from '../src/conversations/worker.ts'
 import { readConversation } from '../src/conversations/read.ts'
+import { withoutTexts } from '../src/conversations/texts.ts'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { makeTestApp } from './approval-helper.ts'
@@ -146,19 +147,24 @@ test('left out: what this site has itself, whoever an admin blocked, what an adm
   expect((await b.send('POST', '/admin/webmentions/rules', boss, { action: 'block', site: 'x.example' })).status).toBe(200)
   expect(await names()).toEqual(['Wim'])
   // Hidden by an admin, also after the site says it again; and shown again.
-  const wim = (await b.thread(id)).replies[0].id, hide = (hidden: boolean, cookie = boss) => b.send('POST', `/admin/conversations/answers/${wim}`, cookie, { hidden })
+  const wim = 'https://w.example/1', hide = (hidden: boolean, cookie = boss) => b.send('POST', '/admin/conversations/hidden', cookie, { address: wim, hidden })
   expect((await hide(true, bob.cookie)).status).toBe(403)
   expect((await hide(true)).status).toBe(200)
   s.later(86_400_000)
   await s.worker.runDue()
   expect(await names()).toEqual([])
-  expect((await (await b.send('GET', '/admin/conversations/hidden', boss)).json()).answers).toMatchObject([{ id: wim, name: 'Wim', text: 'Wim says', post: id }])
-  await hide(false)
-  expect(await names()).toEqual(['Wim'])
-  b.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked'`).run()
-  s.later(86_400_000)
+  expect((await (await b.send('GET', '/admin/conversations/hidden', boss)).json()).answers).toMatchObject([{ address: wim, name: 'Wim', text: 'Wim says', post: id }])
+  // Connected no more: all goes, but not what the admin had decided.
+  const governed = (to: string) => b.raw.prepare(`UPDATE remote_sources_v2 SET governance = ?`).run(to)
+  governed('blocked')
+  s.later(3 * 86_400_000)
   await s.worker.runDue()
   expect(b.raw.prepare(`SELECT count(*) FROM conversation_answers`).pluck().get()).toBe(0)
+  governed('allowed')
+  await s.poll()
+  expect(await names()).toEqual([])
+  await hide(false)
+  expect(await names()).toEqual(['Wim'])
 })
 
 test('only connected sites, only of their own posts, and only by RSC\'s own mark', async () => {
@@ -197,4 +203,123 @@ test('a reply from a third site, which only the first one knows, comes along', a
   a.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE origin = 'remote'`).run(T)
   await s.poll()
   expect((await b.thread(s.here(root))).tree).toEqual([])
+})
+
+// What the review of this found.
+const entry = (guid: string, to: string, more = '', by = '<source url="https://n.example/">N</source>') => `<item><guid>${guid}</guid>${by}<description>t ${guid}</description><source:inReplyTo>${to}</source:inReplyTo>${more}</item>`
+const comments = (items: string) => `<?xml version="1.0"?><rss version="2.0" xmlns:source="https://source.scripting.com/" xmlns:rsc="https://github.com/rmdes/rsc/ns"><channel><title>x</title>${items}</channel></rss>`
+const give = (s: Awaited<ReturnType<typeof two>>, items: string, post = s.root) => {
+  const address = `${A}/post/${post}`
+  s.b.raw.prepare(`INSERT OR IGNORE INTO conversations (address, feed_url, version, due_at) VALUES (?, '', 'v', '9999')`).run(address)
+  s.b.conversations.save({ address, feedUrl: '', version: s.b.raw.prepare(`SELECT version FROM conversations WHERE address = ?`).pluck().get(address) as string, attempts: 0 }, readConversation(comments(items), address), T)
+}
+
+test('a site says only of its own posts what they answer', async () => {
+  const s = await two(), { b, root } = s, bob = await b.person('Bob')
+  await s.poll()
+  const id = s.here(root), mine = await b.write(bob, 'mine', id), says = (reply: string) => entry(reply, `${A}/post/${root}`, '<rsc:answers>https://evil.example/1</rsc:answers>')
+  give(s, entry('https://evil.example/1', `${A}/post/${root}`) + says(`${B}/post/${mine}`) + says('https://c.example/post/5'))
+  expect(b.raw.prepare(`SELECT count(*) FROM conversation_replies`).pluck().get()).toBe(0)
+  expect((await b.thread(mine)).nodes.find((n) => n.item.id === mine)!.item.answers).toMatchObject({ name: 'Ann' })
+})
+
+test('the blocks of an admin hold for a whole site, a deleted feed, and somebody that a bridge names', async () => {
+  const s = await two(), { b, root } = s
+  await s.poll()
+  const by = (feed: string, name: string) => `<source url="${feed}">${name}</source>`, to = `${A}/post/${root}`
+  give(s, entry('https://c.example/post/1', to, '', by('https://c.example/users/cyd/feed.xml', 'Cyd')) + entry('https://d.example/1', to, '', by('https://d.example/feed', 'Dee'))
+    + entry('https://brid.gy/comment/bluesky/did:plc:ann/x/y', to, '<rsc:author network="bluesky" handle="@paul.example" url="https://bsky.app/profile/paul.example"/>', by('https://bsky.app/profile/paul.example/rss', 'Paul')))
+  const names = async () => (await b.thread(s.here(root))).replies.map((r) => r.authorName).sort()
+  expect(await names()).toEqual(['Cyd', 'Dee', 'Paul'])
+  b.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES ('c', 'https://c.example/users/rss.xml', 'aggregate', 'enabled', 'blocked', 'admin_federation', NULL, 0, ?)`).run(T)
+  expect(await names()).toEqual(['Dee', 'Paul'])
+  const mine = await b.write(await b.person('Bob'), 'mine')
+  b.there(mine, '9', 'Paul')
+  b.raw.prepare(`INSERT INTO network_blocks (member_id, network, person, name, created_at) VALUES (NULL, 'bluesky', 'did:plc:paul', 'Paul', ?)`).run(T)
+  expect(await names()).toEqual(['Dee'])
+})
+
+test('an answer stays when its page is here for another reason; told of two posts it stands once, as the earlier one\'s site has it, and is hidden once', async () => {
+  const s = await two(), { b, a, ann, root } = s, second = await a.write(ann, 'second', root)
+  a.sent(root, 'https://w.example/1', 'Wim')
+  await s.poll()
+  const id = s.here(root), body = comments('<item><guid>https://w.example/1</guid><link>https://w.example/1</link><description>on my blog</description></item>')
+  b.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES ('w', 'https://w.example/feed', 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(T)
+  await createAcquisition({ db: b.db, fetchFn: (async () => new Response(body)) as never, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T }).acquireSource('w', { kind: 'scheduled' }, undefined)
+  drainReconciliation({ store: b.store, now: () => T })
+  expect((await b.thread(id)).tree).toEqual(['Wim < root'])
+  // The other one says it earlier, and says something else.
+  give(s, entry('https://w.example/1', `${A}/post/${second}`, '<pubDate>Thu, 01 Jan 2026 00:00:00 GMT</pubDate>', '<source url="https://w.example/">False</source>'), second)
+  expect((await b.thread(id)).replies.map((r) => r.authorName)).toEqual(['Wim'])
+  b.conversations.hide('https://w.example/1', true, T)
+  expect((await b.thread(id)).replies).toEqual([])
+})
+
+test('what the page of the post does not show is not told: what answers a reply that was deleted', async () => {
+  const a = await site(A), ann = await a.person('Ann'), root = await a.write(ann, 'root'), reply = await a.write(ann, 'reply', root)
+  a.copied(root, ann, 'copy'); a.copied(reply, ann, 'r')
+  a.there(root, '1', 'Paul'); a.there(root, '2', 'Pia', { min: 3 })
+  a.raw.prepare(`UPDATE network_answers SET parent_id = 'at://did:plc:ann/app.bsky.feed.post/r' WHERE id = 'n1'`).run()
+  a.raw.prepare(`UPDATE network_answers SET parent_id = 'at://did:plc:paul/app.bsky.feed.post/1' WHERE id = 'n2'`).run()
+  const deep = () => a.xml(`/post/${root}/comments.xml?deep=1`)
+  expect(await deep()).toMatch(/Paul[\s\S]*Pia|Pia[\s\S]*Paul/)
+  await a.send('DELETE', `/posts/${reply}`, ann.cookie)
+  expect(await deep()).not.toMatch(/Paul|Pia/)
+})
+
+test('a reply to somebody on Bluesky changes the mark, and the other site places it', async () => {
+  const s = await two(), { a, b, ann, root } = s
+  a.copied(root, ann, 'copy'); a.there(root, '1', 'Paul')
+  const mark = async () => /rsc:version="(\w+)"/.exec(await a.xml('/users/ann/feed.xml'))![1], before = await mark()
+  a.raw.prepare(`INSERT INTO network_replies (post_id, answer) VALUES (?, 'n1')`).run(await a.write(ann, 'to you', root))
+  expect(await mark()).not.toBe(before)
+  await s.poll()
+  const { replies, nodes } = await b.thread(s.here(root))
+  expect(replies).toMatchObject([{ authorName: 'Paul', answers: [nodes.find((n) => n.item.content.includes('to you'))!.item.id] }])
+})
+
+test('the reader: a guid that is no address, a #, the posts of the site itself, and who is on a network', () => {
+  const post = `${A}/post/1`, own = Array.from({ length: 220 }, (_, i) => entry(`${A}/post/o${i}`, post)).join('')
+  const { answers } = readConversation(comments(own + `<item><guid isPermaLink="false">tag:x,1</guid><link>https://t.example/1</link><description>t</description></item>` + entry('https://day.example/1#n1', post) + entry('https://day.example/1#n2', 'https://day.example/1#n1')
+    + entry('https://evil.example/1', post, '<rsc:author network="bluesky" handle="@bob" url="https://bsky.app/profile/bob"/>') + entry('https://m.example/@paul/9', post, '<rsc:author network="mastodon" handle="@paul@m.example" url="https://m.example/@paul"/>')), post)
+  expect(answers.map((a) => [a.address, a.parent, a.network])).toEqual([['https://t.example/1', null, null], ['https://day.example/1#n1', null, null], ['https://day.example/1#n2', 'https://day.example/1#n1', null], ['https://evil.example/1', null, null], ['https://m.example/@paul/9', null, 'mastodon']])
+})
+
+test('a very long chain stands on the page all the same, and a text made to keep the server busy does not', async () => {
+  const s = await two(), chain = Array.from({ length: 150 }, (_, i) => entry(`https://p.example/${i}`, i ? `https://p.example/${i - 1}` : `${A}/post/${s.root}`)).join('')
+  await s.poll()
+  give(s, chain)
+  const { replies } = await s.b.thread(s.here(s.root)), at = new Map(replies.map((r) => [r.id, r.postId])), deep = (id: string): number => (at.has(id) ? 1 + deep(at.get(id)!) : 0)
+  expect(replies).toHaveLength(150)
+  expect(Math.max(...replies.map((r) => deep(r.id)))).toBeLessThan(40)
+  for (const text of [`<![CDATA[${'<!--'.repeat(300_000)}]]>${'y'.repeat(1_000_000)}`, '<![CDATA['.repeat(200_000)]) {
+    const t = performance.now()
+    withoutTexts(text)
+    expect(performance.now() - t).toBeLessThan(300)
+  }
+})
+
+test('how often is asked: not of a paused site, not for a post that is not here, less and less while nothing changes, and a full hour puts all off at once', async () => {
+  const s = await two(), { a, b, root } = s, due = () => b.raw.prepare(`SELECT due_at FROM conversations`).pluck().get() as string
+  a.sent(root, 'https://w.example/1', 'Wim')
+  await s.poll()
+  const days: number[] = []
+  let now = Date.parse(T)
+  for (let i = 0; i < 7; i++) {
+    const wait = Date.parse(due()) - now
+    days.push(wait / 86_400_000)
+    now = s.later(wait)
+    await s.worker.runDue()
+  }
+  expect(days).toEqual([1, 2, 4, 8, 16, 30, 30])
+  const n = s.asked.length
+  b.raw.prepare(`UPDATE remote_sources_v2 SET operation = 'paused'`).run()
+  s.later(40 * 86_400_000)
+  await s.worker.runDue()
+  expect([s.asked.length, (await b.thread(s.here(root))).tree]).toEqual([n, ['Wim < root']])
+  b.raw.prepare(`UPDATE remote_sources_v2 SET operation = 'enabled'`).run()
+  b.raw.prepare(`DELETE FROM conversations`).run()
+  for (let i = 0; i < 300; i++) b.raw.prepare(`INSERT INTO conversations (address, feed_url, version, due_at) VALUES (?, ?, 'v', ?)`).run(`${A}/post/none${i}`, `${A}/post/none${i}/comments.xml`, T)
+  for (let i = 0; i < 5; i++) { s.later(86_400_000); await s.worker.runDue() }
+  expect([s.asked.length, b.raw.prepare(`SELECT count(*) FROM conversations`).pluck().get()]).toEqual([n, 0])
 })

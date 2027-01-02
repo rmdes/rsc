@@ -10,9 +10,9 @@ export function mountConversationRoutes(app: Hono, store: ConversationStore): vo
   app.get('/admin/conversations/hidden', (c) =>
     c.json({ answers: store.hiddenOnes().map(({ content, ...a }) => ({ ...a, text: cut(plaintext(renderPostHtml({ content, source: 'remote' })), 300) })) }))
 
-  app.post('/admin/conversations/answers/:id', jsonWrite, async (c) => {
-    const body = await c.req.json<{ hidden?: unknown } | null>().catch(() => null)
-    if (typeof body?.hidden !== 'boolean') return c.json({ error: 'hidden invalid' }, 400)
-    return store.hide(c.req.param('id'), body.hidden) ? c.json({ ok: true }) : c.json({ error: 'unknown answer' }, 404)
+  app.post('/admin/conversations/hidden', jsonWrite, async (c) => {
+    const body = await c.req.json<{ address?: unknown; hidden?: unknown } | null>().catch(() => null)
+    if (typeof body?.hidden !== 'boolean' || typeof body.address !== 'string' || body.address.length > 2048) return c.json({ error: 'body invalid' }, 400)
+    return store.hide(body.address, body.hidden, new Date().toISOString()) ? c.json({ ok: true }) : c.json({ error: 'unknown answer' }, 404)
   })
 }

@@ -46,7 +46,7 @@ export function answering(tx: ReadTx, publicUrl: string | null) {
       const page = item.origin === 'remote' ? pageOf(item.replyContext, item.linkCard) : null
       return page && { ...NOBODY, name: page.name, from: 'web', site: siteOf(page.url), person: false, text: page.text, url: page.url, address: page.url, gone: false, start: null }
     }
-    const there = item.origin === 'local' ? responseOf(tx, item.id) ?? elsewhereOf(tx, item.id) : farOf(tx, item, publicUrl)
+    const there = item.origin === 'local' ? responseOf(tx, item.id) ?? elsewhereOf(tx, item.id) : farOf(tx, item)
     const answered = there ? null : post(parent), start = startOf(parent, there ? null : parent)
     if (there) return { ...there, gone: false, start }
     return answered ? { ...whoOf(answered.by), text: answered.text, url: `/post/${parent}`, address: answered.address, gone: false, start } : { ...NOBODY, gone: true, start }
@@ -64,8 +64,8 @@ function responseOf(tx: ReadTx, id: string): Elsewhere | null {
 }
 
 // Of a post from a connected site: what that site says it answers, when that is no post.
-function farOf(tx: ReadTx, item: LogicalItemDto, publicUrl: string | null): Elsewhere | null {
-  const a = farAnswered(tx, item, publicUrl)
+function farOf(tx: ReadTx, item: LogicalItemDto): Elsewhere | null {
+  const a = farAnswered(tx, item)
   return a && { name: a.name, from: a.network ?? 'web', handle: a.network && a.handle, site: a.network ? null : siteOf(a.address), picture: a.picture, person: true, text: sketch.words(a.content), url: a.address, address: null }
 }
 

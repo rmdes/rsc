@@ -5,9 +5,11 @@ import type Database from 'better-sqlite3'
 import { decodeEntities } from '@rsc/render/src/plaintext.ts'
 import type { LogicalItemDto } from '../logical/types.ts'
 import { keptQuery, type ReadTx, type WriteTx } from '../logical/database.ts'
-import { approvedInstanceFor } from '../logical/membership.ts'
+import { approvedInstanceFor, instancePrefix, instanceSql, prefixUpperBound } from '../logical/membership.ts'
+import { isTombstoned } from '../logical/tombstones.ts'
 import { bridged } from '../webmentions/bridged.ts'
 import { authorKey, decide, siteOf, type Rule } from '../webmentions/rules.ts'
+import { HIDDEN_BY_ADMIN } from '../webmentions/seen-by-feed.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { withoutTexts } from './texts.ts'
 
@@ -22,28 +24,29 @@ export interface FarShown extends FarAnswer { id: string; conversation: string }
 const MINUTE_MS = 60_000, DAY_MS = 86_400_000
 const NEVER = '9999'
 const plus = (at: string, ms: number): string => new Date(Date.parse(at) + ms).toISOString()
+const originOf = (address: string): string => new URL(address).origin
 const allowed = (tx: ReadTx, address: string): boolean => approvedInstanceFor(tx, address)?.governance === 'allowed'
 
 // What a feed that was just read says of its posts: the mark of the answers that are no posts. Only of a connected site, only of its own
 // posts, and only by RSC's own attribute, so nothing is ever asked of other software.
 export function noteConversations(tx: WriteTx, feedUrl: string, doc: string, now: string): void {
   const marked = doc.includes('rsc:version="')
-  if (!marked && tx.prepare(`SELECT 1 FROM conversations LIMIT 1`).get() === undefined) return
+  if (!marked && keptQuery(tx, `SELECT 1 FROM conversations LIMIT 1`).get() === undefined) return
   if (!allowed(tx, feedUrl)) return
-  const { origin } = new URL(feedUrl)
-  const known = tx.prepare(`SELECT version FROM conversations WHERE address = ?`).pluck()
-  const put = tx.prepare(
-    `INSERT INTO conversations (address, feed_url, version, due_at) VALUES (@address, @feed, @version, @now)
-     ON CONFLICT (address) DO UPDATE SET feed_url = excluded.feed_url, version = excluded.version, due_at = excluded.due_at, attempts = 0`,
-  )
+  const origin = originOf(feedUrl)
   for (const item of withoutTexts(doc).split(/<\/item\s*>/).slice(0, -1)) {
     const guid = /<guid(?:\s[^<>]*)?>([^<]*)<\/guid>/.exec(item), address = guid && decodeEntities(guid[1]).trim()
     const id = address?.startsWith(`${origin}/post/`) ? /^[\w-]{1,64}$/.exec(address.slice(origin.length + 6))?.[0] : undefined
     if (!id) continue
     const comments = /<source:comments\s[^<>]*>/.exec(item)?.[0] ?? ''
-    const version = /\srsc:version="([\w-]{1,64})"/.exec(comments)?.[1] ?? '', had = known.get(address) as string | undefined
+    const version = /\srsc:version="([\w-]{1,64})"/.exec(comments)?.[1] ?? '', had = (keptQuery(tx, `SELECT version FROM conversations WHERE address = ?`).get(address) as { version: string } | undefined)?.version
     // Without the mark there are none any more.
-    if (had === undefined ? version : version !== had) put.run({ address, feed: `${origin}/post/${id}/comments.xml`, version, now })
+    if (had === undefined ? version : version !== had) {
+      keptQuery(tx,
+        `INSERT INTO conversations (address, feed_url, version, due_at) VALUES (@address, @feed, @version, @now)
+         ON CONFLICT (address) DO UPDATE SET feed_url = excluded.feed_url, version = excluded.version, due_at = excluded.due_at, attempts = 0, quiet = 0`,
+      ).run({ address, feed: `${origin}/post/${id}/comments.xml`, version, now })
+    }
   }
 }
 
@@ -53,32 +56,43 @@ export class ConversationStore {
     this.raw = raw
   }
 
+  // What has changed goes before what is only looked at again.
   next(now: string): ConversationJob | undefined {
-    return this.raw.prepare(`SELECT address, feed_url AS feedUrl, version, attempts FROM conversations WHERE due_at <= ? ORDER BY due_at LIMIT 1`).get(now) as ConversationJob | undefined
+    return keptQuery(this.raw, `SELECT address, feed_url AS feedUrl, version, attempts FROM conversations WHERE due_at <= ? ORDER BY quiet, due_at LIMIT 1`).get(now) as ConversationJob | undefined
   }
 
-  // Of a site that is connected no more, or blocked: nothing is asked, and nothing of it is kept.
-  isConnected(address: string): boolean {
-    return allowed(this.raw, address)
+  // forget: the site is connected no more, or blocked. later: it is paused, or its post is not here (yet).
+  standing(job: ConversationJob): 'ask' | 'later' | 'forget' {
+    const site = approvedInstanceFor(this.raw, job.address)
+    if (site?.governance !== 'allowed') return 'forget'
+    if (itemsAt(this.raw, job.address).length === 0) return job.attempts < 3 ? 'later' : 'forget'
+    return (keptQuery(this.raw, `SELECT operation FROM remote_sources_v2 WHERE id = ?`).get(site.id) as { operation: string }).operation === 'enabled' ? 'ask' : 'later'
   }
 
+  // What an admin hid is remembered apart.
   forget(address: string): void {
     this.raw.prepare(`DELETE FROM conversations WHERE address = ?`).run(address)
   }
 
-  putOff(job: ConversationJob, now: string, until?: string): void {
-    // Ten minutes, then twice as long each time, at most a day.
-    this.raw.prepare(`UPDATE conversations SET due_at = @due, attempts = attempts + @again WHERE address = @address AND version = @version`)
-      .run({ address: job.address, version: job.version, again: until ? 0 : 1, due: until ?? plus(now, Math.min(DAY_MS, 10 * MINUTE_MS * 2 ** Math.min(job.attempts, 10))) })
+  // Ten minutes, then twice as long each time, at most a day.
+  putOff(job: ConversationJob, now: string): void {
+    keptQuery(this.raw, `UPDATE conversations SET due_at = @due, attempts = attempts + 1 WHERE address = @address AND version = @version`)
+      .run({ address: job.address, version: job.version, due: plus(now, Math.min(DAY_MS, 10 * MINUTE_MS * 2 ** Math.min(job.attempts, 10))) })
   }
 
-  // What is no longer there goes. What an admin hid stays hidden, also when it goes and comes back. Read again each day while there is
-  // anything: the post may have left the feed that would say so.
+  // All that is due of one site.
+  putOffSite(job: ConversationJob, now: string, until: string): void {
+    const start = `${originOf(job.address)}/post/`
+    this.raw.prepare(`UPDATE conversations SET due_at = @until WHERE due_at <= @now AND address >= @start AND address < @end`).run({ now, until, start, end: `${start}\uffff` })
+  }
+
+  // What is no longer there goes. Looked at again after a day, then after twice as long each time, at most a month: the post may have left
+  // the feed that would say that something has changed.
   save(job: ConversationJob, found: Conversation, now: string): void {
     this.raw.transaction(() => {
-      const { address } = job
-      if (this.raw.prepare(`SELECT 1 FROM conversations WHERE address = ? AND version = ?`).get(address, job.version) === undefined) return // said anew meanwhile
-      this.raw.prepare(`DELETE FROM conversation_answers WHERE conversation = ? AND hidden = 0 AND address NOT IN (SELECT value FROM json_each(?))`).run(address, JSON.stringify(found.answers.map((a) => a.address)))
+      const { address } = job, row = this.raw.prepare(`SELECT quiet FROM conversations WHERE address = ? AND version = ?`).get(address, job.version) as { quiet: number } | undefined
+      if (!row) return // said anew meanwhile
+      this.raw.prepare(`DELETE FROM conversation_answers WHERE conversation = ? AND address NOT IN (SELECT value FROM json_each(?))`).run(address, JSON.stringify(found.answers.map((a) => a.address)))
       const put = this.raw.prepare(
         `INSERT INTO conversation_answers (id, conversation, address, parent, name, network, handle, profile, picture, feed, content, published_at)
          VALUES (@id, @conversation, @address, @parent, @name, @network, @handle, @profile, @picture, @feed, @content, @publishedAt)
@@ -87,58 +101,87 @@ export class ConversationStore {
       )
       for (const a of found.answers) put.run({ ...a, id: randomUUID(), conversation: address })
       this.raw.prepare(`DELETE FROM conversation_replies WHERE conversation = ?`).run(address)
-      for (const [reply, answers] of found.replies) this.raw.prepare(`INSERT OR IGNORE INTO conversation_replies (conversation, reply, answers) VALUES (?, ?, ?)`).run(address, reply, answers)
-      // Without any left it is forgotten, unless an admin hid one, which has to be remembered.
-      const left = found.answers.length || this.raw.prepare(`DELETE FROM conversations WHERE address = ? AND NOT EXISTS (SELECT 1 FROM conversation_answers WHERE conversation = conversations.address)`).run(address).changes === 0
-      if (left) this.raw.prepare(`UPDATE conversations SET attempts = 0, due_at = ? WHERE address = ?`).run(job.version ? plus(now, DAY_MS) : NEVER, address)
+      const link = this.raw.prepare(`INSERT OR IGNORE INTO conversation_replies (conversation, reply, answers) VALUES (?, ?, ?)`)
+      // A site says it of its own posts only, never of anybody else's.
+      for (const [reply, answers] of found.replies) if (originOf(reply) === originOf(address)) link.run(address, reply, answers)
+      if (!job.version) this.forget(address)
+      else this.raw.prepare(`UPDATE conversations SET attempts = 0, quiet = ?, due_at = ? WHERE address = ?`).run(row.quiet + 1, found.answers.length ? plus(now, Math.min(30, 2 ** Math.min(row.quiet, 5)) * DAY_MS) : NEVER, address)
     }).immediate()
   }
 
-  // By an admin, for everybody.
-  hide(id: string, hidden: boolean): boolean {
-    return this.raw.prepare(`UPDATE conversation_answers SET hidden = ? WHERE id = ?`).run(Number(hidden), id).changes > 0
+  // By an admin, for everybody: wherever this answer is told, also later.
+  hide(address: string, hidden: boolean, now: string): boolean {
+    if (!hidden) return this.raw.prepare(`DELETE FROM conversation_hidden WHERE address = ?`).run(address).changes > 0
+    return this.raw.prepare(
+      `INSERT INTO conversation_hidden (address, name, content, conversation, hidden_at) SELECT address, name, content, conversation, ? FROM conversation_answers WHERE address = ? LIMIT 1
+       ON CONFLICT DO UPDATE SET hidden_at = excluded.hidden_at`,
+    ).run(now, address).changes > 0
   }
 
-  hiddenOnes(): { id: string; name: string; address: string; content: string; conversation: string; post: string | null }[] {
-    const rows = this.raw.prepare(`SELECT id, name, address, content, conversation FROM conversation_answers WHERE hidden = 1 ORDER BY published_at DESC, id LIMIT 200`).all() as { id: string; name: string; address: string; content: string; conversation: string }[]
-    return rows.map((r) => ({ ...r, post: itemsAt(this.raw, r.conversation)[0] ?? null }))
+  hiddenOnes(): { name: string; address: string; content: string; post: string | null }[] {
+    const rows = this.raw.prepare(`SELECT name, address, content, conversation FROM conversation_hidden ORDER BY hidden_at DESC, address LIMIT 200`).all() as { name: string; address: string; content: string; conversation: string }[]
+    return rows.map(({ conversation, ...r }) => ({ ...r, post: itemsAt(this.raw, conversation)[0] ?? null }))
   }
 }
 
 // ---- what is shown ----
 
-// Below these posts, by their addresses, oldest first and each once. Left out: what RSC has itself, as a post, by webmention or read on a
-// network, also where it was removed; and whoever an admin has blocked, in any of the three ways.
-export function shownIn(tx: ReadTx, addresses: string[], publicUrl: string | null): FarShown[] {
-  const rows = keptQuery(tx,
-    `SELECT a.id, a.conversation, a.address, a.parent, a.name, a.network, a.handle, a.profile, a.picture, a.feed, a.content, a.published_at AS publishedAt
-     FROM conversation_answers a WHERE a.conversation IN (SELECT value FROM json_each(?)) AND a.hidden = 0 ORDER BY a.published_at, a.id`,
-  ).all(JSON.stringify(addresses)) as FarShown[]
-  if (!rows.length) return []
-  const sites = new Map<string, boolean>(), us = publicUrl === null ? null : siteOf(publicUrl), seen = new Set<string>()
-  const rules = (keptQuery(tx, `SELECT 1 AS byAdmin, action, covers, site, author_url AS authorUrl FROM webmention_rules WHERE owner_id IS NULL AND action = 'block'`).all() as Rule[])
-  return rows.filter((a) => {
-    const { origin } = new URL(a.conversation), site = siteOf(a.address)
-    if (!sites.has(origin)) sites.set(origin, allowed(tx, a.conversation))
-    if (!sites.get(origin) || seen.has(a.address) || site === us || isHere(tx, a) || decide({ site, authorUrl: authorKey(a.profile) }, 'accept', rules) === 'drop' || isBlocked(tx, a)) return false
-    return !!seen.add(a.address)
-  })
+const COLUMNS = `a.id, a.conversation, a.address, a.parent, a.name, a.network, a.handle, a.profile, a.picture, a.feed, a.content, a.published_at AS publishedAt`
+
+// Whether everybody may see it: its site is connected, no admin hid it or what it is here, and whoever wrote it is blocked in none of the
+// three ways. Remembers, for one page.
+function visibility(tx: ReadTx) {
+  const sites = new Map<string, boolean>(), feeds = new Map<string, boolean>()
+  const once = (known: Map<string, boolean>, key: string, ask: () => boolean): boolean => {
+    if (!known.has(key)) known.set(key, ask())
+    return known.get(key)!
+  }
+  const rules = keptQuery(tx, `SELECT 1 AS byAdmin, action, covers, site, author_url AS authorUrl FROM webmention_rules WHERE owner_id IS NULL AND action = 'block'`).all() as Rule[]
+  return (a: FarShown): boolean =>
+    once(sites, originOf(a.conversation), () => allowed(tx, a.conversation))
+    && decide({ site: siteOf(a.address), authorUrl: authorKey(a.profile) }, 'accept', rules) !== 'drop'
+    && !(a.feed !== null && once(feeds, a.feed, () => isBlockedFeed(tx, a.feed!)))
+    && !isBlockedThere(tx, a)
+    && keptQuery(tx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM conversation_hidden WHERE address = @address) OR EXISTS (SELECT 1 FROM network_answers WHERE url = @address AND by_admin = 1) OR EXISTS (SELECT 1 FROM (SELECT @address AS page) w WHERE ${HIDDEN_BY_ADMIN})`).get({ address: a.address }) === undefined
 }
 
-const isHere = (tx: ReadTx, { address }: FarAnswer): boolean => {
-  if (itemsAt(tx, address).length || keptQuery(tx, `SELECT 1 FROM logical_identity_keys_v2 WHERE kind LIKE 'guid:%' AND key = ? LIMIT 1`).get(address)) return true
-  const there = bridged(address)
+// The feed, all of its site, or a feed that was deleted for good.
+function isBlockedFeed(tx: ReadTx, feed: string): boolean {
+  const prefix = instancePrefix(feed)
+  return isTombstoned(tx, feed) || keptQuery(tx, `SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'blocked'`).get(feed) !== undefined
+    || (prefix !== null && keptQuery(tx, `SELECT 1 FROM remote_sources_v2 s WHERE s.governance = 'blocked' AND s.canonical_url >= ? AND s.canonical_url < ? AND ${instanceSql('s')}`).get(prefix, prefixUpperBound(prefix)) !== undefined)
+}
+
+// Bluesky's people are blocked by an id that a bridge does not give: then by the name that RSC knows with it.
+function isBlockedThere(tx: ReadTx, { network, handle, profile }: FarAnswer): boolean {
+  if (network === null) return false
+  const name = handle?.replace(/^@/, '') ?? '', person = (network === 'bluesky' && /\/profile\/(did:[^/]+)/.exec(profile ?? '')?.[1]) || name
   return keptQuery(tx,
-    `SELECT 1 WHERE EXISTS (SELECT 1 FROM network_answers WHERE url = @address) OR EXISTS (SELECT 1 FROM post_copies WHERE url = @address) OR EXISTS (SELECT 1 FROM webmentions WHERE page = @address)
-       OR (@id IS NOT NULL AND (EXISTS (SELECT 1 FROM post_copies c JOIN network_answers n ON n.post_id = c.post_id AND n.network = c.network WHERE c.network = @network AND n.kind = 'answer' AND n.remote_id = @id AND (c.network = 'bluesky' OR instr(@address, '@' || substr(c.server, 9) || '/') > 0))
-         OR EXISTS (SELECT 1 FROM post_copies c WHERE c.network = @network AND c.remote_id = @id AND (c.network = 'bluesky' OR instr(@address, '@' || substr(c.server, 9) || '/') > 0))))`,
-  ).get({ address, id: there?.id ?? null, network: there?.network ?? null }) !== undefined
+    `SELECT 1 FROM network_blocks b WHERE b.member_id IS NULL AND b.network = @network AND (lower(b.person) = lower(@person) OR EXISTS (SELECT 1 FROM network_answers a WHERE a.network = b.network AND a.person = b.person AND lower(a.handle) = lower(@name)))`,
+  ).get({ network, person, name }) !== undefined
 }
 
-const isBlocked = (tx: ReadTx, { network, handle, profile, feed }: FarAnswer): boolean => {
-  const person = network === 'bluesky' ? /\/profile\/(did:[^/]+)/.exec(profile ?? '')?.[1] : handle?.replace(/^@/, '').toLowerCase()
-  return (network !== null && person !== undefined && keptQuery(tx, `SELECT 1 FROM network_blocks WHERE member_id IS NULL AND network = ? AND lower(person) = lower(?)`).get(network, person) !== undefined)
-    || (feed !== null && keptQuery(tx, `SELECT 1 FROM remote_sources_v2 WHERE canonical_url = ? AND governance = 'blocked'`).get(feed) !== undefined)
+// What of a bridge's address is known here as the id of an answer, or of a copy, on that network. Ids on Mastodon belong to one server.
+const bridgeKey = (address: string): string | null => {
+  const there = bridged(address)
+  return there && `${there.network} ${there.network === 'mastodon' ? /@([^@/]+)\//.exec(address)?.[1] ?? '' : ''} ${there.id}`
+}
+
+// What this site has itself in the conversation: as a post, by webmention, or read on a network; also what was removed from there.
+function knownIn(tx: ReadTx, items: LogicalItemDto[]): (address: string) => boolean {
+  const ids = JSON.stringify(items.filter((i) => i.origin === 'local').map((i) => i.id))
+  const addresses = new Set([
+    ...items.flatMap(addressesOf),
+    ...(keptQuery(tx, `SELECT page FROM webmentions WHERE post_id IN (SELECT value FROM json_each(?))`).all(ids) as { page: string }[]).map((r) => r.page),
+  ]), keys = new Set<string>()
+  for (const r of keptQuery(tx,
+    `SELECT c.network, c.server, c.url, c.remote_id AS id FROM post_copies c WHERE c.post_id IN (SELECT value FROM json_each(@ids)) AND c.network <> 'site'
+     UNION ALL SELECT n.network, c.server, n.url, n.remote_id FROM network_answers n JOIN post_copies c ON c.post_id = n.post_id AND c.network = n.network WHERE n.post_id IN (SELECT value FROM json_each(@ids)) AND n.kind = 'answer'`,
+  ).all({ ids }) as { network: string; server: string; url: string | null; id: string | null }[]) {
+    if (r.url) addresses.add(r.url)
+    if (r.id) keys.add(`${r.network} ${r.network === 'mastodon' ? r.server.replace(/^https?:\/\//, '') : ''} ${r.id}`)
+  }
+  return (address) => addresses.has(address) || keys.has(bridgeKey(address) ?? '')
 }
 
 // In the form of the answers by webmention (webmentions/store.ts), each below what it answers. answers: the posts here that answer it. far:
@@ -146,33 +189,47 @@ const isBlocked = (tx: ReadTx, { network, handle, profile, feed }: FarAnswer): b
 export interface FarReply { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; picture: string | null; network: FarAnswer['network']; handle: string | null; answers: string[]; far: true }
 
 const addressesOf = (i: Pick<LogicalItemDto, 'originGuid' | 'permalink'>): string[] => [i.originGuid, i.permalink].flatMap((a) => a ?? [])
+const MAX_DEPTH = 32 // of answers below each other, of which a page can hold only so many
+const MAX_ABOVE = 2 // a post stands below one of them only so deep: posts can be 64 deep themselves
 
+// `items`: the conversation as it is here, parents first.
 export function farBelow(tx: ReadTx, items: LogicalItemDto[], publicUrl: string | null): FarReply[] {
   const idAt = new Map(items.flatMap((i) => addressesOf(i).map((a): [string, string] => [a, i.id])))
-  const posts = items.filter((i) => i.origin === 'remote').flatMap(addressesOf), shown = posts.length ? shownIn(tx, [...new Set(posts)], publicUrl) : []
-  if (!shown.length) return []
-  const at = new Map(shown.map((a) => [a.address, a])), answers = new Map<string, string[]>()
-  for (const r of keptQuery(tx, `SELECT DISTINCT reply, answers FROM conversation_replies WHERE reply IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...idAt.keys()])) as { reply: string; answers: string }[]) {
-    if (at.has(r.answers)) answers.set(r.answers, [...new Set([...(answers.get(r.answers) ?? []), idAt.get(r.reply)!])])
+  const posts = [...new Set(items.filter((i) => i.origin === 'remote').flatMap(addressesOf))]
+  const rows = posts.length ? (keptQuery(tx, `SELECT ${COLUMNS} FROM json_each(?) j JOIN conversation_answers a ON a.conversation = j.value ORDER BY j.key, a.published_at, a.id`).all(JSON.stringify(posts)) as FarShown[]) : []
+  if (!rows.length) return []
+  const us = publicUrl === null ? null : siteOf(publicUrl), isKnown = knownIn(tx, items), mayShow = visibility(tx), at = new Map<string, FarShown>()
+  // Told by two: as the site of the earlier post has it.
+  for (const a of rows) if (!at.has(a.address) && siteOf(a.address) !== us && !isKnown(a.address) && mayShow(a)) at.set(a.address, a)
+  // How many it stands below, up to a post; null: too many, or round in a circle.
+  const above = (a: FarShown): { depth: number; post: string } | null => {
+    let p = a.parent, depth = 0
+    for (; p !== null && !idAt.has(p); depth++) {
+      const next = at.get(p)
+      if (!next || depth === MAX_DEPTH) return null
+      p = next.parent
+    }
+    return { depth, post: idAt.get(p ?? a.conversation) ?? idAt.get(a.conversation)! }
   }
-  // Two that say they answer each other would hang in the air: then the post itself.
-  const parentOf = (a: FarShown): string => {
-    const seen = new Set([a.address])
-    for (let p = a.parent; p !== null && !idAt.has(p); p = at.get(p)!.parent) if (!at.has(p) || seen.has(p) || !seen.add(p)) return idAt.get(a.conversation)!
-    return a.parent === null ? idAt.get(a.conversation)! : idAt.get(a.parent) ?? at.get(a.parent)!.id
+  const answers = new Map<string, string[]>()
+  for (const r of keptQuery(tx, `SELECT DISTINCT reply, answers FROM conversation_replies WHERE conversation IN (SELECT value FROM json_each(?))`).all(JSON.stringify(posts)) as { reply: string; answers: string }[]) {
+    const id = idAt.get(r.reply), a = at.get(r.answers)
+    if (id && a && (above(a)?.depth ?? MAX_ABOVE + 1) <= MAX_ABOVE) answers.set(r.answers, [...(answers.get(r.answers) ?? []), id])
   }
-  return shown.map((a) => ({
-    id: a.id, postId: parentOf(a), page: a.address, site: siteOf(a.address), authorName: a.name, authorUrl: a.profile, content: a.content, publishedAt: a.publishedAt,
-    picture: a.picture, network: a.network, handle: a.handle, answers: answers.get(a.address) ?? [], far: true,
-  }))
+  return [...at.values()].sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1)).map((a) => {
+    const place = above(a), parent = place && a.parent !== null ? at.get(a.parent)?.id : undefined
+    return {
+      id: a.id, postId: parent ?? place?.post ?? idAt.get(a.conversation)!, page: a.address, site: siteOf(a.address), authorName: a.name, authorUrl: siteOf(a.profile ?? '') === us ? null : a.profile, content: a.content, publishedAt: a.publishedAt,
+      picture: a.picture, network: a.network, handle: a.handle, answers: answers.get(a.address) ?? [], far: true,
+    }
+  })
 }
 
-// The answer that a post from there answers, while it is shown.
-export function farAnswered(tx: ReadTx, item: LogicalItemDto, publicUrl: string | null): FarShown | null {
+// The answer that a post from there answers, while it may be seen.
+export function farAnswered(tx: ReadTx, item: LogicalItemDto): FarShown | null {
   for (const reply of addressesOf(item)) {
-    const row = keptQuery(tx, `SELECT conversation, answers FROM conversation_replies WHERE reply = ? LIMIT 1`).get(reply) as { conversation: string; answers: string } | undefined
-    const found = row && shownIn(tx, [row.conversation], publicUrl).find((a) => a.address === row.answers)
-    if (found) return found
+    const found = keptQuery(tx, `SELECT ${COLUMNS} FROM conversation_replies r JOIN conversation_answers a ON a.conversation = r.conversation AND a.address = r.answers WHERE r.reply = ? LIMIT 1`).get(reply) as FarShown | undefined
+    if (found && visibility(tx)(found)) return found
   }
   return null
 }

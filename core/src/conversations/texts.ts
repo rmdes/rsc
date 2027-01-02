@@ -1,14 +1,13 @@
-// A feed without its CDATA and comments, so that only its own markup is left to look at. From one to the next: a search for an end that is
-// missing would begin anew at each opening, which a stranger could use to keep the server busy.
+// A feed without its CDATA and comments, so that only its own markup is left to look at. From the end of one to the next: a stranger could
+// else keep the server busy with openings inside a text, or with openings that have no end.
 export function withoutTexts(doc: string): string {
+  const openings = /<!\[CDATA\[|<!--/g
   let out = '', from = 0
-  for (const [open] of doc.matchAll(/<!\[CDATA\[|<!--/g)) {
-    const at = doc.indexOf(open, from)
-    if (at === -1) continue // inside the one before
-    const close = open === '<!--' ? '-->' : ']]>', end = doc.indexOf(close, at + open.length)
+  for (let m = openings.exec(doc); m; m = openings.exec(doc)) {
+    const close = m[0] === '<!--' ? '-->' : ']]>', end = doc.indexOf(close, openings.lastIndex)
     if (end === -1) break
-    out += doc.slice(from, at)
-    from = end + close.length
+    out += doc.slice(from, m.index)
+    from = openings.lastIndex = end + close.length
   }
   return out + doc.slice(from)
 }
