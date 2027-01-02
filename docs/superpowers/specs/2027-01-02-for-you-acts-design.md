@@ -1,6 +1,6 @@
-# Likes, reposts, bookmarks and answers in For you
+# For you: the one place for interactions
 
-Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 3, after a review against the code and one that tried the plan. New in rev 3: what has words is an entry of its own.
+Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 4. New in rev 3: what has words is an entry of its own. New in rev 4, decided by rmdes: what waits for approval stands in For you (§4), and Settings > Moderation (§5).
 
 For you shows who replied to you and who mentioned you. From now on it also shows who liked, reposted, quoted or bookmarked a post of yours, and who answered your event: members, people whose feeds RSC reads, other websites, Mastodon and Bluesky.
 
@@ -55,11 +55,39 @@ A line with the kind's icon, the pictures of the people (`Responders.svelte`, as
 
 Without JavaScript it is the same. Names come from strangers: plain text.
 
-## 4. Documentation
+## 4. What waits for your OK
+
+What waits stands at the top of For you, on its first page, under the heading **"Waiting for your OK (2)"**, before everything else, whoever it is from:
+
+- interactions from websites that wait (`webmentions`, as `listResponses` gives them: not what already came another way), and
+- answers, likes and shares from Mastodon and Bluesky, if the member holds them.
+
+They look and behave as in the settings today: the same lists (`ResponseList`, `AnswerList`) with the same buttons, plain text only, no link and no picture of the sender, and seen by nobody else. Without anything that waits there is no heading.
+At most 5 of each are there, the newest first; "All 12 that wait" leads to Settings > Moderation, where all stand. Approved, one leaves this part and is a normal entry or line, as new.
+
+**One number.** The link "Interactions" in the header goes. The number at For you is what is new plus what waits, up to 99+; its label for screen readers says both: "For you, 3 new, 2 waiting". What waits counts until somebody decides about it, seen or not. Apps get no part of this.
+`GET /me`: `waitingResponses` counts both sources. What is held from the networks is not counted while the member has them switched off.
+
+The admin's own list of everybody's interactions, and new members that wait for approval, stay where they are.
+
+## 5. Settings > Moderation
+
+"Interactions" in the settings becomes **Moderation**, `/settings/moderation`. The old addresses (`/settings/interactions`, `/settings/responses`, `/responses`) lead there with their query. It also takes over the part "From Mastodon and Bluesky" of Settings > Other networks, which keeps connections, devices and unfinished copies, and says in one line where the rest is.
+
+1. **New interactions:** two choices with their own Save. From websites: accept, hold all, off. From Mastodon and Bluesky: show at once, hold until I approve, off. The second only for members who have or had a connection, as today.
+2. **From websites:** Waiting, Shown, Hidden, as today.
+3. **From Mastodon and Bluesky:** Waiting, Shown, Removed, as today.
+4. **Blocked and allowed:** the senders (rules) and the blocked people of the networks.
+
+Nothing changes in what the choices do. The two systems stay separate in core: neither allows or blocks anything in the other. The word "Interactions" stays for what stands under a post.
+
+## 6. Documentation
 
 `using.md`: For you; "Who bookmarked a post here is told to nobody" becomes "Who bookmarked it stands there too; the button shows no number." `CLAUDE.md`: the sentence on bookmarks; that the menu's number counts only what somebody wrote. `MASTER.md`: the line.
 
-## 5. Tests
+## 7. Tests
+
+What waits: each source, both, none; held but switched off; more than 5; approving from For you with and without JavaScript, and that it comes back to For you; the number and its label; a guest and a member who waits; core without an answer for one of the two lists: For you comes all the same. The old addresses. Each form of the networks part on its new page.
 
 For each source: shown, waiting, hidden by an admin, blocked, taken back, one's own, by two ways at once (counted once). One line for many; it comes up again with a new one; the number in the menu stays; `asOf` includes them, so what was seen is no longer new; older pages by cursor.
 A like of a bare like. A quote that mentions. An `rsvp` to what is no event. A feed from the member's own website. An app's Notifications for a member with likes. Members' bookmarks under the post, and no number for them. The page in every view. The time of the query for a member with 2,000 posts and 20,000 acts, measured, and that of `countForYou` before and after.

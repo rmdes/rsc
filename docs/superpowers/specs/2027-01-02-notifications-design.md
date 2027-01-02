@@ -22,7 +22,7 @@ A new tab after "Interactions", for members. Two parts:
 | The browser cannot reach its service (Brave, Vivaldi with it switched off) | "Your browser could not turn them on. Some browsers have this switched off in their own settings." |
 | No JavaScript | "This needs JavaScript." The choice below works without |
 
-**What to tell you about**, for all devices, a tick each and a Save button: Replies · Mentions · An event I answered changes · Answers to my events · Likes · Reposts and quotes · Bookmarks. The first three are ticked at first.
+**What to tell you about**, for all devices, a tick each and a Save button: Replies · Mentions · An event I answered changes · Answers to my events · Likes · Reposts · Bookmarks · Something waits for my OK. The first three and the last are ticked at first. What has words (a quote, a like with a few words) belongs to "Mentions", which is called "Mentions and quotes".
 
 ## 2. Storage (migration 58)
 
@@ -56,6 +56,8 @@ be read anew from a network, or get a new time by an edit or an approval, and is
 
 What is found is written to `push_told` first, then sent. So a crash loses one rather than repeating it; it is in For you. Nothing is sent whose entry cannot be built by the function that builds it for the page. `push_told` is kept as long as the member has a device.
 
+**What waits** (websites and held answers of networks) has the tag `waiting` and leads to `/for-you`. It is told once: not again before For you was seen or nothing waits any more, however many come. So no flood of a stranger rings.
+
 **Accepted:** what may be seen only later (a source that an admin allows, a post shown again) stands in For you at its time of arrival, and is not told if something newer was seen or it is over a day old.
 
 **One notification for each conversation.** Its tag is the root of the conversation for a reply or mention, the post and kind for the rest. The text counts everything not seen with that tag from the last 24 hours, and shows the newest:
@@ -67,7 +69,8 @@ What is found is written to `push_told` first, then sent. So a crash loses one r
 | Both in one conversation | "Jane and 2 others wrote to you" | the newest |
 | Event changed | "The date or place has changed" · "An event is cancelled" | its name |
 | Answer to my event | "Jane answered" · … | the event's name |
-| Like, repost, quote, bookmark | "Jane liked your post" · "Jane and 3 others liked your post" · … | the first words of my post; of a quote its own |
+| Something waits | "Something is waiting for your OK" | none: a stranger must not write on the phone |
+| Like, repost, bookmark | "Jane liked your post" · "Jane and 3 others liked your post" · … | the first words of my post; of a quote its own |
 
 First words: plain text, at most 120 characters, cut at a word; "a picture" where there are none. The name is the one For you shows, cut to 40 characters. If the member has more accounts in that browser, the title ends with "(@handle)": the page says so when it tells core of the device.
 

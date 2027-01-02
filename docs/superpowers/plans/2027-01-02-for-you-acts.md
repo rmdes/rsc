@@ -1,4 +1,4 @@
-# Likes, reposts, bookmarks and answers in For you: plan
+# For you, the one place for interactions: plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,7 +8,7 @@
 
 **Tech stack:** core: SQLite, Hono. web: Svelte 5. No new package, no migration.
 
-**Spec:** `docs/superpowers/specs/2027-01-02-for-you-acts-design.md` (rev 3). It wins over this plan where they differ; say so if you find that.
+**Spec:** `docs/superpowers/specs/2027-01-02-for-you-acts-design.md` (rev 4). It wins over this plan where they differ; say so if you find that.
 
 ## Global constraints
 
@@ -226,16 +226,53 @@ UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (ACT_L
 
 ---
 
-### Task 4: words, and trying it
+### Task 4: what waits, in For you
+
+**Files:** modify `core/src/networks/store.ts` (`countWaiting(memberId)`), `core/src/api/app.ts` (`/me`), `web/src/routes/for-you/+page.server.ts`, `web/src/routes/for-you/+page.svelte`, `web/src/lib/ResponseList.svelte`, `web/src/routes/+layout.svelte`, `web/src/lib/api.ts` if needed; tests `core/test/` of networks and `/me`, `web/src/routes/for-you/for-you.test.ts`, `web/src/routes/layout.render.test.ts`, those of `ResponseList`.
+
+**Consumes:** `loadResponses`, `makeResponseActions` (`lib/server/response-actions.ts`), `getMyAnswers` (`lib/api.ts`), `onAnswer` (`lib/server/networks.ts`).
+**Produces:** page data `waits: { web: ListedResponse[]; there: Listed[]; count: number } | null`; `me.waitingResponses` over both sources.
+
+- [ ] **Step 1: failing tests**
+  - core: `/me` counts held answers of networks with what waits from websites; not while the mode is `off`; not those of others.
+  - web, `load`: on the first page `waits` has at most 5 of each and the whole number; not on older pages; null for nothing; if one of the two lists does not come, the other and the rest of the page do.
+  - page: the heading with the number, above the entries; the buttons Approve, Hide and Block; no `<a>` to the sender and no `<img>` in that part; "All 12 that wait" with `/settings/moderation?state=waiting`; none of it without `waits`.
+  - `?/act` and `?/answer` on `/for-you` do what they do in the settings, and a form without JavaScript comes back to `/for-you` with what was done.
+  - header: no link "Interactions"; the number 5 for 3 new and 2 that wait, label "For you, 3 new, 2 waiting"; only the part that is not 0 in the label; 99+.
+- [ ] **Step 2:** run them, see them fail.
+- [ ] **Step 3: write it.** `countWaiting` in `networks/store.ts` uses the conditions of `listOwn(memberId, 'waiting')` (`STATE`, `HAS_WORDS`) and is 0 for the mode `off`; in `/me` it is added to that of the webmentions, 0 if it fails, as a number in the menu must not take a page down (see `forYouNew`).
+  `load` asks for both lists with `Promise.allSettled` beside For you, only without `before`. `loadResponses` is called with `{ state: 'waiting' }` and a limit of 5 if `listResponses` takes one; otherwise cut. For a guest or somebody who waits for approval nothing is asked.
+  `ResponseList.svelte` gets `bare = false`: without its tabs, its paging and its explanation. Its forms post to `?/act&…` of the page they stand on: see that `place()` and `#said` do no harm on `/for-you`.
+  `+page.svelte`: `<section class="waits" aria-labelledby=…>` with `h2`, `Said`, `ResponseList bare`, `AnswerList state="waiting" action="?/answer"`, the link. After an action the lists and the number are asked for anew (`reloadAfter` does it in the settings: see that it does here, as this page's `load` does not run again for `app:me`).
+  `onAnswer` may lead to or speak of its own page: read it before use.
+- [ ] **Step 4:** the tests, all web tests, core's of networks, `/me` and webmentions, both type checks.
+- [ ] **Step 5:** commit: `feat: what waits for approval stands in For you`
+
+---
+
+### Task 5: Settings > Moderation
+
+**Files:** move `web/src/routes/settings/interactions/` to `web/src/routes/settings/moderation/`; create `web/src/routes/settings/interactions/+page.server.ts` and `+page.svelte` as `settings/responses` has them; modify `settings/responses/+page.server.ts`, `routes/responses/+page.server.ts`, `settings/+layout.svelte`, `settings/networks/+page.{svelte,server.ts}`, `lib/server/networks.ts`, `lib/responses.ts` (comment); tests: those of the two pages, `tabs.test.ts`.
+
+- [ ] **Step 1: failing tests:** the three old addresses lead to `/settings/moderation` with their query (308); the tab "Moderation (2)" in place of "Interactions"; the page has both choices, both lists, senders and blocked people; the networks part is null for a member without connection and history, as today; each of its forms (`mode`, `answer`, `lift`) works there; Settings > Other networks has none of it and one line that leads to Moderation.
+- [ ] **Step 2:** run them, see them fail.
+- [ ] **Step 3: write it.** The `load` asks for what both pages asked for; an error for the networks part leaves that part out and says so, and the rest stands. The actions of the networks part are `modeThere`, `answer`, `lift` (`mode` is that of the websites). The four headings of the spec, §5, in its order. Nothing in core changes.
+  Look for the words in the interface that send people to the old places (`grep -rn "Settings, Interactions\|Settings > Interactions\|Other networks"`), and for mails of core that name them.
+- [ ] **Step 4:** all web tests, `npm run check`.
+- [ ] **Step 5:** commit: `feat(web): Settings > Moderation, for websites and networks`
+
+---
+
+### Task 6: words, and trying it
 
 **Files:** `docs/guide/using.md`, `CLAUDE.md`, `design-system/rsc/MASTER.md`.
 
 - [ ] `using.md`: what For you shows, and that what has words stands there with its text and counts, and the lines do not raise the number; "Who bookmarked a post here is told to nobody." becomes "Who bookmarked it stands there too; the button shows no number."; apps see what has words, never the lines.
 - [ ] `CLAUDE.md`: "how many bookmarked is told to nobody" stays, with "who did stands under the post and in the author's For you"; For you: `WRITTEN` is what somebody wrote, and the only part that the number and the apps read; `ACTS_SQL` the rest.
-- [ ] `MASTER.md`: the line in For you.
-- [ ] In Chrome, built app, at 390 × 844 and 1280: two members; like, repost, quote, bookmark, answer to an event; the page in all five views, light and dark; the number in the menu before and after; the rows under the post with the bookmark; without JavaScript. Pictures of it for rmdes.
+- [ ] `using.md`, all places that name Settings > Interactions or moderation under Other networks; where one approves. `CLAUDE.md`: what waits is in For you, and its number; the two moderations stay separate in core. `MASTER.md`: the line in For you, the part "Waiting for your OK", the page Moderation.
+- [ ] In Chrome, built app, at 390 × 844 and 1280: two members; like, repost, quote, bookmark, answer to an event; the page in all five views, light and dark; the number in the menu before and after; the rows under the post with the bookmark; without JavaScript. An interaction from a website that waits and a held answer: approve one, hide one, block one, from For you, and see the number. Settings > Moderation. Pictures of it for rmdes.
 - [ ] All tests of core (in parts, one after the other) and web, both type checks.
-- [ ] Commit: `docs: likes and bookmarks in For you`
+- [ ] Commit: `docs: For you as the one place, Settings > Moderation`
 
 ### Afterwards
 
@@ -248,5 +285,7 @@ Review of the whole branch, `/ponytail-review`. Then ask the other session, then
 | §1 two lists, sources, never one's own, twice, number, apps | 1, 2 |
 | §2 the answer of core, bookmarks under the post | 1, 2 |
 | §3 the line | 3 |
-| §4 documentation | 4 |
-| §5 tests, measuring | 1, 2, 3, 4 |
+| §4 what waits, one number | 4 |
+| §5 Settings > Moderation | 5 |
+| §6 documentation | 6 |
+| §7 tests, measuring | all |
