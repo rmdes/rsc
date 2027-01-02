@@ -167,13 +167,21 @@ const bridgeKey = (address: string): string | null => {
   return there && `${there.network} ${there.network === 'mastodon' ? /@([^@/]+)\//.exec(address)?.[1] ?? '' : ''} ${there.id}`
 }
 
+// Each Mastodon server numbers the same answer anew, so its address can differ: who wrote it, and the second, do not.
+const written = (profile: string | null, at: string): string => `${profile} ${at.slice(0, 19)}`
+
 // What this site has itself in the conversation: as a post, by webmention, or read on a network; also what was removed from there.
-function knownIn(tx: ReadTx, items: LogicalItemDto[]): (address: string) => boolean {
+function knownIn(tx: ReadTx, items: LogicalItemDto[]): (a: FarShown) => boolean {
   const ids = JSON.stringify(items.filter((i) => i.origin === 'local').map((i) => i.id))
   const addresses = new Set([
     ...items.flatMap(addressesOf),
     ...(keptQuery(tx, `SELECT page FROM webmentions WHERE post_id IN (SELECT value FROM json_each(?))`).all(ids) as { page: string }[]).map((r) => r.page),
   ]), keys = new Set<string>()
+  // Of other pages than the bridge's anybody could claim who wrote them.
+  const toots = new Set((keptQuery(tx,
+    `SELECT author_url AS profile, published_at AS at FROM webmentions WHERE post_id IN (SELECT value FROM json_each(@ids)) AND page LIKE 'https://brid.gy/comment/mastodon/%'
+     UNION ALL SELECT profile, published_at FROM network_answers WHERE post_id IN (SELECT value FROM json_each(@ids)) AND network = 'mastodon' AND kind = 'answer'`,
+  ).all({ ids }) as { profile: string | null; at: string }[]).map((r) => written(r.profile, r.at)))
   for (const r of keptQuery(tx,
     `SELECT c.network, c.server, c.url, c.remote_id AS id FROM post_copies c WHERE c.post_id IN (SELECT value FROM json_each(@ids)) AND c.network <> 'site'
      UNION ALL SELECT n.network, c.server, n.url, n.remote_id FROM network_answers n JOIN post_copies c ON c.post_id = n.post_id AND c.network = n.network WHERE n.post_id IN (SELECT value FROM json_each(@ids)) AND n.kind = 'answer'`,
@@ -181,7 +189,13 @@ function knownIn(tx: ReadTx, items: LogicalItemDto[]): (address: string) => bool
     if (r.url) addresses.add(r.url)
     if (r.id) keys.add(`${r.network} ${r.network === 'mastodon' ? r.server.replace(/^https?:\/\//, '') : ''} ${r.id}`)
   }
-  return (address) => addresses.has(address) || keys.has(bridgeKey(address) ?? '')
+  return (a) => {
+    if (addresses.has(a.address) || keys.has(bridgeKey(a.address) ?? '')) return true
+    if (a.network !== 'mastodon' || !a.profile) return false
+    const toot = written(a.profile, a.publishedAt), had = toots.has(toot)
+    toots.add(toot) // told by two sites
+    return had
+  }
 }
 
 // In the form of the answers by webmention (webmentions/store.ts), each below what it answers. answers: the posts here that answer it. far:
@@ -200,7 +214,7 @@ export function farBelow(tx: ReadTx, items: LogicalItemDto[], publicUrl: string 
   if (!rows.length) return []
   const us = publicUrl === null ? null : siteOf(publicUrl), isKnown = knownIn(tx, items), mayShow = visibility(tx), at = new Map<string, FarShown>()
   // Told by two: as the site of the earlier post has it.
-  for (const a of rows) if (!at.has(a.address) && siteOf(a.address) !== us && !isKnown(a.address) && mayShow(a)) at.set(a.address, a)
+  for (const a of rows) if (!at.has(a.address) && siteOf(a.address) !== us && mayShow(a) && !isKnown(a)) at.set(a.address, a)
   // How many it stands below, up to a post; null: too many, or round in a circle.
   const above = (a: FarShown): { depth: number; post: string } | null => {
     let p = a.parent, depth = 0
