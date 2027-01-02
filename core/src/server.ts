@@ -28,6 +28,7 @@ import { mailReview } from './review-mail.ts'
 import { createAppReader } from './apps/client.ts'
 import { Apps } from './apps/store.ts'
 import { createTold } from './conversations/told.ts'
+import { createTeller } from './conversations/teller.ts'
 import { ConversationStore } from './conversations/store.ts'
 import { createConversationWorker } from './conversations/worker.ts'
 import { APP_PAGE, createPageFetcher, FEED_ANSWER, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
@@ -196,6 +197,7 @@ bus.onNewPost(() => { bus.emitSequenceHint(logicalStore.snapshot((tx) => tx.getJ
 // A local post's after-commit notification drives outbound WebSub/rssCloud
 // publishing. H4 seam: onLocalPost never rejects; void is safe here by contract.
 bus.onNewPost((e) => { void push.onLocalPost(e) })
+const teller = createTeller({ raw: repo.raw, told, push: push.onLocalPost })
 // Whoever wrote it is looking at it now. runDue never rejects.
 bus.onNewPost(() => { void linkCardWorker.runDue() })
 
@@ -226,6 +228,7 @@ const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep
 webmentionWorker?.start()
 linkCardWorker.start()
 conversationWorker.start()
+if (config.publicUrl) teller.start()
 networks?.worker.start()
 
 const server = serve({ fetch: app.fetch, port: config.port })
@@ -233,6 +236,6 @@ console.log(`rsc core listening on :${config.port}`)
 readPeers()
 const peerTimer = setInterval(readPeers, 3660_000)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void conversationWorker.stop(); void networks?.worker.stop(); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void conversationWorker.stop(); teller.stop(); void networks?.worker.stop(); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

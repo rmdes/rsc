@@ -1,6 +1,7 @@
 // One conversation on every RSC: what a site tells in the comments feed of a post, and what a connected one shows of it.
 import { parseFeed } from 'feedsmith'
 import { expect, test } from 'vitest'
+import { createTeller } from '../src/conversations/teller.ts'
 import { createConversationWorker } from '../src/conversations/worker.ts'
 import { readConversation } from '../src/conversations/read.ts'
 import { withoutTexts } from '../src/conversations/texts.ts'
@@ -322,4 +323,29 @@ test('how often is asked: not of a paused site, not for a post that is not here,
   for (let i = 0; i < 300; i++) b.raw.prepare(`INSERT INTO conversations (address, feed_url, version, due_at) VALUES (?, ?, 'v', ?)`).run(`${A}/post/none${i}`, `${A}/post/none${i}/comments.xml`, T)
   for (let i = 0; i < 5; i++) { s.later(86_400_000); await s.worker.runDue() }
   expect([s.asked.length, b.raw.prepare(`SELECT count(*) FROM conversations`).pluck().get()]).toEqual([n, 0])
+})
+
+test('a change of what is shown below a post pushes its author\'s feed once, and nothing else does', async () => {
+  const a = await site(A), ann = await a.person('Ann'), bob = await a.person('Bob'), one = await a.write(ann, 'one'), two = await a.write(ann, 'two'), his = await a.write(bob, 'his')
+  let clock = Date.parse(T)
+  const pushed: string[] = [], now = () => new Date(clock), change = (sql: string) => a.raw.prepare(sql).run(now().toISOString())
+  const teller = createTeller({ raw: a.raw, told: a.told, push: async (e) => void pushed.push(e.handle), now })
+  const look = async () => { clock += 5000; await teller.look(); return pushed.splice(0).sort() }
+  expect(await look()).toEqual([])
+  clock += 1000
+  a.sent(one, 'https://w.example/1', 'Wim'); a.sent(two, 'https://w.example/2', 'Wim'); a.sent(his, 'https://w.example/3', 'Waits', {}, 'waiting')
+  change(`UPDATE webmentions SET changed_at = ?`)
+  expect(await look()).toEqual(['ann', 'bob']) // after a start nobody knows what was told before
+  expect(await look()).toEqual([])
+  change(`UPDATE webmentions SET state = 'shown', changed_at = ? WHERE state = 'waiting'`)
+  expect(await look()).toEqual(['bob'])
+  change(`UPDATE webmentions SET changed_at = ?`) // touched, but the same
+  expect(await look()).toEqual([])
+  change(`UPDATE webmentions SET state = 'hidden', changed_at = ? WHERE page = 'https://w.example/1'`)
+  expect(await look()).toEqual(['ann'])
+  a.raw.prepare(`UPDATE webmentions SET state = 'shown', changed_at = ? WHERE page = 'https://w.example/1'`).run(new Date(clock - 1).toISOString()) // saved after the look, with a time before it
+  expect(await look()).toEqual(['ann'])
+  a.raw.prepare(`UPDATE posts SET local_only = 1 WHERE id = ?`).run(two)
+  change(`UPDATE webmentions SET state = 'hidden', changed_at = ? WHERE page = 'https://w.example/2'`)
+  expect(await look()).toEqual([])
 })

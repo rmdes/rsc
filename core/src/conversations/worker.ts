@@ -6,7 +6,7 @@ import { countingHost, siteOf } from '../webmentions/rules.ts'
 import { readConversation } from './read.ts'
 import type { ConversationJob, ConversationStore } from './store.ts'
 
-const EVERY_MS = 15_000, HOUR_MS = 3_600_000
+const EVERY_MS = 5000, HOUR_MS = 3_600_000
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 export function createConversationWorker({ store, fetchFeed, now = () => new Date() }: { store: ConversationStore; fetchFeed: (url: string) => Promise<PageAnswer>; now?: () => Date }) {

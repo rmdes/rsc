@@ -39,7 +39,7 @@ yours too, members of both can mention each other.
 ## One conversation on connected sites
 
 The site where a post was written knows all its answers, also those from websites, Mastodon and Bluesky. Connected RSC sites read them, so the page of a post shows the same conversation everywhere.
-Changes arrive within about half an hour, as often as RSC reads feeds (`RSC_INGEST_CYCLE_MINUTES`). A site with many conversations needs some hours for the first time: RSC asks for at most 60 an hour.
+Changes arrive within seconds, as posts do: the site pushes them (WebSub). Without that they come when RSC reads the feed again (`RSC_INGEST_CYCLE_MINUTES`). A site with many conversations needs some hours for the first time: RSC asks for at most 60 an hour.
 
 - Each site tells only what its own page of the post shows: nothing that waits, is hidden, removed or blocked. What is removed there goes here too.
 - These answers stand only in the conversation, not in timelines or **For you**. To answer one, press its time: it leads to the original.

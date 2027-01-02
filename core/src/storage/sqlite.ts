@@ -1432,6 +1432,8 @@ export const MIGRATIONS: string[][] = [
       quiet INTEGER NOT NULL DEFAULT 0
     ) WITHOUT ROWID`,
     `CREATE INDEX IF NOT EXISTS conversations_due_idx ON conversations(due_at)`,
+    `CREATE INDEX IF NOT EXISTS webmentions_changed_idx ON webmentions(changed_at)`,
+    `CREATE INDEX IF NOT EXISTS network_answers_changed_idx ON network_answers(changed_at)`,
     `CREATE TABLE IF NOT EXISTS conversation_answers (
       id TEXT PRIMARY KEY,
       conversation TEXT NOT NULL REFERENCES conversations(address) ON DELETE CASCADE,
