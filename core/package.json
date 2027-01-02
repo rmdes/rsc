@@ -17,16 +17,16 @@
     "better-auth": "1.7.32",
     "better-sqlite3": "^13.2.0",
     "feedsmith": "^3.1.0",
-    "hono": "^5.0.6",
+    "hono": "^5.0.8",
     "kysely": "^0.29.10",
     "microformats-parser": "^2.0.6",
     "nodemailer": "11.4.1",
     "parse5": "8.1.1",
-    "takumi-js": "2.24.1"
+    "takumi-js": "2.24.2"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.0.0",
-    "@types/node": "^24.13.3",
+    "@types/node": "^24.19.5",
     "@types/nodemailer": "8.0.2",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
