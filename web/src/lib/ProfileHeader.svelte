@@ -6,7 +6,7 @@
 	import { isWeb, linkText } from './link'
 
 	// The top of /u/:handle, and the h-card other sites read it by. `picture` stands in for
-	// the public one on your own page; `following` null means no button.
+	// the public one on your own page; `following` null means no button. `short`: on phones only who it is.
 	let {
 		handle,
 		displayName,
@@ -15,7 +15,8 @@
 		following = null,
 		error,
 		hasFeeds = true,
-		followers
+		followers,
+		short = false
 	}: {
 		handle: string
 		displayName: string | null
@@ -25,6 +26,7 @@
 		error?: string
 		hasFeeds?: boolean
 		followers?: number
+		short?: boolean
 	} = $props()
 
 	const src = $derived(picture ?? (profile?.avatar ? `/u/${encodeURIComponent(handle)}/avatar.jpg?v=${encodeURIComponent(profile.avatar)}` : null))
@@ -40,7 +42,7 @@
 	)
 </script>
 
-<header class={['page-head', displayName && 'h-card']}>
+<header class={['page-head', displayName && 'h-card', short && 'short']}>
 	<div class="who">
 		{#if src}
 			<img class="picture u-photo" {src} alt="" width="152" height="152" />
@@ -165,5 +167,24 @@
 	}
 	.people {
 		color: var(--color-secondary);
+	}
+	/* Hidden, not left out: the h-card is the same on every tab. */
+	@media (max-width: 767px) {
+		.short .who {
+			--picture: 48px;
+			align-items: center;
+			gap: var(--space-3);
+		}
+		.short h1 {
+			margin: 0;
+			font-size: var(--text-xl);
+		}
+		.short .own {
+			padding-block: 0;
+			font-weight: 400;
+		}
+		.short :is(.facts, .bio, .links, .act) {
+			display: none;
+		}
 	}
 </style>

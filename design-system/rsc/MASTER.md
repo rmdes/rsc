@@ -131,7 +131,7 @@ The footer has the site's own feed and the connected sites.
 - **One of a few** (`.segments`): the chosen one stands out from a trough. Views, light or dark, the window's tabs.
 - **Tabs of a section** (`.admin-nav`): rounded, the open one on the surface colour.
 - **Channels** (`Channels.svelte`): one row above Following that scrolls sideways, All first, then People. Numbers of unread posts in the accent, 999+ at most, none for 0. Below it "12 unread" and "Mark all as read" in one line, gone when nothing is unread.
-- **Tabs of a profile** (`ProfileTabs.svelte`): Posts, Following, Feeds, and Channels for its owner, with their numbers, a line in the accent under the open one. Following is people, Feeds is feeds; the words are follow and subscribe.
+- **Tabs of a profile** (`ProfileTabs.svelte`): Posts, Following, Feeds, and Channels for its owner, with their numbers, a line in the accent under the open one. Following is people, Feeds is feeds; the words are follow and subscribe. On phones the top of Following, Feeds and Channels has only picture, name and `@handle` (`short` in `ProfileHeader.svelte`); all of it stands on Posts.
 - **Rows of what one follows** (`FollowedRow.svelte`): picture, name, `@handle` or site, and at the right one thing: for its owner a button that says its channels and opens them as ticks, for others Follow.
 - **Selecting many** (`SelectFeeds.svelte`): a tick before each row, and a bar that stays at the lower edge of the list: how many, Add to…, Remove from…, Unsubscribe with a question first.
 - **Notices** (`.notice`, `.confirm`, `.error`): a rounded box. The words say what it is, the colour only helps.

@@ -23,7 +23,7 @@
 <div class="lens">
 	{#if top}
 		<Blogrolls {handle} channels={top.stats.channels} />
-		<ProfileHeader {handle} displayName={top.displayName} profile={top.stats.profile} picture={top.picture} following={top.following} followers={top.stats.followers} hasFeeds={!(top.isOwner && isWaiting)} />
+		<ProfileHeader short {handle} displayName={top.displayName} profile={top.stats.profile} picture={top.picture} following={top.following} followers={top.stats.followers} hasFeeds={!(top.isOwner && isWaiting)} />
 		<ProfileTabs {handle} stats={top.stats} {on} hasChannels={top.isOwner && top.isMember} />
 	{:else}
 		<h1>@{handle}</h1>
