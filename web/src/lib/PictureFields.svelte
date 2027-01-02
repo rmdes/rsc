@@ -26,7 +26,9 @@
 	let round = 0 // goes up when the form is emptied
 	let root = $state<HTMLElement>()
 	const room = $derived(Math.max(0, limits.perPost - items.length))
-	const first = (): Item[] => [...had.map((h) => ({ key: next++, ...h })), ...start.map(({ file, name, alt }) => own(file instanceof File ? file : new File([file], name, { type: file.type }), alt))]
+	// A draft may have more than this site allows: a share does not know it. Where pictures are off nothing is taken out of it.
+	const most = untrack(() => Math.max(0, limits.perPost - had.length)), over = untrack(() => limits.perPost > 0 && start.length > most)
+	const first = (): Item[] => [...had.map((h) => ({ key: next++, ...h })), ...(over ? start.slice(0, most) : start).map(({ file, name, alt }) => own(file instanceof File ? file : new File([file], name, { type: file.type }), alt))]
 	const own = (file: File, alt = ''): Item => ({ key: next++, file, src: URL.createObjectURL(file), alt })
 	const tell = () => changed?.(items.flatMap(({ file, alt }) => (file ? [{ file, name: file.name, alt }] : [])))
 	const free = (list: Item[]) => list.forEach((i) => i.file && URL.revokeObjectURL(i.src))
@@ -57,7 +59,12 @@
 	}
 
 	$effect(() => {
-		untrack(() => { items = first() })
+		untrack(() => {
+			items = first()
+			if (!over) return
+			said = `At most ${limits.perPost} pictures in one post.`
+			tell()
+		})
 		js = true
 		const form = root?.closest('form')
 		if (!form) return
@@ -154,7 +161,7 @@
 		</details>{/if}
 	{/if}
 </div>
-{/if}
+{:else if start.length}<p class="field-hint" role="status">This site takes no pictures.</p>{/if}
 
 <style>
 	.pictures { display: grid; gap: var(--space-sm); min-width: 0; }

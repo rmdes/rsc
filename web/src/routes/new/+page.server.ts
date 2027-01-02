@@ -10,6 +10,7 @@ import { tellMissed } from '#lib/server/networks.ts'
 import { NO_ANSWER, publishNew, readNew, sentence } from '#lib/server/new-post.ts'
 import { isOpened } from '#lib/server/opened.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
+import { isId } from '#lib/share.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 // Reads a page someone else may have chosen, just by being opened. Hence only for members,
@@ -21,18 +22,19 @@ export const load: PageServerLoad = async ({ url, cookies, fetch, parent, isData
 	const to = url.searchParams.get('to')?.trim() ?? ''
 	// Set by routes/share, but anybody can write such a link: the page says of its text that it was shared, or it would look like one's own.
 	const shared = url.searchParams.get('shared') === '1'
+	const given = url.searchParams.get('draft'), draft = shared && isId(given) ? given : ''
 	const page = {
-		type, to, origin: url.origin, looked: null as LookedUp | null, shared,
+		type, to, origin: url.origin, looked: null as LookedUp | null, shared, draft, lost: shared && url.searchParams.has('lost'),
 		text: shared && !POST_TYPES[type].about ? (url.searchParams.get('text') ?? '') : '', cut: shared && url.searchParams.has('cut')
 	}
-	// One's own words need no page and no account: the page says itself who may write.
-	if (!POST_TYPES[type].about) return { ...page, who: 'member' as const }
+	// One's own words need no page and no account: the page says itself who may write. A draft of photos needs an account.
+	if (!POST_TYPES[type].about && !draft) return { ...page, who: 'member' as const }
 	// Old browsers do not send the header.
 	const real = !isDataRequest && isOpened(request)
 	// What was shared opens again after logging in (routes/share does the same). `back`: false if it cannot, the address being too long.
 	const loggedOff = <W extends 'out' | 'guest'>(who: W) => {
-		const keeps = shared && !!to && real
-		if (keeps) keepAfter(cookies, '/share?', new URLSearchParams({ url: to, type }))
+		const keeps = shared && !!(to || draft) && real
+		if (keeps) keepAfter(cookies, '/share?', new URLSearchParams(draft && !to ? { draft } : { url: to, type }))
 		return { ...page, who, back: keeps && waitsFor(cookies) === 'share' }
 	}
 	if (!hasSession(cookies)) return loggedOff('out')

@@ -385,3 +385,43 @@ test('New: what was begun by a share is not one any more', async () => {
 	await press('composer')
 	expect([went.length, went[0].get('shared')]).toEqual([1, null])
 })
+
+// Photos that the worker made a draft of: its id is in the address, and nobody owns it yet.
+const photo = (id: string, over: object = {}) => at('photo', '', { shared: true, draft: id, lost: false, ...over })
+const leavePage = async () => { await unmount(app); app = undefined }
+test('the page /new, shared photos: logging in comes first, and then they are there, also after a reload', async () => {
+	const d = newDraft('', { type: 'photo', shared: true, content: 'At the lake', why: '1 picture could not be read.' })
+	await box.store.put(d, [picture])
+	sessionStorage.setItem(`rsc:here:share:draft:${d.id}`, 'the empty one of before')
+	await drafts.begin('')
+	await page(photo(d.id, { me: null, who: 'out', back: true }))
+	expect(shown()).toContain('Log in first.')
+	expect(box.fields).toEqual([])
+	await leavePage()
+	sessionStorage.setItem(`rsc:here:share:draft:${d.id}`, 'the empty one of before')
+	await drafts.begin('u1')
+	await page(photo(d.id))
+	expect([fields().content, fields().kept.pictures]).toEqual(['At the lake', [picture]])
+	expect(shown()).toContain('1 picture could not be read.')
+	expect(shown()).toContain('This was shared to RSC.')
+	fields().content = 'At the lake, late'
+	await settle()
+	await leavePage()
+	await page(photo(d.id))
+	expect([fields().content, fields().kept.pictures]).toEqual(['At the lake, late', [picture]])
+	expect([went, drafts.list.map((x) => [x.id, x.member])]).toEqual([[], [[d.id, 'u1']]])
+})
+
+test('the page /new, shared photos that wait: they go on waiting, and what is written instead outlives a reload', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'sent off', state: 'waiting' }, [picture])
+	for (let i = 0; i < 2; i++) {
+		await page(photo(d.id))
+		expect([fields().content, fields().kept.pictures, drafts.waits(d.id)]).toEqual(['', [], true])
+		expect(shown()).not.toContain('This was shared to RSC.')
+		if (i) fields().content = 'another'
+		await settle()
+		await leavePage()
+	}
+	await page(photo(d.id))
+	expect([fields().content, drafts.waits(d.id), drafts.list.length]).toEqual(['another', true, 2])
+})

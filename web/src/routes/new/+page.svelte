@@ -12,7 +12,7 @@
 	import { noWhen, takesAnswers, whenIn, type Rsvp } from '#lib/events.ts'
 	import { LATER, bookmarklet, unasked } from '#lib/link.ts'
 	import { POST_TYPES, typesFor, type TypeName } from '#lib/post-types.ts'
-	import { shareKey } from '#lib/share.ts'
+	import { CUT, LOST, shareKey } from '#lib/share.ts'
 	import { getWho } from '#lib/who.ts'
 	import type { PageData, ActionData } from './$types'
 
@@ -30,7 +30,7 @@
 	// What was shared keeps its page while the type changes: by script in place, so that nothing is read again.
 	let picked = $state<TypeName>()
 	const type = $derived((data.shared && picked) || data.type)
-	const mark = $derived(data.shared ? `&shared=1${data.text ? `&text=${encodeURIComponent(data.text)}` : ''}` : '')
+	const mark = $derived(data.shared ? `&shared=1${data.draft ? `&draft=${data.draft}` : ''}${data.text ? `&text=${encodeURIComponent(data.text)}` : ''}` : '')
 	const t = $derived(POST_TYPES[type])
 	const refused = $derived(looked?.kind === 'refused' ? looked : null)
 	const found = $derived(looked?.kind === 'card' || looked?.kind === 'bare' ? looked : null)
@@ -45,6 +45,8 @@
 	const types = $derived(typesFor(me))
 	const may = $derived(types.includes(type) || (t.about && as !== 'member')) // those are told what to do below
 	const shown = $derived(may && (t.about ? as === 'member' && !!target : !who().mustLogInToPost))
+	// Photos that the worker made a draft of: its id is in the address. Logging in comes before the question who may.
+	const first = $derived(!!data.draft && (as === 'out' || as === 'down'))
 	const here = (to: TypeName) => `/new?type=${to}${data.to ? `&to=${encodeURIComponent(data.to)}` : ''}${mark}`
 
 	const next = $derived(!answer?.again || !found ? '' : found.kind === 'card' ? 'Look at the card, then publish.' : 'You can still publish: the address is shown.')
@@ -87,7 +89,7 @@
 	// Which draft this tab has here, for a reload: one whatever the type and address, and what was shared has one of its
 	// own for its address. The words go along to another address, whose own draft then stays in the list.
 	const HERE = 'rsc:here:'
-	const placeOf = (to: string) => HERE + ((data.shared && shareKey(to, data.text)) || 'new')
+	const placeOf = (to: string) => HERE + (data.draft && !to ? `share:draft:${data.draft}` : (data.shared && shareKey(to, data.text)) || 'new')
 	const place = $derived(placeOf(data.to))
 	const worded = () => !!(content.trim() || title.trim() || pictures.length)
 	function hold(at: string, always = false) {
@@ -106,12 +108,14 @@
 	let js = $state(false)
 	let gone = false
 	const ours = (d: Draft) => d.about.url === (url || data.to || undefined) && !d.about.post
-	// again: this page had it, and takes it back only if it is still for this page. text: what is there without it.
-	async function open(id: string | null, again = false, text = given) {
+	// again: this page had it, and takes it back only if it is still for this page. text: what is there without it. or: if that one waits or is gone.
+	async function open(id: string | null, again = false, text = given, or: string | null = null) {
 		const member = me && !me.isAnonymous ? me.user.id : ''
-		const { draft: d, pictures: list } = await drafts.openHere(id, newDraft(member, { type }), (d) => !again || (d.type === type && ours(d)))
+		const fresh = newDraft(member, { type }), fits = (d: Draft) => !again || (d.type === type && ours(d))
+		let got = await drafts.openHere(id, fresh, fits)
+		if (or && got.draft === fresh) got = await drafts.openHere(or, fresh, fits)
 		if (gone) return
-		const there = d.id === id
+		const { draft: d, pictures: list } = got, there = d !== fresh
 		if (there) text = given
 		content ||= text
 		const now = { title, content, when: $state.snapshot(when), goes }, all = [...list, ...pictures], own = pictures.length > 0
@@ -157,7 +161,7 @@
 			try {
 				id = sessionStorage.getItem(place)
 			} catch {}
-			return open(id)
+			return data.draft ? open(data.draft, false, given, id) : open(id)
 		})
 	})
 	$effect(() => () => {
@@ -240,7 +244,8 @@
 	{/if}
 	<div class="page" hidden={waits} inert={sending} aria-busy={sending}>
 		<TypePicker {types} {type} href={here} pick={js && data.shared ? pick : undefined} />
-		{#if data.cut}<p class="notice" role="status">The text was too long to be shared. Only the beginning is here.</p>{/if}
+		{#if data.cut}<p class="notice" role="status">{CUT}</p>{/if}
+		{#if data.lost}<p class="notice" role="status">{LOST}</p>{/if}
 		{#if error}<p id="new-error" class="error" role="alert" tabindex="-1">{error}{#if had}{' '}<a href={had}>Look at it</a>{/if}</p>
 		{:else if answer?.error && !past}<p id="new-error" class="error" role="alert" tabindex="-1">{answer.error} {next}{#if 'had' in answer && answer.had}<a href="/post/{encodeURIComponent(String(answer.had))}">Look at it</a>{/if}</p>{/if}
 		{#if copied && !shown}
@@ -251,9 +256,9 @@
 			</div>
 		{/if}
 
-		{#if !t.about && who().mustLogInToPost}
+		{#if !first && !t.about && who().mustLogInToPost}
 			<p><a class="btn" href="/login">Log in</a></p>
-		{:else if !may}
+		{:else if !first && !may}
 			<p>{me?.isWaiting ? 'This comes with your approval.' : 'Register to do that.'}</p>
 			{#if !me?.isWaiting}<p><a class="btn" href="/register">Register</a></p>{/if}
 		{:else if as === 'out'}
@@ -267,7 +272,7 @@
 		{:else if as === 'down'}
 			{#if !answer?.error}<p class="notice" role="alert">The server could not be reached. Try again in a moment.</p>{/if}
 			<p><a class="btn" href={here(type)} data-sveltekit-reload>Try again</a></p>
-		{:else if as === 'guest'}
+		{:else if t.about && as === 'guest'}
 			<p>Register to answer pages on other sites.{#if data.back}{' '}Or log in: this page then opens again.{/if}</p>
 			<p class="ways"><a class="btn" href="/register">Register</a>{#if data.back}<a class="btn" href="/login">Log in</a>{/if}</p>
 		{:else if nowPost && type === 'reply'}
@@ -324,6 +329,7 @@
 			<!-- By script it stays while the page asks for an address: pictures and ticks are kept. -->
 			{#if js || !asks}
 				<form id="new-form" method="POST" action="?type={type}{data.to ? `&to=${encodeURIComponent(data.to)}` : ''}{mark}&/publish" class={['composer', t.about && 'close']} hidden={asks} enctype={me?.pictures ? 'multipart/form-data' : undefined} data-waits onsubmit={publish}>
+					{#if data.draft && keep.draft?.id === data.draft}<p class="hint">This was shared to RSC.</p>{/if}
 					{#if given.trim() && content === given}<p class="hint">This text was shared to RSC.</p>{/if}
 					{#key round}
 						<NewFields shown={!asks && !waits} {type} {target} event={answerable} {goes} {kept} {pictured} {ticked} pictures={me?.pictures} busy={sending} describedby={error || (answer?.error && !past) ? 'new-error' : undefined} bind:title bind:content bind:when />

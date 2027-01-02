@@ -9,7 +9,7 @@ import { takeAfter } from '#lib/server/after.ts'
 import { actions, load } from './+page.server.ts'
 const { default: Page } = await import('./+page.svelte')
 
-const ICE = 'https://news.example/ice'
+const ICE = 'https://news.example/ice', ID = '0b9d5c1e-7f0a-4c55-9a53-1f6f6f1f2a10'
 const open = (q: string) => (load as unknown as (e: object) => Promise<any>)({
 	url: new URL(`http://x/new?${q}`), cookies: { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }, isDataRequest: false, request: new Request('http://x/'),
 	parent: async () => ({ me: { isAnonymous: false } }), fetch: async () => Response.json({ kind: 'bare', url: ICE, why: 'x' })
@@ -35,11 +35,11 @@ test('what was shared stands in the page, and stays on every way without script'
 })
 
 test('a guest, or somebody whose session has ended, logs in and comes back to what was shared', async () => {
-	const at = async (q: string, me: object | null, { dest = 'document', data = false, session = true } = {}) => {
+	const at = async (q: string, me: object | null, { dest = 'document', data = false, session = true, of = `type=like&to=${encodeURIComponent(ICE)}` } = {}) => {
 		const all = new Map(session ? [['rsc.session_token', 's']] : [])
 		const cookies = { getAll: () => [...all].map(([name, value]) => ({ name, value })), set: (n: string, v: string) => void all.set(n, v), delete: (n: string) => void all.delete(n) }
 		const got = await (load as unknown as (e: object) => Promise<any>)({
-			url: new URL(`http://x/new?type=like&to=${encodeURIComponent(ICE)}${q}`), cookies, isDataRequest: data, request: new Request('http://x/', { headers: dest ? { 'sec-fetch-dest': dest } : {} }),
+			url: new URL(`http://x/new?${of}${q}`), cookies, isDataRequest: data, request: new Request('http://x/', { headers: dest ? { 'sec-fetch-dest': dest } : {} }),
 			parent: async () => ({ me }), fetch: async () => Response.json({ error: 'x' }, { status: 401 })
 		})
 		return [got.who, got.back, takeAfter(cookies as never)]
@@ -48,6 +48,9 @@ test('a guest, or somebody whose session has ended, logs in and comes back to wh
 	expect(await at('&shared=1', guest)).toEqual(['guest', true, way])
 	expect(await at('&shared=1', null)).toEqual(['out', true, way])
 	expect(await at('&shared=1', null, { session: false, dest: '' })).toEqual(['out', true, way])
+	const photo = { of: `type=photo&shared=1&draft=${ID}` }
+	expect(await at('', null, { ...photo, session: false })).toEqual(['out', true, `/share?draft=${ID}`])
+	expect(await at('', null, photo)).toEqual(['out', true, `/share?draft=${ID}`])
 	for (const not of [await at('', guest), await at('&shared=1', guest, { dest: 'image' }), await at('&shared=1', guest, { dest: '', data: true })]) expect(not).toEqual(['guest', false, null])
 
 	const out = show({ who: 'out', looked: null, back: true })
@@ -57,6 +60,27 @@ test('a guest, or somebody whose session has ended, logs in and comes back to wh
 	expect(asGuest).toMatch(/href="\/register">Register<\/a>[\s\S]*href="\/login">Log in<\/a>/)
 	expect(show({ who: 'out', looked: null })).toContain('target="_blank"')
 	expect(show({ who: 'guest', me: guest, looked: null })).not.toContain('/login')
+})
+
+test('a draft of shared photos', async () => {
+	expect(await open(`type=photo&shared=1&draft=${ID}`)).toMatchObject({ type: 'photo', shared: true, draft: ID, lost: false, who: 'member' })
+	expect(await open(`type=photo&draft=${ID}`)).toMatchObject({ draft: '' }) // only a share brings one
+	expect(await open('type=photo&shared=1&draft=x')).toMatchObject({ draft: '' })
+	const photo = { type: 'photo', to: '', looked: null, draft: ID, lost: false }
+	expect(show({ ...photo, me: { isAnonymous: false, pictures: { perPost: 4, maxMb: 10 } } })).toMatch(new RegExp(`href="/new\\?type=note&amp;shared=1&amp;draft=${ID}"`))
+	const out = show({ ...photo, me: null, who: 'out', back: true })
+	expect(out).toContain('then opens again')
+	expect(out).not.toContain('Register to do that')
+	// A guest: as without a draft.
+	const guest = { ...photo, me: { isAnonymous: true }, who: 'guest', back: true }
+	expect(show(guest)).toContain('Register to do that')
+	expect(show({ ...guest, type: 'note' })).toContain('</textarea>')
+})
+
+test('what did not arrive is said', async () => {
+	expect(await open('shared=1&lost=1&text=Lake')).toMatchObject({ type: 'note', lost: true, text: 'Lake' })
+	expect(await open('lost=1')).toMatchObject({ lost: false })
+	expect(show({ type: 'note', to: '', looked: null, draft: '', lost: true })).toContain('What you shared did not arrive. Add it here.')
 })
 
 test('words that came with the address are said to be shared: anybody can write such a link', () => {

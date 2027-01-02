@@ -85,6 +85,7 @@ class Element extends Node {
 	getAttribute(k: string) { return this.attrs.get(k) ?? null }
 	hasAttribute(k: string) { return this.attrs.has(k) }
 	removeAttribute(k: string) { this.attrs.delete(k) }
+	closest(name: string): Any { return this.nodeName === name ? this : (this.parentNode?.closest?.(name) ?? null) }
 	focus() {}
 	scrollIntoView() {}
 	open = false

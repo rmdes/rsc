@@ -100,10 +100,19 @@ test('logged out: the page waits while one logs in, and only for a real page loa
 })
 
 test('the login page says what waits, for an app and for a page', async () => {
-	for (const [after, says, not] of [['/share?url=x', 'The page you shared', 'An app wants'], ['/apps/allow?state=x', 'An app wants', 'The page you shared']]) {
+	for (const [after, says, not] of [['/share?url=x', 'What you shared', 'An app wants'], ['/apps/allow?state=x', 'An app wants', 'What you shared']]) {
 		const data = await load({ url: new URL('https://rsc.test/login'), cookies: jar({ 'rsc.after': after }) } as never)
 		const html = render(Login, { props: { data, form: null } } as never).body
 		expect(html).toContain(says)
 		expect(html).not.toContain(not)
 	}
+})
+
+test('a draft of photos: New opens it, after logging in if need be', async () => {
+	const id = crypto.randomUUID()
+	expect((await share({ draft: id, text: ICE })).at).toBe(`/new?type=photo&shared=1&draft=${id}`)
+	expect((await share({ draft: 'x/../login' })).at).toBe('/new')
+	const { at, cookies } = await share({ draft: id }, { cookies: jar({}) })
+	expect([at, takeAfter(cookies as never)]).toEqual(['/login', `/share?draft=${id}`])
+	expect((await share({ draft: id }, { cookies: jar({}), dest: 'image' })).cookies.all.size).toBe(0)
 })
