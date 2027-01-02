@@ -101,13 +101,15 @@ export function leaving(tx: ReadTx, id: string): Leave {
 { why: 'acts', arrivedAt, item: null, response: null, there: null, yours,
   acts: { does: 'like' | 'repost' | 'bookmark' | 'rsvp', newest: string, count: number, people: Somebody[], said?: { yes: number; maybe: number; no: number } } }
 ```
-the entry `{ why: 'act', item, yours, act: { does } }` for what has words, and for the worker of notifications, later: `ACTS_SQL` with the columns `post, does, via, id, arrived`.
+the entry `{ why: 'act', item, yours: null, act: { does } }` for what has words, and for the worker of notifications, later: `ACTS_SQL` with the columns `post, does, via, id, arrived`.
 
 - [ ] **Step 1: failing tests** in `for-you-acts.test.ts`, with the helpers of `for-you.test.ts` (move them to `core/test/for-you-helper.ts` if both need them):
   - Each source gives its line: a member; a feed; a webmention; Mastodon and Bluesky (as the test "answers from other networks" there sets them up). For each of like, repost, bookmark, and `rsvp` on an event of one's own.
   - Three likes at minutes 1, 9 and 5: one line, `arrivedAt` minute 9, `newest` its person. A fourth one brings it above a reply of minute 10.
   - Not there: one's own; from one's own site by webmention and by feed; somebody who waits; a hidden or blocked one; a webmention that waits; a taken back one; an `rsvp` to a post that is no event; a like of one's own like without words.
-  - **With words**, from here and by feed: a quote, an answer to an event, a like: an entry `act` with its item and `yours`, in the number, in Microsub, and in no line, also when somebody else then does the same without words. A quote that names the member is a mention only. By webmention an answer with words is a reply, as today, and in no line, also when another person answers after it.
+  - **With words**, from here and by feed: a quote, an answer to an event, a like: an entry `act` with its item, in the number, in Microsub, and in no line, also when somebody else then does the same without words. A quote that names the member is a mention only. By webmention an answer with words is a reply, as today, and in no line, also when another person answers after it.
+  - A quote by feed plus its webmention, and an answer with words by feed plus its webmention: one entry, number 1.
+  - What is there by feed already does not wait as a webmention, neither in the list nor in the number; when the feed's is gone it waits. `webmention-both-ends.test.ts`, "likes, reposts, bookmarks and quotes… feed first", changes on purpose.
   - **One doing by two ways:** ann likes here and her website's copy comes by webmention 28 minutes later: one line, `newest` Ann, `arrivedAt` of the first. By feed and by webmention with another name: the name and the picture are of the same person.
   - An item hidden by an admin, and one of a blocked source: in neither.
   - An error while the people of one line are read: the page comes without that line.
@@ -122,10 +124,10 @@ the entry `{ why: 'act', item, yours, act: { does } }` for what has words, and f
 // Who liked, reposted or bookmarked a post of the member @me without words, or answered their event: one row for each, for For you and the
 // notifications. via: where it came from, which says what `id` is of. What may be seen is decided by the conditions that the rows under
 // a post have (numbers.ts, going.ts, networks/shown.ts).
-import { cameBack, madeHere } from '../networks/own-site.ts'
+import { cameBack } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { ALSO_THERE, copyWhere, HIDDEN_BY_ADMIN, ONLY_ANSWER, OWN_WEBSITE, STANDS_ELSEWHERE } from '../webmentions/seen-by-feed.ts'
+import { ALSO_THERE, CAME_BEFORE, HIDDEN_BY_ADMIN, ONLY_ANSWER, OWN_WEBSITE, STANDS_ELSEWHERE } from '../webmentions/seen-by-feed.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 
 // Without words it is no post to like.
@@ -140,10 +142,6 @@ const naked = (url: string): string => `replace(replace(replace(${url}, 'https:/
 // By feed from the member's own website: a link to its front page is proven, and the address begins with it.
 const FROM_OWN_SITE = `EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN profile_links l ON l.user_id = @me AND l.verified_at IS NOT NULL AND length(l.url) - length(replace(l.url, '/', '')) = 3
   WHERE k.logical_item_id = li.id AND k.kind = 'permalink' AND instr(${naked('k.key')}, ${naked('l.url')}) = 1)`
-
-// The same one is here already: it was made here, or came by feed.
-const CAME_BEFORE = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(`li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
-  AND EXISTS (SELECT 1 FROM item_acts o WHERE o.logical_item_id = li.id AND o.about_key = about_key(mine.url) AND o.does = CASE w.kind WHEN 'reply' THEN 'rsvp' ELSE w.kind END)`)})`
 
 export const ACTS_SQL = `
   SELECT mine.id AS post, a.does AS does, 'here' AS via, p.id AS id, CASE a.does WHEN 'rsvp' THEN ifnull(p.edited_at, p.created_at) ELSE p.created_at END AS arrived
@@ -182,11 +180,20 @@ export const WORDED_SQL = `
     FROM ${ACTS_ON_MINE} CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
     WHERE ${MINE} AND ${ABOUT} AND a.words = 1 AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE} AND NOT ${FROM_OWN_SITE} AND li.id NOT IN (${cameBack('1')})`
 ```
-  It is one more part inside `WRITTEN`, whose `MIN(kind)` leaves one that is a reply or a mention too as that. Its `yours` is the own post it is about: read it from `item_acts` and `posts.url` by `about_key`.
+  It is one more part inside `WRITTEN`, whose `MIN(kind)` leaves one that is a reply or a mention too as that. Its `yours` is null: `Post.svelte` draws the post it is about by itself (`AboutCard`).
 
-  `OWN_WEBSITE` moves from `projector.ts` to `seen-by-feed.ts`, and `copyWhere` is exported there.
+  In `seen-by-feed.ts`, beside `SEEN_BY_FEED`, which knows only what hangs in the same conversation:
 
-  `projector.ts`: `FOR_YOU_SQL` is renamed `WRITTEN` (its two parts on posts of members, replies and mentions, get `JOIN users u` and `personVisibleSql('u')`); `countForYou` reads it alone. `projectForYou` gets `acts?: boolean` in its input; with it the rows are
+```ts
+// The same doing is here already: made here, or come by feed. A webmention knows no quotes, and calls one a mention.
+export const CAME_BEFORE = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(`li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+  AND EXISTS (SELECT 1 FROM item_acts o WHERE o.logical_item_id = li.id AND o.about_key = about_key((SELECT url FROM posts WHERE id = w.post_id))
+    AND o.does = CASE w.kind WHEN 'reply' THEN 'rsvp' WHEN 'mention' THEN 'quote' ELSE w.kind END)`)})`
+```
+  It is also in the webmention part of `WRITTEN`, and in `webmentions/store.ts` for the state `waiting` of `list`, `countWaiting` and `roomToWait`. In those three a webmention from a bridge is left out too while the same one waits in `network_answers` (the condition of `ALSO_THERE` with `a.state = 'waiting'`, if the member's mode is not `off`).
+  `OWN_WEBSITE` moves there from `projector.ts`.
+
+  `projector.ts`: `FOR_YOU_SQL` is renamed `WRITTEN` (its two parts on posts of members, replies and mentions, get `JOIN users u` and `personVisibleSql('u')`; the one on replies says `posts p INDEXED BY posts_parent_idx`, since with statistics of all tables SQLite read all posts for each of one's own: 2.4 s, then 0.8 s); `countForYou` reads it alone. `projectForYou` gets `acts?: boolean` in its input; with it the rows are
 
 ```sql
 SELECT id, kind, arrived, sort_at, NULL AS post, NULL AS does, NULL AS via, NULL AS newest FROM (WRITTEN)
@@ -198,7 +205,7 @@ UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (ACT_L
   Microsub asks without `acts`; an entry `act` has an `item` and needs nothing new there.
 - [ ] **Step 4:** the tests, all of `for-you`, `microsub`, `webmention*`, `network*`, `events*`, `interactions`, `npx tsc --noEmit`.
 - [ ] **Step 5: measure**, in a script outside the repo: a member with 2,000 posts, 20,000 acts of members and 2,000 webmentions: `countForYou` before (commit before this plan) and after; `projectForYou` first page; the route. Three times: evenly spread; **all 20,000 acts on 2 posts**; 600 likes by feed and an event with 200 answers by feed. With `PRAGMA optimize` run before, as core does when it opens.
-  Known from a trial: 8 ms, 91 ms and about 100 ms, in the first two. Write the numbers into the report. Over 300 ms for the page: say so before going on.
+  Known from trials: spread evenly the lines take 36 to 91 ms, and the number 8 ms; with all acts on 2 posts the lines 211 to 257 ms and the number 263 to 314 ms, against 237 to 354 ms today. So the last case may come to 500 ms for the page, which opens seldom; that is accepted, the number must not get slower. Measure on a copy made by the script, never on a live site. Write the numbers into the report. Over 300 ms for the page with acts spread evenly, or over 600 ms with all on 2 posts: say so before going on.
 - [ ] **Step 6:** commit: `feat(core): likes, reposts, bookmarks and answers to events in For you`
 
 ---
@@ -212,7 +219,7 @@ UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (ACT_L
 - [ ] **Step 1: failing tests** in `for-you.test.ts`: an entry `why: 'acts'` shows
   - "**Jane** liked", "**Jane** and 1 other liked", "**Jane** and 4 others liked" for count 1, 2, 5; the words reposted, bookmarked; for `rsvp` "**Jane** and 2 others answered" and "2 go, 1 perhaps"; parts that are 0 are left out, "1 does not go";
   - the pictures with their links, one's own post with "You" and its link, "new" only if it arrived after `since`, the same in each of the five views;
-  - an entry `why: 'act'`: the post with its words, and "Quoted your post", "Answered your event", "Liked your post", "Reposted your post", "Bookmarked your post", with one's own post above it;
+  - an entry `why: 'act'`: the post with its words, and "Quoted your post", "Answered your event", "Liked your post", "Reposted your post", "Bookmarked your post"; one's own post is there once;
   - "Your post" and not "In reply to You" for screen readers, in a line and in an entry `act`;
   - a name `<b>x</b>` as text; an entry whose `acts` has another shape is a contract error, as others are;
   - the sentence for an empty page: "Nothing here yet. When somebody mentions you, or answers or likes one of your posts, you find it here."
@@ -228,23 +235,25 @@ UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (ACT_L
 
 ### Task 4: what waits, in For you
 
-**Files:** modify `core/src/networks/store.ts` (`countWaiting(memberId)`), `core/src/api/app.ts` (`/me`), `web/src/routes/for-you/+page.server.ts`, `web/src/routes/for-you/+page.svelte`, `web/src/lib/ResponseList.svelte`, `web/src/routes/+layout.svelte`, `web/src/lib/api.ts` if needed; tests `core/test/` of networks and `/me`, `web/src/routes/for-you/for-you.test.ts`, `web/src/routes/layout.render.test.ts`, those of `ResponseList`.
+**Files:** modify `core/src/networks/store.ts` (`countWaiting(memberId)`), `core/src/api/app.ts` (`/me`), `web/src/routes/for-you/+page.server.ts`, `web/src/routes/for-you/+page.svelte`, `web/src/lib/ResponseList.svelte`, `web/src/lib/responses.ts`, `web/src/routes/+layout.svelte`, `web/src/lib/api.ts` if needed; tests `core/test/` of networks and `/me`, `web/src/routes/for-you/for-you.test.ts`, `web/src/routes/layout.render.test.ts`, those of `ResponseList`.
 
 **Consumes:** `loadResponses`, `makeResponseActions` (`lib/server/response-actions.ts`), `getMyAnswers` (`lib/api.ts`), `onAnswer` (`lib/server/networks.ts`).
-**Produces:** page data `waits: { web: ListedResponse[]; there: Listed[]; count: number } | null`; `me.waitingResponses` over both sources.
+**Produces:** page data `waits: { web: ListedResponse[]; there: Listed[]; count: number; reach: Reach } | null`; `reachOf(settings)` in `lib/responses.ts`, for both pages; `me.waitingResponses` over both sources.
 
 - [ ] **Step 1: failing tests**
+  - 1 waits, approve it from For you: the number is 0 and the entry stands below, marked new; the address is still `/for-you`.
   - core: `/me` counts held answers of networks with what waits from websites; not while the mode is `off`; not those of others.
   - web, `load`: on the first page `waits` has at most 5 of each and the whole number; not on older pages; null for nothing; if one of the two lists does not come, the other and the rest of the page do.
-  - page: the heading with the number, above the entries; the buttons Approve, Hide and Block; no `<a>` to the sender and no `<img>` in that part; "All 12 that wait" with `/settings/moderation?state=waiting`; none of it without `waits`.
-  - `?/act` and `?/answer` on `/for-you` do what they do in the settings, and a form without JavaScript comes back to `/for-you` with what was done.
+  - page: the heading with the number, above the entries; the buttons Approve, Hide and Block; the sentence what Approve does; no `<img>` in that part, and for websites no `<a>` to the sender; only network answers wait: no "Nothing is waiting."; "All 12 that wait" with `/settings/moderation?state=waiting`; none of it without `waits`.
+  - `?/act` and `?/answer` on `/for-you` do what they do in the settings, and a form without JavaScript comes back to `/for-you` with what was done; that is said once, also when nothing waits any more, and there is one element with the id `said`.
   - header: no link "Interactions"; the number 5 for 3 new and 2 that wait, label "For you, 3 new, 2 waiting"; only the part that is not 0 in the label; 99+.
 - [ ] **Step 2:** run them, see them fail.
-- [ ] **Step 3: write it.** `countWaiting` in `networks/store.ts` uses the conditions of `listOwn(memberId, 'waiting')` (`STATE`, `HAS_WORDS`) and is 0 for the mode `off`; in `/me` it is added to that of the webmentions, 0 if it fails, as a number in the menu must not take a page down (see `forYouNew`).
-  `load` asks for both lists with `Promise.allSettled` beside For you, only without `before`. `loadResponses` is called with `{ state: 'waiting' }` and a limit of 5 if `listResponses` takes one; otherwise cut. For a guest or somebody who waits for approval nothing is asked.
-  `ResponseList.svelte` gets `bare = false`: without its tabs, its paging and its explanation. Its forms post to `?/act&…` of the page they stand on: see that `place()` and `#said` do no harm on `/for-you`.
-  `+page.svelte`: `<section class="waits" aria-labelledby=…>` with `h2`, `Said`, `ResponseList bare`, `AnswerList state="waiting" action="?/answer"`, the link. After an action the lists and the number are asked for anew (`reloadAfter` does it in the settings: see that it does here, as this page's `load` does not run again for `app:me`).
-  `onAnswer` may lead to or speak of its own page: read it before use.
+- [ ] **Step 3: write it.** `countWaiting` in `networks/store.ts` uses the conditions of `listOwn(memberId, 'waiting')` (`STATE`, `HAS_WORDS`) with `takesAnswers(memberId)` of `shown.ts`, so it is 0 with the mode `off` and for somebody who is not approved; in `/me` it is added to that of the webmentions, 0 if it fails, as a number in the menu must not take a page down (see `forYouNew`).
+  `load` asks for both lists and `getResponseSettings` with `Promise.allSettled` beside For you, only without `before`. The settings give `reach` and, in `waiting`, the whole number of those from websites. `loadResponses` is called with `{ state: 'waiting' }` and cut to 5. `there` only if its `mode` is not `off`.
+  No check of who it is, and no `parent()`: that would run this `load` again after `app:me` and take the marks away. Core refuses a guest, and a refused list is left out; only `getForYou` leads to the login, as today.
+  `ResponseList.svelte` gets `bare = false`: without its tabs, its paging, its own `Said` and the words for an empty list; the explanation of Approve stays. Its forms then post to `?/act#said`, without `place()`: another query would make SvelteKit go to another page.
+  `+page.svelte`: one `Said` above everything, outside of the section, for the answers of both (`form` with `at`, and `form.there`); the page's own error line only for a `form` without `at`. Then `<section class="waits" aria-labelledby=…>` with `h2`, `ResponseList bare` if `waits.web.length`, `AnswerList state="waiting" action="?/answer"` if `waits.there.length`, the link.
+  The body of `afterNavigate` becomes a function `see()`, called there and after each `act` or `answer` that worked, since reloading the data is no navigation; `opened` keeps the marks.
 - [ ] **Step 4:** the tests, all web tests, core's of networks, `/me` and webmentions, both type checks.
 - [ ] **Step 5:** commit: `feat: what waits for approval stands in For you`
 
@@ -256,7 +265,7 @@ UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (ACT_L
 
 - [ ] **Step 1: failing tests:** the three old addresses lead to `/settings/moderation` with their query (308); the tab "Moderation (2)" in place of "Interactions"; the page has both choices, both lists, senders and blocked people; the networks part is null for a member without connection and history, as today; each of its forms (`mode`, `answer`, `lift`) works there; Settings > Other networks has none of it and one line that leads to Moderation.
 - [ ] **Step 2:** run them, see them fail.
-- [ ] **Step 3: write it.** The `load` asks for what both pages asked for; an error for the networks part leaves that part out and says so, and the rest stands. The actions of the networks part are `modeThere`, `answer`, `lift` (`mode` is that of the websites). The four headings of the spec, §5, in its order. Nothing in core changes.
+- [ ] **Step 3: write it.** The `load` asks for the lists and settings of the websites and `getMyAnswers`; an error for the networks part leaves that part out and says so, and the rest stands; for somebody who waits for approval the part is null without an error. Whether there is a connection it reads from `me.networks`, **not** from `connections()`: that sends the key which opens the member's accounts, and this page has no need of it (CLAUDE.md, `x-rsc-unlock`). The actions of the networks part are `modeThere`, `answer`, `lift` (`mode` is that of the websites). `ThereSaid.at` becomes `'list' | 'mode'` and `saveMode` answers with `'mode'`, so "Saved." stands at the choice. "Under Other networks it can be shown again" and "…the block can be lifted" name Settings, Moderation for a member, and stay as they are for an admin, whose page keeps its name. The four headings of the spec, §5, in its order. Nothing in core changes.
   Look for the words in the interface that send people to the old places (`grep -rn "Settings, Interactions\|Settings > Interactions\|Other networks"`), and for mails of core that name them.
 - [ ] **Step 4:** all web tests, `npm run check`.
 - [ ] **Step 5:** commit: `feat(web): Settings > Moderation, for websites and networks`

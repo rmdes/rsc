@@ -1,6 +1,6 @@
 # For you: the one place for interactions
 
-Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 4. New in rev 3: what has words is an entry of its own. New in rev 4, decided by rmdes: what waits for approval stands in For you (§4), and Settings > Moderation (§5).
+Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 5, after a second check against the code. New in rev 3: what has words is an entry of its own. New in rev 4, decided by rmdes: what waits for approval stands in For you (§4), and Settings > Moderation (§5).
 
 For you shows who replied to you and who mentioned you. From now on it also shows who liked, reposted, quoted or bookmarked a post of yours, and who answered your event: members, people whose feeds RSC reads, other websites, Mastodon and Bluesky.
 
@@ -25,9 +25,10 @@ page, reads `WRITTEN` only and so gets no slower. `ACTS`, for the member's own p
 - **Answers to an event** count only for a post that is one (`post_events`). One by webmention that has words is a reply, as today, and not told a second time in the line.
 - **Replies and mentions by members** get `personVisibleSql`, which they lack today.
 - **Likes that a network only counts** have no name and no time. They bring no line; where there is one, its number includes them, as under the post.
-- **With words** (`item_acts.words`, so every quote): not in a line but in `WRITTEN`, as kind 5 after those of today, `why: 'act'`, drawn as the post it is, with "Quoted your post", "Answered your event", "Liked your post", "Reposted your post", "Bookmarked your post". If it also names the member it is a mention, as today, and there once.
+- **With words** (`item_acts.words`, so every quote): not in a line but in `WRITTEN`, as kind 5 after those of today, `why: 'act'`, drawn as the post it is, which shows the member's post below it by itself, with "Quoted your post", "Answered your event", "Liked your post", "Reposted your post", "Bookmarked your post". If it also names the member it is a mention, as today, and there once.
 - A page that is a `mention` by webmention stays what it is today.
-- **One doing by two ways** (here and by the copy on the person's own website, or by feed and by webmention): the webmention brings no row of its own, or a like would be new again under another name.
+- **One doing by two ways** (here and by the copy on the person's own website, or by feed and by webmention): the webmention brings no row of its own, or a like would be new again under another name. A quote by feed is a mention by webmention, and the same. It does not wait for approval either, as long as the other one is there;
+  this changes what RSC does today, where such a webmention can be approved beside it. If the feed goes, it waits again.
 - A post that only likes, reposts or bookmarks without words is no post of one's own here: a like of it is not told.
 
 **One line:** rows are put together by post and kind. Its id is `<post>:<kind>`, `arrived` is that of the newest one, so a new like brings the line up again. Kind number 6.
@@ -62,11 +63,12 @@ What waits stands at the top of For you, on its first page, under the heading **
 - interactions from websites that wait (`webmentions`, as `listResponses` gives them: not what already came another way), and
 - answers, likes and shares from Mastodon and Bluesky, if the member holds them.
 
-They look and behave as in the settings today: the same lists (`ResponseList`, `AnswerList`) with the same buttons, plain text only, no link and no picture of the sender, and seen by nobody else. Without anything that waits there is no heading.
+They look and behave as in the settings today: the same lists (`ResponseList`, `AnswerList`) with the same buttons, plain text, no picture of the sender, and seen by nobody else. From websites there is no link either; from Mastodon and Bluesky the name leads to the person there, as today, so that one can look before deciding. What Approve does beyond the one interaction is said above the list, as today. Without anything that waits there is no heading,
+but what was done last is said. One like that waits in both, by a bridge and read there, is listed once, with those of the networks.
 At most 5 of each are there, the newest first; "All 12 that wait" leads to Settings > Moderation, where all stand. Approved, one leaves this part and is a normal entry or line, as new.
 
 **One number.** The link "Interactions" in the header goes. The number at For you is what is new plus what waits, up to 99+; its label for screen readers says both: "For you, 3 new, 2 waiting". What waits counts until somebody decides about it, seen or not. Apps get no part of this.
-`GET /me`: `waitingResponses` counts both sources. What is held from the networks is not counted while the member has them switched off.
+`GET /me`: `waitingResponses` counts both sources. What is held from the networks is neither counted nor shown while the member has them switched off. Approving from For you makes the number go down at once: the page is being looked at, so what moves into it counts as seen, and stays marked as new.
 
 The admin's own list of everybody's interactions, and new members that wait for approval, stay where they are.
 
