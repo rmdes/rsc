@@ -50,10 +50,10 @@ In dev the worker does nothing and there is no such rule: sharing files is tried
 The worker makes it, in the store it already uses for sending (`idb`, `lib/drafts.ts`), in one transaction with its pictures:
 
 ```ts
-newDraft(member, { type: 'photo', shared: true, content: words, why })   // state 'open'
+newDraft('', { type: 'photo', shared: true, content: words, why })   // state 'open'
 ```
 
-- **member** is `keeper.member()`, and '' if that is not known. A draft of '' is taken over by whoever logs in, as today.
+- **Nobody's ('')** at first. The next page that opens gives a draft of '' to whoever is logged in, as today (`drafts.begin`), before New looks for it. The worker need not guess who that is.
 - **words:** `text`, then `url` on a line of its own if `text` does not hold it. Whole, never cut: they are in no address. `title` is left out: galleries put file names there.
 - **pictures:** each made smaller in the worker, one after the other, so that the memory holds one large photo at a time. The first 11 are kept: 10 is the most a site can allow (`PICTURE_LIMITS.perPost.max`), and one more
   lets `PictureFields` say that there were too many (§3).
@@ -74,7 +74,7 @@ as only `waiting` drafts are sent; a second share makes a second draft and the f
 page; the line there becomes "Log in first. What you shared then opens in New." If logging in takes longer than that cookie lives (10 minutes), the draft is in Drafts.
 
 **`/new`** opens that draft, where today it asks `sessionStorage` which one it had: the id in the address counts if there is none yet. The place is `share:draft:<id>`. `mark` carries `draft` along, so type links keep it.
-Above the form, until the person changes something (cutting to the limit does not count): "This was shared to RSC."
+Above the form, as long as it is that draft: "This was shared to RSC." (In the window until the first change, which takes the mark off the draft there.)
 A draft in an address is opened only if it is `open` or `refused`. **One that waits is left waiting**, or a reload would take it out of the queue. If it waits, was sent or was deleted, New is empty and says nothing: it was not lost.
 With `draft` and no valid session, `/new` does as for `to`: it keeps the way back and says "Log in first", before it looks at the types. Guests and people without an account see what `/new` says to them today; the draft stays in Drafts.
 
@@ -112,7 +112,7 @@ Phones that were renewed send POST to `/share`. An older version answers that wi
 
 ## 7. Tests
 
-**Automated** (vitest): the worker's answer for each row of §1; an address at the end of a very long text; other file types, an empty field, more than 11, one or all unreadable, a store that fails; whose draft it is;
+**Automated** (vitest): the worker's answer for each row of §1; an address at the end of a very long text; other file types, an empty field, more than 11, one or all unreadable, a store that fails;
 `GET /share` with `draft`, a bad id, logged out, `cut`; `/new` with a draft, after a reload, and with one that waits or is gone; `offlineAt` and the window for `draft`, `lost` and `cut`; the limit in `PictureFields`, also 0; the manifest. The tests of `GET /share`
 today stay as they are, but for the line on the login page.
 
