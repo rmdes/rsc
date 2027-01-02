@@ -445,6 +445,32 @@ test('a login server that is only out of reach does not end the connection', asy
   }
 })
 
+// The package checks these answers with zod, which makes a note for every wrong entry of a list: 5 MB of them end core.
+test('an answer of a login or a renewal is small, one to a post may be larger', async () => {
+  const large = (res: Response) => async () => Response.json({ ...await res.json() as object, more: 'x'.repeat(64 * 1024) })
+  const tokens = (w: ReturnType<typeof world>['w']) => Response.json({ access_token: w.access, refresh_token: w.refresh, token_type: 'DPoP', expires_in: 3600, scope: 'atproto', sub: DID })
+  {
+    const { w, bluesky, yes } = world()
+    const back = yes(await bluesky.begin('ann.example', 'mine'))
+    w.fail('token', large(tokens(w)), 1)
+    expect(await code(bluesky.finish(back, 'mine'))).toBe('unreachable')
+  }
+  {
+    const { w, bluesky, connected } = world()
+    w.lifetime = 1
+    const { session, row } = await connected()
+    w.fail('token', large(tokens(w)), 1)
+    expect(await bluesky.send(session(), post())).toHaveProperty('later')
+    expect(row.saves).toBe(0)
+  }
+  {
+    const { w, bluesky, connected } = world()
+    const { session } = await connected()
+    w.fail('createRecord', large(Response.json({ uri: 'at://x', cid: 'c' })))
+    expect(await bluesky.send(session(), post())).toHaveProperty('ok')
+  }
+})
+
 test('an edit changes the text and keeps the rest, within five minutes', async () => {
   const { w, bluesky, connected } = world()
   const { session } = await connected()

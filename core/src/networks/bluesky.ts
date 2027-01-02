@@ -27,6 +27,8 @@ const THUMB_BYTES = 1_000_000
 const EDIT_MS = 5 * 60_000
 const WAIT_MS = 10 * 60_000
 const MAX_WAITING = 200
+// The largest answer of a real login has 1.6 KB (measured 2027-01-02).
+const LOGIN_BYTES = 64 * 1024
 
 const CONNECT_AGAIN = 'Bluesky no longer accepts this connection. Connect it again.'
 const NO_ANSWER = 'Bluesky could not be reached.'
@@ -89,6 +91,15 @@ const no = (status: number) => status >= 400 && status < 500 && !busy(status)
 export function createBluesky({ publicUrl, clientKey, ...deps }: RequestDeps & { publicUrl: string; clientKey: string }) {
   const safeFetch = createSafeFetch(deps)
   const ask = createAsk(deps)
+  // For the package. It checks what a login or a renewal answers with zod, which makes a note for
+  // every wrong entry of a list: a few MB from a hostile server end core. Only a request with the
+  // member's access is about a post; the package sets that header, no server can.
+  const packageFetch: typeof fetch = async (input, init) => {
+    const request = new Request(input, init)
+    const res = await safeFetch(request)
+    if (!request.headers.has('authorization') && (await res.clone().arrayBuffer()).byteLength > LOGIN_BYTES) throw new RequestError(true)
+    return res
+  }
 
   const clientMetadata = () => {
     const { kty, crv, x, y, alg, kid } = JSON.parse(clientKey) as Record<string, string>
@@ -108,7 +119,7 @@ export function createBluesky({ publicUrl, clientKey, ...deps }: RequestDeps & {
     return new NodeOAuthClient({
       clientMetadata: clientMetadata() as ConstructorParameters<typeof NodeOAuthClient>[0]['clientMetadata'],
       keyset: [await JoseKey.fromJWK(clientKey)],
-      fetch: safeFetch, safeFetch,
+      fetch: packageFetch, safeFetch: packageFetch,
       // Not the package's own lookup, which asks the DNS of this machine, outside our guard and
       // deadline. The package checks the answer against the account's own document.
       handleResolver: PUBLIC,
