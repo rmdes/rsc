@@ -16,6 +16,8 @@ export type RowKind = Counted | 'quote' | 'bookmark' | 'mention'
 // for a quote and a mention what they wrote.
 export interface Somebody { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; url: string | null; picture: string | null }
 export interface Row { kind: RowKind; count: number; people: Somebody[] }
+// Of a line in For you. ids: of their acts here, by which the newest is known.
+export type Told = Somebody & { ids?: string[] }
 const MAX_NAMED = 100
 export type Mine = Record<Counted | 'bookmark', string | null>
 // written: those of `mine` that have words, which one press must not delete.
@@ -55,7 +57,8 @@ export function numbersOf(tx: ReadTx, ids: string[], viewerId: string | null, pu
 interface Here { does: keyof Mine | 'rsvp' | 'quote'; words: number; answer: Rsvp | null; id: string; address: string; authorId: string; handle: string; name: string; avatar: string | null; onSite: string; visible: number }
 interface ByFeed { does: Counted | 'quote' | 'bookmark'; words: number; id: string; address: string }
 interface ByWebmention { does: RowKind; id: string; address: string; name: string; authorUrl: string; site: string; picture: string | null; network: 'mastodon' | 'bluesky' | null }
-type Found = { here: Here } | { feed: ByFeed } | { web: ByWebmention }
+// ids: of all the ways it came.
+type Found = ({ here: Here } | { feed: ByFeed } | { web: ByWebmention }) & { ids: string[] }
 
 // What not to tell a member of: their own, by who wrote it and by the websites that are proven theirs, and what For you has as an entry already.
 export interface Leave { id: string; sites: Set<string>; named: Set<string> }
@@ -67,7 +70,7 @@ export function leaving(tx: ReadTx, id: string): Leave {
 const leftOut = (f: Found, { id, sites, named }: Leave): boolean => {
   if ('web' in f) return sites.has(f.web.site)
   const a = 'here' in f ? f.here : f.feed
-  return a.words === 1 || named.has(a.id) || ('here' in f ? f.here.authorId === id : sites.has(siteOf(f.feed.address)))
+  return a.words === 1 || a.does === 'quote' || named.has(a.id) || ('here' in f ? f.here.authorId === id : sites.has(siteOf(f.feed.address)))
 }
 
 // Everything that may be seen, by kind, each once.
@@ -77,16 +80,17 @@ function gather(tx: ReadTx, key: string, post: string | null): { rows: Here[]; s
   const same = new Map<string, string>(), rows = keptQuery(tx, HERE).all(key) as Here[]
   for (const a of rows) {
     if (!a.visible || a.does === 'rsvp') continue
-    seen[a.does].set(aboutKey(a.address), { here: a })
+    seen[a.does].set(aboutKey(a.address), { here: a, ids: [a.id] })
     for (const url of JSON.parse(a.onSite) as string[]) same.set(aboutKey(url), aboutKey(a.address))
   }
   const add = (does: RowKind, address: string, found: Found): void => {
     const at = same.get(aboutKey(address)) ?? aboutKey(address)
+    seen[does].get(at)?.ids.push(...found.ids)
     // A webmention knows no quotes: one that came by feed too is here as a mention.
     if (!seen[does].has(at) && !(does === 'mention' && seen.quote.has(at))) seen[does].set(at, found)
   }
-  for (const a of keptQuery(tx, BY_FEED).all(key) as ByFeed[]) add(a.does, a.address, { feed: a })
-  for (const a of post ? (keptQuery(tx, BY_WEBMENTION).all(post) as ByWebmention[]) : []) add(a.does, a.address, { web: a })
+  for (const a of keptQuery(tx, BY_FEED).all(key) as ByFeed[]) add(a.does, a.address, { feed: a, ids: [a.id] })
+  for (const a of post ? (keptQuery(tx, BY_WEBMENTION).all(post) as ByWebmention[]) : []) add(a.does, a.address, { web: a, ids: [a.id] })
   return { rows, seen }
 }
 
@@ -122,14 +126,14 @@ function somebody(tx: ReadTx, kind: RowKind, f: Found, publicUrl: string | null)
 
 // Who it was, members here first. What came back from other networks is added to it by whoever asks (api/rows-below.ts).
 // only: one kind, for a line in For you, without `leave`. It names `most`, and one more if the newest, by its id, is further down.
-export function rowsOf(tx: ReadTx, id: string, publicUrl: string | null, only?: { kind: RowKind; leave: Leave; most: number; newest?: string }): Row[] {
+export function rowsOf(tx: ReadTx, id: string, publicUrl: string | null, only?: { kind: RowKind; leave: Leave; most: number; newest: string }): (Row & { people: Told[] })[] {
   const about = aboutOf(tx, id, publicUrl), own = about && permalinkOf(tx, id)
   if (!about || !own || aboutKey(own) !== aboutKey(about.url)) return [] // a like without words has none of its own
   const { seen } = gather(tx, aboutKey(about.url), about.post)
   if (only) {
     // Left out only now: what came a second time, as a webmention, must go with the first.
-    const all = [...seen[only.kind].values()].filter((f) => !leftOut(f, only.leave)), newest = all.slice(only.most).find((f) => Object.values(f)[0].id === only.newest)
-    return all.length ? [{ kind: only.kind, count: all.length, people: [...all.slice(0, only.most), ...(newest ? [newest] : [])].flatMap((f) => somebody(tx, only.kind, f, publicUrl) ?? []) }] : []
+    const all = [...seen[only.kind].values()].filter((f) => !leftOut(f, only.leave)), newest = all.slice(only.most).find((f) => f.ids.includes(only.newest))
+    return all.length ? [{ kind: only.kind, count: all.length, people: [...all.slice(0, only.most), ...(newest ? [newest] : [])].flatMap((f) => { const p = somebody(tx, only.kind, f, publicUrl); return p ? [{ ...p, ids: f.ids }] : [] }) }] : []
   }
   return (Object.entries(seen) as [RowKind, Map<string, Found>][]).flatMap(([kind, all]) =>
     (all.size ? [{ kind, count: all.size, people: [...all.values()].slice(0, MAX_NAMED).flatMap((f) => somebody(tx, kind, f, publicUrl) ?? []) }] : []))

@@ -24,7 +24,7 @@ export async function write(t: Site, author: string, content: string, minute: nu
 }
 
 // Posts of a connected site, through the real fetching and joining.
-export interface Incoming { id: string; text: string; replyTo?: string; date?: string }
+export interface Incoming { id: string; text: string; replyTo?: string; date?: string; link?: string }
 export async function receive(t: Site, minute: number, items: Incoming[], feed = FEED) {
   const { raw } = t.repo
   const host = feed.split('/')[0]
@@ -32,7 +32,7 @@ export async function receive(t: Site, minute: number, items: Incoming[], feed =
   raw.prepare(`INSERT OR IGNORE INTO federation_relationships_v2 (source_id, status, created_at, updated_at) VALUES (?, 'approved', ?, ?)`).run(feed, AT, AT)
   raw.prepare(`INSERT OR IGNORE INTO peer_sites (origin, mutual_at) VALUES (?, ?)`).run(`https://${host}`, AT)
   const xml = `<rss version="2.0" xmlns:source="http://source.scripting.com/"><channel><title>Peer</title>${items.map((i) => `<item>
-    <guid>https://${host}/post/${i.id}</guid><link>https://${host}/post/${i.id}</link><pubDate>${new Date(i.date ?? at(minute)).toUTCString()}</pubDate>
+    <guid>https://${host}/post/${i.id}</guid><link>${i.link ?? `https://${host}/post/${i.id}`}</link><pubDate>${new Date(i.date ?? at(minute)).toUTCString()}</pubDate>
     <description>${i.text.replaceAll('<', '&lt;')}</description>${i.replyTo ? `<source:inReplyTo>${PUB}/post/${i.replyTo}</source:inReplyTo>` : ''}</item>`).join('')}</channel></rss>`
   const engine = createAcquisition({ db: t.db, lookupFn: async () => [{ address: '93.184.216.34' }], fetchFn: (async () => new Response(xml)) as unknown as typeof fetch })
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(at(minute)) })

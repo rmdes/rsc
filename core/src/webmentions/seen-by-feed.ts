@@ -8,9 +8,11 @@ import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from '../logical/item-visib
 // Only a post from the address's own site has that key (claimAddress in reconcile.ts).
 // Both write an address the same way (webUrl, normalizePermalink), but one may say http or
 // www. and the other not: four keys to look up, each in the index.
-const REST = `substr(w.page, instr(w.page, '://') + 3)`
-const NAKED = `CASE WHEN ${REST} LIKE 'www.%' THEN substr(${REST}, 5) ELSE ${REST} END`
-export const SPELLINGS = ['https://', 'http://', 'https://www.', 'http://www.'].map((start) => `'${start}' || ${NAKED}`).join(', ')
+const spellings = (url: string): string => {
+  const rest = `substr(${url}, instr(${url}, '://') + 3)`, naked = `CASE WHEN ${rest} LIKE 'www.%' THEN substr(${rest}, 5) ELSE ${rest} END`
+  return ['https://', 'http://', 'https://www.', 'http://www.'].map((start) => `'${start}' || ${naked}`).join(', ')
+}
+export const SPELLINGS = spellings('w.page')
 const copyWhere = (cond: string): string =>
   `EXISTS (SELECT 1 FROM logical_identity_keys_v2 k JOIN logical_items_v2 li ON li.id = k.logical_item_id
            WHERE k.kind = 'permalink' AND k.key IN (${SPELLINGS}) AND (${cond}))`
@@ -46,9 +48,9 @@ export const CAME_BEFORE = `(${madeHere('w.page')} IS NOT NULL OR ${ACT_BY_FEED}
 // leaves this one. Numbers on Mastodon belong to one server, and a member's own server could give any: so the copy has to be on the server
 // the bridge read, and on Bluesky in its member's account. A like by the account of the copy is the member's own, which RSC does not take from
 // there either.
-const SAME_THERE = (cond: string): string => `EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE a.post_id = w.post_id AND a.network = b.network
-     AND a.kind = CASE w.kind WHEN 'like' THEN 'like' WHEN 'repost' THEN 'share' ELSE 'answer' END
-     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (${cond}))`
+const IS_THAT = `a.post_id = w.post_id AND a.network = b.network AND a.kind = CASE w.kind WHEN 'like' THEN 'like' WHEN 'repost' THEN 'share' ELSE 'answer' END
+     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url))`
+const SAME_THERE = (cond: string): string => `EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE ${IS_THAT} AND (${cond}))`
 const ON_ITS_SERVER = `instr(w.page, '@' || substr(c.server, 9) || '/') > 0`
 export const ALSO_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND (
   ${SAME_THERE(`a.state = 'removed' OR a.by_admin = 1 OR (a.state = 'shown' AND ${takesAnswers('o.author_id')})`)}
@@ -61,8 +63,14 @@ export const ITS_PICTURE = `(SELECT picture FROM webmention_pictures WHERE webme
 export const STANDS_ELSEWHERE = `(${SEEN_BY_FEED} OR ${ALSO_THERE})`
 // Both, in one: the number in the menu asks it with every page.
 export const ELSEWHERE_OR_BEFORE = `(${STANDS_ELSEWHERE} OR ${ACT_BY_FEED})`
-// What waits for its member's OK: each thing once, and with those of the networks if it waits there too.
-export const WAITS_ELSEWHERE = `(${ELSEWHERE_OR_BEFORE} OR EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND ${SAME_THERE(`a.state = 'waiting' AND ${takesAnswers('o.author_id')}`)}))`
+// It waits among those of the networks.
+export const WAITS_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND ${SAME_THERE(`a.state = 'waiting' AND ${takesAnswers('o.author_id')}`)})`
+// What waits for its member's OK: each thing once.
+export const WAITS_ELSEWHERE = `(${ELSEWHERE_OR_BEFORE} OR ${WAITS_THERE})`
+// When the webmention came that told the same before the item `li` or the network's `a` did, or null: what came first is the news.
+export const TOLD_AT = (post: string): string => `(SELECT min(w.changed_at) FROM logical_identity_keys_v2 k CROSS JOIN webmentions w ON w.post_id = ${post} AND w.page IN (${spellings('k.key')}) AND w.state = 'shown'
+  WHERE k.logical_item_id = li.id AND k.kind = 'permalink')`
+export const TOLD_BY_BRIDGE_AT = `(SELECT min(w.changed_at) FROM webmentions w JOIN webmention_bridged b ON b.webmention_id = w.id WHERE ${IS_THAT} AND w.state = 'shown')`
 // @me's own website: its front page carries the verified mark, as in ownSites (store.ts).
 export const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me AND l.verified_at IS NOT NULL
   AND l.url IN ('https://' || w.site || '/', 'https://www.' || w.site || '/', 'http://' || w.site || '/', 'http://www.' || w.site || '/'))`

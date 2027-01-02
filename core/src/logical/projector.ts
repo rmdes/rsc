@@ -1207,7 +1207,7 @@ export interface ForYouEntry {
   there: (ThereAnswer & { postId: string }) | null
   yours: { id: string; text: string; start: StartDto | null } | null // the post that was answered: how it starts. start: added by store.ts
   act?: { does: Does } // what the post `item` does with one of the member's
-  acts?: { does: Exclude<Does, 'reply' | 'quote'>; newest: string; newestId: string } // a line for all who did that without words, and who came last. Its people: api/for-you-routes.ts
+  acts?: { does: Exclude<Does, 'reply' | 'quote'>; newestId: string } // a line for all who did that without words; newestId: of the act that came last. Its people: api/for-you-routes.ts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
@@ -1255,22 +1255,11 @@ const WRITTEN = `
   ) GROUP BY id`
 // With the lines, kind 6.
 const WITH_ACTS = `
-  SELECT id, kind, arrived, sort_at, NULL AS post, NULL AS does, NULL AS via, NULL AS newest FROM (${WRITTEN})
-  UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (${ACT_LINES_SQL})`
+  SELECT id, kind, arrived, sort_at, NULL AS post, NULL AS does, NULL AS newest FROM (${WRITTEN})
+  UNION ALL SELECT id, kind, arrived, arrived, post, does, newest FROM (${ACT_LINES_SQL})`
 
 function forYouSeenAt(tx: ReadTx, userId: string): string | null {
   return (tx.prepare(`SELECT seen_at FROM for_you_seen WHERE user_id = ?`).pluck().get(userId) as string | undefined) ?? null
-}
-
-// Of whoever came last in a line, as their name stands among its people (numbers.ts).
-function nameOf(tx: ReadTx, via: 'here' | 'feed' | 'web' | 'there', id: string, publicUrl: string | null): string {
-  if (via === 'feed') {
-    const by = gist(tx, id, publicUrl)?.by
-    return (by?.kind === 'remote_publisher' ? by.person?.name : null) ?? by?.displayName ?? ''
-  }
-  return (keptQuery(tx, via === 'here' ? `SELECT u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?`
-    : via === 'web' ? `SELECT ifnull(nullif(author_name, ''), site) AS name FROM webmentions WHERE id = ?`
-      : `SELECT ifnull(nullif(name, ''), handle) AS name FROM network_answers WHERE id = ?`).get(id) as { name: string }).name
 }
 
 // Newest arrival first, then by date. `asOf` is the newest arrival on this page. acts: with the lines, which apps do not know.
@@ -1282,12 +1271,12 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   const rows = tx.prepare(
     `SELECT * FROM (${input.acts ? WITH_ACTS : WRITTEN}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
      ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
-  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as ({ id: string; arrived: string; sort_at: string } & ({ kind: -1 | 0 | 1 | 2 | 3 | 4 | 5 } | { kind: 6; post: string; does: NonNullable<ForYouEntry['acts']>['does']; via: 'here' | 'feed' | 'web' | 'there'; newest: string }))[]
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as ({ id: string; arrived: string; sort_at: string } & ({ kind: -1 | 0 | 1 | 2 | 3 | 4 | 5 } | { kind: 6; post: string; does: NonNullable<ForYouEntry['acts']>['does']; newest: string }))[]
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
     if (r.kind === 6) {
-      entries.push({ why: 'acts', arrivedAt: r.arrived, item: null, response: null, there: null, yours: startOf(tx, r.post), acts: { does: r.does, newest: nameOf(tx, r.via, r.newest, publicUrl), newestId: r.newest } })
+      entries.push({ why: 'acts', arrivedAt: r.arrived, item: null, response: null, there: null, yours: startOf(tx, r.post), acts: { does: r.does, newestId: r.newest } })
       continue
     }
     if (r.kind === 4) {

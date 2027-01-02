@@ -5,7 +5,7 @@ export type Network = 'mastodon' | 'bluesky' | 'site'
 // An answer that came back to a copy of the post `postId`, for everybody. parentKey: of the answer it answers, if that is shown, or the id of the post made here whose copy it answers.
 export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string; picture: string | null; postId: string }
 export interface FromNetworks {
-  lines: { network: Network; kind: 'like' | 'share'; count: number; people: { name: string; handle: string; profile: string; picture: string | null }[] }[]
+  lines: { network: Network; kind: 'like' | 'share'; count: number; people: { key: string; name: string; handle: string; profile: string; picture: string | null }[] }[]
   answers: ThereAnswer[]
 }
 // One connection in one browser. `server`: origin of the Mastodon server, or of the Bluesky PDS.

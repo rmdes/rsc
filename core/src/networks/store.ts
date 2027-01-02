@@ -441,7 +441,7 @@ export class NetworkStore {
         const shown = known.filter((a) => a.state === 'shown')
         // The network may know of more than it names. On hold those wait too.
         const count = mode === 'hold' ? shown.length : Math.max(shown.length, told - (known.length - shown.length) - (named.get(postId, network, kind === 'like' ? 'like' : 'repost') as { n: number }).n)
-        if (count) lines.push({ network, kind, count, people: shown.map(({ name, handle, profile, picture }) => ({ name, handle, profile, picture: picture ?? null })) })
+        if (count) lines.push({ network, kind, count, people: shown.map(({ key, name, handle, profile, picture }) => ({ key, name, handle, profile, picture: picture ?? null })) })
       }
     }
     // Of a reply made here: the post whose copy it answers, on the same server or in its member's account.

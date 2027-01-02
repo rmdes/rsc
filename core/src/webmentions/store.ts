@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, type Rule } from './rules.ts'
 import { bridged } from './bridged.ts'
-import { CAME_BEFORE, HIDDEN_BY_ADMIN, ITS_PICTURE, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS, STANDS_ELSEWHERE, WAITS_ELSEWHERE } from './seen-by-feed.ts'
+import { CAME_BEFORE, HIDDEN_BY_ADMIN, ITS_PICTURE, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS, STANDS_ELSEWHERE, WAITS_ELSEWHERE, WAITS_THERE } from './seen-by-feed.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
@@ -111,7 +111,7 @@ export class WebmentionStore {
       const rules = this.rulesFor(userId)
       const waiting = this.raw.prepare(
         `SELECT w.id, w.site, w.author_url AS authorUrl FROM webmentions w JOIN posts p ON p.id = w.post_id
-         WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE}`,
+         WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE} AND NOT ${WAITS_THERE}`,
       ).all(userId) as (Sender & { id: string })[]
       for (const w of waiting) {
         // modeFor, not `mode`: while the site is off nothing new is shown.
@@ -561,7 +561,7 @@ export class WebmentionStore {
       `SELECT w.id, w.site, w.author_url AS authorUrl, p.author_id AS ownerId
        FROM webmentions w JOIN posts p ON p.id = w.post_id
        WHERE (@owner IS NULL OR p.author_id = @owner)
-         AND ${rule.action === 'allow' ? `w.state = 'waiting' AND w.site = @site AND NOT ${STANDS_ELSEWHERE}` : `w.state <> 'hidden'`}`,
+         AND ${rule.action === 'allow' ? `w.state = 'waiting' AND w.site = @site AND NOT ${STANDS_ELSEWHERE} AND NOT ${WAITS_THERE}` : `w.state <> 'hidden'`}`,
     ).all({ owner, site: rule.site }) as (Sender & { id: string; ownerId: string })[]
     for (const w of rows) {
       if (!covered({ site: w.site, authorUrl: authorKey(w.authorUrl) })) continue

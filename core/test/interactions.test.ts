@@ -61,7 +61,7 @@ async function setup() {
   const act = (who: typeof ann, does: string, content = '', more: object = {}) => write(who, content, { does: { does, about: at, ...more } })
   const proven = (who: typeof ann, url: string) => raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES (?, (SELECT count(*) FROM profile_links), ?, ?)`).run(who.id, url, T)
   // What a line in For you tells `who`.
-  const told = (who: typeof ann, kind: 'like' | 'repost' | 'bookmark' = 'like', most = 20) => t.store.rowsOf(root, { kind, leave: t.store.leaving(who.id), most }).map((r) => [r.count, r.people.map((p) => p.name)])
+  const told = (who: typeof ann, kind: 'like' | 'repost' | 'bookmark' = 'like', most = 20) => t.store.rowsOf(root, { kind, leave: t.store.leaving(who.id), most, newest: '' }).map((r) => [r.count, r.people.map((p) => p.name)])
   return { ...t, person, act, proven, told, raw, ann, bob, root, at, write, sent, there, rows, replies, likes, forYou, feed }
 }
 
@@ -267,18 +267,18 @@ test('of a long list only those who are named are read, without counting replies
 
 test('the people of a line: those of other networks too, at most 20, and the newest among them', async () => {
   const s = await setup(), { one, below } = createRows({ store: s.store, networks: net(s) })
-  const leave = s.store.leaving(s.ann.id), last = (name: string) => ({ id: s.raw.prepare(`SELECT id FROM webmentions WHERE author_name = ?`).pluck().get(name) as string ?? 'x', name })
+  const leave = s.store.leaving(s.ann.id), last = (name: string) => s.raw.prepare(`SELECT id FROM webmentions WHERE author_name = ?`).pluck().get(name) as string ?? (name === 'Paul' ? 'n-like-did:plc:mia' : 'x')
   expect(one(s.root, 'like', leave, last('x'))).toBeNull()
   for (let i = 1; i <= 25; i++) s.sent(`https://w${i}.example/1`, 'like', { authorName: `W${i}`, publishedAt: `2026-01-${String(i).padStart(2, '0')}T00:00:00.000Z` })
   s.there('like', 'did:plc:mia')
   s.there('share', 'did:plc:mia')
   s.raw.prepare(`INSERT INTO network_reads VALUES (?, 'bluesky', 1, 1, ?)`).run(s.root, T)
   const names = (newest: string) => one(s.root, 'like', leave, last(newest))!.people.map((p) => p.name)
-  expect(one(s.root, 'like', leave, last('W25'))).toMatchObject({ kind: 'like', count: 26 })
+  expect(one(s.root, 'like', leave, last('W25'))).toMatchObject({ newest: 'W25', count: 26 })
   expect([names('W25').length, names('W25')[0], names('W25').at(-1)]).toEqual([20, 'W25', 'W6'])
   expect([names('W1').length, names('W1').at(-1)]).toEqual([20, 'W1']) // the last of all under the post
   expect([names('Paul').length, names('Paul').at(-1)]).toEqual([20, 'Paul']) // on Bluesky
-  expect(one(s.root, 'repost', leave, last('Paul'))).toMatchObject({ kind: 'repost', count: 1, people: [{ name: 'Paul', from: 'bluesky' }] })
+  expect(one(s.root, 'repost', leave, last('Paul'))).toMatchObject({ newest: 'Paul', count: 1, people: [{ name: 'Paul', from: 'bluesky' }] })
   expect(one(s.root, 'bookmark', leave, last('Paul'))).toBeNull()
   expect(below(s.root, net(s).fromNetworks(s.root)).map((r) => [r.kind, r.count])).toEqual([['like', 26], ['repost', 1]])
 })

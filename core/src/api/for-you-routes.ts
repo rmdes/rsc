@@ -10,8 +10,8 @@ import { createRows } from './rows-below.ts'
 
 const PAGE = 30
 
-// One line for all who did the same with a post. count: with those whom a network only counts. said: of an event.
-export type ActsLine = Omit<NonNullable<ForYouEntry['acts']>, 'newestId'> & { count: number; people: Somebody[]; said?: { yes: number; maybe: number; no: number } }
+// One line for all who did the same with a post. newest: who came last. count: with those whom a network only counts. said: of an event.
+export type ActsLine = Omit<NonNullable<ForYouEntry['acts']>, 'newestId'> & { newest: string; count: number; people: Somebody[]; said?: { yes: number; maybe: number; no: number } }
 
 // Mentions of the member, replies to them, and who liked, reposted or bookmarked their posts or answered their events (specs
 // 2026-12-29-mentions §5 and 2027-01-02-for-you-acts). Reading changes nothing: web loads a page as soon as somebody points at its link.
@@ -23,11 +23,11 @@ export function mountForYouRoutes(app: Hono, { store, networks, authed }: { stor
     let leave: Leave | undefined
     return entries.flatMap(({ acts, ...e }): (Omit<ForYouEntry, 'acts'> & { acts?: ActsLine })[] => {
       if (!acts) return [e]
-      const { does, newest, newestId } = acts, post = e.yours!.id, last = { id: newestId, name: newest }
+      const { does, newestId } = acts, post = e.yours!.id
       try {
         leave ??= store.leaving(userId)
-        const told = does === 'rsvp' ? rows.goers(post, leave, last) : rows.one(post, does, leave, last)
-        return told ? [{ ...e, acts: { does, newest, count: told.count, people: told.people, ...('said' in told && { said: told.said }) } }] : []
+        const told = does === 'rsvp' ? rows.goers(post, leave, newestId) : rows.one(post, does, leave, newestId)
+        return told ? [{ ...e, acts: { does, ...told } }] : []
       } catch (err) {
         console.error('a line in "For you" failed:', err)
         return []

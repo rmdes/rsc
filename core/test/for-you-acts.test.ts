@@ -219,7 +219,8 @@ test('by feed and by webmention: once, under the name and with the picture of on
   const [line] = (await s.get()).entries
   expect(line).toMatchObject({ arrivedAt: at(4), acts: { newest: 'Peer', count: 1, people: [{ name: 'Peer', site: 'reed.example' }] } })
   await both('iris.example', 'rsvp', 'reply', 5)
-  expect((await s.get()).entries[0]).toMatchObject({ arrivedAt: at(5), acts: { does: 'rsvp', newest: 'Peer', count: 1, said: { yes: 1, maybe: 0, no: 0 } } })
+  // Of answers the latest counts, as on the page of the event, which has this name too.
+  expect((await s.get()).entries[0]).toMatchObject({ arrivedAt: at(5), acts: { does: 'rsvp', newest: 'Another name', count: 1, people: [{ name: 'Another name' }], said: { yes: 1, maybe: 0, no: 0 } } })
 })
 
 test('a like here and its copy on the member\'s own website: once, when it was given here', async () => {
@@ -305,4 +306,104 @@ test('a member who waits again is in no reply, mention, entry or line', async ()
   expect((await s.news()).map((n) => n.split(' ')[0])).toEqual(['like', 'act', 'mention', 'reply'])
   s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = 'ann'`).run()
   expect([await s.news(), s.number()]).toEqual([[], 0])
+})
+
+test('a quote by feed without words is an entry all the same', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1)
+  await s.feed('fern.example', 'quote', post, 2)
+  expect(s.raw.prepare(`SELECT does, words FROM item_acts`).get()).toEqual({ does: 'quote', words: 0 })
+  expect([await s.news(), s.number()]).toEqual([[`act ${s.fed('fern.example')}`], 1])
+})
+
+test.each(['https://', 'http://www.'])('by webmention first and by feed later: nothing is new again (%s)', async (start) => {
+  const s = await setup(), post = s.event(await write(s, 'paul', 'mine', 1))
+  const ways = [['like', 'like', '', ''], ['quote', 'mention', '', '<p>So true</p>'], ['rsvp', 'reply', 'yes', '<p>I come</p>'], ['rsvp', 'reply', 'yes', '']] as const
+  for (const [i, [, kind, answer, content]] of ways.entries()) s.web(post, `${start}f${i}.example/post/a`, kind, 5, { content, ...(answer && { answer }) })
+  seen(s, 6)
+  for (const [i, [does, , , content]] of ways.entries()) await s.feed(`f${i}.example`, does, post, 35, content)
+  expect([(await s.get()).entries.map((e) => e.arrivedAt), s.number()]).toEqual([[at(5), at(5), at(5), at(5)], 0])
+  expect((await s.news()).sort()).toEqual([`act ${s.fed('f1.example')}`, `act ${s.fed('f2.example')}`, 'like Peer 1', 'rsvp Peer 1'].sort())
+  // One that only waited was no news yet.
+  s.web(post, `${start}f9.example/post/a`, 'like', 7, { state: 'waiting' })
+  await s.feed('f9.example', 'like', post, 40)
+  expect((await s.get()).entries[0]).toMatchObject({ arrivedAt: at(40), acts: { does: 'like', count: 2 } })
+})
+
+test('a like by a bridge that RSC then reads on Mastodon itself is not new again', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1), page = 'https://brid.gy/like/mastodon/@paul@m.test/7/5'
+  s.web(post, page, 'like', 2, { name: 'Mia' })
+  s.raw.prepare(`INSERT INTO webmention_bridged (webmention_id, network, there_id) VALUES (?, 'mastodon', '5')`).run(`w:${page}`)
+  s.raw.prepare(`UPDATE webmentions SET author_url = 'https://m.test/@mia'`).run()
+  s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'mastodon', 'paul', 'f', '1', 'https://m.test', 'sent', '7', 'u', ?)`).run(post, at(1))
+  s.raw.prepare(`INSERT INTO network_reads VALUES (?, 'mastodon', 1, 0, ?)`).run(post, at(1))
+  expect((await s.get()).entries).toMatchObject([{ arrivedAt: at(2), acts: { newest: 'Mia' } }])
+  s.there(post, 'mastodon', 'like', 'Mia', 40)
+  expect((await s.get()).entries).toMatchObject([{ arrivedAt: at(2), acts: { newest: 'Mia', count: 1, people: [{ from: 'mastodon' }] } }])
+})
+
+// A feed of other people's posts: its entries have addresses of other sites.
+const planet = (s: Awaited<ReturnType<typeof setup>>, host: string, minute: number, link: string, text: string) => {
+  s.raw.prepare(`INSERT OR IGNORE INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, created_at) VALUES (?, ?, 'aggregate', 'enabled', 'allowed', 'admin_federation', ?)`).run(`${host}/feed.xml`, `https://${host}/feed.xml`, at(0))
+  return receive(s, minute, [{ id: 'x', text, link }], `${host}/feed.xml`)
+}
+
+test('one\'s own post through somebody else\'s feed is no news', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1), does = (how: string, words: string) => `<p><a class="u-${how}-of" href="${urlOf(post)}">x</a></p>${words}`
+  s.prove('paul', 'https://paul.example/')
+  await planet(s, 'planet.example', 2, 'https://paul.example/7', does('like', ''))
+  await planet(s, 'other.example', 3, 'https://www.paul.example/8', does('quotation', '<p>So true</p>'))
+  expect(s.raw.prepare(`SELECT does FROM item_acts ORDER BY does`).pluck().all()).toEqual(['like', 'quote'])
+  expect([await s.news(), s.number()]).toEqual([[], 0])
+})
+
+test('the same like in two feeds is one, from when the first came', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1)
+  await s.feed('fern.example', 'like', post, 5)
+  await planet(s, 'planet.example', 30, 'https://fern.example/post/a', `<p><a class="u-like-of" href="${urlOf(post)}">x</a></p>`)
+  expect(s.raw.prepare(`SELECT count(*) FROM item_acts`).pluck().get()).toBe(2)
+  expect((await s.get()).entries).toMatchObject([{ arrivedAt: at(5), acts: { count: 1, people: [{}] } }])
+})
+
+test.each(['accept', 'allow'])('what waits with the networks is not let in by a wider yes: %s', async (how) => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1), page = 'https://brid.gy/like/mastodon/@paul@m.test/7/5', other = 'https://brid.gy/like/mastodon/@paul@m.test/7/6'
+  s.webmentions.setMode('paul', 'hold')
+  for (const [p, id] of [[page, '5'], [other, '6']]) {
+    s.web(post, p, 'like', 2, { state: 'waiting' })
+    s.raw.prepare(`INSERT INTO webmention_bridged (webmention_id, network, there_id) VALUES (?, 'mastodon', ?)`).run(`w:${p}`, id)
+  }
+  s.there(post, 'mastodon', 'like', '5', 3, 'waiting')
+  s.raw.prepare(`INSERT INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES ('paul', 'allow', 'site', 'brid.gy', '', ?)`).run(at(1))
+  s.raw.prepare(`INSERT OR REPLACE INTO webmention_modes (user_id, mode) VALUES ('paul', ?)`).run(how === 'accept' ? 'hold' : 'accept')
+  if (how === 'accept') s.webmentions.setMode('paul', 'accept')
+  else s.webmentions.addSiteRule('paul', 'paul', { action: 'allow', site: 'brid.gy', now: at(4) })
+  expect(s.raw.prepare(`SELECT page, state FROM webmentions ORDER BY page`).all()).toEqual([{ page, state: 'waiting' }, { page: other, state: 'shown' }])
+})
+
+test('an answer with words that is changed is new again, as one without is', async () => {
+  const s = await setup(), post = s.event(await write(s, 'paul', 'mine', 1)), answer = await s.act('ann', 'rsvp', post, 2, 'I bring cake'), quote = await s.act('bob', 'quote', post, 3, 'So true')
+  seen(s, 5)
+  s.store.createAct({ author: (await s.repo.getUser('ann'))!, act: { does: 'rsvp', about: urlOf(post), answer: 'no' }, content: 'My knee!', now: at(7) })
+  s.store.editLocalPost({ postId: quote, authorId: 'bob', content: 'So very true', now: at(8) })
+  expect([(await s.get()).entries.map((e) => [e.item.id, e.arrivedAt]), s.number()]).toEqual([[[answer, at(7)], [quote, at(3)]], 1])
+})
+
+test('two people of one name: the newest is the one who came last', async () => {
+  const s = await setup(), post = s.event(await write(s, 'paul', 'mine', 1))
+  for (const [kind, over] of [['like', {}], ['reply', { answer: 'yes' }]] as const) {
+    for (let i = 1; i <= 30; i++) s.web(post, `https://w${i}.example/${kind}`, kind, 100 + (kind === 'like' ? -i : i), { name: i === 1 || i === 30 ? 'Greg' : `W${i}`, ...over })
+    s.raw.prepare(`UPDATE webmentions SET changed_at = ? WHERE page = ?`).run(at(900), `https://w30.example/${kind}`)
+  }
+  for (const e of (await s.get()).entries) {
+    expect([e.acts.newest, e.acts.people.length]).toEqual(['Greg', 20])
+    expect(e.acts.people.filter((p: any) => p.name === 'Greg').map((p: any) => p.site), e.acts.does).toEqual(['w1.example', 'w30.example'])
+    expect(Object.keys(e.acts.people[0]).sort()).toEqual(['from', 'handle', 'name', 'picture', 'site', 'url'])
+  }
+})
+
+test('a line whose newest cannot be read is left out, and the page stays', async () => {
+  const s = await setup(), log = vi.spyOn(console, 'error').mockImplementation(() => {}), post = await write(s, 'paul', 'mine', 1), reply = await write(s, 'ann', 'an answer', 2, post)
+  await s.feed('fern.example', 'like', post, 3)
+  s.raw.prepare(`UPDATE observation_versions_v2 SET normalized_json = '{'`).run()
+  expect(await s.news()).toEqual([`reply ${reply}`])
+  expect(log).toHaveBeenCalledTimes(1)
 })
