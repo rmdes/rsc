@@ -329,9 +329,11 @@ test('what did not arrive is said', async () => {
 })
 ```
 And in the test of the way back: no session and an ended one, with `type=photo&shared=1&draft=<ID>`, give `['out', true, '/share?draft=<ID>']`.
+With the page mounted: opened while nobody is logged in, then again in the same tab as the member, it has the words and pictures of the draft; one that waits still waits after two loads, and the page is empty.
 
 `picture-limit.svelte.test.ts` (`// @vitest-environment client`, as `one-place.svelte.test.ts` does it): mount `PictureFields` with six pictures in `start`. With `perPost: 4`: `changed` is called once with the first four, and the status says "At most 4 pictures in one post.".
 With `perPost: 4` and one in `had`: three are kept. With `perPost: 0`: `changed` is not called and "This site takes no pictures." is there. With two in `start`: `changed` is not called.
+`tiny-dom` lacks `closest`: add it there. Stub `DataTransfer` and `URL.createObjectURL` in the test.
 
 - [ ] **Step 2:** run them; they fail for the missing branch, data and sentences.
 
@@ -352,7 +354,7 @@ With `perPost: 4` and one in `had`: three are kept. With `perPost: 0`: `changed`
 
 `routes/new/+page.server.ts`: `const given = url.searchParams.get('draft'), draft = shared && isId(given) ? given : ''`; `page` gets `draft, lost: shared && url.searchParams.has('lost')`; the early return becomes
 `if (!POST_TYPES[type].about && !draft) return …` (its comment: a draft of photos needs an account); in `loggedOff`: `const keeps = shared && !!(to || draft) && real` and
-`keepAfter(cookies, '/share?', new URLSearchParams(draft && !to ? { draft } : { url: to, type }))`. `actions.publish` returns no such data; check that the page still gets `draft` after a refused post without JavaScript (the address keeps it by `mark`).
+`keepAfter(cookies, '/share?', new URLSearchParams(draft && !to ? { draft } : { url: to, type }))`.
 
 `routes/new/+page.svelte`:
 
@@ -362,7 +364,7 @@ With `perPost: 4` and one in `had`: three are kept. With `perPost: 0`: `changed`
 	const first = $derived(!!data.draft && (as === 'out' || as === 'down'))
 	const placeOf = (to: string) => HERE + (data.draft && !to ? `share:draft:${data.draft}` : (data.shared && shareKey(to, data.text)) || 'new')
 ```
-In the effect that opens the draft, after `sessionStorage` was asked: `id ||= data.draft || null`. It needs no more: `openHere` skips one that waits and gives an empty one in its place.
+In the effect that opens the draft, after `sessionStorage` was asked: `id = data.draft || id`. The address wins: a page opened before logging in has stored the id of an empty draft there. It needs no more: `openHere` skips one that waits and gives an empty one in its place.
 Markup: `{#if data.cut}…{CUT}…`, beside it `{#if data.lost}<p class="notice" role="status">{LOST}</p>{/if}`; the first two branches become `{#if !first && !t.about && who().mustLogInToPost}` and `{:else if !first && !may}`; in the form, before the line on shared text:
 `{#if data.draft && keep.draft?.id === data.draft}<p class="hint">This was shared to RSC.</p>{/if}`.
 
@@ -370,9 +372,9 @@ Markup: `{#if data.cut}…{CUT}…`, beside it `{#if data.lost}<p class="notice"
 
 ```ts
 	// A draft may have more than this site allows: a share does not know it. Where pictures are off nothing is taken out of it.
-	const most = Math.max(0, limits.perPost - had.length), over = limits.perPost > 0 && start.length > most
+	const most = untrack(() => Math.max(0, limits.perPost - had.length)), over = untrack(() => limits.perPost > 0 && start.length > most)
 ```
-(`untrack` if Svelte warns), `first()` uses `(over ? start.slice(0, most) : start)`, and the effect's first line becomes
+`first()` uses `(over ? start.slice(0, most) : start)`, and the effect's first line becomes
 `untrack(() => { items = first(); if (over) { said = `At most ${limits.perPost} pictures in one post.`; tell() } })`.
 At the end of the markup: `{:else if start.length}<p class="field-hint" role="status">This site takes no pictures.</p>{/if}`.
 Mind: `changed` of `NewFields` empties and fills the very array that is `start`. So read from it before `tell`, and do not look at `start` again afterwards to decide.
@@ -384,7 +386,7 @@ Mind: `changed` of `NewFields` empties and fills the very array that is `start`.
 
 ### Task 3: without a connection
 
-**Files:** modify `web/src/service-worker/rules.ts`, `web/src/lib/composer.svelte.ts`, `web/src/lib/drafts.svelte.ts`, `web/src/lib/ComposerDialog.svelte`, `web/src/routes/offline/+page.svelte`; tests `service-worker/rules.test.ts`, `lib/drafts.svelte.test.ts`, `lib/new-window.test.ts`, the test of the offline page.
+**Files:** modify `web/src/service-worker/rules.ts`, `web/src/lib/composer.svelte.ts`, `web/src/lib/drafts.svelte.ts`, `web/src/lib/ComposerDialog.svelte`, `web/src/routes/offline/+page.svelte`; tests `service-worker/rules.test.ts`, `lib/drafts.svelte.test.ts`, `lib/one-place.svelte.test.ts`, `routes/offline/offline.render.test.ts`.
 
 **Consumes:** Task 1 (`isId`, `LOST`, `CUT`). **Produces:** `Ask = { list: true } | { draft: string } | { type?: TypeName; to?: string; text?: string; cut?: boolean; lost?: boolean }`; `drafts.find(id: string): Promise<Draft | undefined>`, after `ready`.
 
@@ -399,9 +401,9 @@ Mind: `changed` of `NewFields` empties and fills the very array that is `start`.
 	expect(to('/new?shared=1&lost=1&text=Lake&cut=1')).toEqual(['/offline', { type: 'note', text: 'Lake', lost: '1', cut: '1' }])
 ```
 `drafts.svelte.test.ts`: `find` waits for `begin`, finds a draft of '' after it was given to the member, and not one of somebody else.
-For the window (`new-window.test.ts` renders on the server; for behaviour mount it with `tiny-dom` if that carries it, or else leave it to Task 5 and say so in the report): `composer.ask = { draft }` with an `open` one fills the fields, its `why` is said, and the window is open;
-with one that is `waiting` the window is empty and the draft still `waiting`. This last one is the test that must not be left out: if the component cannot be mounted, test the function that decides it.
-Offline page: with `draft` and nobody logged in it says "Your pictures are in Drafts when you have logged in."
+For the window, mounted in `lib/one-place.svelte.test.ts` with a stub for `ResizeObserver`: `composer.ask = { draft }` with an `open` one fills the fields, its `why` is said, and the window is open;
+with one that is `waiting` the window is empty and the draft still `waiting`. With `lost` and `cut` and a text, both sentences and the text are there.
+Offline page: with `draft`, for nobody and for a guest, it says "Your pictures are in Drafts when you have logged in."
 
 - [ ] **Step 2:** run them; they fail.
 
@@ -428,12 +430,13 @@ export function offlineAt({ pathname, search, searchParams: q }: URL): string {
 	},
 ```
 
-`offline/+page.svelte`: `asked` becomes `isId(q.get('draft')) ? { draft } : q.has('type') ? { type, to, text, cut: q.has('cut'), lost: q.has('lost') } : null`. `may` and `words` are written for both kinds (the type of a draft is `photo`).
-Under "Log in when you're connected to post this.", for a draft and nobody logged in: "Your pictures are in Drafts when you have logged in."
+`offline/+page.svelte`: `asked` becomes `isId(q.get('draft')) ? { draft } : q.has('type') ? { type, to, text, cut: q.has('cut') || undefined, lost: q.has('lost') || undefined } : null` (`undefined`, or the test there of today fails). `may` and `words` are written for both kinds (the type of a draft is `photo`).
+Under "Log in when you're connected to post this.", for a draft where `!who().me || who().me.isAnonymous`: "Your pictures are in Drafts when you have logged in."
 
 `ComposerDialog.svelte`:
-- `let told = $state('')`; `fill` sets `told = given = ''`, `error = d.why ?? ''`, `had = d.link ?? ''`.
-- in `open`, after the text: `if (fresh && 'type' in asked) told = asked.lost ? LOST : asked.cut ? CUT : ''`, shown as `<p class="notice" role="status">{told}</p>` above the form (both, if both: two lines).
+- `let told = $state.raw<string[]>([])`; `fill` sets `told = []`, `given = ''`, `error = d.why ?? ''`, `had = d.link ?? ''`.
+- `open(asked: Exclude<Ask, { draft: string }> = {}, …)`; in it, after the text: `if (fresh && 'type' in asked) told = [asked.lost && LOST, asked.cut && CUT].filter((s) => !!s) as string[]`, shown above the form as
+  `{#each told as s (s)}<p class="notice" role="status">{s}</p>{/each}`.
 - the effect on `composer.ask`: wait also for `'draft' in asked && drafts.busy`; then `'draft' in asked ? reopen(asked.draft) : open(…)`.
 
 ```ts
@@ -483,11 +486,11 @@ Under "Log in when you're connected to post this.", for a draft and nobody logge
 		path /share
 	}
 	handle @shared {
-		redir "/new?shared=1&lost=1" 303
+		redir * "/new?shared=1&lost=1" 303
 	}
 ```
 - [ ] **Step 4:** try both rules. nginx: with the newest local `rmdes/rsc` image, the real `cloudron/nginx.conf` and `proxy_params` mounted over those of the image, and a small server on 3000 in the container's network that answers "web" (or only `nginx -t` and the POST
-if that is not at hand; say which). Expect: POST of 60 MB → 303 with `Location: /new?shared=1&lost=1`, no host; POST with `Origin: null` → the same; GET `/share?url=x` reaches 3000. Caddy: the image that `compose.prod.yaml` names, `caddy validate`, then the same three. Listen on 127.0.0.1 only, and
+if that is not at hand; say which). Expect: POST of 60 MB → 303 with `Location: /new?shared=1&lost=1`, no host; POST with `Origin: null` → the same; GET `/share?url=x` reaches 3000. Caddy: the image that `compose.prod.yaml` names, `caddy validate`, then the same three (the `*` in the rule is needed: without it Caddy takes the address for a path to match). Listen on 127.0.0.1 only, and
 stop only the containers you started.
 - [ ] **Step 5: the words.**
   - `using.md`, after "Share a page to RSC", before the part on the iPhone moves nowhere:

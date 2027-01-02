@@ -73,7 +73,7 @@ as only `waiting` drafts are sent; a second share makes a second draft and the f
 **`GET /share?draft=<id>`** (a UUID, anything else is ignored), looked at before `shareIn`: with a session 303 to `/new?type=photo&shared=1&draft=<id>`. Without one, `keepAfter('/share?', draft=<id>)` and `/login`, as for a
 page; the line there becomes "Log in first. What you shared then opens in New." If logging in takes longer than that cookie lives (10 minutes), the draft is in Drafts.
 
-**`/new`** opens that draft, where today it asks `sessionStorage` which one it had: the id in the address counts if there is none yet. The place is `share:draft:<id>`. `mark` carries `draft` along, so type links keep it.
+**`/new`** opens that draft, where today it asks `sessionStorage` which one it had: the id in the address wins, or a page opened before logging in would bring back its empty draft. The place is `share:draft:<id>`. `mark` carries `draft` along, so type links keep it.
 Above the form, as long as it is that draft: "This was shared to RSC." (In the window until the first change, which takes the mark off the draft there.)
 A draft in an address is opened only if it is `open` or `refused`. **One that waits is left waiting**, or a reload would take it out of the queue. If it waits, was sent or was deleted, New is empty and says nothing: it was not lost.
 With `draft` and no valid session, `/new` does as for `to`: it keeps the way back and says "Log in first", before it looks at the types. Guests and people without an account see what `/new` says to them today; the draft stays in Drafts.
