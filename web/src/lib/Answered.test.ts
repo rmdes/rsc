@@ -18,6 +18,7 @@ test('everywhere the same: a member, Mastodon, the reader, a post without text, 
 	expect(words(show({ answered: { ...jane, from: null, handle: '@ann', site: null, url: '/post/p1', text: '' } }))).toContain('Jane @ann a post without text')
 	expect(words(show({ answered: { ...jane, from: 'mastodon', handle: '@jane@m.example', site: null } }))).toContain('Jane @jane@m.example on Mastodon')
 	expect(words(show({ answered: { ...jane, text: '' } }))).toContain('Jane on jane.example jane.example/1')
+	expect(words(show({ answered: { ...jane, name: 'jane.example' } }))).not.toContain('on jane.example') // a page without a name has that of its site
 	expect(words(show({ you: true }))).toBe('J In reply to You the first words')
 	for (const line of [true, false]) expect(words(show({ line, answered: { ...jane, name: '', text: '', url: null, gone: true }, address: 'https://x.example/' }))).toMatch(/to a post that is no longer here$/)
 })
