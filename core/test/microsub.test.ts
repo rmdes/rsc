@@ -170,7 +170,7 @@ test('follow: a feed, a page with several, a member; and where they then are', a
   // IndiePass moves a feed this way.
   await s.me.post({ action: 'follow', method: 'update', channel: 'feeds', url: FEED })
   expect([await list(tech), await list(news), (await list('feeds')).includes(FEED)]).toEqual([[bob], [], true])
-  for (const url of ['https://nothing.example/', 'https://inside.example/feed.xml', `${PUB}/u/nobody`, 'ftp://x.example/a.xml', 'words']) expect((await s.me.post({ action: 'follow', channel: tech, url })).status, url).toBe(400)
+  for (const url of ['https://nothing.example/', 'https://inside.example/feed.xml', `${PUB}/u/nobody`, 'ftp://x.example/a.xml', 'words', 'https://u:p@x.example/', 'mailto:a@b.c', 'x'.repeat(2045)]) expect((await s.me.post({ action: 'follow', channel: tech, url })).status, url).toBe(400)
   expect((await s.me.post({ action: 'follow', channel: 'notifications', url: FEED })).status).toBe(404)
   expect((await s.me.get({ action: 'follow', channel: 'notifications' })).body).toEqual({ items: [] })
 })
@@ -198,8 +198,8 @@ test('search finds feeds and members by address, and never posts', async () => {
   const urls = async (query: string) => { const r = await s.me.post({ action: 'search', query }); return [r.status, r.body.results?.map((x: { url: string }) => x.url)] }
   expect(await urls('many.example')).toEqual([200, [`${SITE}one.xml`, `${SITE}two.xml`]])
   expect(await urls(FEED)).toEqual([200, [FEED]])
-  expect(await urls(`${PUB}/u/${s.bob.handle}`)).toEqual([200, [`${PUB}/u/${s.bob.handle}`]])
-  for (const q of ['https://inside.example/feed.xml', 'two words', 'ftp://x.example/', '', `${PUB}/u/nobody`]) expect(await urls(q), q).toEqual([200, []])
+  for (const at of [`${PUB}/u/${s.bob.handle}`, `${PUB}/u/${s.bob.handle}/`, `${PUB.replace('https://', '')}/u/${s.bob.handle}`, `${PUB}/u/${s.bob.handle}/feed.xml`, `${PUB}/users/${s.bob.handle}/feed.xml`]) expect(await urls(at), at).toEqual([200, [`${PUB}/u/${s.bob.handle}`]])
+  for (const q of ['https://inside.example/feed.xml', 'two words', 'ftp://x.example/', '', `${PUB}/u/nobody`, 'https://u:p@x.example/', 'a@b.c', 'mailto:a@b.c', 'x'.repeat(2045)]) expect(await urls(q), q).toEqual([200, []])
   expect((await s.me.post({ action: 'search', query: 'x', channel: 'feeds' })).status).toBe(400)
   for (const action of ['mute', 'unmute', 'block', 'preview', 'whatever']) expect((await s.me.post({ action, url: FEED, channel: 'global' })).status, action).toBe(400)
   expect((await s.me.get({ action: 'mute', channel: 'global' })).status).toBe(400)
@@ -216,4 +216,65 @@ test('what a post says of itself', async () => {
     content: { text: expect.stringContaining('Look here'), html: expect.stringContaining('<em>here</em>') }, author: { type: 'card', name: s.bob.displayName, url: `${PUB}/u/${s.bob.handle}` },
   })
   expect(Object.keys(entry)).not.toContain('photo')
+})
+
+test('People takes only people, and a person can stand in Feeds too', async () => {
+  const s = await setup(), bob = `${PUB}/u/${s.bob.handle}`, tech = (await s.me.post({ action: 'channels', name: 'Tech' })).body.uid
+  const where = () => s.store.channels(s.ann.id).follows.map((f) => f.channels.map((c) => (c === tech ? 'tech' : c)).sort().join('+')).sort()
+  expect((await s.me.post({ action: 'follow', channel: 'people', url: FEED })).status).toBe(400)
+  expect(where()).toEqual([]) // nothing was followed on the way
+  await s.me.post({ action: 'follow', channel: tech, url: FEED })
+  expect((await s.me.post({ action: 'follow', method: 'update', channel: 'people', url: FEED })).status).toBe(400)
+  expect(where()).toEqual(['tech'])
+  await s.me.post({ action: 'follow', channel: 'feeds', url: bob })
+  expect(where()).toEqual(['feeds+people', 'tech'])
+  await s.me.post({ action: 'follow', method: 'update', channel: 'people', url: bob })
+  expect(where()).toEqual(['people', 'tech'])
+})
+
+test('an old name of a member still finds them, also to unfollow', async () => {
+  const s = await setup(), old = `${PUB}/u/${s.bob.handle}`
+  await s.me.post({ action: 'follow', channel: 'people', url: old })
+  await s.service.updateUserProfile(s.bob.id, { handle: 'bobby' })
+  expect((await s.me.get({ action: 'follow', channel: 'people' })).body.items[0].url).toBe(`${PUB}/u/bobby`)
+  expect((await s.me.post({ action: 'unfollow', channel: 'people', url: old })).status).toBe(200)
+  expect(s.store.channels(s.ann.id).follows).toEqual([])
+  await s.me.post({ action: 'follow', channel: 'feeds', url: FEED })
+  expect((await s.me.post({ action: 'unfollow', channel: 'feeds', url: FEED.replace('a.example', 'A.example') })).status).toBe(200)
+})
+
+test('what a repost is about comes along, and what an answer answers', async () => {
+  const s = await setup()
+  await s.me.post({ action: 'follow', channel: 'people', url: `${PUB}/u/${s.bob.handle}` })
+  const mine = await s.write(s.ann, 'Words of Ann'), at = `${PUB}/post/${mine}`
+  const r = await s.app.request('/acts', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://web.test', cookie: s.bob.cookie, 'x-forwarded-for': uniqueIp() }, body: JSON.stringify({ does: 'repost', post: mine }) })
+  expect(r.status, await r.clone().text()).toBeLessThan(300)
+  const [entry] = (await s.me.get({ action: 'timeline', channel: 'people' })).body.items
+  expect(entry).toMatchObject({ 'repost-of': [at], refs: { [at]: { type: 'entry', url: at, content: { text: 'Words of Ann' }, author: { type: 'card', name: s.ann.displayName } } } })
+  // Monocle looks a quoted post up by the address itself, not by a list of them.
+  await s.write(s.bob, 'So true', { quote: mine })
+  expect((await s.me.get({ action: 'timeline', channel: 'people' })).body.items[0]).toMatchObject({ 'quotation-of': at, refs: { [at]: { content: { text: 'Words of Ann' } } }, content: { text: expect.stringContaining('So true') } })
+  // Gone: its address stays, its words do not.
+  await s.service.deletePost(mine, { kind: 'author' })
+  for (const i of (await s.me.get({ action: 'timeline', channel: 'people' })).body.items) expect(JSON.stringify(i)).not.toContain('Words of Ann')
+  const again = await s.write(s.ann, 'Words of Ann'), there = `${PUB}/post/${again}`
+  await s.write(s.bob, 'An answer', { inReplyTo: again })
+  const [note] = (await s.me.get({ action: 'timeline', channel: 'notifications' })).body.items
+  expect(note).toMatchObject({ 'in-reply-to': [there], refs: { [there]: { content: { text: 'Words of Ann' } } } })
+})
+
+test('a feed that waits for an admin says so', async () => {
+  const s = await setup()
+  await s.me.post({ action: 'follow', channel: 'feeds', url: FEED })
+  s.repo.raw.prepare(`UPDATE source_subscriptions_v2 SET state = 'pending'`).run()
+  expect((await s.me.get({ action: 'follow', channel: 'feeds' })).body.items[0].name).toBe('a.example (waits for an admin)')
+})
+
+test('what a search found is not read once more to follow it', async () => {
+  const s = await setup()
+  await s.me.post({ action: 'search', query: SITE })
+  expect((await s.me.post({ action: 'follow', channel: 'feeds', url: `${SITE}one.xml` })).body.url).toBe(`${SITE}one.xml`)
+  expect(s.check).toHaveBeenCalledTimes(1)
+  await s.me.post({ action: 'follow', channel: 'feeds', url: FEED })
+  expect(s.check).toHaveBeenCalledTimes(2)
 })

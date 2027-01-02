@@ -7,9 +7,12 @@ import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import type { FeedChoice } from '../domain/check-feed.ts'
+import { typedAddress } from '../domain/fetch-page.ts'
+import { localHandleForUrl } from '../domain/opml.ts'
 import type { Service } from '../domain/service.ts'
 import type { SubscribeResult } from '../domain/source-repository.ts'
 import type { SourceService } from '../domain/source-service.ts'
+import { normalizeSourceUrl } from '../domain/source-url.ts'
 import type { User } from '../domain/types.ts'
 import { FEEDS, PEOPLE, type Followed } from '../logical/channels.ts'
 import { eventHtml } from '../logical/event-text.ts'
@@ -25,6 +28,7 @@ const NOTIFICATIONS = 'notifications' // the name is the standard's; here it is 
 const USUAL = 20, MOST = 100
 const MAX_FORM = 64 * 1024
 const MAX_IDS = 500
+const OFFERED_MS = 10 * 60_000
 
 type Jf2 = Record<string, unknown>
 interface Page { items: Jf2[]; paging: { before?: string; after?: string } }
@@ -57,7 +61,20 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
     return filled({ type: 'card', ...card })
   }
 
-  function entryOf(d: LogicalItemDto, isRead: boolean): Jf2 {
+  // What a post is about, as the apps show it: by its address. A post here in full, of a page what RSC read of it.
+  function refsOf(tx: ReadSeam, d: LogicalItemDto, me: User): Jf2 | null {
+    const at = d.act?.url ?? d.replyAddress ?? d.replyContext?.url, here = d.act?.item && !d.act.gone ? tx.projectItem(d.act.item.id, { localAccountId: me.id }) : undefined
+    if (!at) return null
+    if (here) {
+      const { _id, _is_read, refs, ...post } = entryOf(tx, here, me, true, false)
+      return { [at]: { ...post, url: at } }
+    }
+    const page = d.pageCard ?? (d.linkCard?.url === at ? d.linkCard : null), asked = d.replyContext
+    if (page) return { [at]: filled({ type: 'entry', url: at, name: page.title, content: page.summary ? { text: page.summary } : null, author: filled({ type: 'card', name: ('author' in page && page.author?.name) || page.site, url: 'author' in page ? page.author?.url : null }), photo: typeof page.picture === 'string' ? [whole(page.picture)] : [] }) }
+    return asked?.snippet && asked.url === at ? { [at]: filled({ type: 'entry', url: at, content: { text: asked.snippet }, author: asked.authorLabel ? { type: 'card', name: asked.authorLabel } : null }) } : null
+  }
+
+  function entryOf(tx: ReadSeam, d: LogicalItemDto, me: User, isRead: boolean, withRefs = true): Jf2 {
     const html = (d.event ? eventHtml(d.event, d.title ?? '') : '') + renderPostHtml({ content: d.content ?? '', contentMarkdown: d.contentMarkdown, source: d.origin }), text = plaintext(html)
     const files = (kind: string) => d.enclosures.filter((e) => e.mimeType?.startsWith(`${kind}/`)).map((e) => whole(e.url))
     const about = d.act?.url ? [d.act.url] : [], does = d.act?.does
@@ -66,8 +83,8 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
       url: d.permalink ?? (d.origin === 'local' ? `${publicUrl}/post/${d.id}` : null),
       name: d.titleIsText ? null : d.title, author: authorOf(d), content: html.trim() ? { text, html } : null,
       category: d.tags.map((t) => t.name), photo: files('image'), video: files('video'), audio: files('audio'),
-      'like-of': does === 'like' ? about : [], 'repost-of': does === 'repost' ? about : [], 'bookmark-of': does === 'bookmark' ? about : [], 'quotation-of': does === 'quote' ? about : [],
-      'in-reply-to': does === 'reply' || does === 'rsvp' ? about : [d.replyAddress ?? d.replyContext?.url].filter(Boolean), rsvp: does === 'rsvp' ? d.act!.answer : null,
+      'like-of': does === 'like' ? about : [], 'repost-of': does === 'repost' ? about : [], 'bookmark-of': does === 'bookmark' ? about : [], 'quotation-of': does === 'quote' ? d.act!.url : null, // not a list: Monocle looks for its words by it
+      'in-reply-to': does === 'reply' || does === 'rsvp' ? about : [d.replyAddress ?? d.replyContext?.url].filter(Boolean), rsvp: does === 'rsvp' ? d.act!.answer : null, refs: withRefs ? refsOf(tx, d, me) : null,
     })
   }
 
@@ -102,7 +119,7 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
     const shown = until ? items.filter((i) => { const p = tx.placeOf(i.id); return p !== null && isNewer(p, until) }) : items
     const { unread } = tx.unreadOf(me.id, shown.map((i) => i.id)), first = shown.length ? tx.placeOf(shown[0].id) : null
     return {
-      items: shown.map((i) => entryOf(i, !unread.has(i.id))),
+      items: shown.map((i) => entryOf(tx, i, me, !unread.has(i.id))),
       paging: { ...(first && { before: encodeCursor(1, [first.at, first.id]) }), ...(more && shown.length === items.length && { after: more }) },
     }
   }
@@ -115,11 +132,11 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
     const idOf = (e: ForYouEntry) => encodeCursor(1, [e.arrivedAt, e.item?.id ?? e.response?.id ?? e.there!.key])
     const items = shown.map((e) => {
       const own = { _id: idOf(e), _is_read: !isNew(e) }
-      if (e.item) return { ...entryOf(e.item, !isNew(e)), ...own }
-      const yours = e.yours ? [`${publicUrl}/post/${e.yours.id}`] : []
+      const at = e.yours && `${publicUrl}/post/${e.yours.id}`, yours = at && e.why === 'reply' ? { 'in-reply-to': [at], refs: { [at]: { type: 'entry', url: at, content: { text: e.yours!.text }, author: { type: 'card', name: me.displayName, url: profile(me.handle) } } } } : {}
+      if (e.item) return { ...entryOf(tx, e.item, me, !isNew(e)), ...yours, ...own }
       const r = e.response, a = e.there
       return filled({
-        type: 'entry', ...own, url: r?.page ?? a!.url, published: r?.publishedAt ?? a!.publishedAt, 'in-reply-to': e.why === 'reply' ? yours : [],
+        type: 'entry', ...own, url: r?.page ?? a!.url, published: r?.publishedAt ?? a!.publishedAt, ...yours,
         author: filled({ type: 'card', name: r ? r.authorName || r.site : a!.name || a!.handle, url: r ? r.authorUrl : a!.profile }),
         content: (r?.content ?? a?.text) ? { text: r?.content ?? a!.text } : null,
       })
@@ -140,42 +157,62 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
       return known ? [{ ...f, ...known }] : []
     })
   }
-  const feedOf = (f: { url: string; name?: string | null; photo?: string | null }): Jf2 => filled({ type: 'feed', url: f.url, name: f.name, photo: f.photo })
+  const feedOf = (f: { url: string; name?: string | null; photo?: string | null; waiting?: boolean }): Jf2 =>
+    filled({ type: 'feed', url: f.url, name: f.waiting ? `${f.name} (waits for an admin)` : f.name, photo: f.photo })
 
   // Undefined: no address of a profile here. Null: nobody is there.
-  async function memberAt(url: string): Promise<User | null | undefined> {
-    const handle = url.startsWith(`${publicUrl}/u/`) ? /^([\w.-]+)\/?$/.exec(url.slice(publicUrl.length + 3))?.[1].toLowerCase() : undefined
+  async function memberAt(typed: string): Promise<User | null | undefined> {
+    const url = typedAddress(typed) ?? '', page = url.startsWith(`${publicUrl}/u/`) ? /^([\w.-]+)\/?$/.exec(url.slice(publicUrl.length + 3))?.[1] : undefined
+    const handle = (page ?? localHandleForUrl(url, publicUrl))?.toLowerCase() // of the profile, or of its feed
     if (handle === undefined) return undefined
     const user = await service.getPublicUser(service.people.movedTo(handle) ?? handle)
     return user?.kind === 'local' ? user : null
   }
   const own = (f: Followed): string[] => f.channels.filter((id) => id !== PEOPLE)
 
+  // Of what one follows, by an address as the app has it: a member perhaps by an old name.
+  async function named(me: User, typed: string): Promise<{ found?: Listed; member: User | null | undefined }> {
+    const list = await followed(me), member = await memberAt(typed)
+    const same = (url: string): string | null => { try { return normalizeSourceUrl(url).replace(/\/$/, '') } catch { return null } }, url = same(typedAddress(typed) ?? '')
+    return { member, found: list.find((f) => (member ? f.kind === 'person' && f.ref === member.id : url !== null && same(f.url) === url)) }
+  }
+  const onlyPeople = (): Refused => wrong('Only people are in People. Choose another channel.')
+
+  // What a search found, for a while: to follow it RSC need not read it again.
+  const offered = new Map<string, { urls: Set<string>; until: number }>()
+  async function look(me: User, typed: string): Promise<FeedChoice[]> {
+    const now = Date.now(), choices = await sources.look(me.id, typed)
+    if (!Array.isArray(choices)) throw new Refused(429, 'invalid_request', choices.error)
+    for (const [id, o] of offered) if (o.until <= now || offered.size >= 1000) offered.delete(id)
+    if (choices.length) offered.set(me.id, { urls: new Set([...(offered.get(me.id)?.urls ?? []), ...choices.map((c) => c.url)].slice(-100)), until: now + OFFERED_MS })
+    return choices
+  }
+
   async function follow(me: User, channel: string, typed: string, moves: boolean): Promise<Jf2> {
-    const found = (list: Listed[], url: string) => list.find((f) => f.url === url || f.url === url.replace(/\/$/, ''))
-    let now = found(await followed(me), typed)
+    const { found, member } = await named(me, typed)
+    let now = found
     if (!now) {
-      const member = await memberAt(typed)
       if (member === null) throw wrong('There is nobody at that address.')
       let url = typed
       if (member) url = `${publicUrl}/users/${member.handle}/feed.xml` // as subscribing knows it
       else {
-        // A page may name several feeds: the one that was asked for, or else the one RSC would pick.
-        const choices = await sources.look(me.id, typed)
-        if (!Array.isArray(choices)) throw new Refused(429, 'invalid_request', choices.error)
-        const choice = choices.find((c) => c.url === typed) ?? choices.find((c) => c.picked) ?? choices[0]
-        if (!choice) throw wrong('RSC found no feed at that address.')
-        url = choice.url
+        const o = offered.get(me.id)
+        if (!(o && o.until > Date.now() && o.urls.has(typed))) {
+          // A page may name several feeds: the one that was asked for, or else the one RSC would pick.
+          const choices = await look(me, typed), choice = choices.find((c) => c.url === typed) ?? choices.find((c) => c.picked) ?? choices[0]
+          if (!choice) throw wrong('RSC found no feed at that address.')
+          url = choice.url
+        }
+        if (channel === PEOPLE && !store.snapshot((tx) => tx.isPersonsFeed(url))) throw onlyPeople()
       }
       const result = await sources.subscribeByUrl(me, url, randomUUID(), { check: false }), ref = refOf(result)
       if (!ref) throw wrong(WHY[result.kind] ?? 'RSC cannot follow that address.')
       now = (await followed(me)).find((f) => f.ref === ref)
       if (!now) throw wrong('RSC cannot follow that address.')
-    }
-    // People has whoever is a person by itself, and nobody else.
-    if (moves) store.setLinks(me.id, now.kind, now.ref, channel === PEOPLE ? [] : [channel])
-    else if (channel !== PEOPLE && now.kind === 'feed') store.sortFeeds(me.id, channel, [now.ref], true)
-    else if (channel !== PEOPLE && channel !== FEEDS) store.setLinks(me.id, now.kind, now.ref, [...own(now), channel])
+    } else if (channel === PEOPLE && !now.isPerson) throw onlyPeople()
+    // A person is in People by itself, and may stand in others, Feeds too, whether from here or from a connected site.
+    if (now.isPerson || moves) store.setLinks(me.id, now.kind, now.ref, [...(moves ? [] : own(now)), ...(channel === PEOPLE ? [] : [channel])])
+    else store.sortFeeds(me.id, channel, [now.ref], true)
     return feedOf(now)
   }
   const refOf = (r: SubscribeResult): string | null => (r.kind === 'source' ? r.subscription.sourceId : r.kind === 'local' ? r.follow.id : null)
@@ -183,7 +220,7 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
 
   // Out of its last channel it ends: an app has one button for both. A person is in People too, so there it ends, and elsewhere not.
   async function unfollow(me: User, channel: string, url: string): Promise<void> {
-    const f = (await followed(me)).find((x) => x.url === url)
+    const f = (await named(me, url)).found
     if (!f || !f.channels.includes(channel)) throw wrong('You do not follow that in this channel.')
     const rest = f.channels.filter((id) => id !== channel)
     if (rest.length && channel !== PEOPLE) return void store.setLinks(me.id, f.kind, f.ref, rest)
@@ -206,9 +243,7 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
     if (q.has('channel')) throw wrong('RSC does not search in posts. Without a channel it looks for feeds.')
     const typed = (q.get('query') ?? '').trim(), member = await memberAt(typed)
     if (member !== undefined) return { results: member ? [feedOf({ url: profile(member.handle), name: member.displayName })] : [] }
-    const found = await sources.look(me.id, typed)
-    if (!Array.isArray(found)) throw new Refused(429, 'invalid_request', found.error)
-    return { results: found.map((f: FeedChoice) => feedOf({ url: f.url, name: f.title })) }
+    return { results: (await look(me, typed)).map((f) => feedOf({ url: f.url, name: f.title })) }
   }
 
   app.get('/microsub', answers(async (c) => {

@@ -690,10 +690,10 @@ Scopes: `read`, `follow` (what the member follows) and `channels` (the channels 
 | `action` | |
 |---|---|
 | `channels` | `uid`, `name` and `unread` of each. First `notifications`, which is For you (`unread` is at most 100 there), then `people`, `feeds` and the member's own. `POST` with `name` adds one, with `channel` and `name` renames it; `method=delete`, `method=order` with `channels[]`. `people` and `feeds` always stay |
-| `timeline` | The posts of a `channel` as JF2, 20 or `limit` (at most 100). `paging.after` while there are older ones. `before` gives only newer ones. `is_read=false` gives only unread ones |
+| `timeline` | The posts of a `channel` as JF2, 20 or `limit` (at most 100). `paging.after` while there are older ones. `before` gives only newer ones, by the date of the post: one that came late with an older date is found by loading the page anew. What a repost, like, quote or answer is about is in `refs`, by its address. `is_read=false` gives only unread ones |
 | `timeline`, `method=mark_read` | `entry` or `entry[]`, or `last_read_entry` for that one and all below it. In `notifications` everything up to the newest named entry is read then |
-| `timeline`, `method=mark_unread` | `entry` or `entry[]`. Not for what was read by "Mark all as read" in All: `updated` says how many became unread |
-| `follow` | `GET`: what is in a `channel`, without tags. `POST` with `url`: a feed, a page that names one, or a member's profile here. What is followed already is put into this channel too; with `method=update` it is moved there |
+| `timeline`, `method=mark_unread` | `entry` or `entry[]`. Not for what was read by "Mark all as read" in All: `updated` says how many read marks were taken back |
+| `follow` | `GET`: what is in a `channel`, without tags. `POST` with `url`: a feed, a page that names one, or a member's profile here. What is followed already is put into this channel too; with `method=update` it is moved there. `people` takes only people. A feed that waits for an admin says so in its `name` |
 | `unfollow` | Takes `url` out of the `channel`. Out of its last one it is no longer followed. Out of `people` it is no longer followed anywhere |
 | `search` | The feeds at the address in `query`. Needs `follow` |
 

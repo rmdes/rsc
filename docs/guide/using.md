@@ -373,12 +373,13 @@ RSC asks whether you want to log in to that site; press **Log in**, and you are 
 Reader apps that know [Microsub](https://indieweb.org/Microsub), such as [Monocle](https://monocle.p3k.app/), can show your channels:
 
 1. In the app, enter the address of your profile, `rsc.example.org/u/<your name>`. You find it under **Settings > Apps**.
-2. RSC asks what the app may do. **Read your channels** lets it see your channels, whom and what you follow, For you, and what you have read. **Change what you follow** lets it follow, subscribe, and change your channels.
+2. RSC asks what the app may do. **Read your channels** lets it see your channels, whom and what you follow, For you, and what you have read, and mark posts as read. **Change what you follow** lets it follow, subscribe, and change your channels.
 3. Press **Allow**.
 
 - The app shows For you as "Notifications", then People, Feeds and your own channels.
 - What you read there is read here, and the other way round.
 - If you take a feed out of its last channel in an app, you are no longer subscribed. Here it would go to Feeds.
+- A feed that an admin has to let in first says so in the list of feeds, and brings no posts until then.
 - Likes, replies and reposts from the app need the tick **Post**; see below.
 
 An app that you allowed earlier cannot read. Log in again there, and RSC asks you anew.

@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { render } from 'svelte/server'
 import { load, actions } from './+page.server.ts'
+import { mayDo } from '#lib/apps.ts'
 import { keepAfter, takeAfter } from '#lib/server/after.ts'
 const { default: Page } = await import('./+page.svelte')
 
@@ -95,4 +96,15 @@ test('a site that only asks who I am: no ticks, and Log in says yes to that', as
 	const { e: sent, done } = allow({ member: 'u1', login: '1' }, { answer: { url: 'https://sso.example/?code=1' } })
 	await expect(done).rejects.toMatchObject({ location: 'https://sso.example/?code=1' })
 	expect(sent.sent[0].body).toMatchObject({ rights: [], login: true })
+})
+
+test('an app that reads: two ticks of their own, and only what is ticked', async () => {
+	const data = await go(event({ answer: { ...ASKS, rights: ['create', 'read', 'follow', 'channels'] } }))
+	const html = render(Page, { props: { data: { ...data, me: ME }, form: null } } as never).body
+	expect(html).toContain('to use RSC as @ann?')
+	expect([...html.matchAll(/type="checkbox" name="(\w+)" checked/g)].map((m) => m[1])).toEqual(['read', 'following', 'post'])
+	const { e, done } = allow({ member: 'u1', read: 'on' }, { answer: { url: 'https://back.example/?code=1' } })
+	await expect(done).rejects.toMatchObject({ status: 303 })
+	expect(e.sent[0].body.rights).toEqual(['read'])
+	expect(mayDo({ rights: ['create', 'read', 'follow', 'channels'], networks: false })).toBe('Posts, reads your channels, changes what you follow')
 })

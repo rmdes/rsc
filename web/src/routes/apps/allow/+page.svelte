@@ -40,7 +40,7 @@
 				<p>It learns your name and the address of your profile here. It cannot post, and RSC gives it no key.</p>
 			{:else}<fieldset>
 				<legend class="visually-hidden">What the app may do</legend>
-				{#if may('read')}{@render tick('read', 'Read your channels', 'Also who you follow, what is in For you, and what you have read')}{/if}
+				{#if may('read')}{@render tick('read', 'Read your channels', 'Also who you follow, what is in For you and what you have read. It can mark posts as read.')}{/if}
 				{#if may('follow') || may('channels')}{@render tick('following', 'Change what you follow', 'Follow, subscribe, and change your channels')}{/if}
 				{#if may('create')}{@render tick('post', 'Post', 'Notes, articles, photos, replies, likes and more')}{/if}
 				{#if may('update') || may('delete')}{@render tick('change', may('update') ? (may('delete') ? 'Change and delete posts' : 'Change posts') : 'Delete posts', 'Also those you wrote here')}{/if}

@@ -14,6 +14,7 @@ import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
 import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
 import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, newAddress, orderChannels, placeNew, renameChannel, setLinks, setPublic, sortFeeds, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
+import { isPersonsFeed } from './person-of.ts'
 import { countUnread, markAllRead, markRead, markReadFrom, markUnread, newestArrival, placeOf, unreadAmong, unreadIn } from './unread.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
@@ -70,6 +71,8 @@ export type ReadSeam = {
   // All unread posts of one channel, and where a post stands in timelines.
   unreadIn(userId: string, channel: string): { id: string; at: string }[]
   placeOf(id: string): { id: string; at: string } | null
+  // Whether a feed is a person's: of a member of a connected site.
+  isPersonsFeed(url: string): boolean
   peoplePublic(): ListedPerson[]
   mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
   editableText(input: Parameters<typeof editableText>[1]): string | undefined
@@ -94,6 +97,7 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     unreadOf: (userId, ids) => ({ unread: unreadAmong(tx, userId, contentsOf(tx, userId), ids), asOf: newestArrival(tx) }),
     unreadIn: (userId, channel) => unreadIn(tx, userId, contentsOf(tx, userId), channel),
     placeOf: (id) => placeOf(tx, id),
+    isPersonsFeed: (url) => isPersonsFeed(tx, url),
     peoplePublic: () => peoplePublic(tx),
     mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
     editableText: (input) => editableText(tx, input),

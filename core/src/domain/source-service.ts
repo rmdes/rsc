@@ -136,8 +136,9 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
     // The feeds at an address, for somebody who has not chosen yet. What RSC does not take looks like nothing.
     async look(ownerId: string, typed: string): Promise<FeedChoice[] | Extract<Refusal, { kind: 'limited' }>> {
       const address = typedAddress(typed)
-      if (!tools || !address || !/^https?:$/.test(URL.parse(address)?.protocol ?? '')) return []
-      const canonicalUrl = normalizeSourceUrl(address)
+      if (!tools || !address) return []
+      let canonicalUrl: string
+      try { canonicalUrl = normalizeSourceUrl(address) } catch { return [] } // no address of a page: words, an email address
       if (!(await checkCallbackUrl(canonicalUrl, lookupFn)).ok || isTombstoned?.(canonicalUrl) || repo.sources.sourceAt(canonicalUrl)?.subscribable === false) return []
       const r = await tools.gate(ownerId, () => tools.check(canonicalUrl))
       if (r.kind === 'limited') return r
