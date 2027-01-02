@@ -7,6 +7,7 @@ import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { renderPostHtml } from '@rsc/render/src/render.ts'
 import { decodeCursor, encodeCursor } from '../domain/cursor.ts'
 import type { FeedChoice } from '../domain/check-feed.ts'
+import { GOES } from '../domain/feed.ts'
 import { typedAddress } from '../domain/fetch-page.ts'
 import { localHandleForUrl } from '../domain/opml.ts'
 import type { Service } from '../domain/service.ts'
@@ -37,6 +38,9 @@ interface Page { items: Jf2[]; paging: { before?: string; after?: string } }
 const every = (q: URLSearchParams, name: string): string[] =>
   [...q].filter(([k]) => k === name || (k.startsWith(`${name}[`) && /^\[\d*\]$/.test(k.slice(name.length)))).map(([, v]) => v)
 const filled = (o: Jf2): Jf2 => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)))
+
+// Of HTML that is clean already.
+const said = (html: string): Jf2 | null => (html.trim() ? { text: plaintext(html), html } : null)
 
 export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, limit, store }: {
   service: Service
@@ -75,13 +79,13 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
   }
 
   function entryOf(tx: ReadSeam, d: LogicalItemDto, me: User, isRead: boolean, withRefs = true): Jf2 {
-    const html = (d.event ? eventHtml(d.event, d.title ?? '') : '') + renderPostHtml({ content: d.content ?? '', contentMarkdown: d.contentMarkdown, source: d.origin }), text = plaintext(html)
+    const html = (d.act?.does === 'rsvp' && !d.content?.trim() ? `<p>${GOES[d.act.answer!]}</p>` : '') + (d.event ? eventHtml(d.event, d.title ?? '') : '') + renderPostHtml({ content: d.content ?? '', contentMarkdown: d.contentMarkdown, source: d.origin })
     const files = (kind: string) => d.enclosures.filter((e) => e.mimeType?.startsWith(`${kind}/`)).map((e) => whole(e.url))
     const about = d.act?.url ? [d.act.url] : [], does = d.act?.does
     return filled({
       type: 'entry', _id: d.id, _is_read: isRead, published: d.publishedAt, updated: d.updatedAt,
       url: d.permalink ?? (d.origin === 'local' ? `${publicUrl}/post/${d.id}` : null),
-      name: d.titleIsText ? null : d.title, author: authorOf(d), content: html.trim() ? { text, html } : null,
+      name: d.titleIsText ? null : d.title, author: authorOf(d), content: said(html),
       category: d.tags.map((t) => t.name), photo: files('image'), video: files('video'), audio: files('audio'),
       'like-of': does === 'like' ? about : [], 'repost-of': does === 'repost' ? about : [], 'bookmark-of': does === 'bookmark' ? about : [], 'quotation-of': does === 'quote' ? d.act!.url : null, // not a list: Monocle looks for its words by it
       'in-reply-to': does === 'reply' || does === 'rsvp' ? about : [d.replyAddress ?? d.replyContext?.url].filter(Boolean), rsvp: does === 'rsvp' ? d.act!.answer : null, refs: withRefs ? refsOf(tx, d, me) : null,
@@ -138,7 +142,8 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
       return filled({
         type: 'entry', ...own, url: r?.page ?? a!.url, published: r?.publishedAt ?? a!.publishedAt, ...yours,
         author: filled({ type: 'card', name: r ? r.authorName || r.site : a!.name || a!.handle, url: r ? r.authorUrl : a!.profile }),
-        content: (r?.content ?? a?.text) ? { text: r?.content ?? a!.text } : null,
+        // What a site says is its HTML, and a stranger's. From the networks RSC keeps plain text.
+        content: r ? said(renderPostHtml({ content: r.content, source: 'remote' })) : a!.text ? { text: a!.text } : null,
       })
     })
     return { items, paging: { ...(shown.length && { before: idOf(shown[0]) }), ...(page.nextCursor && shown.length === page.entries.length && { after: page.nextCursor }) } }

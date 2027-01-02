@@ -117,7 +117,7 @@ const pictures = (d: LogicalItemDto) => (d.origin === 'local' ? d.enclosures.fil
 // What the post does with another page, by its class for sites that know it. Only the address: a
 // title would stay in feeds after that post is hidden.
 const SAID = { reply: 'In reply to', repost: 'Reposted', like: 'Liked', bookmark: 'Bookmarked', quote: 'Quoted' }
-const GOES = { yes: 'Going', no: 'Not going', maybe: 'Might go', interested: 'Interested in going' }
+export const GOES = { yes: 'Going', no: 'Not going', maybe: 'Might go', interested: 'Interested in going' }
 const saidOf = ({ does, answer }: NonNullable<LogicalItemDto['act']>): string =>
   (does === 'rsvp' ? `<data class="p-rsvp" value="${answer!}">${GOES[answer!]}</data> to` : SAID[does])
 const actHtml = ({ act }: LogicalItemDto): string =>

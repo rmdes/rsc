@@ -263,6 +263,25 @@ test('what a repost is about comes along, and what an answer answers', async () 
   expect(note).toMatchObject({ 'in-reply-to': [there], refs: { [there]: { content: { text: 'Words of Ann' } } } })
 })
 
+test('an answer from another site comes cleaned, with its HTML as HTML', async () => {
+  const s = await setup(), mine = await s.write(s.ann, 'Seen anywhere?'), now = new Date().toISOString()
+  const put = s.repo.raw.prepare(`INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state) VALUES (?, ?, 'https://s.example/' || ?, 'https://s.example/' || ?, 's.example', ?, 'Paul', 'https://s.example/paul', ?, ?, ?, 'shown')`)
+  put.run('w1', mine, 1, 1, 'reply', '<p>Seen <a href="https://m.example/">here</a> &amp; there</p><script>alert(1)</script><a onclick="x()" aria-hidden="true"></a>', now, now)
+  const [entry] = (await s.me.get({ action: 'timeline', channel: 'notifications' })).body.items
+  expect(entry.content.text.trim()).toBe('Seen here & there')
+  expect(entry.content.html).toContain('<p>Seen <a href="https://m.example/"')
+  expect(entry.content.html).not.toMatch(/script|onclick/)
+})
+
+test('an RSVP without words says what it answers', async () => {
+  const s = await setup(), walk = await s.write(s.ann, 'Come along', { title: 'A walk', event: { start: '2030-05-01T10:00', end: null, zone: null, place: 'The quay' } })
+  await s.me.post({ action: 'follow', channel: 'people', url: `${PUB}/u/${s.bob.handle}` })
+  const r = await s.app.request('/acts', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://web.test', cookie: s.bob.cookie, 'x-forwarded-for': uniqueIp() }, body: JSON.stringify({ does: 'rsvp', post: walk, answer: 'maybe' }) })
+  expect(r.status, await r.clone().text()).toBe(201)
+  const [entry] = (await s.me.get({ action: 'timeline', channel: 'people' })).body.items
+  expect(entry).toMatchObject({ rsvp: 'maybe', 'in-reply-to': [`${PUB}/post/${walk}`], content: { text: 'Might go' } })
+})
+
 test('a feed that waits for an admin says so', async () => {
   const s = await setup()
   await s.me.post({ action: 'follow', channel: 'feeds', url: FEED })
