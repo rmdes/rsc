@@ -539,8 +539,10 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return session && user.authUserId === session.user.id ? user : undefined
   }
 
+  // A member's own picture, for the top of every page. None while nobody else may see it: its address answers 404.
+  const avatarOf = (id: string) => (service.people.isVisible(id) ? service.profiles.get(id).avatar : null)
   app.get('/me', authed, async (c) => c.json({
-    user: c.get('coreUser'), isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
+    user: { ...c.get('coreUser'), avatar: avatarOf(c.get('coreUser').id) }, isAnonymous: c.get('sessionIsAnonymous'), isAdmin: c.get('isAdmin'),
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
     linkCards: c.get('sessionIsAnonymous') || service.linkCards.shownTo(c.get('coreUser').id),
     pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => ({ perPost, maxMb })),
@@ -559,7 +561,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
       const person = await deps.users.getUserByAuthUserId(user.id) // none before the first page it opens
       return {
         id: user.id, email: user.email, handle: person?.handle ?? null, displayName: person?.displayName ?? user.email,
-        avatar: person && service.people.isVisible(person.id) ? service.profiles.get(person.id).avatar : null,
+        avatar: person ? avatarOf(person.id) : null,
         active: user.id === c.get('coreUser').authUserId,
       }
     }))

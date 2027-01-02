@@ -44,6 +44,8 @@ test('a profile is saved, and read back by its owner and by visitors', async () 
   expect(saved).toEqual({ status: 200, body: { profile: wire(FULL, avatar) } })
   const mine = await t.get('/me/profile', t.ann)
   expect(mine.body).toEqual({ profile: wire(FULL, avatar), picture: expect.stringMatching(URI) })
+  // The own picture stands at the top of every page.
+  expect((await t.get('/me', t.ann)).body.user).toMatchObject({ handle: t.user.handle, avatar })
 
   const h = t.user.handle
   expect(await t.get(`/users/${h}/profile`)).toEqual({ status: 200, body: { handle: h, displayName: t.user.displayName, profile: wire(FULL, avatar) } })
