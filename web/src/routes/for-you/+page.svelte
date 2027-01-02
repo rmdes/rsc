@@ -1,14 +1,19 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
 	import ActsLine from '#lib/ActsLine.svelte'
+	import AnswerList from '#lib/AnswerList.svelte'
 	import Answered from '#lib/Answered.svelte'
 	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import Post from '#lib/Post.svelte'
+	import ResponseList from '#lib/ResponseList.svelte'
 	import ResponseReply from '#lib/ResponseReply.svelte'
+	import Said from '#lib/Said.svelte'
 	import Views from '#lib/Views.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
+	import type { ResponsesAnswer } from '#lib/responses.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
+	import { untrack } from 'svelte'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 
@@ -20,9 +25,13 @@
 	let left = false
 	$effect(() => () => void (left = true))
 
+	// What came of a button in the part on top.
+	const acted = $derived(form?.at ? (form as ResponsesAnswer) : null)
+	const answer = $derived(acted ?? form?.there ?? null)
+
 	// Shown, not only loaded: now it counts as seen, and the number in the menu goes. In a
 	// background tab that is when somebody first looks at it.
-	afterNavigate(async () => {
+	async function see() {
 		if (!data.isFirstPage || !data.unseen || !data.asOf) return
 		if (document.visibilityState === 'hidden') await new Promise((shown) => document.addEventListener('visibilitychange', shown, { once: true }))
 		if (left) return
@@ -34,6 +43,11 @@
 		} catch {
 			// The number stays; the next visit tries again.
 		}
+	}
+	afterNavigate(see)
+	// What was approved moves into this page, which is being looked at, and that is no navigation. By now the data is loaded anew.
+	$effect(() => {
+		if (answer?.done) untrack(see)
 	})
 
 	const ACTED = { quote: 'Quoted your post', rsvp: 'Answered your event', like: 'Liked your post', repost: 'Reposted your post', bookmark: 'Bookmarked your post' }
@@ -47,7 +61,8 @@
 	<div class="page-head">
 		<h1>For you</h1>
 		{#if data.coreDown}<p class="notice" role="alert">Can't load this page right now — try again shortly.</p>{/if}
-		{#if form?.error}<p class="error" role="alert">{form.error}</p>{/if}
+		<Said {answer} at="list" />
+		{#if form?.error && !acted}<p class="error" role="alert">{form.error}</p>{/if}
 		{#if data.unseen}
 			<noscript>
 				<form method="POST" action="?/seen">
@@ -57,6 +72,16 @@
 			</noscript>
 		{/if}
 	</div>
+
+	{#if data.waits}
+		{@const { web, there, count, reach } = data.waits}
+		<section class="waits" aria-labelledby="waits">
+			<h2 id="waits">Waiting for your OK ({count})</h2>
+			{#if web.length}<ResponseList items={web} nextCursor={null} at={{ state: 'waiting' }} answer={acted} {reach} bare />{/if}
+			{#if there.length}<AnswerList items={there} state="waiting" action="?/answer" />{/if}
+			{#if count > web.length + there.length}<a class="all" href="/settings/moderation?state=waiting">All {count} that wait</a>{/if}
+		</section>
+	{/if}
 
 	<Views place="for-you">
 		{#snippet children(view)}
@@ -96,4 +121,8 @@
 
 <style>
 	.page-head > :global(* + *) { margin-top: var(--space-md); }
+	.waits { margin-bottom: var(--space-xl); border-radius: var(--radius-lg); background: var(--color-surface); padding: var(--space-md); }
+	.waits h2 { margin-top: 0; font-size: var(--text-xl); }
+	.waits > :global(ul + ul) { border-top: 1px solid var(--color-border); }
+	.all { display: inline-block; line-height: 44px; color: var(--color-accent); }
 </style>

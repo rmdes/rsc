@@ -3,14 +3,13 @@
 	import Said from '#lib/Said.svelte'
 	import ResponseList from '#lib/ResponseList.svelte'
 	import SenderRules from '#lib/SenderRules.svelte'
-	import { place, type ResponsesAnswer } from '#lib/responses.ts'
+	import { place, reachOf, type ResponsesAnswer } from '#lib/responses.ts'
 	import type { PageData, ActionData } from './$types'
 
 	let { data, form }: { data: PageData; form: ActionData } = $props()
 	const answer = $derived(form as ResponsesAnswer | null)
 	const own = $derived(data.own)
 	const held = $derived(own?.settings.mode === 'hold')
-	const reach = $derived(held ? 'one' : own?.settings.mode === 'accept' && own.settings.siteOn ? 'later' : 'now')
 </script>
 
 <svelte:head><title>Interactions — Settings — RSC</title></svelte:head>
@@ -20,7 +19,7 @@
 		<p>Interactions from other sites are for registered members.{#if data.registrationOpen}{' '}<a href="/register">Register to keep this account.</a>{/if}</p>
 	{:else}
 		<p class="field-hint">Replies, likes and links to your posts from other websites.</p>
-		<ResponseList {...own.list} at={own.at} {answer} waiting={own.settings.waiting} {reach} />
+		<ResponseList {...own.list} at={own.at} {answer} waiting={own.settings.waiting} reach={reachOf(own.settings)} />
 
 		<details class="panel" open>
 			<summary>Senders</summary>

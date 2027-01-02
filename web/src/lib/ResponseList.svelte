@@ -13,8 +13,9 @@
 	// The responses of one tab. Strangers write them and nobody may have looked yet, so
 	// everything is plain text, never HTML or markdown, and only of what is shown there are links and the picture: that of a stranger would
 	// tell them who looks at what waits.
-	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own.
-	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false }: {
+	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own. `bare`: only the
+	// list, for For you, which has the rest itself.
+	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false, bare = false }: {
 		items: ListedResponse[]
 		nextCursor: string | null
 		at: Place
@@ -22,6 +23,7 @@
 		reach: Reach
 		waiting?: number
 		admin?: boolean
+		bare?: boolean
 	} = $props()
 
 	const LABEL = { waiting: 'Waiting', shown: 'Shown', hidden: 'Hidden' }
@@ -40,6 +42,7 @@
 	const startOf = (text: string) => ([...text].length > 500 ? (text.match(/^(?:.{250,500}(?=\s)|.{500})/su)?.[0] ?? text) : text)
 </script>
 
+{#if !bare}
 <nav class="admin-nav" aria-label="Interactions">
 	{#each STATES as state (state)}
 		<a href="?{place({ state, q: at.q })}" aria-current={state === at.state ? 'page' : undefined}>{LABEL[state]}{state === 'waiting' && waiting ? ` (${waiting})` : ''}</a>
@@ -47,6 +50,7 @@
 </nav>
 
 <Said {answer} at="list" />
+{/if}
 
 {#snippet named(label: string, address: string)}
 	<p class="address">{label}: {#if at.state === 'shown' && isWeb(address)}<a href={address} rel="nofollow noopener">{address}</a>{:else}{address}{/if}</p>
@@ -67,9 +71,9 @@
 	{/if}
 {/snippet}
 
-{#if items.length === 0}
+{#if items.length === 0 && !bare}
 	<p class="notice">{at.q ? 'Nothing matches.' : at.cursor ? 'Nothing older.' : EMPTY[at.state]}</p>
-{:else}
+{:else if items.length}
 	{#if at.state === 'waiting'}<p class="field-hint explain">{APPROVE[reach]}</p>{/if}
 	<ul class="responses">
 		<!-- Changed means new: a block that was half confirmed closes again. -->
@@ -99,7 +103,8 @@
 				<!-- Again here: the line at the top may be far out of sight. -->
 				{#if mine?.error && mine.id === r.id}<p class="error">{mine.error}</p>{/if}
 
-				<form method="POST" action="?/act&{place(at)}#said" use:enhance={reloadAfter}>
+				<!-- With another query than the page has, SvelteKit would go to another page. -->
+				<form method="POST" action="?/act{bare ? '' : `&${place(at)}`}#said" use:enhance={reloadAfter}>
 					<input type="hidden" name="response" value={seen(r)} />
 					{#if admin || !r.decidedByAdmin}
 						{#if at.state === 'waiting'}
@@ -130,7 +135,7 @@
 		{/each}
 	</ul>
 {/if}
-{#if at.cursor || nextCursor}
+{#if !bare && (at.cursor || nextCursor)}
 	<p class="subnav">
 		{#if at.cursor}<a href="?{place({ ...at, cursor: undefined })}">Newest</a>{/if}
 		{#if nextCursor}<a href="?{place({ ...at, cursor: nextCursor })}">Older</a>{/if}

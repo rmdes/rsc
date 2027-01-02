@@ -35,6 +35,7 @@ export interface SenderRule { id: number; action: 'allow' | 'block'; covers: 'pe
 // How far an approval reaches (WebmentionStore.addRule): only that response, also what else
 // waits from its sender, also what comes later, or for the admin all members who accept.
 export type Reach = 'one' | 'now' | 'later' | 'members'
+export const reachOf = ({ mode, siteOn }: { mode: Mode; siteOn: boolean }): Reach => (mode === 'hold' ? 'one' : mode === 'accept' && siteOn ? 'later' : 'now')
 // What a button sends back: the response as it was shown. `named`: it gives an author address.
 export interface SeenResponse { id: string; changedAt: string; name: string; site: string; named: boolean; reach: Reach }
 

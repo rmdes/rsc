@@ -26,6 +26,7 @@
 	const upTo99 = (n: number | null | undefined) => (n ? (n > 99 ? '99+' : String(n)) : null);
 	const forYouNew = $derived(upTo99(data.me?.forYouNew));
 	const waiting = $derived(upTo99(data.me?.waitingResponses));
+	const forYou = $derived(upTo99((data.me?.forYouNew ?? 0) + (data.me?.waitingResponses ?? 0)));
 
 	// A mark of before, and of the page /new without JavaScript.
 	afterNavigate(({ to }) => {
@@ -63,13 +64,8 @@
 			<a href="/?tab={t}" title={data.tabSubtitles[t]} aria-current={page.url.pathname === '/' && data.tab === t ? 'page' : undefined}>{data.tabLabels[t]}</a>
 		{/each}
 		{#if data.me && !data.me.isAnonymous}
-			<a href="/for-you" aria-current={page.url.pathname === '/for-you' ? 'page' : undefined} aria-label={forYouNew ? `For you, ${forYouNew} new` : undefined}
-				>For you{#if forYouNew}<span class="nav-count">{forYouNew}</span>{/if}</a>
-			<!-- Only while some wait: the account menu has it always. -->
-			{#if waiting}
-				<a href="/settings/interactions" aria-current={page.url.pathname === '/settings/interactions' ? 'page' : undefined} aria-label={`Interactions, ${waiting} waiting`}
-					>Interactions<span class="nav-count">{waiting}</span></a>
-			{/if}
+			<a href="/for-you" aria-current={page.url.pathname === '/for-you' ? 'page' : undefined} aria-label={forYou ? `For you${forYouNew ? `, ${forYouNew} new` : ''}${waiting ? `, ${waiting} waiting` : ''}` : undefined}
+				>For you{#if forYou}<span class="nav-count">{forYou}</span>{/if}</a>
 		{/if}
 	</div>
 	{#if !who?.mustLogInToPost}

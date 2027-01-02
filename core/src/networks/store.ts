@@ -527,6 +527,13 @@ export class NetworkStore {
     ).all(memberId, state).map((r) => toListed(r))
   }
 
+  // How many of listOwn wait. With every page; none while the member has the networks off.
+  countWaiting(memberId: string): number {
+    return keptQuery(this.raw,
+      `SELECT count(*) FROM posts p CROSS JOIN network_answers a ON a.post_id = p.id WHERE p.author_id = @memberId AND ${STATE} = 'waiting' AND ${HAS_WORDS} AND ${takesAnswers('@memberId')}`,
+    ).pluck().get({ memberId }) as number
+  }
+
   // In the order they arrived, so that acting on one does not move it to another page.
   listAll(before: number | null): { answers: (Listed & { state: CameBack['state']; owner: string })[]; nextCursor: string | null } {
     const rows = this.raw.prepare(

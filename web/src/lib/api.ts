@@ -199,7 +199,7 @@ export async function findPeople(f: typeof fetch, q: string, post: string | null
 	return (await res.json()).people
 }
 
-// forYouNew: up to 100; null for guests, and when core could not count. networks: connected on any device.
+// forYouNew: up to 100; null for guests, and when core could not count. waitingResponses: from websites and other networks. networks: connected on any device.
 export async function getMe(f: typeof fetch): Promise<{ user: TimelineEntry['author']; isAnonymous: boolean; isAdmin?: boolean; isWaiting?: boolean; forYouNew?: number | null; waitingResponses?: number; linkCards?: boolean; pictures?: PictureLimits | null; networks?: Network[] } | null> {
 	const res = await f(`${base()}/me`)
 	if (res.status === 401) return null

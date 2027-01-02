@@ -71,6 +71,7 @@ async function setup({ on = true } = {}) {
     sources: { service: createSourceService(t.repo, PUB), repo: t.repo.sources },
     logical: { store: t.store, acquisition: createAcquisition({ db: t.db }) },
     networks: { store: net, on: on ? { publicUrl: PUB, mastodon, bluesky, site: { begin: vi.fn(), finish: vi.fn(), signOut: vi.fn() }, worker } : null },
+    webmentions: { store: t.webmentions, publicUrl: PUB, wake: () => {} },
   })
   const call = async (method: string, path: string, who: { cookie?: string; unlock?: string; key?: string }, body?: unknown) => {
     const res = await app.request(path, {
@@ -577,6 +578,30 @@ test('on hold nothing is seen before the member shows it, not even the number', 
   expect((await s.lists()).waiting).toHaveLength(0)
   await s.act('show', mia.person, s.boss, 'like')
   expect((await s.lists()).waiting).toHaveLength(1)
+})
+
+test('the number in the menu counts what waits, from websites and from there', async () => {
+  const s = await withAnswers(), { raw } = s.repo
+  const number = async (who: { cookie?: string } = s.ann) => (await s.call('GET', '/me', who)).body.waitingResponses
+  const mode = (m: string) => s.call('PUT', '/me/networks/mode', s.ann, { mode: m })
+  await mode('hold')
+  s.save({ answers: [answer('1'), answer('2')], likes: { count: 1, people: [mia] } })
+  raw.prepare(`INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state) VALUES ('w', ?, 'https://a.test/1', 'https://a.test/1', 'a.test', 'like', 'Greg', '', '', '2026-12-30', '2026-12-30', 'waiting')`).run(s.id)
+  expect([await number(), await number(await s.person('eve@x.test'))]).toEqual([4, 0])
+  await s.act('show', '1'); await s.act('remove', '2')
+  expect(await number()).toBe(2)
+  // Without its words it is in no list.
+  raw.prepare(`UPDATE network_answers SET state = 'waiting', text = NULL WHERE kind = 'answer'`).run()
+  expect([await number(), (await s.lists()).waiting.length]).toEqual([2, 1])
+  await mode('off')
+  expect(await number()).toBe(1)
+  await mode('show') // what was held still waits
+  expect(await number()).toBe(2)
+  raw.prepare('UPDATE users SET approved_at = NULL WHERE id = ?').run(s.ann.id)
+  expect(await number()).toBe(1)
+  s.repo.people.stampApproved(s.ann.id, new Date().toISOString())
+  vi.spyOn(s.net, 'countWaiting').mockImplementation(() => { throw new Error('no') })
+  expect(await s.call('GET', '/me', s.ann)).toMatchObject({ status: 200, body: { waitingResponses: 1 } })
 })
 
 test('what an admin removed the member cannot show; what the member removed an admin cannot', async () => {

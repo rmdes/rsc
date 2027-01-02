@@ -26,10 +26,15 @@ const mention = { why: 'mention', arrivedAt: T(9), item: item('m1'), yours: null
 const reply = { why: 'reply', arrivedAt: T(5), item: item('r1', { parentResolutionState: 'resolved', parentLogicalItemId: 'p1', threadRootId: 'p1' }), yours: { id: 'p1', text: 'How my post starts' } }
 const answer = (over = {}) => ({ entries: [mention, reply], nextCursor: 'c~1', asOf: T(9), seenAt: T(7), ...over })
 
-const core = (body: unknown, status = 200) => vi.fn(async (..._: unknown[]) => new Response(status === 204 ? null : JSON.stringify(body), { status }))
+// What waits is asked for beside the page: `waits` has the answers by their paths, and the others fail.
+const core = (body: unknown, status = 200, waits: Record<string, unknown> = {}) => vi.fn(async (...[url]: unknown[]) => {
+	const { pathname } = new URL(String(url))
+	if (/^\/me\/(webmentions|networks)/.test(pathname)) return pathname in waits ? Response.json(waits[pathname]) : Response.json({ error: 'no' }, { status: 500 })
+	return new Response(status === 204 ? null : JSON.stringify(body), { status })
+})
 const session = { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
 const event = (fetch: unknown, query = '', cookies: unknown = session) => ({ fetch, cookies, locals: {}, url: new URL(`http://web.test/for-you${query}`), parent: () => { throw new Error('the marks would vanish') } }) as never
-type Data = Awaited<ReturnType<typeof load>> & { entries: { why: string; post: { id: string; contentHtml: string } }[]; asOf: string | null }
+type Data = Awaited<ReturnType<typeof load>> & { entries: { why: string; post: { id: string; contentHtml: string } }[]; asOf: string | null; waits: { web: object[]; there: object[]; count: number; reach: string } | null }
 const loaded = async (body: unknown, query = '') => (await load(event(core(body), query))) as Data
 const site = { name: 'RSC', description: '', imageUrl: null }
 const html = (data: unknown, form: unknown = null) => render(Page, { props: { data: { site, ...(data as object) }, form } } as never).body
@@ -172,12 +177,96 @@ describe('what somebody wrote with a like, quote or answer', () => {
 	})
 })
 
+describe('what waits for the member\'s OK', () => {
+	const WEB = '/me/webmentions', SET = '/me/webmentions/settings', NET = '/me/networks/answers'
+	const fromWeb = (n: number, over = {}) => ({ id: `w${n}`, postId: 'p1', page: `https://s${n}.example/1`, site: `s${n}.example`, kind: 'reply', authorName: `Greg ${n}`, authorUrl: `https://s${n}.example/`, content: `<p>words ${n} <img src="https://s${n}.example/x.png"></p>`, publishedAt: T(1), changedAt: T(1), picture: 'https://pic.example/1.png', network: null, decidedByAdmin: false, postText: 'How my post starts', start: null, ownerHandle: 'ann', ...over })
+	const fromNet = (n: number, over = {}) => ({ key: `k${n}`, network: 'mastodon', kind: 'answer', name: `Mia ${n}`, handle: 'mia@m.test', profile: 'https://m.test/@mia', picture: 'https://pic.example/2.png', text: `toot ${n}`, url: 'https://m.test/1', publishedAt: T(1), postId: 'p1', postText: 'How my post starts', start: null, byAdmin: false, ...over })
+	const upTo = <A>(n: number, make: (i: number) => A) => Array.from({ length: n }, (_, i) => make(i + 1))
+	const all = (web: number, net: number, o: { mode?: string; there?: string; siteOn?: boolean } = {}) => ({
+		[WEB]: { items: upTo(Math.min(web, 50), fromWeb), nextCursor: null },
+		[SET]: { mode: o.mode ?? 'accept', siteOn: o.siteOn ?? true, rules: [], waiting: web },
+		[NET]: { mode: o.there ?? 'hold', waiting: upTo(net, fromNet), shown: [], removed: [], blocked: [] }
+	})
+	const open = async (waits: Record<string, unknown>, query = '') => (await load(event(core(answer(), 200, waits), query))) as Data
+	const waitsOf = async (waits: Record<string, unknown>, query = '') => { const w = (await open(waits, query)).waits; return w && [w.web.length, w.there.length, w.count, w.reach] }
+	const part = (page: string) => /<section class="waits[\s\S]*?<\/section>/.exec(page)?.[0] ?? ''
+
+	test('the newest five of each, and how many in all', async () => {
+		expect(await waitsOf(all(12, 7))).toEqual([5, 5, 19, 'later'])
+		expect(await waitsOf(all(1, 0))).toEqual([1, 0, 1, 'later'])
+		expect(await waitsOf(all(0, 2, { mode: 'hold' }))).toEqual([0, 2, 2, 'one'])
+		expect(await waitsOf(all(1, 0, { siteOn: false }))).toEqual([1, 0, 1, 'now'])
+	})
+
+	test('nothing that waits, an older page, and networks that are off', async () => {
+		expect(await waitsOf(all(0, 0))).toBeNull()
+		expect(await waitsOf(all(3, 3), '?before=a')).toBeNull()
+		expect(await waitsOf(all(0, 3, { there: 'off' }))).toBeNull()
+		expect(await waitsOf(all(1, 3, { there: 'off' }))).toEqual([1, 0, 1, 'later'])
+	})
+
+	test('one of the two does not come: the other does, and the rest of the page', async () => {
+		const without = (...paths: string[]) => Object.fromEntries(Object.entries(all(3, 2)).filter(([p]) => !paths.includes(p)))
+		expect(await waitsOf(without(WEB))).toEqual([0, 2, 2, 'later'])
+		expect((await waitsOf(without(SET)))?.slice(0, 3)).toEqual([0, 2, 2]) // or nobody could say what Approve does
+		expect(await waitsOf(without(NET))).toEqual([3, 0, 3, 'later'])
+		const none = await open({})
+		expect(none).toMatchObject({ waits: null, entries: [{ why: 'mention' }, { why: 'reply' }] })
+		expect(none).not.toHaveProperty('coreDown')
+	})
+
+	test('above the entries: a heading with the number, the same buttons, and nothing that tells the sender', async () => {
+		const page = html(await open(all(2, 1))), waits = part(page)
+		expect(waits).toMatch(/aria-labelledby="(\w+)"[^>]*>[\s\S]*<h2 id="\1"[^>]*>Waiting for your OK \(3\)<\/h2>/)
+		expect(page.indexOf('<section class="waits')).toBeLessThan(page.indexOf('class="timeline'))
+		for (const label of ['Approve Greg 1, s1.example', 'Hide Greg 1, s1.example', 'Block person Greg 1, s1.example', 'Block site s2.example', 'Show Mia 1', 'Remove Mia 1', 'Block Mia 1']) expect(waits).toContain(`aria-label="${label}"`)
+		expect(waits).toContain('Approve shows an interaction and everything else from that sender, now and later.')
+		expect(waits).not.toContain('<img')
+		expect(waits).not.toMatch(/href="https:\/\/s\d/)
+		expect(waits).toContain('href="https://m.test/@mia"')
+		expect(waits).not.toMatch(/<nav|All 3 that wait/)
+		expect([...waits.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1])).toEqual(['?/act#said', '?/act#said', '?/answer#said'])
+	})
+
+	test('only from the networks: no list for websites that says it is empty', async () => {
+		const waits = part(html(await open(all(0, 1))))
+		expect(waits).toContain('toot 1')
+		expect(waits).not.toMatch(/Nothing is waiting|Approve/)
+	})
+
+	test('more than stand here: the way to all', async () => {
+		expect(part(html(await open(all(12, 0))))).toMatch(/<a [^>]*href="\/settings\/moderation\?state=waiting"[^>]*>All 12 that wait<\/a>/)
+	})
+
+	test('what was done is said once, also when nothing waits any more', async () => {
+		for (const waits of [all(1, 1), all(0, 0)]) for (const form of [{ at: 'list', id: 'w9', done: 'Shown.' }, { there: { at: 'list', done: 'Shown.' } }, { at: 'list', id: 'w9', error: 'Shown.' }]) {
+			const page = html(await open(waits), form)
+			expect(page.match(/id="said"/g)).toHaveLength(1)
+			expect(page.match(/>Shown\.</g)).toHaveLength(1)
+			expect(part(page)).not.toContain('id="said"')
+		}
+		expect(html(await open(all(1, 1)))).not.toContain('id="said"')
+		expect(html(await open({}), { error: 'asOf invalid' })).toMatch(/role="alert"[^>]*>asOf invalid</)
+	})
+
+	test('the buttons do here what they do in the settings', async () => {
+		const post = async (action: 'act' | 'answer', fields: Record<string, string>) => {
+			const fetch = vi.fn(async (..._: unknown[]) => Response.json({ ok: true }))
+			const said = await actions[action]({ fetch, cookies: session, url: new URL(`http://web.test/for-you?/${action}`), request: new Request('http://web.test/', { method: 'POST', body: new URLSearchParams(fields) }) } as never)
+			return [said, ...fetch.mock.calls.map(([u, init]) => `${new URL(String(u)).pathname} ${(init as RequestInit).body}`)]
+		}
+		const response = JSON.stringify({ id: 'w1', changedAt: T(1), name: 'Greg', site: 's1.example', named: true, reach: 'later' })
+		expect(await post('act', { verb: 'approve', response })).toEqual([{ at: 'list', done: 'Shown. Later interactions from Greg on s1.example appear directly.' }, `/me/webmentions/w1 {"action":"approve","changedAt":"${T(1)}"}`])
+		expect(await post('answer', { do: 'show', key: 'k1' })).toEqual([{ there: { at: 'list', done: 'Shown below the post.' } }, '/me/networks/answers/k1 {"do":"show"}'])
+	})
+})
+
 describe('load', () => {
 	test('reads the page with the session, and never posts', async () => {
 		const fetch = core(answer())
 		const data = (await load(event(fetch, '?before=a~b%26'))) as Data
 		// Once more for the numbers below the posts, which are asked for in a body and change nothing.
-		expect(fetch.mock.calls.map(([u]) => new URL(String(u)).pathname)).toEqual(['/me/for-you', '/numbers'])
+		expect(fetch.mock.calls.map(([u]) => new URL(String(u)).pathname)).toEqual(['/me/for-you', '/numbers']) // nothing of what waits: an older page
 		const [url, init] = fetch.mock.calls[0] as [string, RequestInit]
 		expect(String(url)).toMatch(/\/me\/for-you\?before=a~b%26$/)
 		expect(init.method ?? 'GET').toBe('GET')

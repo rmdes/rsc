@@ -21,7 +21,7 @@ import type { ConversationStore } from '../conversations/store.ts'
 import { createPostCopies, mountNetworkRoutes, type NetworkRouteDeps } from '../networks/routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
 import { mountChannelRoutes } from './channel-routes.ts'
-import { forYouNew, mountForYouRoutes } from './for-you-routes.ts'
+import { forYouNew, mountForYouRoutes, waitingThere } from './for-you-routes.ts'
 import { createProfileTools, mountProfileRoutes, publicProfile, type ProfileTools } from './profile-routes.ts'
 import { mountPageCardRoutes } from './page-card-routes.ts'
 import { createPageLookup, pageAddress } from '../domain/page-lookup.ts'
@@ -549,7 +549,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     isWaiting: !service.people.isVisible(c.get('coreUser').id),
     linkCards: c.get('sessionIsAnonymous') || service.linkCards.shownTo(c.get('coreUser').id),
     pictures: c.get('sessionIsAnonymous') ? null : await readPictureLimits((k) => service.getSetting(k)).then(({ perPost, maxMb }) => ({ perPost, maxMb })),
-    waitingResponses: deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0,
+    waitingResponses: (deps.webmentions?.store.countWaiting(c.get('coreUser').id) ?? 0) + waitingThere(deps.networks?.store, c.get('coreUser').id),
     forYouNew: c.get('sessionIsAnonymous') ? null : forYouNew(deps.logical.store, c.get('coreUser').id),
     // Connected on any device: one that is not connected can say so.
     networks: deps.networks?.on ? deps.networks.store.elsewhere(c.get('coreUser').id, '').map((l) => l.network) : [],

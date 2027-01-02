@@ -48,21 +48,23 @@ describe('"for you" in the menu', () => {
 		expect(entry({ ...member, forYouNew: 100 })).toMatch(/aria-label="For you, 99\+ new"[\s\S]*>99\+</);
 	});
 
+	it('has one number for what is new and what waits, and the words say both', () => {
+		expect(entry({ ...member, forYouNew: 3, waitingResponses: 2 })).toMatch(/aria-label="For you, 3 new, 2 waiting"[\s\S]*>5</);
+		expect(entry({ ...member, forYouNew: 0, waitingResponses: 2 })).toMatch(/aria-label="For you, 2 waiting"[\s\S]*>2</);
+		expect(entry({ ...member, forYouNew: null, waitingResponses: 2 })).toMatch(/aria-label="For you, 2 waiting"[\s\S]*>2</);
+		expect(entry({ ...member, forYouNew: 3, waitingResponses: 0 })).toMatch(/aria-label="For you, 3 new"[\s\S]*>3</);
+		expect(entry({ ...member, forYouNew: 60, waitingResponses: 40 })).toMatch(/aria-label="For you, 60 new, 40 waiting"[\s\S]*>99\+</);
+		expect(entry({ ...member, forYouNew: 1, waitingResponses: 200 })).toContain('1 new, 99+ waiting');
+	});
+
+	it('is the only place: no link of its own for what waits', () => {
+		expect(layout('/', { ...member, waitingResponses: 2 }).body).not.toMatch(/Interactions|href="\/settings\/interactions"/);
+	});
+
 	it('has no number when nothing is new or counting failed', () => {
 		for (const forYouNew of [0, null]) {
 			expect(entry({ ...member, forYouNew })).not.toMatch(/nav-count|aria-label/);
 		}
-	});
-});
-
-describe('"responses" in the menu', () => {
-	const entry = (me: object) => /<a[^>]*href="\/settings\/interactions"[^>]*aria-label[\s\S]*?<\/a>/.exec(layout('/', { user: { id: 'u1', handle: 'ann', displayName: 'Ann' }, isAnonymous: false, ...me }).body)?.[0];
-
-	it('is there only while some wait, with their number', () => {
-		expect(entry({ waitingResponses: 2 })).toMatch(/aria-label="Interactions, 2 waiting"[\s\S]*>2</);
-		expect(entry({ waitingResponses: 200 })).toMatch(/99\+ waiting"[\s\S]*>99\+</);
-		expect(entry({ waitingResponses: 0 })).toBeUndefined();
-		expect(entry({ waitingResponses: 2, isAnonymous: true })).toBeUndefined();
 	});
 });
 

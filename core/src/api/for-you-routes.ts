@@ -59,3 +59,13 @@ export function forYouNew(store: LogicalReader, userId: string): number | null {
     return null
   }
 }
+
+// The same for what waits from other networks.
+export function waitingThere(networks: Pick<NetworkStore, 'countWaiting'> | undefined, userId: string): number {
+  try {
+    return networks?.countWaiting(userId) ?? 0
+  } catch (err) {
+    console.error('counting what waits from other networks failed:', err)
+    return 0
+  }
+}
