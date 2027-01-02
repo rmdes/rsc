@@ -7,7 +7,7 @@ import { lostAt } from '#lib/share.ts'
 import { smaller, type Draw } from '#lib/smaller.ts'
 import { answer } from './answer.ts'
 import { createKeeper } from './keeper.ts'
-import { copyOf, offlineAt, opensPage, PATIENT, savable, within } from './rules.ts'
+import { copyOf, isShare, offlineAt, opensPage, PATIENT, savable, within } from './rules.ts'
 import { take } from './take.ts'
 
 // Asks the server first; what it keeps is for when there is no answer. Everything it does not name here it leaves alone.
@@ -29,7 +29,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
 	const { request } = e, url = new URL(request.url)
-	if (!dev && request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share' && opensPage(request, url)) return e.respondWith(shared(request))
+	if (!dev && isShare(request, url, self.location.origin)) return e.respondWith(shared(request))
 	if (dev || request.method !== 'GET' || !url.protocol.startsWith('http')) return
 	if (request.destination === 'image') return e.respondWith(picture(e, url))
 	if (url.origin !== self.location.origin) return

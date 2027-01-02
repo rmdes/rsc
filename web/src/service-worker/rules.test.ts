@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addressOf, copyOf, filesIn, isSilent, offlineAt, opensPage, savable, titleIn, withMark } from './rules.ts'
+import { addressOf, copyOf, filesIn, isShare, isSilent, offlineAt, opensPage, savable, titleIn, withMark } from './rules.ts'
 
 const at = (p: string) => new URL(p, 'https://rsc.test')
 
@@ -12,6 +12,11 @@ test('only whole pages, no frame in the post of a stranger', () => {
 	expect(opens('navigate', 'document')).toBe(true)
 	expect([opens('navigate', 'iframe'), opens('navigate', 'frame'), opens('navigate', 'embed'), opens('navigate', 'object'), opens('cors', ''), opens('no-cors', 'document')]).toEqual(Array(6).fill(false))
 	expect(opens('navigate', 'document', '/api/auth/verify-email?token=x')).toBe(false)
+})
+test('a share is a whole page that is posted to /share here', () => {
+	const is = (over: object = {}, p = '/share') => isShare({ method: 'POST', mode: 'navigate', destination: 'document', ...over }, new URL(p, 'https://rsc.test'), 'https://rsc.test')
+	expect(is()).toBe(true)
+	expect([is({ method: 'GET' }), is({ destination: 'iframe' }), is({ mode: 'cors', destination: '' }), is({}, '/share/done'), is({}, 'https://other.test/share')]).toEqual(Array(5).fill(false))
 })
 test('marks of one visit are no other page', () => expect(addressOf(at('/?held=1&tab=local&replied=1&missed=site#x'))).toBe('/?tab=local'))
 test('the files of a page, only from the tags of its head', () => {

@@ -27,8 +27,8 @@
 	let root = $state<HTMLElement>()
 	const room = $derived(Math.max(0, limits.perPost - items.length))
 	// A draft may have more than this site allows: a share does not know it. Where pictures are off nothing is taken out of it.
-	const most = untrack(() => Math.max(0, limits.perPost - had.length)), over = untrack(() => limits.perPost > 0 && start.length > most)
-	const first = (): Item[] => [...had.map((h) => ({ key: next++, ...h })), ...(over ? start.slice(0, most) : start).map(({ file, name, alt }) => own(file instanceof File ? file : new File([file], name, { type: file.type }), alt))]
+	const over = untrack(() => limits.perPost > 0 && start.length > limits.perPost)
+	const first = (): Item[] => [...had.map((h) => ({ key: next++, ...h })), ...(over ? start.slice(0, limits.perPost) : start).map(({ file, name, alt }) => own(file instanceof File ? file : new File([file], name, { type: file.type }), alt))]
 	const own = (file: File, alt = ''): Item => ({ key: next++, file, src: URL.createObjectURL(file), alt })
 	const tell = () => changed?.(items.flatMap(({ file, alt }) => (file ? [{ file, name: file.name, alt }] : [])))
 	const free = (list: Item[]) => list.forEach((i) => i.file && URL.revokeObjectURL(i.src))

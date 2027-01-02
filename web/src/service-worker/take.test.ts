@@ -3,7 +3,7 @@ import { memory, type DraftStore } from '#lib/drafts.ts'
 import { take } from './take.ts'
 
 const file = (name: string, size = 3) => new File(['x'.repeat(size)], name, { type: 'image/jpeg' })
-async function share(fields: Record<string, string>, files: File[] = [], { store = memory() as Pick<DraftStore, 'put'>, smaller = async (f: File): Promise<File | null> => (f.name.startsWith('bad') ? null : new File(['s'], f.name, { type: 'image/jpeg' })) } = {}) {
+async function share(fields: Record<string, string>, files: File[] = [], { store = memory() as Pick<DraftStore, 'put' | 'all'>, smaller = async (f: File): Promise<File | null> => (f.name.startsWith('bad') ? null : new File(['s'], f.name, { type: 'image/jpeg' })) } = {}) {
 	const form = new FormData()
 	for (const [k, v] of Object.entries(fields)) form.set(k, v)
 	for (const f of files) form.append('pictures', f)
@@ -47,7 +47,7 @@ test('what did not arrive is said, and the words stay', async () => {
 	const lost = { shared: '1', lost: '1' }
 	expect(await share({}, [file('bad.heic')])).toMatchObject({ path: '/new', q: lost })
 	expect((await share({ text: 'The lake' }, [file('bad.heic')])).q).toEqual({ ...lost, text: 'The lake' })
-	expect((await share({ text: 'The lake' }, [file('a.jpg')], { store: { put: async () => { throw new Error('no room') } } })).q).toEqual({ ...lost, text: 'The lake' })
+	expect((await share({ text: 'The lake' }, [file('a.jpg')], { store: { all: async () => [], put: async () => { throw new Error('no room') } } })).q).toEqual({ ...lost, text: 'The lake' })
 	expect((await share({})).q).toEqual(lost)
 	expect((await share({}, [new File([], '')])).q).toEqual(lost) // an empty field
 })
@@ -60,4 +60,11 @@ test('an address is looked for before anything is cut, and not in what was cut',
 	expect((await share({ text: far })).q).toEqual({ url: 'https://news.example/a-long-story-about-ice' })
 	const long = await share({ text: `https://a.example/${'x'.repeat(6000)}` })
 	expect([long.path, long.q.type, long.q.cut, long.length < 3200]).toEqual(['/new', 'note', '1', true])
+})
+test('a site that sends one share after the other does not fill the device', async () => {
+	const store = memory()
+	for (let n = 0; n < 20; n++) await share({}, [file('a.jpg')], { store })
+	expect((await share({ text: 'The lake' }, [file('a.jpg')], { store })).q).toEqual({ shared: '1', lost: '1', text: 'The lake' })
+	for (const d of await store.all()) await store.put({ ...d, member: 'u1' }) // as the next page does
+	expect((await share({}, [file('a.jpg')], { store })).path).toBe('/share')
 })

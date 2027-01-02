@@ -6,6 +6,9 @@ export const savable = (url: URL): boolean => KEPT.some((r) => r.test(url.pathna
 // A page opened in full. A frame in a stranger's post keeps its own headers, by which the server knows it (lib/server/opened.ts).
 export const opensPage = ({ mode, destination }: Pick<Request, 'mode' | 'destination'>, url: URL): boolean =>
 	mode === 'navigate' && destination === 'document' && !url.pathname.startsWith('/api/')
+// What a phone shares (take.ts). Not in a frame: a page of a stranger would do it unseen.
+export const isShare = (request: Pick<Request, 'method' | 'mode' | 'destination'>, url: URL, own: string): boolean =>
+	request.method === 'POST' && url.origin === own && url.pathname === '/share' && opensPage(request, url)
 // Without what is only said once.
 export function addressOf(url: URL): string {
 	const q = new URLSearchParams(url.search)

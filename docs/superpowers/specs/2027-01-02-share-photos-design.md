@@ -96,7 +96,7 @@ The type can be changed in place; what a type does not take stays out of sight, 
 ## 4. Safety
 
 - **Nothing is posted** by a share. A form on another site can send pictures to `/share` too, since the worker cannot tell who sent it (tried). It then opens New with a draft, in sight, which says that it was shared. Each takes a whole page to be
-  opened, so it cannot be done unseen; frames are left alone.
+  opened, so it cannot be done unseen; frames are left alone. Once 20 shared drafts belong to nobody, which the next page of a member changes, no more are kept: such a site cannot fill the device.
 - Names and text are a stranger's: plain text only, never markup. The id is checked before it becomes part of an address.
 - Only the smaller copy is kept and sent, and core draws it anew, so the place where a photo was taken is never published.
 - A GET still changes nothing on the server.

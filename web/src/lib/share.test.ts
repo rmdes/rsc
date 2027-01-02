@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { isId, shareIn } from './share.ts'
+import { isId, lostAt, shareIn } from './share.ts'
 
 const ICE = 'https://news.example/ice?a=1&b=2'
 const share = (q: Record<string, string>, last?: string) => shareIn(new URLSearchParams(q), last)
@@ -24,4 +25,8 @@ test('an address too long to send is text', () => {
 test('only an id is an id', () => {
 	expect(isId(crypto.randomUUID())).toBe(true)
 	for (const bad of ['', null, undefined, 'x', `${crypto.randomUUID()}&x=1`, '../login']) expect(isId(bad), String(bad)).toBe(false)
+})
+
+test('the servers in front lead to the same address where no worker took a share', () => {
+	for (const f of ['cloudron/nginx.conf', 'Caddyfile']) expect(readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8'), f).toContain(`"${lostAt()}"`)
 })

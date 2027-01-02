@@ -110,6 +110,7 @@ Browsers keep pages and send waiting posts with a service worker, `/service-work
 new version at its next visit. While you upgrade, people see the pages they had opened, and what they write goes out afterwards.
 
 If a service worker ever does harm, release a version that ends it: put this into `web/src/service-worker/index.ts` and build. Drafts stay on the devices.
+Sharing to RSC from a phone's share menu does not work without the service worker.
 
 ```ts
 import { self } from '$app/service-worker'
