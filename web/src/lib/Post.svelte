@@ -49,6 +49,7 @@
 		sub = false,
 		replies = null,
 		why = null,
+		yours = false,
 		written,
 		notes,
 		more: extra,
@@ -66,6 +67,7 @@
 		sub?: boolean // below a heading of the page, so its title is one deeper
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
 		why?: { text: string; isNew: boolean; tag?: string } | null
+		yours?: boolean // `why` says what it does with a post of the reader's
 		written?: Snippet
 		notes?: Snippet
 		more?: Snippet
@@ -93,6 +95,8 @@
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
 	const said = $derived(saidOf(kind, post.act))
+	// Said already. But an answer to an event is one of four.
+	const below = $derived(yours && kind !== 'rsvp' ? undefined : said)
 	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || linkCard(post, page.data?.me)?.title || linkText(post.act.url ?? '') : null)
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 
@@ -163,10 +167,10 @@
 			<span class="when">{@render when()}</span>
 		</div>
 	{:else}
-		<Byline author={post.author} publisherId={post.publisherId} source={at === 'reply' && remote && post.author.person?.profile?.startsWith('/') !== true ? 'web' : undefined} mf={mf !== null} {id} did={said ? did : undefined}>{@render when()}</Byline>
+		<Byline author={post.author} publisherId={post.publisherId} source={at === 'reply' && remote && post.author.person?.profile?.startsWith('/') !== true ? 'web' : undefined} mf={mf !== null} {id} did={below ? did : undefined}>{@render when()}</Byline>
 	{/if}
 {/snippet}
-{#snippet did()}{#if said}<KindLine {said} />{/if}{/snippet}
+{#snippet did()}{#if below}<KindLine said={below} />{/if}{/snippet}
 {#snippet line()}
 	{@const bare = !post.title && post.act && !post.act.words}
 	{#if said}<span class="mark"><Icon name={said.icon} />{#if !bare}<span class="visually-hidden">{said.words}: </span>{/if}</span>{/if}
@@ -177,7 +181,7 @@
 {#snippet title()}
 	<svelte:element this={at === 'reply' || sub ? 'h3' : 'h2'} class={titleName}>{#if original}<a href={original} rel="noreferrer" onclick={opened} onauxclick={opened}>{post.title}</a>{:else if at === 'page' || here}{post.title}{:else}<a {href}>{post.title}</a>{/if}</svelte:element>
 {/snippet}
-{#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
+{#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} {yours} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
 	{#if whom}<Answered answered={whom} start={whom.start} line={at === 'reply'} address={cited ? answers : null} />{/if}

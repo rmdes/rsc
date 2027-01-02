@@ -7,7 +7,7 @@
 import type { EventInfo, Goer } from './events'
 import { linkText } from './link.ts'
 import { isNetwork, type FromThere, type ThereAnswer } from './networks.ts'
-import { ROW_KINDS, type Row, type Act, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ThreadReply, type ThreadResponses, type Start, type TimelineEntry } from './types.ts'
+import { LINE_KINDS, ROW_KINDS, type Acts, type Row, type Act, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ThreadReply, type ThreadResponses, type Start, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -114,8 +114,10 @@ export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: strin
 
 // GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
 // answered, with the start of its text ('' when it has none). `response`: from another website.
-// `there`: an answer to a copy of it.
-export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event'; arrivedAt: string; yours: { id: string; text: string; start: Start | null } | null } & { there?: ThereAnswer | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
+// `there`: an answer to a copy of it. `act`: a post that quotes, likes … one of the member's with words of its own. `acts`: a line, with nothing but `yours`.
+export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event' | 'act' | 'acts'; arrivedAt: string; yours: { id: string; text: string; start: Start | null } | null } & { there?: ThereAnswer | null; act?: { does: WordedAct }; acts?: Acts } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
+export const WORDED_ACTS = ['quote', 'rsvp', 'like', 'repost', 'bookmark'] as const
+export type WordedAct = (typeof WORDED_ACTS)[number]
 export type ForYouEnvelope = { entries: ForYouEntryDto[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
 export type ReplyCountOverlay = { rootLogicalItemId: string; rootConversationReplyCount: number }
@@ -218,7 +220,8 @@ const isResponse = (r: unknown): boolean => strings(r, 'id', 'postId', 'page', '
 export function threadResponses(x: unknown): ThreadResponses {
 	return { replies: listOf<ThreadReply>(isObj(x) ? x.replies : null, isResponse) }
 }
-export const rowsOf = (x: unknown): Row[] => listOf<Row>(x, (r) => isObj(r) && ROW_KINDS.includes(r.kind) && typeof r.count === 'number' && Array.isArray(r.people) && r.people.every((p) => strings(p, 'name')))
+const isPeople = (x: unknown): boolean => Array.isArray(x) && x.every((p) => strings(p, 'name'))
+export const rowsOf = (x: unknown): Row[] => listOf<Row>(x, (r) => isObj(r) && ROW_KINDS.includes(r.kind) && typeof r.count === 'number' && isPeople(r.people))
 
 // Null: the post is no event.
 export const goersOf = (x: unknown): Goer[] | null => (Array.isArray(x) ? listOf<Goer>(x, (g) => strings(g, 'answer', 'name', 'url')) : null)
@@ -238,11 +241,18 @@ export function asLogicalHistory(x: unknown): LogicalHistoryEnvelope {
 	return x as unknown as LogicalHistoryEnvelope
 }
 
+const oneOf = (list: readonly string[], x: unknown): boolean => isObj(x) && list.includes(x.does as string)
+const isActs = (x: unknown): boolean => {
+	if (!oneOf(LINE_KINDS, x)) return false
+	const { does, newest, count, people, said } = x as unknown as Acts
+	return typeof newest === 'string' && typeof count === 'number' && isPeople(people) && (does !== 'rsvp' || (isObj(said) && [said.yes, said.maybe, said.no].every((n) => typeof n === 'number')))
+}
+
 export function asForYou(x: unknown): ForYouEnvelope {
 	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
 	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
 	for (const e of x.entries) {
-		if (!isObj(e) || !['reply', 'mention', 'event'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || !(e.there ? isThere(e.there) : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
+		if (!isObj(e) || !['reply', 'mention', 'event', 'act', 'acts'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || (e.why === 'act' && !oneOf(WORDED_ACTS, e.act)) || !(e.why === 'acts' ? isActs(e.acts) && e.yours : e.there ? isThere(e.there) : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
 		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
 	}
 	return x as unknown as ForYouEnvelope

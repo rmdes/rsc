@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { render } from 'svelte/server'
 import { isRedirect } from '@sveltejs/kit'
+import { VIEWS } from '#lib/views.ts'
 
 let arrived: (() => void) | undefined // what the page does once it is shown
 const invalidate = vi.fn()
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {}, afterNavigate: (f: () => void) => void (arrived = f), invalidate }))
-vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
+const at = vi.hoisted(() => ({ page: { data: {} as Record<string, unknown>, url: new URL('http://x/') } }))
+vi.mock('$app/state', () => at)
 
 const { load, actions } = await import('./+page.server.ts')
 const { default: Page } = await import('./+page.svelte')
@@ -62,6 +64,92 @@ test('what another website sent: who, from where, to which post; only a reply ca
 	expect(await loaded(answer({ entries: [entry('reply', { site: 5 })] }))).toMatchObject({ coreDown: true })
 })
 
+const somebody = (name: string, over = {}) => ({ name, from: 'web', handle: null, site: `${name.toLowerCase()}.example`, url: `https://${name.toLowerCase()}.example/`, picture: null, ...over })
+const ann = { user: { id: 'u1', handle: 'ann', displayName: 'Ann' } }
+const line = (acts = {}, over = {}) => ({ why: 'acts', arrivedAt: T(9), item: null, response: null, there: null, yours: { id: 'p1', text: 'How my post starts', start: null }, acts: { does: 'like', newest: 'Jane', count: 1, people: [somebody('Jane')], ...acts }, ...over })
+const words = (s: string) => s.replace(/<!--.*?-->/g, '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+const shown = async (e: unknown) => html({ me: ann, ...(await loaded(answer({ entries: [e] }))) })
+const inView = async (e: unknown, view: string) => {
+	at.page.data = { views: { 'for-you': view } }
+	try { return await shown(e) } finally { at.page.data = {} }
+}
+
+describe('a line: who did the same with one post', () => {
+	test.each([['like', 'liked'], ['repost', 'reposted'], ['bookmark', 'bookmarked'], ['rsvp', 'answered']])('%s: the one who came last, and how many more', async (does, did) => {
+		const said = does === 'rsvp' ? { said: { yes: 0, maybe: 0, no: 0 } } : {}
+		for (const [count, sentence] of [[1, `Jane ${did}`], [2, `Jane and 1 other ${did}`], [5, `Jane and 4 others ${did}`]] as const) {
+			const body = await shown(line({ does, count, ...said }))
+			expect(words(body)).toContain(` ${sentence} `)
+			expect(body).toMatch(/<strong[^>]*>Jane<\/strong>/)
+		}
+	})
+
+	test('an event: how many go, perhaps or not', async () => {
+		const say = async (yes: number, maybe: number, no: number) => words(await shown(line({ does: 'rsvp', count: 3, said: { yes, maybe, no } })))
+		expect(await say(2, 1, 0)).toMatch(/Jane and 2 others answered 2 go, 1 perhaps /)
+		expect(await say(1, 0, 2)).toContain(' 1 goes, 2 do not go ')
+		expect(await say(0, 0, 1)).toContain(' answered 1 does not go ')
+	})
+
+	test.each(VIEWS)('%s: the people with their links, the own post once, and whether it is new', async (view) => {
+		const people = [somebody('Bo', { from: null, handle: '@bo', site: null, url: '/u/bo', picture: '/u/bo/avatar.jpg?v=1' }), somebody('Mia', { from: 'mastodon', handle: '@mia@m.test', site: null, url: 'https://m.test/@mia' }), somebody('Jane')]
+		const body = await inView(line({ count: 30, people }), view)
+		expect(body).toMatch(/<li class="post acts/)
+		expect(body).toMatch(/<a href="\/u\/bo"[^>]*aria-label="Bo, @bo"/)
+		expect(body).toMatch(/<a href="https:\/\/m\.test\/@mia" rel="nofollow noopener"[^>]*aria-label="Mia, @mia@m\.test on Mastodon"/)
+		expect(words(body)).toContain('and 27 more')
+		expect(body.match(/How my post starts/g)).toHaveLength(1)
+		expect(body).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>How my post starts<\/a>/)
+		expect(words(body)).toMatch(/Jane and 29 others liked .*27 more .*Your post: You How my post starts/)
+		expect(body).not.toContain('In reply to')
+		expect(body).toContain(`datetime="${T(9)}"`)
+		expect(marks(body)).toBe(1)
+		expect(body).not.toMatch(/class="[^"]*\bh-|<h2|<details/)
+		expect(marks(await inView(line({}, { arrivedAt: T(7) }), view))).toBe(0)
+	})
+
+	test('a name is text, and an address that is none no link', async () => {
+		const evil = '<b>x</b>'
+		const body = await shown(line({ newest: evil, people: [somebody('x', { name: evil, site: evil, url: 'javascript:alert(1)' })] }))
+		expect(body).not.toMatch(/<b>x|javascript:/)
+		expect(body).toContain('&lt;b>x&lt;/b>')
+	})
+
+	test('two kinds of one post stand beside each other', async () => {
+		const body = html(await loaded(answer({ entries: [line(), line({ does: 'repost' })] })))
+		expect(body.match(/class="post acts/g)).toHaveLength(2)
+	})
+})
+
+describe('what somebody wrote with a like, quote or answer', () => {
+	const about = { id: 'p1', author: 'Ann', person: true, title: null, text: 'How my post starts', picture: null }
+	const entry = (does: string, item_ = {}) => ({ why: 'act', arrivedAt: T(9), yours: null, response: null, there: null, act: { does }, item: item('q1', { contentMarkdown: 'my **own** words', postKind: does, act: { does, answer: does === 'rsvp' ? 'yes' : null, url: 'https://rsc.test/post/p1', words: true, gone: false, item: { ...about, ...item_ } } }) })
+
+	test.each([['quote', 'Quoted your post'], ['rsvp', 'Answered your event'], ['like', 'Liked your post'], ['repost', 'Reposted your post'], ['bookmark', 'Bookmarked your post']])('%s: the post itself, and the own post once', async (does, why) => {
+		for (const view of VIEWS) {
+			const body = await inView(entry(does), view)
+			expect(words(body), view).toContain(why)
+			expect(body, view).toContain('my <strong>own</strong> words')
+			expect(body.match(/How my post starts/g), view).toHaveLength(1)
+			expect(words(body), view).toMatch(/Your post: You How my post starts/)
+			expect(body, view).not.toContain('In reply to')
+			expect(marks(body), view).toBe(view === 'list' ? 2 : 1) // in the row, and where it unfolds
+		}
+	})
+
+	test('an event of one\'s own is said the same, with the answer', async () => {
+		const body = words(await shown(entry('rsvp', { title: 'Fern walk', event: { start: '2099-01-23', end: null, place: null, zone: null, cancelled: false } })))
+		expect(body).toContain('is going')
+		expect(body).toMatch(/Your post: .*Fern walk/)
+	})
+
+	test('elsewhere the small card names the author', async () => {
+		const body = words(await shown({ ...entry('quote'), why: 'mention', act: undefined }))
+		expect(body).toMatch(/Ann How my post starts/)
+		expect(body).not.toContain('Your post')
+	})
+})
+
 describe('load', () => {
 	test('reads the page with the session, and never posts', async () => {
 		const fetch = core(answer())
@@ -81,6 +169,13 @@ describe('load', () => {
 		['an item that is none', answer({ entries: [{ ...mention, item: { id: 'x' } }] })],
 		['an unknown reason', answer({ entries: [{ ...mention, why: 'like' }] })],
 		['half of the member\'s post', answer({ entries: [{ ...reply, yours: { id: 'p1' } }] })],
+		['a line without people', answer({ entries: [line({ people: undefined })] })],
+		['a line with somebody without a name', answer({ entries: [line({ people: [{ url: '/u/x' }] })] })],
+		['a line of a kind that is none', answer({ entries: [line({ does: 'quote' })] })],
+		['a line whose number is none', answer({ entries: [line({ count: '5' })] })],
+		['a line about no post', answer({ entries: [line({}, { yours: null })] })],
+		['a line of an event without its numbers', answer({ entries: [line({ does: 'rsvp' })] })],
+		['an unknown act', answer({ entries: [{ ...mention, why: 'act', act: { does: 'constructor' } }] })],
 		['no times', answer({ asOf: 5 })],
 		['no list', {}]
 	])('%s: the page says it cannot be loaded', async (_, body) => {
@@ -145,7 +240,7 @@ describe('the page', () => {
 
 	test('an empty page explains itself', async () => {
 		const page = html(await loaded({ entries: [], nextCursor: null, asOf: null, seenAt: null }))
-		expect(page).toContain('Nothing here yet')
+		expect(page).toContain('Nothing here yet. When somebody mentions you, or answers or likes one of your posts, you find it here.')
 		expect(page).not.toContain('Older')
 	})
 })

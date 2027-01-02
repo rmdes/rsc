@@ -10,8 +10,8 @@
 
 	// What a like, repost, bookmark, quote or reply is about: a post that RSC has, always as it is now, or a page
 	// elsewhere, which has a link card. Every word may be a stranger's: text only. A repost is shown large.
-	// `mf`: in the microformats of the post. `brief` and `bare`: as for LinkCard.svelte.
-	let { post, mf = false, brief = false, bare = false, removable = false }: { post: TimelineEntry; mf?: boolean; brief?: boolean; bare?: boolean; removable?: boolean } = $props()
+	// `mf`: in the microformats of the post. `brief` and `bare`: as for LinkCard.svelte. `yours`: that post is the reader's own.
+	let { post, mf = false, brief = false, bare = false, removable = false, yours = false }: { post: TimelineEntry; mf?: boolean; brief?: boolean; bare?: boolean; removable?: boolean; yours?: boolean } = $props()
 	const act = $derived(post.act)
 	const item = $derived(act?.item ?? null)
 	const small = $derived(brief || act?.does !== 'repost')
@@ -29,13 +29,14 @@
 	{#if mf && act.answer}<data class="p-rsvp" value={act.answer} hidden></data>{/if}
 	<div class={['about', mf && `${ACT_CLASS[act.does]} h-cite`]}>
 		{#if mf}<a class="u-url p-name" href={act.url} hidden>{title || linkText(act.url)}</a>{/if}
+		{#if yours}<span class="visually-hidden">Your post: </span>{/if}
 		{#if event}
 			<EventCard {event} title={title || linkText(act.url)} href={item ? `/post/${encodeURIComponent(item.id)}` : act.url} site={new URL(act.url).hostname.replace(/^www\./, '')} />
 		{:else if item}
 			<a class={['card', small && 'small']} href="/post/{encodeURIComponent(item.id)}">
 				{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = picture))} />{/if}
 				<span class="said">
-					<span class="who">{item.author}</span>
+					<span class="who">{yours ? 'You' : item.author}</span>
 					{#if item.title}<strong>{item.title}</strong>{/if}
 					{#if item.text && (!item.title || !small)}<span class="text">{item.text}</span>{/if}
 				</span>

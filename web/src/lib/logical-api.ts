@@ -117,7 +117,7 @@ export async function getLogicalHistory(f: typeof fetch, id: string): Promise<Lo
 
 // The member's own page: `f` carries the session. The status is for who may not read it.
 export interface ForYouPage {
-	entries: (Pick<ForYouEntryDto, 'why' | 'arrivedAt' | 'yours' | 'there'> & { post: TimelineEntry | null; response: ThreadReply | null })[]
+	entries: (Pick<ForYouEntryDto, 'why' | 'arrivedAt' | 'yours' | 'there' | 'act' | 'acts'> & { post: TimelineEntry | null; response: ThreadReply | null })[]
 	nextCursor: string | null
 	asOf: string | null
 	seenAt: string | null

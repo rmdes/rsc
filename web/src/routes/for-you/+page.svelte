@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
+	import ActsLine from '#lib/ActsLine.svelte'
 	import Answered from '#lib/Answered.svelte'
 	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import Post from '#lib/Post.svelte'
@@ -35,6 +36,7 @@
 		}
 	})
 
+	const ACTED = { quote: 'Quoted your post', rsvp: 'Answered your event', like: 'Liked your post', repost: 'Reposted your post', bookmark: 'Bookmarked your post' }
 	const threads = openThreads()
 	const mine = $derived(data.me?.user.avatar ? `/u/${encodeURIComponent(data.me.user.handle)}/avatar.jpg?v=${data.me.user.avatar}` : null)
 </script>
@@ -59,25 +61,27 @@
 	<Views place="for-you">
 		{#snippet children(view)}
 			<ul class={['timeline', view]}>
-				{#each data.entries as { why: kind, arrivedAt, yours, post, response, there } (there?.key ?? (post ?? response)?.id)}
+				{#each data.entries as { why: kind, arrivedAt, yours, post, response, there, act, acts } (acts ? `${yours?.id}:${acts.does}` : (there?.key ?? (post ?? response)?.id))}
 					{@const why = {
 						isNew: arrivedAt > since,
-						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'event' ? (post?.event?.cancelled ? 'You answered this event, and it is cancelled' : 'You answered this event, and its date or place has changed') : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
+						text: act ? ACTED[act.does] : there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'event' ? (post?.event?.cancelled ? 'You answered this event, and it is cancelled' : 'You answered this event, and its date or place has changed') : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
 					}}
 					{#snippet said()}
-						{#if yours}<Answered answered={{ name: data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: mine, person: true, text: yours.text, url: `/post/${yours.id}`, gone: false }} start={yours.start} you />{/if}
+						{#if yours}<Answered answered={{ name: data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: mine, person: true, text: yours.text, url: `/post/${yours.id}`, gone: false }} start={yours.start} you said={acts ? 'Your post:' : undefined} />{/if}
 					{/snippet}
 					{@const written = yours ? said : undefined}
-					{#if there}
+					{#if acts}
+						<ActsLine {acts} {arrivedAt} isNew={why.isNew} own={said} />
+					{:else if there}
 						<NetworkAnswer answer={there} {view} {why} {written} />
 					{:else if response}
 						<ResponseReply {response} answerable={kind === 'reply'} {view} {why} {written} />
 					{:else if post}
-						<Post {post} {view} replies={threads.of(post)} {why} {written} />
+						<Post {post} {view} replies={threads.of(post)} {why} yours={!!act} {written} />
 					{/if}
 				{:else}
 					{#if !data.coreDown}
-						<li class="timeline-empty">Nothing here yet. When somebody mentions you or answers one of your posts, you find it here.</li>
+						<li class="timeline-empty">Nothing here yet. When somebody mentions you, or answers or likes one of your posts, you find it here.</li>
 					{/if}
 				{/each}
 			</ul>

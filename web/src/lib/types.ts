@@ -125,6 +125,9 @@ export interface ThreadResponses {
 export const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
 export interface Somebody { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; url: string | null; picture: string | null }
 export interface Row { kind: (typeof ROW_KINDS)[number]; count: number; people: Somebody[] }
+// All who did the same with one post, a line in For you (core's for-you-routes.ts). newest: the name of who came last. count: can be more than people.
+export const LINE_KINDS = ['like', 'repost', 'bookmark', 'rsvp'] as const
+export interface Acts { does: (typeof LINE_KINDS)[number]; newest: string; count: number; people: Somebody[]; said?: { yes: number; maybe: number; no: number } }
 
 // v2 source-registry DTOs, mirroring core's `core/src/domain/types.ts`.
 // Ordinary core routes never carry governance, operation, provenance or

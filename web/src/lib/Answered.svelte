@@ -7,8 +7,8 @@
 
 	// Whom a post answers: what began the conversation, then the post that is answered, and below it stands the answer. The same everywhere.
 	// Every word is a stranger's: text only. `you`: the reader's own. `line`: in a conversation, where all that stands above. `address`: as the post's
-	// in-reply-to in the page's microformats, with the address that its webmention names.
-	let { answered, start = null, you = false, line = false, address = null }: { answered: Answered; start?: Start | null; you?: boolean; line?: boolean; address?: string | null } = $props()
+	// in-reply-to in the page's microformats, with the address that its webmention names. `said`: for who cannot see it, what the card is.
+	let { answered, start = null, you = false, line = false, address = null, said = 'In reply to' }: { answered: Answered; start?: Start | null; you?: boolean; line?: boolean; address?: string | null; said?: string } = $props()
 	const place = $derived([answered.handle ?? (answered.site && answered.site !== answered.name && `on ${answered.site}`), answered.from === 'mastodon' || answered.from === 'bluesky' ? `on ${SOURCE_NAMES[answered.from]}` : null].filter(Boolean).join(' '))
 	// A path here, or an address elsewhere.
 	const to = (url: string | null) => (url?.startsWith('/') || isWeb(url) ? url : null)
@@ -33,7 +33,7 @@
 	<div class={['answered', cite]}>
 		<Avatar {author} />
 		<div>
-			<p><span class="visually-hidden">In reply to </span>{@render who()}</p>
+			<p><span class="visually-hidden">{said}{' '}</span>{@render who()}</p>
 			{#if to(answered.url)}<a class={['text', cite && answered.text && 'p-content']} href={to(answered.url)} rel={rel(answered.url)}>{answered.text || (answered.url?.startsWith('/') ? 'a post without text' : linkText(answered.url ?? ''))}</a>{:else if answered.text}<span class="text">{answered.text}</span>{/if}
 			{#if cite}<a class="u-url" href={address} hidden>{address}</a>{/if}
 		</div>
