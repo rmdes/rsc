@@ -9,6 +9,7 @@
 	import ResponseReply from '#lib/ResponseReply.svelte'
 	import Said from '#lib/Said.svelte'
 	import Views from '#lib/Views.svelte'
+	import { ownPicture } from '#lib/link.ts'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import type { ResponsesAnswer } from '#lib/responses.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
@@ -31,28 +32,31 @@
 
 	// Shown, not only loaded: now it counts as seen, and the number in the menu goes. In a
 	// background tab that is when somebody first looks at it.
+	const fresh = $derived(data.isFirstPage && data.unseen ? data.asOf : null)
+	let sent: string | null = null
 	async function see() {
-		if (!data.isFirstPage || !data.unseen || !data.asOf) return
+		if (!fresh) return
 		if (document.visibilityState === 'hidden') await new Promise((shown) => document.addEventListener('visibilitychange', shown, { once: true }))
-		if (left) return
+		if (left || !fresh || fresh === sent) return
 		const body = new FormData()
-		body.set('asOf', data.asOf)
+		body.set('asOf', (sent = fresh))
 		try {
 			await fetch('/for-you?/seen', { method: 'POST', headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }, body })
 			await invalidate('app:me')
 		} catch {
-			// The number stays; the next visit tries again.
+			sent = null // the number stays; the next visit tries again
 		}
 	}
 	afterNavigate(see)
-	// What was approved moves into this page, which is being looked at, and that is no navigation. By now the data is loaded anew.
+	// What was approved moves into this page, which is being looked at, and that is no navigation. Of two in quick
+	// succession the second may be answered before the page has it, so this goes by what is new too.
 	$effect(() => {
-		if (answer?.done) untrack(see)
+		if (answer?.done && fresh) untrack(see)
 	})
 
 	const ACTED = { quote: 'Quoted your post', rsvp: 'Answered your event', like: 'Liked your post', repost: 'Reposted your post', bookmark: 'Bookmarked your post' }
 	const threads = openThreads()
-	const mine = $derived(data.me?.user.avatar ? `/u/${encodeURIComponent(data.me.user.handle)}/avatar.jpg?v=${data.me.user.avatar}` : null)
+	const mine = $derived(ownPicture(data.me?.user))
 </script>
 
 <svelte:head><title>For you — {data.site.name}</title></svelte:head>

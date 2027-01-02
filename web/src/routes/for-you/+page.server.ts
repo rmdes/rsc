@@ -15,11 +15,13 @@ const WEB = '/me/webmentions'
 // come is left out, also if nobody could say what Approve does.
 async function whatWaits(event: Parameters<typeof loadResponses>[0]) {
 	const f = fetcher(event)
-	const [list, settings, answers] = await Promise.all([loadResponses(event, WEB, { state: 'waiting' }).catch(() => null), getResponseSettings(f).catch(() => null), getMyAnswers(f).catch(() => null)])
+	const [list, settings, answers] = await Promise.all([loadResponses(event, WEB, { state: 'waiting' }, 5).catch(() => null), getResponseSettings(f).catch(() => null), getMyAnswers(f).catch(() => null)])
 	const web = (settings && list?.items) ?? []
-	const there = (answers && answers.mode !== 'off' && answers.waiting) || []
+	const there = ((answers && answers.mode !== 'off' && answers.waiting) || []).slice(0, 5)
+	// Something may have come or gone between the questions.
+	const all = (here: unknown[], count = 0) => here.length && Math.max(here.length, count)
 	if (!web.length && !there.length) return null
-	return { web: web.slice(0, 5), there: there.slice(0, 5), count: (web.length && settings!.waiting) + there.length, reach: settings ? reachOf(settings) : 'one' as const }
+	return { web, there, count: all(web, settings?.waiting) + all(there, answers?.count), reach: settings ? reachOf(settings) : 'one' as const }
 }
 
 // Changes nothing: the browser loads this as soon as somebody points at the link. And no

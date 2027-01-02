@@ -2,6 +2,7 @@ import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
 import { actions, load } from './+page.server.ts'
 
+vi.mock('$app/state', () => ({ page: { data: {} } }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ invalidateAll: async () => {} }))
 const { default: Page } = await import('./+page.svelte')

@@ -94,11 +94,13 @@ test('post: answers stand in the conversation by time, under what they answer, a
 
 const both = { answers: [answer('a')] }
 const verbs = (s: string) => [...s.matchAll(/name="do" value="(\w+)"/g)].map((m) => m[1])
-test('post: Remove and Block for the author as a member, for another admin for all members, for nobody else', async () => {
+test('post: Hide and Block for the author as a member, for another admin for all members, for nobody else', async () => {
 	const as = async (me: object | null) => (await shown(both, { me })).part
 	for (const who of [null, bob, { ...ann, isAnonymous: true }]) expect(await as(who)).not.toContain('<form')
 	for (const own of [await as(ann), await as({ ...ann, isAdmin: true })]) {
 		expect(verbs(own)).toEqual(['remove', 'block'])
+		expect(words(own)).toMatch(/ Hide Block Block Mia Fern\?/)
+		expect(words(own)).not.toContain('Remove')
 		expect(own).toMatch(/<details class="confirm-gate[\s\S]*Block Mia Fern\? Everything from them disappears below all your posts[\s\S]*value="block"/)
 		expect(own).not.toContain('name="as"')
 	}
@@ -106,11 +108,17 @@ test('post: Remove and Block for the author as a member, for another admin for a
 	expect(verbs(other)).toEqual(['remove', 'block'])
 	expect(other).toContain('name="as" value="admin"')
 	expect(words(other)).toContain('for all members')
+	expect(words(other)).toContain(' Remove Block for all')
 })
 
 test('Remove, Block and Show go to the member’s or the admin’s address in core, and a refusal is said in words', async () => {
 	const act = (fields: [string, string][], core?: Core, actions = post as Record<string, any>) => { const e = event({ fields, core }); return goes(actions.answer(e)).then((out) => ({ out: out as any, asked: asked(e) })) }
-	expect(await act([['key', 'a/../b'], ['do', 'remove']])).toMatchObject({ asked: ['POST /me/networks/answers/a%2F..%2Fb {"do":"remove"}'], out: { there: { done: expect.stringContaining('Removed') } } })
+	expect(await act([['key', 'a/../b'], ['do', 'remove'], ['name', 'Mia'], ['network', 'bluesky']])).toEqual({ asked: ['POST /me/networks/answers/a%2F..%2Fb {"do":"remove"}'], out: { there: { at: 'list', done: 'Hidden: the interaction from Mia on Bluesky.' } } })
+	const says = async (what: string, ...more: [string, string][]) => (await act([['key', 'a'], ['do', what], ...more])).out.there.done
+	expect(await says('show', ['name', 'Mia'], ['network', 'mastodon'])).toBe('Shown: the interaction from Mia on Mastodon.')
+	expect(await says('block', ['name', 'Mia'], ['network', 'mastodon'])).toBe('Blocked Mia. Their interactions are hidden.')
+	expect(await says('remove', ['name', 'Mia'], ['network', 'constructor'])).toBe('Hidden.')
+	expect(await says('remove', ['as', 'admin'], ['name', 'Mia'], ['network', 'bluesky'])).toMatch(/^Removed/)
 	expect((await act([['key', 'a'], ['do', 'block'], ['as', 'admin']])).asked).toEqual(['POST /admin/networks/answers/a {"do":"block"}'])
 	expect((await act([['key', 'a'], ['do', 'show']], undefined, settings)).asked).toEqual(['POST /me/networks/answers/a {"do":"show"}'])
 	expect((await act([['key', 'a'], ['do', 'show'], ['as', 'admin']], undefined, admin)).asked).toEqual(['POST /admin/networks/answers/a {"do":"show"}'])
@@ -187,13 +195,16 @@ test('settings: nothing about answers without a connection or anything there', a
 test('settings: what waits, what was removed, who is blocked, each with only what can be done', async () => {
 	const waits = await mine({ waiting: [listed('w'), listed('l', { kind: 'like', text: null, url: null })] })
 	expect(verbs(waits)).toEqual(['show', 'remove', 'block', 'show', 'remove', 'block'])
+	expect(words(waits).match(/Approve Hide Block /g)).toHaveLength(2)
 	expect(words(waits)).toMatch(/Mia Fern @mia\.example liked on Bluesky/)
 	const shown = await mine({ shown: [listed('s'), listed('l', { kind: 'like', text: null, url: null })] })
 	expect(verbs(shown)).toEqual(['remove', 'block', 'remove', 'block'])
+	expect(words(shown).match(/ Hide Block /g)).toHaveLength(2)
 	expect(shown).toMatch(/<details class="panel[^"]*">\s*<summary[^>]*>Shown \(2\)<\/summary>/)
 	const gone = await mine({ removed: [listed('r'), listed('b', { byAdmin: true })] })
 	expect(verbs(gone)).toEqual(['show'])
-	expect(words(gone)).toContain('Removed by an administrator')
+	expect(words(gone)).toMatch(/Hidden \(2\).* Show .*Decided by an administrator/)
+	expect(words(gone + waits + shown)).not.toMatch(/Remove[d ]/)
 	const blocked = await mine({ blocked: [BLOCK] }, null, { there: { at: 'list', done: 'Lifted.' } })
 	expect(blocked).toContain('&lt;b>Cheap&lt;/b>')
 	expect(blocked).toMatch(/action="\?\/lift#said"[\s\S]*name="id" value="7"[\s\S]*Lift/)
@@ -220,6 +231,9 @@ test('admin: the newest of all members, with whose post it is, and older pages',
 	expect(verbs(body)).toEqual(['remove', 'block', 'remove', 'block', 'show', 'block', 'block'])
 	expect(body).toContain('href="/u/ann"')
 	expect(words(body)).toContain('Removed by the member')
+	expect(words(body)).toContain('Removed by an administrator')
+	expect(words(body)).toContain(' Remove Block for all')
+	expect(words(body)).not.toMatch(/Approve|Hide/)
 	expect(words(body)).toContain('Block for all')
 	expect(body).toContain('href="?before=c~2"')
 	expect(body).toContain('action="?before=c~1&amp;/answer#said"')

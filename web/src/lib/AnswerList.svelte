@@ -5,7 +5,7 @@
 	import AnswerText from './AnswerText.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import { page } from '$app/state'
-	import { isWeb } from './link'
+	import { isWeb, ownPicture } from './link'
 	import { NETWORK_NAMES, accountName, verbsFor, type Listed, type ListedForAdmin, type ListedState } from './networks.ts'
 
 	// What came back from other networks, for the member (`state`: which list) or, of all members, for the admin.
@@ -14,7 +14,7 @@
 	const rows = $derived(list.state === undefined ? list.items.map((a) => ({ ...a, owner: a.owner as string | null })) : list.items.map((a) => ({ ...a, state: list.state, owner: null })))
 	const DID = { answer: 'answered', like: 'liked', share: 'shared' }
 	const note = (state: ListedState, byAdmin: boolean) =>
-		state === 'shown' ? null : state === 'waiting' ? (admin ? 'Waits for the member' : null) : byAdmin ? 'Removed by an administrator' : admin ? 'Removed by the member' : null
+		state === 'shown' ? null : state === 'waiting' ? (admin ? 'Waits for the member' : null) : byAdmin ? (admin ? 'Removed by an administrator' : 'Decided by an administrator') : admin ? 'Removed by the member' : null
 </script>
 
 {#snippet link(address: string | null, text: string)}{#if isWeb(address)}<a href={address} rel="nofollow noopener">{text}</a>{:else}{text}{/if}{/snippet}
@@ -30,7 +30,7 @@
 			<p class="about">
 				{@render link(a.url, DID[a.kind])} on {NETWORK_NAMES[a.network]} · <RelativeTime datetime={a.publishedAt} />{#if a.owner}{' · to '}<a href="/u/{encodeURIComponent(a.owner)}">@{a.owner}</a>{/if}
 			</p>
-			<Answered answered={{ name: a.owner ?? page.data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: null, person: true, text: a.postText, url: `/post/${encodeURIComponent(a.postId)}`, gone: false }} start={a.start} you={!a.owner} />
+			<Answered answered={{ name: a.owner ?? page.data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: a.owner ? null : ownPicture(page.data.me?.user), person: true, text: a.postText, url: `/post/${encodeURIComponent(a.postId)}`, gone: false }} start={a.start} you={!a.owner} />
 			{#if a.text}<AnswerText text={a.text} name={a.name} />{/if}
 			{#if said}<p class="label">{said}</p>{/if}
 			{#if verbs.length}<AnswerActions item={a} {verbs} {action} {admin} />{/if}

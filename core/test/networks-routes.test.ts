@@ -559,7 +559,7 @@ test('the member\'s lists: what is shown, waits and was removed, newest first, a
   expect(await kinds()).toEqual([['share', 'answer'], [], ['like']])
   await s.act('block', tom.person, s.ann, 'share') // somebody who only shared
   expect(await kinds()).toEqual([['answer'], [], ['share', 'like']])
-  expect((await s.call('GET', '/me/networks/answers', await s.person('eve@x.test'))).body).toEqual({ mode: 'show', shown: [], waiting: [], removed: [], blocked: [] })
+  expect((await s.call('GET', '/me/networks/answers', await s.person('eve@x.test'))).body).toEqual({ mode: 'show', count: 0, shown: [], waiting: [], removed: [], blocked: [] })
   s.save({ answers: Array.from({ length: 120 }, (_, i) => answer(`n${i}`)) })
   expect((await kinds()).map((k) => k.length)).toEqual([100, 0, 2])
 })
@@ -590,11 +590,15 @@ test('the number in the menu counts what waits, from websites and from there', a
   expect([await number(), await number(await s.person('eve@x.test'))]).toEqual([4, 0])
   await s.act('show', '1'); await s.act('remove', '2')
   expect(await number()).toBe(2)
+  // The list ends at 100, the number does not.
+  s.save({ answers: Array.from({ length: 120 }, (_, i) => answer(`n${i}`)) })
+  expect([await number(), (await s.lists()).count, (await s.lists()).waiting.length]).toEqual([122, 121, 100])
+  raw.prepare(`DELETE FROM network_answers WHERE remote_id LIKE 'n%'`).run()
   // Without its words it is in no list.
   raw.prepare(`UPDATE network_answers SET state = 'waiting', text = NULL WHERE kind = 'answer'`).run()
   expect([await number(), (await s.lists()).waiting.length]).toEqual([2, 1])
   await mode('off')
-  expect(await number()).toBe(1)
+  expect([await number(), (await s.lists()).count]).toEqual([1, 0])
   await mode('show') // what was held still waits
   expect(await number()).toBe(2)
   raw.prepare('UPDATE users SET approved_at = NULL WHERE id = ?').run(s.ann.id)

@@ -236,7 +236,7 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, startsOf
   app.get('/me/networks/answers', ...member, approved, safely('reading what came back', (c) => {
     const { id } = c.get('coreUser')
     const list = (state: 'shown' | 'waiting' | 'removed') => withPostText(store.listOwn(id, state))
-    return c.json({ mode: store.mode(id), shown: list('shown'), waiting: list('waiting'), removed: list('removed'), blocked: store.blocked(id) })
+    return c.json({ mode: store.mode(id), count: store.countWaiting(id), shown: list('shown'), waiting: list('waiting'), removed: list('removed'), blocked: store.blocked(id) })
   }))
 
   app.put('/me/networks/mode', ...member, approved, jsonWrite, safely('choosing what is shown', async (c) => {

@@ -5,7 +5,8 @@
 	import RelativeTime from './RelativeTime.svelte'
 	import Said from './Said.svelte'
 	import { ANSWERS } from './events.ts'
-	import { isWeb } from './link.ts'
+	import { page } from '$app/state'
+	import { isWeb, ownPicture } from './link.ts'
 	import { NETWORK_NAMES } from './networks.ts'
 	import { reloadAfter } from './confirm.ts'
 	import { place, STATES, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
@@ -38,6 +39,10 @@
 		one: admin ? 'While interactions are off for the site, Approve shows only that interaction. The sender is remembered as allowed.' : 'Approve shows only that interaction: you hold everything else. The sender is remembered as allowed.'
 	} satisfies Record<Reach, string>)
 	const everywhere = $derived(admin ? ', for all members,' : ',')
+	const me = $derived(admin ? undefined : page.data.me?.user)
+	const many = (n: number, one: string) => (n ? `${n} ${one}${n > 1 ? 's' : ''}, ` : '')
+	// What a part that is closed holds.
+	const inside = (r: ListedResponse) => `${many(r.links.length, 'link')}${many(r.pictures.length, 'picture')}addresses`.replace(/^a/, 'A')
 	// About 500 characters, up to the end of a word if there is one.
 	const startOf = (text: string) => ([...text].length > 500 ? (text.match(/^(?:.{250,500}(?=\s)|.{500})/su)?.[0] ?? text) : text)
 </script>
@@ -71,6 +76,13 @@
 	{/if}
 {/snippet}
 
+{#snippet where(r: ListedResponse, who: string)}
+	{@render addresses('Links to:', r.links, who)}
+	{@render addresses('Pictures:', r.pictures, who)}
+	{@render named('Page', r.page)}
+	{#if r.authorUrl}{@render named('Author', r.authorUrl)}{/if}
+{/snippet}
+
 {#if items.length === 0 && !bare}
 	<p class="notice">{at.q ? 'Nothing matches.' : at.cursor ? 'Nothing older.' : EMPTY[at.state]}</p>
 {:else if items.length}
@@ -85,7 +97,7 @@
 				<p class="field-hint">
 					{r.answer ? `RSVP: ${ANSWERS.find((a) => a.is === r.answer)?.label}` : r.kind} · <RelativeTime datetime={r.publishedAt} />{#if admin}{' · to '}<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>{/if}
 				</p>
-				<Answered answered={{ name: r.ownerHandle, from: null, handle: null, site: null, picture: null, person: true, text: r.postText, url: `/post/${r.postId}`, gone: false }} start={r.start} you={!admin} />
+				<Answered answered={{ name: me?.displayName ?? r.ownerHandle, from: null, handle: null, site: null, picture: ownPicture(me), person: true, text: r.postText, url: `/post/${r.postId}`, gone: false }} start={r.start} you={!admin} />
 				{#if r.text}
 					<p class="text">{start}{start === r.text ? '' : '…'}</p>
 					{#if start !== r.text}
@@ -95,10 +107,14 @@
 						</details>
 					{/if}
 				{/if}
-				{@render addresses('Links to:', r.links, who)}
-				{@render addresses('Pictures:', r.pictures, who)}
-				{@render named('Page', r.page)}
-				{#if r.authorUrl}{@render named('Author', r.authorUrl)}{/if}
+				{#if bare}
+					<details class="whole">
+						<summary aria-label="{inside(r)} from {who}">{inside(r)}</summary>
+						{@render where(r, who)}
+					</details>
+				{:else}
+					{@render where(r, who)}
+				{/if}
 				{#if r.decidedByAdmin && !admin}<p class="label">Decided by an administrator</p>{/if}
 				<!-- Again here: the line at the top may be far out of sight. -->
 				{#if mine?.error && mine.id === r.id}<p class="error">{mine.error}</p>{/if}

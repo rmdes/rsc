@@ -658,7 +658,7 @@ export interface AdminResponseSettings {
 	failures: { postId: string; target: string; error: string }[]
 }
 
-export const listResponses = (f: typeof fetch, b: ResponsesBase, at: Place) => call<{ items: ModeratedResponse[]; nextCursor: string | null }>(f, 'GET', `${b}?${place(at)}`)
+export const listResponses = (f: typeof fetch, b: ResponsesBase, at: Place, limit?: number) => call<{ items: ModeratedResponse[]; nextCursor: string | null }>(f, 'GET', `${b}?${place(at)}${limit ? `&limit=${limit}` : ''}`)
 export const actOnResponse = (f: typeof fetch, b: ResponsesBase, id: string, action: string, changedAt: string) =>
 	call(f, 'POST', `${b}/${encodeURIComponent(id)}`, { action, changedAt })
 export const addSenderRule = (f: typeof fetch, b: ResponsesBase, action: string, site: string) => call(f, 'POST', `${b}/rules`, { action, site })

@@ -100,7 +100,8 @@ export interface Listed extends Omit<ThereAnswer, 'parentKey' | 'text' | 'url'> 
 export type ListedForAdmin = Listed & { state: ListedState; owner: string }
 export interface BlockedThere { id: number; network: Network; person: string; name: string; createdAt: string }
 export type AnswersMode = 'show' | 'hold' | 'off'
-export interface MemberAnswers { mode: AnswersMode; waiting: Listed[]; shown: Listed[]; removed: Listed[]; blocked: BlockedThere[] }
+// count: how many wait, also beyond the list; none while it is off.
+export interface MemberAnswers { mode: AnswersMode; count: number; waiting: Listed[]; shown: Listed[]; removed: Listed[]; blocked: BlockedThere[] }
 // What came of a button there; the shape Said.svelte shows.
 export interface ThereSaid { at: 'list'; done?: string; error?: string }
 
@@ -115,7 +116,7 @@ export function answerRefused(code: string): string {
 	const texts: Record<string, string> = {
 		'unknown answer': 'That is no longer there.',
 		'unknown block': 'That block is already gone.',
-		'by-admin': 'An administrator removed this, so you cannot show it again.',
+		'by-admin': 'Decided by an administrator.',
 		'by-member': 'The member removed this, so it stays away.',
 		blocked: 'This person is blocked. Lift the block first.'
 	}

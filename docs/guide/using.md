@@ -240,11 +240,11 @@ stand in the conversation with all others, and in **For you**. You do not have t
 often, for 30 days.
 
 - **Reply** answers from here. Tick the box of that network, and it becomes a real reply there.
-- **Remove** takes one answer away. **Block** takes away everything from that person, now and later.
-- Under **Settings > Other networks** you can show removed things again, lift blocks, and act on people who only liked or
+- **Hide** takes one answer away. **Block** takes away everything from that person, now and later.
+- Under **Settings > Other networks** you can show hidden things again, lift blocks, and act on people who only liked or
   shared. There you can also choose to hold everything until you approve it, or switch it off.
 
-These people are not told that you removed or blocked them here. *Interactions* in the settings are something else: they
+These people are not told that you hid or blocked them here. *Interactions* in the settings are something else: they
 come from websites.
 
 ## Repost, quote, like and bookmark

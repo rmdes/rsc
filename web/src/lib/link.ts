@@ -1,5 +1,8 @@
 export const isWeb = (v: string | null | undefined): v is string => !!v && URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)
 
+// A member's own picture, beside what they wrote.
+export const ownPicture = (user: { handle: string; avatar?: string | null } | undefined) => (user?.avatar ? `/u/${encodeURIComponent(user.handle)}/avatar.jpg?v=${user.avatar}` : null)
+
 // As core reads an address that somebody types.
 export const typed = (v: string) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`)
 export const isPage = (v: string) => isWeb(v) && /[^.]\.[^.]/.test(new URL(v).hostname)

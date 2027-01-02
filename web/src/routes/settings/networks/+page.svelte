@@ -201,7 +201,7 @@
 			{/if}
 			{#if removed.length}
 				<details class="panel">
-					<summary>Removed ({removed.length})</summary>
+					<summary>Hidden ({removed.length})</summary>
 					<AnswerList items={removed} state="removed" action="?/answer" />
 				</details>
 			{/if}

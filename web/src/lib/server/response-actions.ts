@@ -44,8 +44,8 @@ function takeApart(content: string): Pick<ListedResponse, 'text' | 'links' | 'pi
 const excerpt = (postText: string): string => cut(plaintext(renderPostHtml({ content: postText, source: 'local' })), 120) || '(no text)'
 
 // The page gets text only: a stranger's HTML does not leave the server.
-export async function loadResponses(event: Event, base: ResponsesBase, at: Place): Promise<{ items: ListedResponse[]; nextCursor: string | null }> {
-	const { items, nextCursor } = await listResponses(fetcher(event), base, at)
+export async function loadResponses(event: Event, base: ResponsesBase, at: Place, limit?: number): Promise<{ items: ListedResponse[]; nextCursor: string | null }> {
+	const { items, nextCursor } = await listResponses(fetcher(event), base, at, limit)
 	return {
 		items: items.map(({ content, postText, ...r }) => ({ ...r, ...takeApart(content), postText: excerpt(postText) })),
 		nextCursor

@@ -83,7 +83,14 @@ export async function actOnCopy(event: RequestEvent) {
 	return { copy: DONE[what](NETWORK_NAMES[network]) }
 }
 
-const ANSWER_DONE: Record<string, string> = {
+const which = (who: string, there: string) => (there ? `: the interaction from ${who} on ${there}` : '')
+// For the member, as of an interaction from a website (response-actions.ts).
+const ANSWER_DONE: Record<string, (who: string, there: string) => string> = {
+	show: (who, there) => `Shown${which(who, there)}.`,
+	remove: (who, there) => `Hidden${which(who, there)}.`,
+	block: (who, there) => (there ? `Blocked ${who}. Their interactions are hidden.` : 'Blocked.')
+}
+const ADMIN_DONE: Record<string, string> = {
 	show: 'Shown below the post.',
 	remove: 'Removed. Under Other networks it can be shown again.',
 	block: 'Blocked. Under Other networks the block can be lifted.'
@@ -107,7 +114,8 @@ export async function onAnswer(event: RequestEvent) {
 	const form = await event.request.formData()
 	const what = String(form.get('do') ?? '')
 	if (!Object.hasOwn(ANSWER_DONE, what)) return nothing()
-	return say(actOnAnswer(fetcher(event), form.get('as') === 'admin', String(form.get('key') ?? ''), what), ANSWER_DONE[what])
+	const admin = form.get('as') === 'admin', who = String(form.get('name') ?? ''), network = form.get('network')
+	return say(actOnAnswer(fetcher(event), admin, String(form.get('key') ?? ''), what), admin ? ADMIN_DONE[what] : ANSWER_DONE[what](who, who && isNetwork(network) ? NETWORK_NAMES[network] : ''))
 }
 export const liftBlock = (admin: boolean) => async (event: RequestEvent) =>
 	say(liftAnswerBlock(fetcher(event), admin, String((await event.request.formData()).get('id') ?? '')), 'Lifted. What was removed stays removed until it is shown again.')
