@@ -1,7 +1,7 @@
 # Photos from the gallery into New
 
 Step 2 of the full PWA (step 1: [offline](2027-01-01-offline-design.md); sharing a page: [installable](2026-12-31-installable-design.md)).
-Design approved by rmdes on 2027-01-02. Rev 2, after a review against the code: the photos go straight into a draft (§2), no longer into a store of their own for an hour.
+Design approved by rmdes on 2027-01-02. Rev 3, after two reviews against the code: the photos go straight into a draft (§2), no longer into a store of their own for an hour.
 
 Somebody picks photos in the gallery of an Android phone, presses Share and chooses RSC. New opens as a Photo with them in it,
 made smaller on the phone. It also works without a connection. Nothing goes out before a person presses the button.
@@ -31,11 +31,11 @@ after it was opened, so **`GET /share` stays as it is**: for apps not renewed ye
 |---|---|
 | Pictures | A draft is made (§2); `/share?draft=<id>` |
 | An address, no pictures | `/share?url=<address>` |
-| Text, no pictures | `/share?text=<text>`, cut to what fits, with `cut=1` if it was |
+| Text, no pictures | `/new?type=note&shared=1&text=<text>`, cut to what fits, with `cut=1` if it was. Not through `/share`, which would look for an address in the cut text |
 | Nothing it can use, or the draft could not be kept | `/new?shared=1&lost=1`, and `text` if there was any, cut in the same way |
 
 - Address or text is decided by `shareIn` on the whole form, before anything is cut, so an address is never cut in two.
-  `fitting` moves from the route to `lib/share.ts` for both. `GET /share` takes over `cut=1`, since the text it gets is cut already.
+  `fitting` moves from the route to `lib/share.ts` for both.
 - A field for files that is empty (no name, 0 bytes) is no file.
 - From there on everything is as for a page: the browser opens that address through the worker, and without an answer `offlineAt` makes `/offline?…` of it.
 
@@ -55,11 +55,12 @@ newDraft(member, { type: 'photo', shared: true, content: words, why })   // stat
 
 - **member** is `keeper.member()`, and '' if that is not known. A draft of '' is taken over by whoever logs in, as today.
 - **words:** `text`, then `url` on a line of its own if `text` does not hold it. Whole, never cut: they are in no address. `title` is left out: galleries put file names there.
-- **pictures:** each made smaller in the worker, one after the other, so that the memory holds one large photo at a time. At most the first 10, the most a site can allow (`PICTURE_LIMITS.perPost.max`).
+- **pictures:** each made smaller in the worker, one after the other, so that the memory holds one large photo at a time. The first 11 are kept: 10 is the most a site can allow (`PICTURE_LIMITS.perPost.max`), and one more
+  lets `PictureFields` say that there were too many (§3).
   No full-size photo is ever kept, so none can be sent.
 - **shrink** (`lib/shrink.ts`) gets its work split: `smaller(file): Promise<File | null>`, null if the browser cannot read it, which draws on an `OffscreenCanvas` where there is no `document`; and `shrink`, which
   gives the file back unchanged for null, as today. The worker leaves out what is null.
-- **why** says what is missing, and New and Drafts show it already: "Only the first 10 pictures are here." / "1 picture could not be read." (or the number), both if both. If none could be read: no draft, `lost`.
+- **why** says what could not be read: "1 picture could not be read." (or the number). `/new` and Drafts show it already; the window's `fill` must show it too. If none could be read: no draft, `lost`.
 - Afterwards `rsc:drafts` tells open pages to read the list anew.
 
 Measured in Chrome 150 on a desktop computer, in a service worker, with photos of 12 megapixels and 6.2 MB each: 0.09 s and 0.5 MB each; four 0.4 s, ten 1.0 s in all, reading the form included.
@@ -73,15 +74,20 @@ as only `waiting` drafts are sent; a second share makes a second draft and the f
 page; the line there becomes "Log in first. What you shared then opens in New." If logging in takes longer than that cookie lives (10 minutes), the draft is in Drafts.
 
 **`/new`** opens that draft, where today it asks `sessionStorage` which one it had: the id in the address counts if there is none yet. The place is `share:draft:<id>`. `mark` carries `draft` along, so type links keep it.
-Above the form, as long as nothing was changed: "This was shared to RSC." If the draft is no longer there (sent, waiting, or deleted), New is empty and says nothing: it was not lost.
-Guests, people without an account and sites without pictures see what `/new` says to them today; the draft stays in Drafts.
+Above the form, until the person changes something (cutting to the limit does not count): "This was shared to RSC."
+A draft in an address is opened only if it is `open` or `refused`. **One that waits is left waiting**, or a reload would take it out of the queue. If it waits, was sent or was deleted, New is empty and says nothing: it was not lost.
+With `draft` and no valid session, `/new` does as for `to`: it keeps the way back and says "Log in first", before it looks at the types. Guests and people without an account see what `/new` says to them today; the draft stays in Drafts.
 
-**Offline:** `offlineAt` gives `/offline?type=photo&draft=<id>`, `Ask` gets `{ draft: string }`, and the New window opens it as it opens one from its list (`bring`). If who this is may not post, `/offline` says as today to log in when
-connected, and "Your pictures are in Drafts."
+**Offline:** `offlineAt` gives `/offline?type=photo&draft=<id>`, `Ask` gets `{ draft: string }`, and the New window opens first and then brings the draft in as from its list (`bring`). The state is looked at after
+`drafts` has begun and before `take`, which would make a waiting one `open`. What was asked also waits while `drafts.busy`, or it would be dropped. If who this is may not post, `/offline` says as today to log in when
+connected, and "Your pictures are in Drafts when you have logged in."
 
-**`lost`** (in `/new`, and passed on by `offlineAt` and `Ask`): "What you shared did not arrive. Add it here." Type Note, since nobody knows what it was. A link by a stranger can show that sentence and nothing else.
+`offlineAt`, `/offline` and `Ask` pass `cut` on too, and the window says what `/new` says: the worker has cut the text before, so its end would be missing without a word.
+
+**`lost`** (in `/new`, and passed on in the same way): "What you shared did not arrive. Add it here." Type Note, since nobody knows what it was. A link by a stranger can show that sentence and nothing else.
 
 **More than this site allows.** The worker does not know the limit. `PictureFields` begins with at most `perPost` of a draft's pictures, says "At most 4 pictures in one post." as it does today, and tells the draft. This holds for every draft.
+Where a site has pictures switched off (`perPost` 0, and Photo is offered there all the same), nothing is cut and the draft is not told, or it would be emptied; New says "This site takes no pictures."
 
 The type can be changed in place; what a type does not take stays out of sight, as today. After posting, `/new` leads to `/share/done` and the window to the timeline, both as today.
 
@@ -106,12 +112,12 @@ Phones that were renewed send POST to `/share`. An older version answers that wi
 
 ## 7. Tests
 
-**Automated** (vitest): the worker's answer for each row of §1; an address at the end of a very long text; other file types, an empty field, more than 10, one or all unreadable, a store that fails; whose draft it is;
-`GET /share` with `draft`, a bad id, logged out, `cut`; `/new` with a draft, after a reload, and with one that is gone; `offlineAt` and the window for `draft` and `lost`; the limit in `PictureFields`; the manifest. The tests of `GET /share`
+**Automated** (vitest): the worker's answer for each row of §1; an address at the end of a very long text; other file types, an empty field, more than 11, one or all unreadable, a store that fails; whose draft it is;
+`GET /share` with `draft`, a bad id, logged out, `cut`; `/new` with a draft, after a reload, and with one that waits or is gone; `offlineAt` and the window for `draft`, `lost` and `cut`; the limit in `PictureFields`, also 0; the manifest. The tests of `GET /share`
 today stay as they are, but for the line on the login page.
 
 **In Chrome, with the built app and a form that posts to `/share`** as Android does: four photos of 12 megapixels; 15 photos; a photo with words and a link; a page alone; offline, then connected again, arriving once;
-logged out, then logged in; a reload after typing; two shares quickly; an unfinished draft stays; logging out.
+logged out, then logged in; a reload after typing; a reload after Post without a connection, and that it still goes out; two shares quickly; an unfinished draft stays; logging out.
 
 **In the image:** the nginx rule with a large form, and GET `/share` as before. The Caddy rule in its own image.
 
