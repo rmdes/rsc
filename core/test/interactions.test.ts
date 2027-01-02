@@ -2,10 +2,12 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
+import * as projector from '../src/logical/projector.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
 import type Database from 'better-sqlite3'
+import { createRows } from '../src/api/rows-below.ts'
 import { NetworkStore } from '../src/networks/store.ts'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { bridged } from '../src/webmentions/bridged.ts'
@@ -13,6 +15,11 @@ import { readResponse } from '../src/webmentions/read.ts'
 import { siteOf } from '../src/webmentions/rules.ts'
 import type { ReadResponse } from '../src/webmentions/store.ts'
 import { makeTestApp, PUB } from './approval-helper.ts'
+
+vi.mock(import('../src/logical/projector.ts'), async (real) => {
+  const all = await real()
+  return { ...all, gist: vi.fn(all.gist), projectItem: vi.fn(all.projectItem) }
+})
 
 const T = '2027-01-01T00:00:00.000Z', ANN = 'did:plc:ann', PAUL = 'did:plc:paul'
 const post = (did: string, key: string) => `at://${did}/app.bsky.feed.post/${key}`, twice = (s: string) => encodeURIComponent(encodeURIComponent(s))
@@ -44,13 +51,18 @@ async function setup() {
   const replies = () => t.webmentions.forThread([root]).replies.map((r) => r.page)
   const likes = () => t.store.numbersOf([root], null).get(root)!.likes
   const forYou = () => t.store.snapshot((tx) => tx.projectForYou({ userId: ann.id, before: null, limit: 50 })).entries.map((e) => e.response?.page ?? e.there?.key ?? e.item?.id)
-  const feed = async (as: string) => {
-    raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES ('f', 'https://f.example/feed', 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(T)
-    const body = `<?xml version="1.0"?><rss version="2.0"><channel><title>Fern</title><item><guid>https://f.example/1</guid><link>https://f.example/1</link><description>&lt;p&gt;Liked &lt;a class="${as}" href="${at}"&gt;x&lt;/a&gt;&lt;/p&gt;</description></item></channel></rss>`
-    await createAcquisition({ db: t.db, fetchFn: (async () => new Response(body)) as never, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T }).acquireSource('f', { kind: 'scheduled' }, undefined)
+  // more: what follows the link of each entry.
+  const feed = async (as: string, { title = 'Fern', site = 'f.example', more = [''], to = at, before = 'Liked' } = {}) => {
+    raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES (?, ?, 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(site, `https://${site}/feed`, T)
+    const body = `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title>${more.map((words, i) => `<item><guid>https://${site}/${i + 1}</guid><link>https://${site}/${i + 1}</link><description><![CDATA[<p>${before} <a class="${as}" href="${to}">x</a></p>${words}]]></description></item>`).join('')}</channel></rss>`
+    await createAcquisition({ db: t.db, fetchFn: (async () => new Response(body)) as never, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T }).acquireSource(site, { kind: 'scheduled' }, undefined)
     drainReconciliation({ store: t.store, now: () => T })
   }
-  return { ...t, raw, ann, bob, root, at, write, sent, there, rows, replies, likes, forYou, feed }
+  const act = (who: typeof ann, does: string, content = '', more: object = {}) => write(who, content, { does: { does, about: at, ...more } })
+  const proven = (who: typeof ann, url: string) => raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES (?, (SELECT count(*) FROM profile_links), ?, ?)`).run(who.id, url, T)
+  // What a line in For you tells `who`.
+  const told = (who: typeof ann, kind: 'like' | 'repost' | 'bookmark' = 'like', most = 20) => t.store.rowsOf(root, { kind, leave: who.id, most }).map((r) => [r.count, r.people.map((p) => p.name)])
+  return { ...t, person, act, proven, told, raw, ann, bob, root, at, write, sent, there, rows, replies, likes, forYou, feed }
 }
 
 test('what a bridge\'s address says', () => {
@@ -164,20 +176,20 @@ test('one\'s own words coming back from there are no answer', async () => {
   expect(s.replies()).toEqual([B.comment(post(ANN, 'mine'))]) // then only that one says it
 })
 
-test('rows: members first told apart, quotes lead to what was written, and members\' bookmarks are told to nobody', async () => {
+test('rows: members first told apart, quotes lead to what was written, and who bookmarked stands there without a number at the button', async () => {
   const s = await setup()
-  const act = (who: typeof s.ann, does: string, content = '') => s.write(who, content, { does: { does, about: s.at } })
-  await act(s.bob, 'like')
-  await act(s.bob, 'bookmark')
-  const quote = await act(s.bob, 'quote', 'So true')
+  await s.act(s.bob, 'like')
+  await s.act(s.bob, 'bookmark')
+  const quote = await s.act(s.bob, 'quote', 'So true')
   s.sent('https://w.example/1', 'like', { authorName: 'Wim', authorUrl: 'https://w.example/', picture: 'https://w.example/me.jpg' })
   s.sent('https://w.example/2', 'bookmark', { authorName: 'Wim' })
   s.sent('https://w.example/3', 'mention', { authorName: 'Wim' })
   s.sent('https://w.example/4', 'like', { authorName: 'Waits' }, 'waiting')
   expect(s.rows()).toEqual([
-    ['like', 2, [`Bob null @${s.bob.handle}`, 'Wim web w.example']], ['quote', 1, [`Bob null @${s.bob.handle}`]], ['bookmark', 1, ['Wim web w.example']], ['mention', 1, ['Wim web w.example']]])
+    ['like', 2, [`Bob null @${s.bob.handle}`, 'Wim web w.example']], ['quote', 1, [`Bob null @${s.bob.handle}`]], ['bookmark', 2, [`Bob null @${s.bob.handle}`, 'Wim web w.example']], ['mention', 1, ['Wim web w.example']]])
   const people = s.store.rowsOf(s.root).map((r) => r.people.at(-1)!)
   expect([people[0].picture, people[1].url, people[3].url]).toEqual(['https://w.example/me.jpg', `/post/${quote}`, 'https://w.example/3'])
+  expect((await (await s.send('POST', '/numbers', s.ann.cookie, { posts: [s.root] })).json() as any).numbers).toEqual({ [s.root]: { likes: 2, reposts: 0, mine: { like: null, repost: null, bookmark: null } } })
   // A like without words has the numbers of what it is about, but no rows of its own.
   const like = s.raw.prepare(`SELECT logical_item_id FROM item_acts WHERE does = 'like'`).pluck().get() as string
   expect([s.store.numbersOf([like], null).get(like)!.likes, s.rows(like)]).toEqual([2, []])
@@ -191,6 +203,83 @@ test('a like by feed is there too, with the feed\'s person', async () => {
   await s.feed('u-like-of')
   s.sent('https://www.f.example/1', 'like', { authorName: 'The same' }) // and by webmention
   expect(s.rows()).toEqual([['like', 1, ['Fern web f.example']]])
+})
+
+test('bookmarks: by feed too, and nobody who waits', async () => {
+  const s = await setup()
+  await s.act(s.bob, 'bookmark')
+  await s.feed('u-bookmark-of')
+  expect(s.rows()).toEqual([['bookmark', 2, [`Bob null @${s.bob.handle}`, 'Fern web f.example']]])
+  s.raw.prepare(`UPDATE users SET approved_at = NULL WHERE id = ?`).run(s.bob.id)
+  expect(s.rows()).toEqual([['bookmark', 1, ['Fern web f.example']]])
+})
+
+test('whom a line leaves out: one\'s own, from here and from one\'s own websites', async () => {
+  const s = await setup(), paul = await s.person('Paul')
+  s.proven(paul, 'https://www.paul.example/')
+  s.proven(paul, 'https://code.example/paul') // no front page: says nothing of the others there
+  await s.act(paul, 'like')
+  await s.act(s.ann, 'like')
+  await s.act(s.ann, 'repost')
+  s.sent('https://paul.example/1', 'like', { authorName: 'Paul there' })
+  s.sent('https://code.example/mia/1', 'like', { authorName: 'Mia' })
+  await s.feed('u-like-of', { title: 'Paul by feed', site: 'paul.example', more: ['', ''] })
+  expect(s.told(paul)).toEqual([[2, ['Ann', 'Mia']]])
+  expect(s.told(s.ann)).toEqual([[4, ['Paul', 'Paul', 'Paul', 'Mia']]]) // his feed is known as his
+  expect(s.rows()[0].slice(0, 2)).toEqual(['like', 5])
+  expect(s.told(paul, 'bookmark')).toEqual([])
+})
+
+test('a line leaves out what is an entry already, whatever ways it came', async () => {
+  const s = await setup()
+  await s.act(s.bob, 'like', 'Lovely')
+  await s.feed('u-like-of', { more: ['<p>So good.</p>', '', ''] })
+  s.sent('https://f.example/1', 'like', { authorName: 'With words, again' })
+  // The second names Ann.
+  s.raw.prepare(`INSERT INTO mentions (logical_item_id, user_id, created_at) SELECT logical_item_id, ?, ? FROM logical_identity_keys_v2 WHERE kind = 'permalink' AND key = 'https://f.example/2'`).run(s.ann.id, T)
+  expect(s.rows()[0].slice(0, 2)).toEqual(['like', 4])
+  expect(s.told(s.ann)).toEqual([[1, ['Fern']]])
+  s.raw.prepare(`UPDATE mentions SET gone = 1`).run()
+  expect(s.told(s.ann)).toEqual([[2, ['Fern', 'Fern']]])
+})
+
+test('one\'s own like on a site that is not proven does not come back as somebody else\'s', async () => {
+  const s = await setup(), like = await s.act(s.bob, 'like')
+  s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'site', ?, 'f', 'https://bob.example/', 's', 'sent', 'r', 'https://bob.example/1', ?)`).run(like, s.bob.id, T)
+  s.raw.prepare(`INSERT OR IGNORE INTO site_addresses (post_id, url) VALUES (?, 'https://bob.example/1')`).run(like)
+  s.sent('https://bob.example/1', 'like', { authorName: 'Bob there' })
+  expect(s.told(s.bob)).toEqual([])
+  expect(s.told(s.ann)).toEqual([[1, ['Bob']]])
+})
+
+test('of a long list only those who are named are read, without counting replies', async () => {
+  const s = await setup()
+  await s.feed('u-like-of', { more: Array(130).fill('') })
+  const read = (fn: () => unknown) => {
+    vi.mocked(projector.gist).mockClear()
+    vi.mocked(projector.projectItem).mockClear()
+    fn()
+    return [vi.mocked(projector.gist).mock.calls.length, vi.mocked(projector.projectItem).mock.calls.length]
+  }
+  expect(read(() => expect(s.rows()[0].slice(0, 2)).toEqual(['like', 130]))).toEqual([100, 0])
+  expect(read(() => expect(s.told(s.ann)[0][0]).toBe(130))).toEqual([20, 0])
+})
+
+test('the people of a line: those of other networks too, at most 20, and the newest among them', async () => {
+  const s = await setup(), { one, below } = createRows({ store: s.store, networks: net(s) })
+  expect(one(s.root, 'like', s.ann.id, 'x')).toBeNull()
+  for (let i = 1; i <= 25; i++) s.sent(`https://w${i}.example/1`, 'like', { authorName: `W${i}`, publishedAt: `2026-01-${String(i).padStart(2, '0')}T00:00:00.000Z` })
+  s.there('like', 'did:plc:mia')
+  s.there('share', 'did:plc:mia')
+  s.raw.prepare(`INSERT INTO network_reads VALUES (?, 'bluesky', 1, 1, ?)`).run(s.root, T)
+  const names = (newest: string) => one(s.root, 'like', s.ann.id, newest)!.people.map((p) => p.name)
+  expect(one(s.root, 'like', s.ann.id, 'W25')).toMatchObject({ kind: 'like', count: 26 })
+  expect([names('W25').length, names('W25')[0], names('W25').at(-1)]).toEqual([20, 'W25', 'W6'])
+  expect([names('W1').length, names('W1').at(-1)]).toEqual([20, 'W1']) // the last of all under the post
+  expect([names('Paul').length, names('Paul').at(-1)]).toEqual([20, 'Paul']) // on Bluesky
+  expect(one(s.root, 'repost', s.ann.id, 'Paul')).toMatchObject({ kind: 'repost', count: 1, people: [{ name: 'Paul', from: 'bluesky' }] })
+  expect(one(s.root, 'bookmark', s.ann.id, 'Paul')).toBeNull()
+  expect(below(s.root, net(s).fromNetworks(s.root)).map((r) => [r.kind, r.count])).toEqual([['like', 26], ['repost', 1]])
 })
 
 test('a page\'s picture is an https address or none, and a new one needs no approval', async () => {

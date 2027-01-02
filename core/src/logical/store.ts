@@ -408,7 +408,7 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
       })
     },
     // Who liked, reposted, quoted, bookmarked or mentioned it.
-    rowsOf: (id: string): Row[] => db.read((tx) => rowsOf(tx, id, publicUrl)),
+    rowsOf: (id: string, only?: Parameters<typeof rowsOf>[3]): Row[] => db.read((tx) => rowsOf(tx, id, publicUrl, only)),
     numbersOf(ids: string[], viewerId: string | null): Map<string, Numbers> {
       return db.read((tx) => numbersOf(tx, ids, viewerId, publicUrl))
     },
@@ -421,8 +421,8 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     cancelEvent(input: { postId: string; now: string }): boolean {
       return db.write((tx) => cancelEvent({ tx, ...input }))
     },
-    goersOf(id: string): Goer[] {
-      return db.read((tx) => goersOf(tx, id, publicUrl))
+    goersOf(id: string, leave?: string): Goer[] {
+      return db.read((tx) => goersOf(tx, id, publicUrl, leave))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {
       db.write((tx) => deleteLocalPost({ tx, ...input }))

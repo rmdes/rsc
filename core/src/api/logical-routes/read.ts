@@ -12,7 +12,8 @@ import type { FromNetworks } from '../../networks/types.ts'
 import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
 import { jsonWrite } from '../app.ts'
 import { isReply } from '../../logical/acts.ts'
-import type { Numbers, Row } from '../../logical/numbers.ts'
+import type { Numbers } from '../../logical/numbers.ts'
+import { createRows } from '../rows-below.ts'
 import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared.ts'
 
 // =============================================================================
@@ -32,8 +33,6 @@ export interface LogicalReadDeps {
   networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'answersIn' | 'fromNetworks' | 'totals'>
 }
 
-const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
-const PLACES: Row['people'][number]['from'][] = [null, 'web', 'mastodon', 'bluesky']
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
 
 // The six lens selectors (spec §3.5), parsed strictly from the query BEFORE any DB
@@ -81,6 +80,7 @@ function parseLensSpec(c: Context): LensSpec | 'invalid' {
 
 export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   const { store, auth, users, service, feeds, webmentions, networks } = deps
+  const { below: rowsBelow } = createRows({ store, networks })
   const ANON: ProjectionViewer = { localAccountId: null }
   const NOT_FOUND = { error: 'not found' }
 
@@ -206,23 +206,6 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       console.error(err)
     }
     return { responses: { replies: [] }, webmentionEndpoint: null, answering: null }
-  }
-
-  // Who liked, reposted, quoted, bookmarked or mentioned the post: here and by feed or webmention, then on other networks. The same
-  // that is counted in /numbers.
-  function rowsBelow(id: string, there: FromNetworks | null): Row[] {
-    try {
-      const rows = new Map(store.rowsOf(id).map((r) => [r.kind, r]))
-      for (const { network, kind, count, people } of there?.lines ?? []) {
-        if (network === 'site') continue
-        const as = kind === 'like' ? 'like' : 'repost', row = rows.get(as) ?? { kind: as, count: 0, people: [] }
-        rows.set(as, { kind: as, count: row.count + count, people: [...row.people, ...people.map((p) => ({ name: p.name, from: network, handle: p.handle.startsWith('did:') ? null : `@${p.handle}`, site: null, url: p.profile, picture: p.picture }))] })
-      }
-      return ROW_KINDS.flatMap((kind) => rows.get(kind) ?? []).map((r) => ({ ...r, people: r.people.sort((a, b) => PLACES.indexOf(a.from) - PLACES.indexOf(b.from)).slice(0, 100) }))
-    } catch (err) {
-      console.error(err)
-      return []
-    }
   }
 
   // --- GET /post/:id/thread (spec §4.3) ------------------------------------

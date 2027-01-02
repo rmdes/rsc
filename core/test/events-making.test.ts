@@ -98,6 +98,29 @@ test('who goes: each once with the latest answer, from here and from other sites
   expect(s.item(id).directReplyCount).toBe(0)
 })
 
+test('who goes, told to one of them: without their own answers, and without what is an entry already', async () => {
+  const s = await setup(), ann = await s.member('ann'), bob = await s.member('bob'), cleo = await s.member('cleo'), id = await ann.event()
+  const told = (who: { id: string }) => s.store.goersOf(id, who.id).map((g) => `${g.name} ${g.answer}`)
+  s.repo.raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES (?, 0, 'https://ann.example/', '2026-01-01')`).run(ann.id)
+  await ann.answer(id, 'yes')
+  await bob.answer(id, 'maybe')
+  s.mention(id, 'https://ann.example/going', 'yes', { authorName: 'Ann there' })
+  s.mention(id, 'https://rosa.example/1', 'yes')
+  s.mention(id, 'https://tom.example/1', 'yes', { authorName: 'Tom', wordless: false, content: '<p>With my dog.</p>' }) // a reply
+  s.letIn(ann)
+  const html = (words = '') => `<p><data class="p-rsvp" value="yes">Going</data> to <a class="u-in-reply-to" href="${PUB}/post/${id}">x</a></p>${words}`
+  const feed = (site: string, words?: string) => s.read(`https://${site}/feed`, `<rss version="2.0"><channel><title>${site}</title><item><guid>https://${site}/1</guid><link>https://${site}/1</link><description><![CDATA[${html(words)}]]></description></item></channel></rss>`)
+  await feed('ann.example')
+  await feed('words.example', '<p>I bring cake.</p>')
+  s.mention(id, 'https://words.example/1', 'yes', { authorName: 'Words again' })
+  s.letIn(ann)
+  await cleo.go('POST', '/posts', { content: 'Sharing a car?', act: { does: 'rsvp', answer: 'yes', post: id } })
+  expect(told(ann)).toEqual(['bob maybe', 'Rosa yes'])
+  expect(told(bob)).toEqual(expect.arrayContaining(['ann yes', 'Rosa yes']))
+  expect(told(bob)).not.toContain('bob maybe')
+  expect((await s.names(id)).length).toBe(7)
+})
+
 test('an answer from elsewhere waits as a reply does; its words stay a reply', async () => {
   const s = await setup(), ann = await s.member('ann'), id = await ann.event()
   s.webmentions.setMode(ann.id, 'hold')

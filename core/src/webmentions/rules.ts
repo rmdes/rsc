@@ -60,6 +60,9 @@ export function siteOf(address: string): string {
   return URL.canParse(address) ? bare(new URL(address).hostname).replace(/^www\.(?=.*\.)/, '') : ''
 }
 
+// Only the front page of a site says whose the whole site is.
+export const isFront = (url: string): boolean => { const u = new URL(url); return u.pathname === '/' && !u.search }
+
 export function authorKey(url: string | null): string {
   if (!url || !URL.canParse(url)) return ''
   const u = new URL(url)
