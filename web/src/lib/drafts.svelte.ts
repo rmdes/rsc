@@ -36,10 +36,18 @@ const plain = (pictures?: DraftPicture[]) => pictures?.map(({ file, name, alt })
 const others = () => {
 	if (channel) return channel
 	channel = new BroadcastChannel('rsc:drafts')
+	// A page that nobody looks at reads later: a phone may put it to sleep in the middle, and then no other page could write, or post.
+	const page = globalThis.document
+	let missed = false
+	const hear = () => {
+		missed = !!page?.hidden
+		if (!missed) void read()
+	}
 	channel.onmessage = ({ data }) => {
-		void read()
+		hear()
 		tell(data)
 	}
+	page?.addEventListener('visibilitychange', () => missed && hear())
 	return channel
 }
 async function read() {

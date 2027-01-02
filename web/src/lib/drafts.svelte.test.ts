@@ -453,3 +453,27 @@ test('find: once it is known who this is, and then also what nobody owned, but n
 	expect(found).toMatchObject({ id: shared.id, member: 'u1', state: 'open' })
 	expect(await drafts.find(theirs.id)).toBeUndefined()
 })
+
+// Android may put it to sleep in the middle of reading, and then nobody else can write until it wakes.
+test('a page that nobody looks at leaves the store alone, and reads it once it is looked at', async () => {
+	let hear: (e: { data: unknown }) => void = () => {}, seen: () => void = () => {}
+	vi.stubGlobal('BroadcastChannel', class { set onmessage(f: typeof hear) { hear = f } postMessage() {} })
+	const doc = { hidden: true, addEventListener: (_: string, f: typeof seen) => void (seen = f) }
+	vi.stubGlobal('document', doc)
+	await drafts.begin('u1')
+	const all = vi.spyOn(box.store, 'all')
+	await box.store.put(newDraft('u1', { content: 'from another tab' }))
+	const out = { ok: true, id: 'p', held: false, location: '/post/p' }
+	hear({ data: [] })
+	hear({ data: [out] })
+	await new Promise((r) => setTimeout(r))
+	expect([all.mock.calls.length, drafts.list.length, drafts.went]).toEqual([0, 0, [out]]) // it still hears what went out
+	doc.hidden = false
+	seen()
+	await vi.waitFor(() => expect(drafts.list.map((d) => d.content)).toEqual(['from another tab']))
+	expect(all).toHaveBeenCalledTimes(1)
+	seen() // nothing new
+	hear({ data: [] })
+	await vi.waitFor(() => expect(all).toHaveBeenCalledTimes(2))
+	vi.unstubAllGlobals()
+})
