@@ -325,6 +325,23 @@ test('how often is asked: not of a paused site, not for a post that is not here,
   expect([s.asked.length, b.raw.prepare(`SELECT count(*) FROM conversations`).pluck().get()]).toEqual([n, 0])
 })
 
+test('the same answer on Mastodon, with the number of another server and by a bridge, stands once', async () => {
+  const s = await two(), { a, b, root } = s, bob = await b.person('Bob'), paul = 'https://mastodon.social/@paul', bridge = 'https://brid.gy/comment/mastodon/@bob@indie.example/1/'
+  a.copied(root, s.ann, 'copy'); a.there(root, '71', 'Paul'); a.there(root, '72', 'Paul again', { min: 3 })
+  a.raw.transaction(() => {
+    a.raw.pragma('defer_foreign_keys = ON')
+    for (const t of ['post_copies', 'network_answers', 'network_reads']) a.raw.prepare(`UPDATE ${t} SET network = 'mastodon'`).run()
+  })()
+  a.raw.prepare(`UPDATE network_answers SET profile = ?, url = ? || '/' || substr(id, 2)`).run(paul, paul)
+  await s.poll()
+  const id = s.here(root), names = async () => (await b.thread(id)).replies.map((r) => r.authorName).sort(), mine = await b.write(bob, 'mine', id)
+  expect(await names()).toEqual(['Paul', 'Paul again'])
+  b.sent(mine, 'https://w.example/claims', 'Somebody', { authorUrl: paul, publishedAt: at(3) }) // any page can name any author
+  expect(await names()).toEqual(['Paul', 'Paul again', 'Somebody'])
+  b.sent(mine, `${bridge}9071`, 'By bridge', { authorUrl: paul, publishedAt: at(2) })
+  expect(await names()).toEqual(['By bridge', 'Paul again', 'Somebody'])
+})
+
 test('a change of what is shown below a post pushes its author\'s feed once, and nothing else does', async () => {
   const a = await site(A), ann = await a.person('Ann'), bob = await a.person('Bob'), one = await a.write(ann, 'one'), two = await a.write(ann, 'two'), his = await a.write(bob, 'his')
   let clock = Date.parse(T)
