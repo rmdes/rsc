@@ -39,7 +39,7 @@
 	const isOpen = (id: string) => open[id] ?? openAll
 	const responsesTo = (id: string) => responses?.replies.filter((r) => r.postId === id) ?? []
 	// What answers an answer that is not shown stands below the post itself.
-	const keys = $derived(new Set(there?.answers.map((a) => a.key)))
+	const keys = $derived(new Set([...(there?.answers.map((a) => a.key) ?? []), ...thread.map((p) => p.id)]))
 	const answersTo = (id: string) => there?.answers.filter((a) => (a.parentKey !== null && keys.has(a.parentKey) ? a.parentKey === id : id === there.postId)) ?? []
 	type Kid = { id: string; at: string } & ({ reply: TimelineEntry } | { response: ThreadReply } | { answer: ThereAnswer })
 	// What answers it, from here and from elsewhere, in order of time.

@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
+import type Database from 'better-sqlite3'
+import { NetworkStore } from '../src/networks/store.ts'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
 import { bridged } from '../src/webmentions/bridged.ts'
 import { readResponse } from '../src/webmentions/read.ts'
@@ -16,6 +18,8 @@ const T = '2027-01-01T00:00:00.000Z', ANN = 'did:plc:ann', PAUL = 'did:plc:paul'
 const post = (did: string, key: string) => `at://${did}/app.bsky.feed.post/${key}`, twice = (s: string) => encodeURIComponent(encodeURIComponent(s))
 const B = { comment: (id: string) => `https://brid.gy/comment/bluesky/${ANN}/${twice(post(ANN, 'copy'))}/${twice(id)}`, like: (did: string) => `https://brid.gy/like/bluesky/${ANN}/${twice(post(ANN, 'copy'))}/${twice(did)}`, repost: (did: string) => `https://brid.gy/repost/bluesky/${ANN}/${twice(post(ANN, 'copy'))}/${twice(did)}` }
 const M = { comment: (id: string) => `https://brid.gy/comment/mastodon/@ann@m.example/7/${id}`, like: (id: string) => `https://brid.gy/like/mastodon/@ann@m.example/7/${id}` }
+
+const net = (s: { raw: Database.Database }) => new NetworkStore(s.raw)
 
 async function setup() {
   const t = await makeTestApp(), raw = t.repo.raw
@@ -40,7 +44,13 @@ async function setup() {
   const replies = () => t.webmentions.forThread([root]).replies.map((r) => r.page)
   const likes = () => t.store.numbersOf([root], null).get(root)!.likes
   const forYou = () => t.store.snapshot((tx) => tx.projectForYou({ userId: ann.id, before: null, limit: 50 })).entries.map((e) => e.response?.page ?? e.there?.key ?? e.item?.id)
-  return { ...t, raw, ann, bob, root, at, write, sent, there, rows, replies, likes, forYou }
+  const feed = async (as: string) => {
+    raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES ('f', 'https://f.example/feed', 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(T)
+    const body = `<?xml version="1.0"?><rss version="2.0"><channel><title>Fern</title><item><guid>https://f.example/1</guid><link>https://f.example/1</link><description>&lt;p&gt;Liked &lt;a class="${as}" href="${at}"&gt;x&lt;/a&gt;&lt;/p&gt;</description></item></channel></rss>`
+    await createAcquisition({ db: t.db, fetchFn: (async () => new Response(body)) as never, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T }).acquireSource('f', { kind: 'scheduled' }, undefined)
+    drainReconciliation({ store: t.store, now: () => T })
+  }
+  return { ...t, raw, ann, bob, root, at, write, sent, there, rows, replies, likes, forYou, feed }
 }
 
 test('what a bridge\'s address says', () => {
@@ -96,6 +106,53 @@ test('what was removed or blocked there does not come back this way; what only w
   set('shown', 0)
   s.raw.prepare(`INSERT INTO network_modes VALUES (?, 'off')`).run(s.ann.id)
   expect(s.replies()).toEqual([page])
+  // but not what was removed
+  for (const [state, byAdmin] of [['removed', 0], ['shown', 1]] as const) {
+    set(state, byAdmin)
+    expect(s.replies()).toEqual([])
+  }
+})
+
+test('somebody\'s copy on another server, or with an address of another account, hides no answer', async () => {
+  const s = await setup(), other = await s.write(s.bob, 'another')
+  s.sent(M.comment('117'), 'reply')
+  s.sent(B.comment(post(PAUL, 'a')), 'reply')
+  const copy = (network: string, account: string, server: string, id: string) => s.raw.prepare(`INSERT OR REPLACE INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, ?, ?, 'h', ?, ?, 'sent', ?, 'u', ?)`).run(other, network, s.bob.id, account, server, id, T)
+  copy('mastodon', '1', 'https://evil.example', '117')
+  copy('bluesky', 'did:plc:bob', 'https://evil.example', post(PAUL, 'a'))
+  expect(s.replies().length).toBe(2)
+  copy('mastodon', '1', 'https://m.example', '117') // on the server that the bridge read
+  expect(s.replies()).toEqual([B.comment(post(PAUL, 'a'))])
+})
+
+test('a like that the network counts without a name, and the bridge names, is one', async () => {
+  const s = await setup(), told = (likes: number) => s.raw.prepare(`INSERT OR REPLACE INTO network_reads VALUES (?, 'bluesky', ?, 0, ?)`).run(s.root, likes, T)
+  const there = () => net(s).fromNetworks(s.root)?.lines.map((l) => [l.kind, l.count]) ?? []
+  s.sent(B.like('did:plc:shy'), 'like', { authorName: 'Shy' })
+  told(1)
+  expect(there()).toEqual([])
+  told(3)
+  expect(there()).toEqual([['like', 2]])
+  s.there('like', 'did:plc:shy') // named there as well: the one of the bridge is out
+  expect([there(), s.likes()]).toEqual([[['like', 3]], 0])
+})
+
+test('an answer to the copy of a reply made here stands below that reply', async () => {
+  const s = await setup(), mine = await s.write(s.ann, 'my reply', { inReplyTo: s.root })
+  s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'bluesky', ?, 'g', ?, 's', 'sent', ?, 'u', ?)`).run(mine, s.ann.id, ANN, post(ANN, 'mine'), T)
+  s.there('answer', 'x')
+  s.there('answer', 'y')
+  const under = s.raw.prepare(`UPDATE network_answers SET parent_id = ? WHERE remote_id = ?`)
+  under.run(post(ANN, 'mine'), 'x')
+  under.run(post(ANN, 'copy'), 'y')
+  expect(net(s).fromNetworks(s.root)!.answers.map((a) => a.parentKey)).toEqual([mine, null])
+})
+
+test('a quote that came by feed and by webmention is one', async () => {
+  const s = await setup()
+  await s.feed('u-quotation-of')
+  s.sent('https://f.example/1', 'mention', { authorName: 'The same' })
+  expect(s.rows()).toEqual([['quote', 1, ['Fern web f.example']]])
 })
 
 test('one\'s own words coming back from there are no answer', async () => {
@@ -131,10 +188,7 @@ test('rows: members first told apart, quotes lead to what was written, and membe
 
 test('a like by feed is there too, with the feed\'s person', async () => {
   const s = await setup()
-  s.raw.prepare(`INSERT INTO remote_sources_v2 (id, canonical_url, attribution_mode, operation, governance, provenance, provenance_note, admin_retained, created_at) VALUES ('f', 'https://f.example/feed', 'single_publisher', 'enabled', 'allowed', 'admin_federation', NULL, 0, ?)`).run(T)
-  const body = `<?xml version="1.0"?><rss version="2.0"><channel><title>Fern</title><item><guid>https://f.example/1</guid><link>https://f.example/1</link><description>&lt;p&gt;Liked &lt;a class="u-like-of" href="${s.at}"&gt;x&lt;/a&gt;&lt;/p&gt;</description></item></channel></rss>`
-  await createAcquisition({ db: s.db, fetchFn: (async () => new Response(body)) as never, lookupFn: async () => [{ address: '93.184.216.34' }], now: () => T }).acquireSource('f', { kind: 'scheduled' }, undefined)
-  drainReconciliation({ store: s.store, now: () => T })
+  await s.feed('u-like-of')
   s.sent('https://www.f.example/1', 'like', { authorName: 'The same' }) // and by webmention
   expect(s.rows()).toEqual([['like', 1, ['Fern web f.example']]])
 })

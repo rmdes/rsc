@@ -2,7 +2,9 @@
 // §2, §4, §5), and what comes back to them (§6). A connection's keys enter and leave this file open, and the database sealed.
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { keptQuery } from '../logical/database.ts'
 import { webUrl } from '../webmentions/rules.ts'
+import { ALSO_THERE } from '../webmentions/seen-by-feed.ts'
 import { MAX_ANSWERS, MAX_READ, type CopyThere, type NetworkAnswer, type Person } from './answers.ts'
 import { Devices } from './devices.ts'
 import { browserOf, isUnlock, open, seal } from './keys.ts'
@@ -428,16 +430,30 @@ export class NetworkStore {
     if (!mode) return null
     const { items, counts } = this.cameBack(postId)
     const lines: FromNetworks['lines'] = []
+    // Whom a bridge named and RSC did not: the network counts them too.
+    const named = keptQuery(this.raw,
+      `SELECT count(*) AS n FROM webmentions w JOIN webmention_bridged b ON b.webmention_id = w.id
+       WHERE w.post_id = ? AND w.state = 'shown' AND w.published_at <> '' AND b.network = ? AND w.kind = ? AND NOT ${ALSO_THERE}`,
+    )
     for (const { network, likes, shares } of counts) {
       for (const [kind, told] of [['like', likes], ['share', shares]] as const) {
         const known = items.filter((a) => a.network === network && a.kind === kind)
         const shown = known.filter((a) => a.state === 'shown')
         // The network may know of more than it names. On hold those wait too.
-        const count = mode === 'hold' ? shown.length : Math.max(shown.length, told - (known.length - shown.length))
+        const count = mode === 'hold' ? shown.length : Math.max(shown.length, told - (known.length - shown.length) - (named.get(postId, network, kind === 'like' ? 'like' : 'repost') as { n: number }).n)
         if (count) lines.push({ network, kind, count, people: shown.map(({ name, handle, profile, picture }) => ({ name, handle, profile, picture: picture ?? null })) })
       }
     }
-    const answers = inOrder(items.filter((a) => a.kind === 'answer' && a.state === 'shown'))
+    // Of a reply made here: the post whose copy it answers, on the same server or in its member's account.
+    const answered = keptQuery(this.raw,
+      `SELECT c.post_id AS id FROM post_copies c JOIN post_copies mine ON mine.post_id = @postId AND mine.network = c.network
+       WHERE c.network = @network AND c.remote_id = @id AND c.post_id <> @postId
+         AND CASE c.network WHEN 'bluesky' THEN instr(c.remote_id, 'at://' || c.account_id || '/') = 1 ELSE c.server = mine.server END`,
+    )
+    const answers = inOrder(items.filter((a) => a.kind === 'answer' && a.state === 'shown')).map(({ a, parentKey }): ThereAnswer => {
+      const { key, network, name, handle, profile, picture, text, url, publishedAt } = a
+      return { key, network, parentKey: parentKey ?? (answered.get({ postId, network, id: a.parentId }) as { id: string } | undefined)?.id ?? null, name, handle, profile, picture: picture ?? null, text: text!, url: url!, publishedAt }
+    })
     return lines.length || answers.length ? { lines, answers } : null
   }
 
@@ -534,17 +550,16 @@ export class NetworkStore {
 
 // Oldest first, but none before what it answers. Two that say they answer each other: one of
 // them then answers nothing, or both would hang in the air.
-function inOrder(shown: CameBack[]): ThereAnswer[] {
+function inOrder(shown: CameBack[]): { a: CameBack; parentKey: string | null }[] {
   const idOf = (network: Network, id: string | null): string => `${network} ${id}`
   const byId = new Map(shown.map((a) => [idOf(a.network, a.id), a]))
-  const begun = new Set<CameBack>(), done = new Set<CameBack>(), list: ThereAnswer[] = []
+  const begun = new Set<CameBack>(), done = new Set<CameBack>(), list: ReturnType<typeof inOrder> = []
   const add = (a: CameBack): void => {
     if (begun.has(a)) return
     begun.add(a)
     const parent = byId.get(idOf(a.network, a.parentId))
     if (parent) add(parent)
-    const { key, network, name, handle, profile, picture, text, url, publishedAt } = a
-    list.push({ key, network, parentKey: parent && done.has(parent) ? parent.key : null, name, handle, profile, picture: picture ?? null, text: text!, url: url!, publishedAt })
+    list.push({ a, parentKey: parent && done.has(parent) ? parent.key : null })
     done.add(a)
   }
   shown.forEach(add)

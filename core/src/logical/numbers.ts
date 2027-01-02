@@ -69,7 +69,8 @@ function gather(tx: ReadTx, key: string, post: string | null): { rows: Here[]; s
   }
   const add = (does: RowKind, address: string, found: Found): void => {
     const at = same.get(aboutKey(address)) ?? aboutKey(address)
-    if (!seen[does].has(at)) seen[does].set(at, found)
+    // A webmention knows no quotes: one that came by feed too is here as a mention.
+    if (!seen[does].has(at) && !(does === 'mention' && seen.quote.has(at))) seen[does].set(at, found)
   }
   for (const a of keptQuery(tx, BY_FEED).all(key) as ByFeed[]) add(a.does, a.address, { feed: a })
   for (const a of post ? (keptQuery(tx, BY_WEBMENTION).all(post) as ByWebmention[]) : []) add(a.does, a.address, { web: a })

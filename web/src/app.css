@@ -1372,6 +1372,12 @@ img.avatar.square {
 	font-size: var(--text-md);
 }
 
+/* Strangers can answer each other without end: eight steps leave three quarters of the column. */
+.replies .replies .replies .replies .replies .replies .replies .replies .replies {
+	padding-left: 0;
+	border-left: 0;
+}
+
 @media (max-width: 767px) {
 	.replies {
 		padding-left: var(--space-3);

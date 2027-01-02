@@ -81,13 +81,13 @@ test('post: answers stand in the conversation by time, under what they answer, a
 	const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString()
 	const ours = (id: string, min: number, over = {}) => dto(id, { content: id, parentLogicalItemId: 'p1', parentResolutionState: 'resolved', threadRootId: 'p1', publishedAt: at(min), ...over })
 	const { part } = await shown(
-		{ answers: [answer('a', { text: 'first', publishedAt: at(1) }), answer('b', { text: 'last', network: 'mastodon', publishedAt: at(9) }), answer('c', { parentKey: 'a', text: 'deeper', publishedAt: at(8) }), answer('x', { parentKey: 'gone', text: 'orphan', publishedAt: at(5) })] },
+		{ answers: [answer('a', { text: 'first', publishedAt: at(1) }), answer('b', { text: 'last', network: 'mastodon', publishedAt: at(9) }), answer('c', { parentKey: 'a', text: 'deeper', publishedAt: at(8) }), answer('x', { parentKey: 'gone', text: 'orphan', publishedAt: at(5) }), answer('y', { parentKey: 'ours-between', text: 'to ours', publishedAt: at(10) })] },
 		{ more: [ours('ours-between', 3), ours('ours-to-a', 7, { answersThere: { network: 'bluesky', name: 'Mia Fern', url: 'https://bsky.app/a' } })] })
-	const order = ['first', 'ours-to-a', 'deeper', 'ours-between', 'orphan', 'last'].map((t) => part.indexOf(`>${t}`))
+	const order = ['first', 'ours-to-a', 'deeper', 'ours-between', 'to ours', 'orphan', 'last'].map((t) => part.indexOf(`>${t}`))
 	expect(order).not.toContain(-1)
 	expect(order).toEqual([...order].sort((a, b) => a - b))
 	const depth = (t: string) => { const before = part.slice(0, part.indexOf(`>${t}`)); return before.split('<ul class="replies').length - before.split('</ul>').length }
-	expect(depth('deeper') - depth('orphan')).toBe(1)
+	expect([depth('deeper') - depth('orphan'), depth('to ours') - depth('orphan')]).toEqual([1, 1])
 	const long = (await shown({ answers: [answer('a', { text: 'word '.repeat(4000) })] })).part
 	expect(long).toMatch(/<details[\s\S]*Show the whole text/)
 })

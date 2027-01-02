@@ -167,7 +167,7 @@ Load-bearing invariants — don't break these without understanding why:
 - **The numbers at the buttons add up what the separate moderations let through** (posts, webmentions, other networks), each like once by its
   own address. They are counted when asked and tell nothing of what is hidden; how many bookmarked is told to nobody.
   The rows with people below a post come from the same gathering (`gather` in `core/src/logical/numbers.ts`), or they would say another number.
-- **What a bridge sends of Mastodon or Bluesky and RSC reads there itself stands once:** what RSC read wins (`core/src/webmentions/bridged.ts`, `ALSO_THERE` in `seen-by-feed.ts`), known by the id in the bridge's address, never by text or name.
+- **What a bridge sends of Mastodon or Bluesky and RSC reads there itself stands once:** what RSC read wins (`core/src/webmentions/bridged.ts`, `ALSO_THERE` in `seen-by-feed.ts`), known by the id in the bridge's address, a like or share also by the address of the person's profile, never by text or name.
 - **Pictures of people elsewhere are addresses, never copies:** https only, and a page shows them only of what is already shown, or whoever waits for approval would learn who looked.
 - **Webmention moderation is separate from feed governance and from bans**
   (`core/src/webmentions/`): neither allows or blocks anything in the other. The only

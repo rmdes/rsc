@@ -34,12 +34,15 @@ export const SEEN_BY_FEED = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)})`
 
 // What a bridge sent of Mastodon or Bluesky (bridged.ts) and RSC read there itself, or the copy there of a post made here,
-// which is no news. What was removed or blocked there stays away here as well; what only waits there leaves this one.
+// which is no news. What was removed or blocked there stays away here as well, also when its member shows nothing from there; what only waits there
+// leaves this one. Numbers on Mastodon belong to one server, and a member's own server could give any: so the copy has to be on the server
+// the bridge read, and on Bluesky in its member's account.
 export const ALSO_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND (
   EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE a.post_id = w.post_id AND a.network = b.network
      AND a.kind = CASE w.kind WHEN 'like' THEN 'like' WHEN 'repost' THEN 'share' ELSE 'answer' END
-     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (a.state <> 'waiting' OR a.by_admin = 1) AND ${takesAnswers('o.author_id')})
-  OR (w.kind NOT IN ('like', 'repost') AND EXISTS (SELECT 1 FROM post_copies c JOIN posts q ON q.id = c.post_id WHERE c.network = b.network AND c.remote_id = b.there_id))))`
+     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (a.state = 'removed' OR a.by_admin = 1 OR (a.state = 'shown' AND ${takesAnswers('o.author_id')})))
+  OR (w.kind NOT IN ('like', 'repost') AND EXISTS (SELECT 1 FROM post_copies c JOIN posts q ON q.id = c.post_id WHERE c.network = b.network AND c.remote_id = b.there_id
+     AND CASE b.network WHEN 'bluesky' THEN instr(c.remote_id, 'at://' || c.account_id || '/') = 1 ELSE instr(w.page, '@' || substr(c.server, 9) || '/') > 0 END))))`
 // Of a webmention `w`: its picture, and the network that a bridge sent it from.
 export const ITS_PICTURE = `(SELECT picture FROM webmention_pictures WHERE webmention_id = w.id) AS picture, (SELECT network FROM webmention_bridged WHERE webmention_id = w.id) AS network`
 // For every list and number of webmentions.
