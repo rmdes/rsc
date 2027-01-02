@@ -114,7 +114,7 @@ export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: strin
 
 // GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
 // answered, with the start of its text ('' when it has none). `response`: from another website.
-// `there`: an answer to a copy of it. `act`: a post that quotes, likes … one of the member's with words of its own. `acts`: a line, with nothing but `yours`.
+// `there`: an answer to a copy of it. `act`: what a post with words of its own does with one of the member's; of `act`, and of a `mention` that does it too. `acts`: a line, with nothing but `yours`.
 export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event' | 'act' | 'acts'; arrivedAt: string; yours: { id: string; text: string; start: Start | null } | null } & { there?: ThereAnswer | null; act?: { does: WordedAct }; acts?: Acts } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
 export const WORDED_ACTS = ['quote', 'rsvp', 'like', 'repost', 'bookmark'] as const
 export type WordedAct = (typeof WORDED_ACTS)[number]
@@ -252,7 +252,7 @@ export function asForYou(x: unknown): ForYouEnvelope {
 	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
 	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
 	for (const e of x.entries) {
-		if (!isObj(e) || !['reply', 'mention', 'event', 'act', 'acts'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || (e.why === 'act' && !oneOf(WORDED_ACTS, e.act)) || !(e.why === 'acts' ? isActs(e.acts) && e.yours : e.there ? isThere(e.there) : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
+		if (!isObj(e) || !['reply', 'mention', 'event', 'act', 'acts'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || ((e.why === 'act' || e.act) && !oneOf(WORDED_ACTS, e.act)) || !(e.why === 'acts' ? isActs(e.acts) && e.yours : e.there ? isThere(e.there) : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
 		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
 	}
 	return x as unknown as ForYouEnvelope

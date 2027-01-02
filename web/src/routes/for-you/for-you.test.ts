@@ -91,21 +91,33 @@ describe('a line: who did the same with one post', () => {
 		expect(await say(0, 0, 1)).toContain(' answered 1 does not go ')
 	})
 
-	test.each(VIEWS)('%s: the people with their links, the own post once, and whether it is new', async (view) => {
+	test.each(VIEWS)('%s: the people with their links, the own post, and whether it is new', async (view) => {
 		const people = [somebody('Bo', { from: null, handle: '@bo', site: null, url: '/u/bo', picture: '/u/bo/avatar.jpg?v=1' }), somebody('Mia', { from: 'mastodon', handle: '@mia@m.test', site: null, url: 'https://m.test/@mia' }), somebody('Jane')]
 		const body = await inView(line({ count: 30, people }), view)
 		expect(body).toMatch(/<li class="post acts/)
 		expect(body).toMatch(/<a href="\/u\/bo"[^>]*aria-label="Bo, @bo"/)
 		expect(body).toMatch(/<a href="https:\/\/m\.test\/@mia" rel="nofollow noopener"[^>]*aria-label="Mia, @mia@m\.test on Mastodon"/)
 		expect(words(body)).toContain('and 27 more')
-		expect(body.match(/How my post starts/g)).toHaveLength(1)
+		expect(body.match(/How my post starts/g)).toHaveLength(view === 'list' ? 2 : 1) // in the row, and where it unfolds
 		expect(body).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>How my post starts<\/a>/)
 		expect(words(body)).toMatch(/Jane and 29 others liked .*27 more .*Your post: You How my post starts/)
 		expect(body).not.toContain('In reply to')
 		expect(body).toContain(`datetime="${T(9)}"`)
 		expect(marks(body)).toBe(1)
-		expect(body).not.toMatch(/class="[^"]*\bh-|<h2|<details/)
+		expect(body).not.toMatch(/class="[^"]*\bh-|<h2/)
 		expect(marks(await inView(line({}, { arrivedAt: T(7) }), view))).toBe(0)
+	})
+
+	test('in the list it is one row, which unfolds without JavaScript', async () => {
+		const body = await inView(line({ does: 'rsvp', count: 3, said: { yes: 2, maybe: 1, no: 0 } }), 'list')
+		const [, row, rest] = /<li class="post acts[^>]*>(?:<!--.*?-->)*<details[^>]*>\s*<summary class="row[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/.exec(body)!
+		expect(words(row)).toMatch(/Jane and 2 others answered .*new .*How my post starts/)
+		expect(row).toContain('<time')
+		expect(row).not.toContain('<a ')
+		expect(words(rest)).toMatch(/2 go, 1 perhaps .*Your post: You How my post starts/)
+		expect(rest).toContain('href="https://jane.example/"')
+		expect(words(body).match(/others answered/g)).toHaveLength(1)
+		expect(words(await inView(line({}, { yours: { id: 'p1', text: '', start: null } }), 'list'))).toContain('a post without text')
 	})
 
 	test('a name is text, and an address that is none no link', async () => {
@@ -115,7 +127,7 @@ describe('a line: who did the same with one post', () => {
 		expect(body).toContain('&lt;b>x&lt;/b>')
 	})
 
-	test('two kinds of one post stand beside each other', async () => {
+	test('two kinds of one post are two lines', async () => {
 		const body = html(await loaded(answer({ entries: [line(), line({ does: 'repost' })] })))
 		expect(body.match(/class="post acts/g)).toHaveLength(2)
 	})
@@ -141,6 +153,16 @@ describe('what somebody wrote with a like, quote or answer', () => {
 		const body = words(await shown(entry('rsvp', { title: 'Fern walk', event: { start: '2099-01-23', end: null, place: null, zone: null, cancelled: false } })))
 		expect(body).toContain('is going')
 		expect(body).toMatch(/Your post: .*Fern walk/)
+	})
+
+	test('a mention that does it too says both, and whose post it is', async () => {
+		const body = words(await shown({ ...entry('quote'), why: 'mention' }))
+		expect(body).toMatch(/Mentioned you .*quoted .*Your post: You How my post starts/)
+		expect(body).not.toContain('Quoted your post')
+	})
+
+	test('the sentence above is not said again below the name', async () => {
+		expect(words(await shown(entry('quote')))).not.toContain(' quoted ')
 	})
 
 	test('elsewhere the small card names the author', async () => {
@@ -175,6 +197,7 @@ describe('load', () => {
 		['a line whose number is none', answer({ entries: [line({ count: '5' })] })],
 		['a line about no post', answer({ entries: [line({}, { yours: null })] })],
 		['a line of an event without its numbers', answer({ entries: [line({ does: 'rsvp' })] })],
+		['a mention with an unknown act', answer({ entries: [{ ...mention, act: { does: 'constructor' } }] })],
 		['an unknown act', answer({ entries: [{ ...mention, why: 'act', act: { does: 'constructor' } }] })],
 		['no times', answer({ asOf: 5 })],
 		['no list', {}]

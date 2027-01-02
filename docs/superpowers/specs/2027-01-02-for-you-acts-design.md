@@ -47,7 +47,7 @@ no member had bookmarked a post of another one when this was decided (looked up 
 
 ## 3. What one sees
 
-A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, one's own post (said as "Your post", since nobody replied), and the time. New ones are marked as other entries are. The same in all five views; it is no post card.
+A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, one's own post (said as "Your post", since nobody replied), and the time. New ones are marked as other entries are. The same in the other views; in the list it is one row that unfolds, as every post there. It is no post card.
 
 - "**Jane** liked", "**Jane** and 1 other liked", "**Jane** and 4 others liked", Jane being the newest; reposted, bookmarked. Then the own post as in the other entries (`Answered.svelte`).
 - An event: "**Jane** and 2 others answered", then "2 go, 1 perhaps".

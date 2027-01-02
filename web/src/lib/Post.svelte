@@ -66,8 +66,8 @@
 		removable?: boolean // its link card, see LinkCard.svelte
 		sub?: boolean // below a heading of the page, so its title is one deeper
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
-		why?: { text: string; isNew: boolean; tag?: string } | null
-		yours?: boolean // `why` says what it does with a post of the reader's
+		why?: { text: string; isNew: boolean; tag?: string; does?: boolean } | null // does: it says what the post does
+		yours?: boolean // what it likes or quotes is the reader's own post
 		written?: Snippet
 		notes?: Snippet
 		more?: Snippet
@@ -95,8 +95,8 @@
 	// In a conversation everything answers something, and For you says why itself.
 	const kind = $derived((at === 'page' && !here) || at === 'reply' || (why && post.postKind === 'reply') ? 'note' : (post.postKind ?? 'note'))
 	const said = $derived(saidOf(kind, post.act))
-	// Said already. But an answer to an event is one of four.
-	const below = $derived(yours && kind !== 'rsvp' ? undefined : said)
+	// Said above it already. But an answer to an event is one of four.
+	const below = $derived(why?.does && kind !== 'rsvp' ? undefined : said)
 	const about = $derived(post.act && !post.act.gone ? (post.act.item?.title ?? post.act.item?.text) || linkCard(post, page.data?.me)?.title || linkText(post.act.url ?? '') : null)
 	const feed = $derived(remote ? (isWeb(post.author.feedUrl) ? post.author.feedUrl : null) : post.author.handle ? `/u/${post.author.handle}/feed.xml` : null)
 

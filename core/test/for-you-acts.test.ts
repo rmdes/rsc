@@ -190,6 +190,22 @@ test('a quote that names the member is a mention, once; so is a like', async () 
   const like = await s.act('bob', 'like', post, 4)
   names(like, 4)
   expect((await s.news())[0]).toBe(`mention ${like}`)
+  // It says what it does with a post of the member, and of nobody else's.
+  const hers = await s.act('bob', 'quote', await write(s, 'ann', 'hers', 1), 5, 'Look, @paul'), plain = await write(s, 'ann', 'hi @paul', 6)
+  expect((await s.get()).entries.map((e) => [e.item.id, e.act?.does])).toEqual([[plain, undefined], [hers, undefined], [like, 'like'], [s.fed('fern.example'), 'quote'], [quote, 'quote']])
+})
+
+test('the own post is named by its title, where it has one that does not stand in its words', async () => {
+  const s = await setup(), post = s.event(await write(s, 'paul', '', 1))
+  const text = async (title: string, content: string) => {
+    s.raw.prepare(`UPDATE posts SET title = ?, content = ? WHERE id = ?`).run(title, content, post)
+    return (await s.get()).entries[0].yours.text
+  }
+  await s.act('ann', 'rsvp', post, 2)
+  expect(await text('Fern walk', '')).toBe('Fern walk')
+  expect(await text('Fern walk', 'Bring boots')).toBe('Fern walk')
+  expect(await text('Bring boots…', 'Bring boots, and a map')).toBe('Bring boots, and a map')
+  expect([...await text('word '.repeat(60), 'x')].length).toBeLessThanOrEqual(140)
 })
 
 test('an answer with words by webmention is a reply, and in no line also when others answer', async () => {

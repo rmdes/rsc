@@ -1214,8 +1214,8 @@ export interface ForYouEntry {
   item: LogicalItemDto | null
   response: PublicResponse | null // `answers` stays empty
   there: (ThereAnswer & { postId: string }) | null
-  yours: { id: string; text: string; start: StartDto | null } | null // the post that was answered: how it starts. start: added by store.ts
-  act?: { does: Does } // what the post `item` does with one of the member's
+  yours: { id: string; text: string; start: StartDto | null } | null // the post that was answered: its title, or how it starts. start: added by store.ts
+  act?: { does: Does } // what the post `item` does with one of the member's: of `act`, and of a `mention` that does it too
   acts?: { does: Exclude<Does, 'reply' | 'quote'>; newestId: string } // a line for all who did that without words; newestId: of the act that came last. Its people: api/for-you-routes.ts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
@@ -1310,7 +1310,8 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
       entries.push({ why: 'act', arrivedAt: r.arrived, item, response: null, there: null, yours: null, act: { does: storedAct(tx, r.id)!.does } })
       continue
     }
-    entries.push({ why: r.kind === -1 ? 'event' : r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
+    const mine = r.kind === 1 && !!item.act?.item && !!tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND author_id = ? AND source = 'local'`).get(item.act.item.id, userId)
+    entries.push({ why: r.kind === -1 ? 'event' : r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null, ...(mine && { act: { does: item.act!.does } }) })
   }
   const last = page[page.length - 1]
   return {
@@ -1322,8 +1323,10 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
 }
 
 function startOf(tx: ReadTx, postId: string | null): ForYouEntry['yours'] {
-  const post = tx.prepare(`SELECT id, content, content_markdown AS contentMarkdown FROM posts WHERE id = ?`).get(postId) as { id: string; content: string; contentMarkdown: string | null } | undefined
-  return post ? { id: post.id, start: null, text: cut(plaintext(renderPostHtml({ ...post, source: 'local' })), 140) } : null
+  const post = tx.prepare(`SELECT id, title, content, content_markdown AS contentMarkdown FROM posts WHERE id = ?`).get(postId) as { id: string; title: string | null; content: string; contentMarkdown: string | null } | undefined
+  if (!post) return null
+  const html = renderPostHtml({ ...post, source: 'local' })
+  return { id: post.id, start: null, text: cut(post.title && !titleRepeats(post.title, html) ? post.title : plaintext(html), 140) }
 }
 
 // How many entries are new, at most 100.

@@ -37,7 +37,7 @@
 <style>
 	ul { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0; padding: 0; list-style: none; }
 	.apart { margin-left: 8px; }
-	.faces a, .faces li > span { display: grid; border-radius: 50%; }
+	.faces a, .faces li > span { display: grid; border-radius: 50%; text-decoration: none; }
 	ul :global(.avatar) { display: grid; width: 36px; height: 36px; font-size: var(--text-sm); }
 	.more { color: var(--color-secondary); font-size: var(--text-sm); }
 	.names { display: grid; gap: 0; padding-bottom: var(--space-sm); }
