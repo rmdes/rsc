@@ -99,7 +99,7 @@ The footer has the site's own feed and the connected sites.
 - **New on a phone** fits one screen: the card of the page is one row (picture 64px, site, title in two lines), the types are 52px high, the field for words is low and "Use another address"
   stands below the button. The button is in sight at 390 × 760.
 - **After a share** (`/share/done`): what was done as the heading, the row of the page, the copies, "Look at it" and "Undo" (outline) beside each other, and one line that says to go back.
-- **New after a share** says where its words or photos came from in a hint above the form: "This was shared to RSC." If nothing came, a notice says "What you shared did not arrive. Add it here."
+- **New after a share** has a hint above the form: "This was shared to RSC." for photos, "This text was shared to RSC." for text. If nothing came, a notice says "What you shared did not arrive. Add it here."
 - **Installed on a phone** the site looks as in the browser. The bar of the phone has the ground of the reader's palette (`GROUNDS` in `look.ts`, which a test holds against `app.css`). `viewport-fit=cover`: whatever
   reaches an edge of the screen keeps clear of it with `env(safe-area-inset-*)`, as the one column, the footer, the New window and the player do.
 - A reply is a post in small. The post one asked for stands on the surface colour in its conversation and says "You are here".

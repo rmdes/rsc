@@ -158,7 +158,7 @@ the installed app they stay. The app and Safari have separate drafts.
 
 The next page says what was done. **Undo** takes it back, for ten minutes. Go back to return to what you were reading.
 
-Text without an address becomes a note. Of a long text only the beginning arrives, about 400 words. A very long text may not arrive at all: copy it and paste it into New instead.
+Text without an address becomes a note. Of a long text only the beginning arrives, about 400 words, and New says so. Copy the rest and paste it there.
 
 **Photos:** choose one or more in your gallery, press **Share** and choose the site. New opens as a Photo with them, made smaller on your phone. Words and a link that came along are in the text. Nothing goes out
 before you press the button, and until then they are in **Drafts**, also without a connection. An unfinished post of yours stays in Drafts too. If there are more than the site allows in one post, the first ones are
