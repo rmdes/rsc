@@ -33,17 +33,36 @@ export const SEEN_BY_FEED = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(
   `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)})`
 
+// The same doing is here already: made here, or come by feed. A webmention knows no quotes, and calls one a mention. What is no entry or line
+// of the post's author does not count: words that only the webmention has, and an answer to what is no event.
+const ACT_BY_FEED = copyWhere(`li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
+  AND EXISTS (SELECT 1 FROM item_acts o WHERE o.logical_item_id = li.id AND o.about_key = about_key((SELECT url FROM posts WHERE id = w.post_id))
+    AND o.does = CASE w.kind WHEN 'reply' THEN 'rsvp' WHEN 'mention' THEN 'quote' ELSE w.kind END
+    AND (o.does <> 'rsvp' OR ((o.words = 1 OR w.content = '') AND EXISTS (SELECT 1 FROM post_events WHERE post_id = w.post_id))))`)
+export const CAME_BEFORE = `(${madeHere('w.page')} IS NOT NULL OR ${ACT_BY_FEED})`
+
 // What a bridge sent of Mastodon or Bluesky (bridged.ts) and RSC read there itself, or the copy there of a post made here,
 // which is no news. What was removed or blocked there stays away here as well, also when its member shows nothing from there; what only waits there
 // leaves this one. Numbers on Mastodon belong to one server, and a member's own server could give any: so the copy has to be on the server
-// the bridge read, and on Bluesky in its member's account.
-export const ALSO_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND (
-  EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE a.post_id = w.post_id AND a.network = b.network
+// the bridge read, and on Bluesky in its member's account. A like by the account of the copy is the member's own, which RSC does not take from
+// there either.
+const SAME_THERE = (cond: string): string => `EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE a.post_id = w.post_id AND a.network = b.network
      AND a.kind = CASE w.kind WHEN 'like' THEN 'like' WHEN 'repost' THEN 'share' ELSE 'answer' END
-     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (a.state = 'removed' OR a.by_admin = 1 OR (a.state = 'shown' AND ${takesAnswers('o.author_id')})))
+     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (${cond}))`
+const ON_ITS_SERVER = `instr(w.page, '@' || substr(c.server, 9) || '/') > 0`
+export const ALSO_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND (
+  ${SAME_THERE(`a.state = 'removed' OR a.by_admin = 1 OR (a.state = 'shown' AND ${takesAnswers('o.author_id')})`)}
   OR (w.kind NOT IN ('like', 'repost') AND EXISTS (SELECT 1 FROM post_copies c JOIN posts q ON q.id = c.post_id WHERE c.network = b.network AND c.remote_id = b.there_id
-     AND CASE b.network WHEN 'bluesky' THEN instr(c.remote_id, 'at://' || c.account_id || '/') = 1 ELSE instr(w.page, '@' || substr(c.server, 9) || '/') > 0 END))))`
+     AND CASE b.network WHEN 'bluesky' THEN instr(c.remote_id, 'at://' || c.account_id || '/') = 1 ELSE ${ON_ITS_SERVER} END))
+  OR (w.kind IN ('like', 'repost') AND EXISTS (SELECT 1 FROM post_copies c WHERE c.post_id = w.post_id AND c.network = b.network AND c.account_id = b.there_id AND (b.network = 'bluesky' OR ${ON_ITS_SERVER})))))`
 // Of a webmention `w`: its picture, and the network that a bridge sent it from.
 export const ITS_PICTURE = `(SELECT picture FROM webmention_pictures WHERE webmention_id = w.id) AS picture, (SELECT network FROM webmention_bridged WHERE webmention_id = w.id) AS network`
 // For every list and number of webmentions.
 export const STANDS_ELSEWHERE = `(${SEEN_BY_FEED} OR ${ALSO_THERE})`
+// Both, in one: the number in the menu asks it with every page.
+export const ELSEWHERE_OR_BEFORE = `(${STANDS_ELSEWHERE} OR ${ACT_BY_FEED})`
+// What waits for its member's OK: each thing once, and with those of the networks if it waits there too.
+export const WAITS_ELSEWHERE = `(${ELSEWHERE_OR_BEFORE} OR EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND ${SAME_THERE(`a.state = 'waiting' AND ${takesAnswers('o.author_id')}`)}))`
+// @me's own website: its front page carries the verified mark, as in ownSites (store.ts).
+export const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me AND l.verified_at IS NOT NULL
+  AND l.url IN ('https://' || w.site || '/', 'https://www.' || w.site || '/', 'http://' || w.site || '/', 'http://www.' || w.site || '/'))`

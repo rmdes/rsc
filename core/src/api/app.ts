@@ -901,7 +901,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   if (deps.networks) mountNetworkRoutes(app, { service, authed, limit: limits.responses, networks: deps.networks, startsOf })
 
   mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
-  mountForYouRoutes(app, { store: deps.logical.store, authed })
+  mountForYouRoutes(app, { store: deps.logical.store, networks: deps.networks?.store, authed })
   mountChannelRoutes(app, { store: deps.logical.store, authed })
 
   app.post('/hub', formLimit, async (c) => {

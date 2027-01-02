@@ -131,7 +131,9 @@ test('at most 1000 answers are read, those nearest to the post first', async () 
 test('the names of likes and shares, at most 100', async () => {
   const accounts = Array.from({ length: 130 }, (_, i) => ({ ...mia, id: `${i + 2}`, acct: `p${i}` }))
   const m = setup({ '900/favourited_by': () => json([{ ...mia, id: '1' }, ...accounts]), '900/reblogged_by': () => json([mia, null, { acct: 'no address' }]) })
-  expect(await m.mastodon.people(masto, 'like')).toHaveLength(100)
+  const likes = await m.mastodon.people(masto, 'like')
+  expect([likes!.length, likes![0].name]).toEqual([100, 'Mia Fern'])
+  expect(likes!.some((p) => p.handle === 'Mia@Fern.example')).toBe(false) // number 1 is the member
   expect(await m.mastodon.people(masto, 'share')).toEqual([{ person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia', picture: 'https://fern.example/mia.png' }])
   expect(m.asked.map((u) => u.search).filter(Boolean)).toEqual(['?limit=80', '?limit=80'])
   const b = setup({ [`getRepostedBy ${bsky.remoteId}`]: () => json({ repostedBy: [author(MIA, 'handle.invalid', { displayName: '\u200B ' })] }) })

@@ -153,6 +153,23 @@ test('notifications are For you, seen up to an entry', async () => {
   expect((await s.me.post({ action: 'timeline', method: 'mark_unread', channel: 'notifications', entry: page.body.items[0]._id })).status).toBe(400)
 })
 
+test('likes are lines in For you, which apps do not get; a quote is an entry', async () => {
+  const s = await setup(), raw = s.repo.raw, mine = await s.write(s.ann, 'Who waters the plants?')
+  await s.write(s.bob, 'Answer 1', { inReplyTo: mine })
+  await s.write(s.bob, 'Good question', { act: { does: 'quote', post: mine } })
+  const before = await s.me.get({ action: 'timeline', channel: 'notifications', limit: '1' })
+  expect([before.status, texts(before), before.body.items[0]['in-reply-to']]).toEqual([200, ['Good question'], undefined])
+  const like = (kind: string, name: string) => raw.prepare(`INSERT INTO network_answers (id, post_id, network, kind, remote_id, person, name, handle, profile, published_at, state, changed_at) VALUES (?, ?, 'mastodon', ?, 'm', 'm', ?, 'mia@m.test', 'https://m.test/@mia', '2099-01-01', 'shown', '2099-01-01T00:00:00.000Z')`).run(kind, mine, kind, name)
+  like('like', 'Mia'); like('share', 'Mia')
+  raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'mastodon', ?, 'f', '1', 's', 'sent', 'r', 'u', '2026-01-01')`).run(mine, s.ann.id)
+  raw.prepare(`INSERT INTO network_reads VALUES (?, 'mastodon', 1, 1, '2026-01-01')`).run(mine)
+  const page = await (await s.app.request('/me/for-you', { headers: { cookie: s.ann.cookie } })).json() as { entries: any[] }
+  expect(page.entries.map((e) => [e.why, e.acts?.does, e.acts?.people[0].handle])).toEqual([['acts', 'repost', '@mia@m.test'], ['acts', 'like', '@mia@m.test'], ['act', undefined, undefined], ['reply', undefined, undefined]])
+  expect(await s.me.get({ action: 'timeline', channel: 'notifications', limit: '1' })).toEqual(before)
+  expect(texts(await s.me.get({ action: 'timeline', channel: 'notifications', after: before.body.paging.after }))).toEqual(['Answer 1'])
+  expect((await s.channels())[0].unread).toBe(2)
+})
+
 test('follow: a feed, a page with several, a member; and where they then are', async () => {
   const s = await setup()
   const tech = (await s.me.post({ action: 'channels', name: 'Tech' })).body.uid, news = (await s.me.post({ action: 'channels', name: 'News' })).body.uid

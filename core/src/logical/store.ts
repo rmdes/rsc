@@ -37,7 +37,7 @@ import { encodeCursor } from '../domain/cursor.ts'
 import { clampLimit } from '../domain/source-repository.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { isBare, storedAct } from './acts.ts'
-import { numbersOf, rowsOf, type Numbers, type Row } from './numbers.ts'
+import { leaving, numbersOf, rowsOf, type Leave, type Numbers, type Row } from './numbers.ts'
 import { approvedInstancePrefixes, prefixUpperBound } from './membership.ts'
 import { rowToItemAuditEvent, hideItem, restoreItem } from './moderation.ts'
 import type { ItemAuditRow } from './moderation.ts'
@@ -421,7 +421,9 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     cancelEvent(input: { postId: string; now: string }): boolean {
       return db.write((tx) => cancelEvent({ tx, ...input }))
     },
-    goersOf(id: string, leave?: string): Goer[] {
+    // Whom and what For you does not tell a member of in its lines.
+    leaving: (userId: string): Leave => db.read((tx) => leaving(tx, userId)),
+    goersOf(id: string, leave?: Leave): Goer[] {
       return db.read((tx) => goersOf(tx, id, publicUrl, leave))
     },
     deleteLocalPost(input: { postId: string; actor: RemovalActor; now: string }): void {

@@ -4,7 +4,7 @@ import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
 import type { LinkCardDto, ReplyContextDto,
-  ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, StartDto, TimelineLens, TimelineQuery,
+  ActDto, Does, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, StartDto, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
@@ -16,7 +16,7 @@ import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
-import { ITS_PICTURE, ONLY_ANSWER, STANDS_ELSEWHERE } from '../webmentions/seen-by-feed.ts'
+import { ELSEWHERE_OR_BEFORE, ITS_PICTURE, ONLY_ANSWER, OWN_WEBSITE } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { cameBack, childIsNew, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
@@ -32,6 +32,7 @@ import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { eventInText } from './event-text.ts'
 import { tagsOfItem } from './tags.ts'
+import { ACT_LINES_SQL, WORDED_SQL } from './acts-for-you.ts'
 import { isBare, postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
@@ -1198,29 +1199,27 @@ function localRemovals(tx: ReadTx, authorId: string | null): LogicalItemDto[] {
 // --- "For you" (spec 2026-12-29-mentions, §5) --------------------------------
 
 export interface ForYouEntry {
-  why: 'reply' | 'mention' | 'event'
+  why: 'reply' | 'mention' | 'event' | 'act' | 'acts'
   arrivedAt: string
-  // One of the three: a post, what another website sent by webmention, or an answer to a copy.
+  // One of the three: a post, what another website sent by webmention, or an answer to a copy. Of `acts` none.
   item: LogicalItemDto | null
   response: PublicResponse | null // `answers` stays empty
   there: (ThereAnswer & { postId: string }) | null
   yours: { id: string; text: string; start: StartDto | null } | null // the post that was answered: how it starts. start: added by store.ts
+  act?: { does: Does } // what the post `item` does with one of the member's
+  acts?: { does: Exclude<Does, 'reply' | 'quote'>; newest: string; newestId: string } // a line for all who did that without words, and who came last. Its people: api/for-you-routes.ts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
-// The member's website: its front page carries the verified mark, as in ownSites (webmentions/store.ts).
-const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me AND l.verified_at IS NOT NULL
-  AND l.url IN ('https://' || w.site || '/', 'https://www.' || w.site || '/', 'http://' || w.site || '/', 'http://www.' || w.site || '/'))`
-
-// The one source of rows for the page and the number, so they cannot disagree. Local posts
+// What somebody wrote: for the number, the apps and the page, which adds the lines. Local posts
 // are read from `posts`: a deleted one has left it, while its logical row stays and looks
 // visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
 // item that answers and mentions is a reply, with the reply's arrival. Kinds 2 and 3 are
 // webmentions, by when they were last changed or approved: the only time that is stored. Kind 4 is
-// an answer from Mastodon or Bluesky, by when it was shown.
+// an answer from Mastodon or Bluesky, by when it was shown. Kind 5: a quote, or a like with words.
 // CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
 // -1: an event the member answered has another date or place, or is cancelled. Before all else, for it is the latest news of that post.
-const FOR_YOU_SQL = `
+const WRITTEN = `
   SELECT id, MIN(kind) AS kind, arrived, sort_at FROM (
     SELECT p.id, -1 AS kind, e.changed_at AS arrived, p.published_at AS sort_at
       FROM post_events e JOIN posts p ON p.id = e.post_id JOIN users u ON u.id = p.author_id
@@ -1229,16 +1228,16 @@ const FOR_YOU_SQL = `
           AND ifnull(mine.edited_at, mine.published_at) < e.changed_at) -- who answered later has seen it
     UNION ALL
     SELECT p.id, 0 AS kind, COALESCE(li.created_at, p.published_at) AS arrived, p.published_at AS sort_at
-      FROM posts mine CROSS JOIN posts p ON p.in_reply_to_post_id = mine.id LEFT JOIN logical_items_v2 li ON li.id = p.id
-      WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me
+      FROM posts mine CROSS JOIN posts p INDEXED BY posts_parent_idx ON p.in_reply_to_post_id = mine.id JOIN users u ON u.id = p.author_id LEFT JOIN logical_items_v2 li ON li.id = p.id
+      WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me AND ${personVisibleSql('u')}
     UNION ALL
     SELECT li.id, 0, li.created_at, li.timeline_sort_at
       FROM posts mine CROSS JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
       WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND li.id NOT IN (${cameBack('1')}) AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
     UNION ALL
     SELECT m.logical_item_id, 1, m.created_at, p.published_at
-      FROM mentions m JOIN posts p ON p.id = m.logical_item_id AND p.source = 'local'
-      WHERE m.user_id = @me AND m.gone = 0 AND p.author_id <> @me
+      FROM mentions m JOIN posts p ON p.id = m.logical_item_id AND p.source = 'local' JOIN users u ON u.id = p.author_id
+      WHERE m.user_id = @me AND m.gone = 0 AND p.author_id <> @me AND ${personVisibleSql('u')}
     UNION ALL
     SELECT m.logical_item_id, 1, m.created_at, li.timeline_sort_at
       FROM mentions m JOIN logical_items_v2 li ON li.id = m.logical_item_id
@@ -1247,30 +1246,50 @@ const FOR_YOU_SQL = `
     SELECT w.id, CASE w.kind WHEN 'reply' THEN 2 ELSE 3 END, w.changed_at, w.published_at
       FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
-        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${STANDS_ELSEWHERE}
+        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${ELSEWHERE_OR_BEFORE}
     UNION ALL
     SELECT a.id, 4, a.changed_at, a.published_at
       FROM posts mine CROSS JOIN network_answers a ON a.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND a.kind = 'answer' AND ${shownSql('a', '@me')}
+    UNION ALL ${WORDED_SQL}
   ) GROUP BY id`
+// With the lines, kind 6.
+const WITH_ACTS = `
+  SELECT id, kind, arrived, sort_at, NULL AS post, NULL AS does, NULL AS via, NULL AS newest FROM (${WRITTEN})
+  UNION ALL SELECT id, kind, arrived, arrived, post, does, via, newest FROM (${ACT_LINES_SQL})`
 
 function forYouSeenAt(tx: ReadTx, userId: string): string | null {
   return (tx.prepare(`SELECT seen_at FROM for_you_seen WHERE user_id = ?`).pluck().get(userId) as string | undefined) ?? null
 }
 
-// Newest arrival first, then by date. `asOf` is the newest arrival on this page.
-export function projectForYou(tx: ReadTx, input: { userId: string; before: string | null; limit: number }, publicUrl: string | null = null): ForYou {
+// Of whoever came last in a line, as their name stands among its people (numbers.ts).
+function nameOf(tx: ReadTx, via: 'here' | 'feed' | 'web' | 'there', id: string, publicUrl: string | null): string {
+  if (via === 'feed') {
+    const by = gist(tx, id, publicUrl)?.by
+    return (by?.kind === 'remote_publisher' ? by.person?.name : null) ?? by?.displayName ?? ''
+  }
+  return (keptQuery(tx, via === 'here' ? `SELECT u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?`
+    : via === 'web' ? `SELECT ifnull(nullif(author_name, ''), site) AS name FROM webmentions WHERE id = ?`
+      : `SELECT ifnull(nullif(name, ''), handle) AS name FROM network_answers WHERE id = ?`).get(id) as { name: string }).name
+}
+
+// Newest arrival first, then by date. `asOf` is the newest arrival on this page. acts: with the lines, which apps do not know.
+export function projectForYou(tx: ReadTx, input: { userId: string; before: string | null; limit: number; acts?: boolean }, publicUrl: string | null = null): ForYou {
   const { userId, limit } = input
   const cursor = input.before === null ? null : decodeCursor(input.before)?.tuple
   if (cursor !== null && cursor?.length !== 3) throw new DomainError('invalid cursor')
   const [arrived, sortAt, id] = cursor ?? []
   const rows = tx.prepare(
-    `SELECT * FROM (${FOR_YOU_SQL}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
+    `SELECT * FROM (${input.acts ? WITH_ACTS : WRITTEN}) ${cursor ? 'WHERE (arrived, sort_at, id) < (@arrived, @sortAt, @id)' : ''}
      ORDER BY arrived DESC, sort_at DESC, id DESC LIMIT @limit`,
-  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as { id: string; kind: -1 | 0 | 1 | 2 | 3 | 4; arrived: string; sort_at: string }[]
+  ).all({ me: userId, limit: limit + 1, ...(cursor && { arrived, sortAt, id }) }) as ({ id: string; arrived: string; sort_at: string } & ({ kind: -1 | 0 | 1 | 2 | 3 | 4 | 5 } | { kind: 6; post: string; does: NonNullable<ForYouEntry['acts']>['does']; via: 'here' | 'feed' | 'web' | 'there'; newest: string }))[]
   const page = rows.slice(0, limit)
   const entries: ForYouEntry[] = []
   for (const r of page) {
+    if (r.kind === 6) {
+      entries.push({ why: 'acts', arrivedAt: r.arrived, item: null, response: null, there: null, yours: startOf(tx, r.post), acts: { does: r.does, newest: nameOf(tx, r.via, r.newest, publicUrl), newestId: r.newest } })
+      continue
+    }
     if (r.kind === 4) {
       const there = tx.prepare(
         `SELECT a.id AS key, a.network, a.name, a.handle, a.profile, (SELECT picture FROM network_pictures WHERE answer_id = a.id) AS picture, a.text, a.url, a.published_at AS publishedAt, a.post_id AS postId,
@@ -1280,7 +1299,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
       entries.push({ why: 'reply', arrivedAt: r.arrived, item: null, response: null, there, yours: startOf(tx, there.postId) })
       continue
     }
-    if (r.kind > 1) {
+    if (r.kind === 2 || r.kind === 3) {
       const response = tx.prepare(
         `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt, ${ITS_PICTURE} FROM webmentions w WHERE id = ?`,
       ).get(r.id) as Omit<PublicResponse, 'answers'>
@@ -1289,6 +1308,10 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
     }
     const item = projectItem(tx, r.id, { localAccountId: userId }, publicUrl)
     if (!item) continue // aligned with the SQL, as in projectTimeline; defensive
+    if (r.kind === 5) {
+      entries.push({ why: 'act', arrivedAt: r.arrived, item, response: null, there: null, yours: null, act: { does: storedAct(tx, r.id)!.does } })
+      continue
+    }
     entries.push({ why: r.kind === -1 ? 'event' : r.kind === 0 ? 'reply' : 'mention', arrivedAt: r.arrived, item, response: null, there: null, yours: r.kind === 0 ? startOf(tx, item.parentLogicalItemId) : null })
   }
   const last = page[page.length - 1]
@@ -1309,7 +1332,7 @@ function startOf(tx: ReadTx, postId: string | null): ForYouEntry['yours'] {
 // ponytail: reads all entries of the member, new or not: 25 ms for one with 3,000 of them.
 // If that is ever felt, keep the number and count again only when something arrived.
 export function countForYou(tx: ReadTx, userId: string): number {
-  return tx.prepare(`SELECT COUNT(*) FROM (SELECT 1 FROM (${FOR_YOU_SQL}) WHERE arrived > @seen LIMIT 100)`)
+  return tx.prepare(`SELECT COUNT(*) FROM (SELECT 1 FROM (${WRITTEN}) WHERE arrived > @seen LIMIT 100)`)
     .pluck().get({ me: userId, seen: forYouSeenAt(tx, userId) ?? '' }) as number
 }
 

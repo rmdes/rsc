@@ -10,12 +10,12 @@ import { HIDDEN_BY_ADMIN, ITS_PICTURE } from '../webmentions/seen-by-feed.ts'
 import { aboutKey } from './acts.ts'
 import type { ReadTx } from './database.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
-import { leaving } from './numbers.ts'
+import type { Leave } from './numbers.ts'
 import { aboutOf, projectItem } from './projector.ts'
 
 // url: a member's page, or the answer on its own site. words: of the post `id`, which is here.
 export interface Goer { answer: Rsvp; name: string; site: string | null; url: string; picture: string | null; member: { handle: string; avatar: string | null } | null; words: { id: string; text: string } | null }
-// keys: what makes two answers those of one person, or one answer. out: not to be told to `leave`.
+// keys: what makes two answers those of one person, or one answer. out: not to be told to whom `leave` is of.
 interface Said extends Goer { at: string; keys: string[]; out: boolean }
 
 const HERE = `SELECT p.id, p.author_id AS authorId, ifnull(p.url, p.id) AS address, p.content, a.words, n.answer, ifnull(p.edited_at, p.published_at) AS at, u.handle, u.display_name AS name, f.picture_version AS avatar,
@@ -38,13 +38,13 @@ const wordsOf = (id: string, content: string | null, source: 'local' | 'remote')
 // The same name on the same site is the same person to whoever reads the list.
 const personKeys = (name: string, url: string | null, site: string): string[] => [`${site} ${name}`, ...(url && siteOf(url) === site ? [authorKey(url)] : [])]
 
-// First come first. Of one person the latest answer. leave: a member who is told of it: without their own answers and what For you has
+// First come first. Of one person the latest answer. left: a member who is told of it: without their own answers and what For you has
 // as an entry already.
-export function goersOf(tx: ReadTx, id: string, publicUrl: string | null, leave?: string): Goer[] {
+export function goersOf(tx: ReadTx, id: string, publicUrl: string | null, left: Leave | null = null): Goer[] {
   const about = aboutOf(tx, id, publicUrl)
   if (!about) return []
   const key = aboutKey(about.url), said: Said[] = []
-  const onSites = new Set<string>(), left = leave === undefined ? null : leaving(tx, leave)
+  const onSites = new Set<string>()
   for (const p of tx.prepare(HERE).all(key) as { id: string; authorId: string; address: string; content: string; words: number; answer: Rsvp; at: string; handle: string; name: string; avatar: string | null; onSite: string; links: string }[]) {
     // The same post on its author's own site: what stands here counts.
     for (const url of JSON.parse(p.onSite) as string[]) onSites.add(aboutKey(url))

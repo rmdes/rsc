@@ -32,7 +32,7 @@ const BY_FEED = `SELECT a.does, a.words, li.id, ifnull((SELECT k.key FROM logica
   FROM item_acts a CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
   WHERE a.about_key = ? AND a.does IN ('like', 'repost', 'quote', 'bookmark') AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE} ORDER BY li.timeline_sort_at DESC, li.id`
 // A like that came by feed too is told by its address, so here it is not left out for that.
-const BY_WEBMENTION = `SELECT w.kind AS does, w.page AS address, w.author_name AS name, w.author_url AS authorUrl, w.site, ${ITS_PICTURE} FROM webmentions w
+const BY_WEBMENTION = `SELECT w.kind AS does, w.id, w.page AS address, ifnull(nullif(w.author_name, ''), w.site) AS name, w.author_url AS authorUrl, w.site, ${ITS_PICTURE} FROM webmentions w
   WHERE w.post_id = ? AND w.state = 'shown' AND w.published_at <> '' AND (w.kind IN ('like', 'repost') AND NOT ${HIDDEN_BY_ADMIN} AND NOT ${ALSO_THERE} OR w.kind IN ('bookmark', 'mention') AND NOT ${STANDS_ELSEWHERE})
   ORDER BY w.published_at DESC, w.rowid`
 
@@ -54,15 +54,15 @@ export function numbersOf(tx: ReadTx, ids: string[], viewerId: string | null, pu
 
 interface Here { does: keyof Mine | 'rsvp' | 'quote'; words: number; answer: Rsvp | null; id: string; address: string; authorId: string; handle: string; name: string; avatar: string | null; onSite: string; visible: number }
 interface ByFeed { does: Counted | 'quote' | 'bookmark'; words: number; id: string; address: string }
-interface ByWebmention { does: RowKind; address: string; name: string; authorUrl: string; site: string; picture: string | null; network: 'mastodon' | 'bluesky' | null }
+interface ByWebmention { does: RowKind; id: string; address: string; name: string; authorUrl: string; site: string; picture: string | null; network: 'mastodon' | 'bluesky' | null }
 type Found = { here: Here } | { feed: ByFeed } | { web: ByWebmention }
 
 // What not to tell a member of: their own, by who wrote it and by the websites that are proven theirs, and what For you has as an entry already.
 export interface Leave { id: string; sites: Set<string>; named: Set<string> }
 export function leaving(tx: ReadTx, id: string): Leave {
-  const links = tx.prepare(`SELECT url FROM profile_links WHERE user_id = ? AND verified_at IS NOT NULL`).pluck().all(id) as string[]
-  const named = tx.prepare(`SELECT logical_item_id FROM mentions WHERE user_id = ? AND gone = 0`).pluck().all(id) as string[]
-  return { id, sites: new Set(links.filter(isFront).map(siteOf)), named: new Set(named) }
+  const links = keptQuery(tx, `SELECT url FROM profile_links WHERE user_id = ? AND verified_at IS NOT NULL`).all(id) as { url: string }[]
+  const named = keptQuery(tx, `SELECT logical_item_id AS id FROM mentions WHERE user_id = ? AND gone = 0`).all(id) as { id: string }[]
+  return { id, sites: new Set(links.map((l) => l.url).filter(isFront).map(siteOf)), named: new Set(named.map((n) => n.id)) }
 }
 const leftOut = (f: Found, { id, sites, named }: Leave): boolean => {
   if ('web' in f) return sites.has(f.web.site)
@@ -121,22 +121,15 @@ function somebody(tx: ReadTx, kind: RowKind, f: Found, publicUrl: string | null)
 }
 
 // Who it was, members here first. What came back from other networks is added to it by whoever asks (api/rows-below.ts).
-// only: one kind, for a line that tells the member `leave`. It names `most`, and one more if the newest is further down.
-export function rowsOf(tx: ReadTx, id: string, publicUrl: string | null, only?: { kind: RowKind; leave: string; most: number; newest?: string }): Row[] {
+// only: one kind, for a line in For you, without `leave`. It names `most`, and one more if the newest, by its id, is further down.
+export function rowsOf(tx: ReadTx, id: string, publicUrl: string | null, only?: { kind: RowKind; leave: Leave; most: number; newest?: string }): Row[] {
   const about = aboutOf(tx, id, publicUrl), own = about && permalinkOf(tx, id)
   if (!about || !own || aboutKey(own) !== aboutKey(about.url)) return [] // a like without words has none of its own
   const { seen } = gather(tx, aboutKey(about.url), about.post)
   if (only) {
     // Left out only now: what came a second time, as a webmention, must go with the first.
-    const leave = leaving(tx, only.leave), all = [...seen[only.kind].values()].filter((f) => !leftOut(f, leave))
-    const people = all.slice(0, only.most).flatMap((f) => somebody(tx, only.kind, f, publicUrl) ?? [])
-    if (only.newest !== undefined && !people.some((p) => p.name === only.newest)) {
-      for (const f of all.slice(only.most, MAX_NAMED)) {
-        const p = somebody(tx, only.kind, f, publicUrl)
-        if (p?.name === only.newest) { people.push(p); break }
-      }
-    }
-    return all.length ? [{ kind: only.kind, count: all.length, people }] : []
+    const all = [...seen[only.kind].values()].filter((f) => !leftOut(f, only.leave)), newest = all.slice(only.most).find((f) => Object.values(f)[0].id === only.newest)
+    return all.length ? [{ kind: only.kind, count: all.length, people: [...all.slice(0, only.most), ...(newest ? [newest] : [])].flatMap((f) => somebody(tx, only.kind, f, publicUrl) ?? []) }] : []
   }
   return (Object.entries(seen) as [RowKind, Map<string, Found>][]).flatMap(([kind, all]) =>
     (all.size ? [{ kind, count: all.size, people: [...all.values()].slice(0, MAX_NAMED).flatMap((f) => somebody(tx, kind, f, publicUrl) ?? []) }] : []))

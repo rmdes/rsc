@@ -211,8 +211,11 @@ test.each(['feed', 'webmention'])('likes, reposts, bookmarks and quotes from one
   const kinds = a.repo.raw.prepare(`SELECT does, words, by_feed AS byFeed FROM item_acts ORDER BY does`).all()
   expect(kinds).toEqual([['bookmark', 0], ['like', 0], ['quote', 1], ['repost', 0]].map(([does, words]) => ({ does, words, byFeed: 1 })))
 
-  // Without the feed the webmention still says it, and the other way round.
+  // Without the feed the webmention still says it, and the other way round. What the feed brought first did not wait until then.
+  expect(await a.list('waiting')).toEqual([])
   a.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'blocked' WHERE id = 'friend'`).run()
+  expect((await a.list('waiting')).map((w) => w.kind).sort()).toEqual(first === 'feed' ? ['bookmark', 'like', 'mention', 'repost'] : [])
+  await a.approve()
   expect(await numbers(a, post)).toEqual({ likes: 1, reposts: 1, mine: null })
   a.repo.raw.prepare(`UPDATE remote_sources_v2 SET governance = 'allowed' WHERE id = 'friend'`).run()
   a.repo.raw.prepare(`UPDATE webmentions SET state = 'hidden' WHERE kind = 'like'`).run()

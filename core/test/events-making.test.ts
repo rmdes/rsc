@@ -24,6 +24,7 @@ async function setup(publicUrl = PUB) {
       ...user, go, answer: async (post: string, answer: string) => (await go('POST', '/acts', { does: 'rsvp', answer, post })).body.id as string,
       event: async (more: object = {}) => (await go('POST', '/posts', { title: 'Low-tide walk', content: 'Bring boots.', event: WALK, ...more })).body.post.id as string,
       news: async () => (await go('GET', '/me/for-you')).body.entries.map((e: any) => [e.why, e.item?.id ?? e.response?.id]),
+      lines: async () => (await go('GET', '/me/for-you')).body.entries.map((e: any) => e.acts && `${e.acts.does} ${e.acts.newest} ${e.acts.count}`),
     }
   }
   const item = (id: string) => t.store.snapshot((tx) => tx.projectItem(id, { localAccountId: null }))!
@@ -100,7 +101,7 @@ test('who goes: each once with the latest answer, from here and from other sites
 
 test('who goes, told to one of them: without their own answers, and without what is an entry already', async () => {
   const s = await setup(), ann = await s.member('ann'), bob = await s.member('bob'), cleo = await s.member('cleo'), id = await ann.event()
-  const told = (who: { id: string }) => s.store.goersOf(id, who.id).map((g) => `${g.name} ${g.answer}`)
+  const told = (who: { id: string }) => s.store.goersOf(id, s.store.leaving(who.id)).map((g) => `${g.name} ${g.answer}`)
   s.repo.raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES (?, 0, 'https://ann.example/', '2026-01-01')`).run(ann.id)
   await ann.answer(id, 'yes')
   await bob.answer(id, 'maybe')
@@ -131,7 +132,7 @@ test('an answer from elsewhere waits as a reply does; its words stay a reply', a
   s.webmentions.act(ann.id, ann.id, { id: waiting.id, action: 'approve', changedAt: waiting.changedAt, now: new Date().toISOString() })
   expect(await s.names(id)).toEqual(['Rosa yes'])
   expect(s.webmentions.forThread([id]).replies).toEqual([])
-  expect(await ann.news()).toEqual([])
+  expect(await ann.lines()).toEqual(['rsvp Rosa 1']) // news, but no reply
   s.webmentions.setMode(ann.id, 'accept')
   s.mention(id, 'https://rosa.example/1', 'no', { wordless: false, content: '<p>My knee!</p>' })
   expect(await s.names(id)).toEqual(['Rosa no'])
@@ -171,7 +172,7 @@ test('another date: who answered sees it, and the sites of the others are told',
   expect(s.item(id)).toMatchObject({ event: { start: '2099-01-24T10:00+01:00', end: null }, updatedAt: expect.any(String) })
   expect(await bob.news()).toEqual([['event', id]])
   await eve.answer(id, 'yes') // having seen the new date
-  expect([await ann.news(), await eve.news()]).toEqual([[], []])
+  expect([await ann.lines(), await eve.news()]).toEqual([['rsvp eve 3'], []])
   expect(s.webmentions.answersTo(id)).toEqual(['https://rosa.example/1'])
   expect(s.repo.raw.prepare(`SELECT count(*) FROM webmention_jobs WHERE kind = 'expand' AND post_id = ?`).pluck().get(id)).toBe(1)
   expect((await edit({ start: 'soon' })).body).toMatchObject({ code: 'start' })

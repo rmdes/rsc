@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, type Rule } from './rules.ts'
 import { bridged } from './bridged.ts'
-import { HIDDEN_BY_ADMIN, ITS_PICTURE, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS, STANDS_ELSEWHERE } from './seen-by-feed.ts'
+import { CAME_BEFORE, HIDDEN_BY_ADMIN, ITS_PICTURE, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS, STANDS_ELSEWHERE, WAITS_ELSEWHERE } from './seen-by-feed.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
@@ -309,7 +309,7 @@ export class WebmentionStore {
       if (!had) {
         if (post.mode === 'off' || decision === 'drop') return
         // What a feed already brought takes no place, so it needs none.
-        const seen = this.raw.prepare(`SELECT ${SEEN_BY_FEED} FROM (SELECT ? AS post_id, ? AS page) w`).pluck().get(postId, read.page)
+        const seen = this.raw.prepare(`SELECT ${SEEN_BY_FEED} OR ${CAME_BEFORE} FROM (SELECT ? AS post_id, ? AS page, ? AS kind, ? AS content) w`).pluck().get(postId, read.page, read.kind, content)
         if (decision === 'waiting' && !seen && !this.roomToWait(post.ownerId, read.site)) return
         const id = randomUUID(), there = bridged(read.page)
         this.raw.prepare(
@@ -380,7 +380,7 @@ export class WebmentionStore {
   private roomToWait(ownerId: string, site: string): boolean {
     const waiting = this.raw.prepare(
       `SELECT w.id, w.site FROM webmentions w JOIN posts p ON p.id = w.post_id
-       WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE} ORDER BY w.changed_at, w.rowid`,
+       WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${WAITS_ELSEWHERE} ORDER BY w.changed_at, w.rowid`,
     ).all(ownerId) as { id: string; site: string }[]
     const counts = new Map<string, number>()
     for (const w of waiting) counts.set(countingHost(w.site), (counts.get(countingHost(w.site)) ?? 0) + 1)
@@ -461,7 +461,7 @@ export class WebmentionStore {
          (SELECT answer FROM webmention_answers WHERE webmention_id = w.id) AS answer,
          substr(coalesce(nullif(p.title, ''), p.content), 1, 200) AS postText, u.handle AS ownerHandle
        FROM webmentions w JOIN posts p ON p.id = w.post_id JOIN users u ON u.id = p.author_id
-       WHERE w.state = @state AND w.published_at <> '' AND NOT ${STANDS_ELSEWHERE}
+       WHERE w.state = @state AND w.published_at <> '' AND NOT ${state === 'waiting' ? WAITS_ELSEWHERE : STANDS_ELSEWHERE}
          AND (@owner IS NULL OR p.author_id = @owner)
          AND (@like IS NULL OR u.handle LIKE @like ESCAPE '\\' OR w.site LIKE @like ESCAPE '\\')
          ${after ? 'AND (w.changed_at, w.id) < (@at, @id)' : ''}
@@ -473,7 +473,7 @@ export class WebmentionStore {
   }
 
   countWaiting(ownerId: string): number {
-    return this.raw.prepare(`SELECT count(*) FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE}`)
+    return this.raw.prepare(`SELECT count(*) FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${WAITS_ELSEWHERE}`)
       .pluck().get(ownerId) as number
   }
 
