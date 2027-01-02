@@ -3,9 +3,12 @@ import { dev } from '$app/env'
 import { immutable } from '$app/manifest'
 import { idb } from '#lib/drafts.ts'
 import { byFetch, flush, held } from '#lib/outbox.ts'
+import { lostAt } from '#lib/share.ts'
+import { smaller, type Draw } from '#lib/smaller.ts'
 import { answer } from './answer.ts'
 import { createKeeper } from './keeper.ts'
 import { copyOf, offlineAt, opensPage, PATIENT, savable, within } from './rules.ts'
+import { take } from './take.ts'
 
 // Asks the server first; what it keeps is for when there is no answer. Everything it does not name here it leaves alone.
 const keeper = createKeeper({ caches: self.caches, fetch: (...a) => self.fetch(...a), origin: self.location.origin })
@@ -26,6 +29,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
 	const { request } = e, url = new URL(request.url)
+	if (!dev && request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share' && opensPage(request, url)) return e.respondWith(shared(request))
 	if (dev || request.method !== 'GET' || !url.protocol.startsWith('http')) return
 	if (request.destination === 'image') return e.respondWith(picture(e, url))
 	if (url.origin !== self.location.origin) return
@@ -33,6 +37,20 @@ self.addEventListener('fetch', (e) => {
 	// No navigationPreload: it saves 2 ms here, and asks twice for what this leaves alone, also for a login link that works once.
 	if (opensPage(request, url)) e.respondWith(page(e, url))
 })
+
+const draw: Draw = (width, height, paint) => {
+	const canvas = new OffscreenCanvas(width, height)
+	paint(canvas.getContext('2d')!)
+	return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })
+}
+// On by a GET, so that a reload shares nothing again.
+async function shared(request: Request): Promise<Response> {
+	const to = await request.formData().then((form) => take(form, { store: idb, smaller: (f) => smaller(f, draw) })).catch(() => lostAt())
+	const open = new BroadcastChannel('rsc:drafts') // open pages read the list anew
+	open.postMessage([])
+	open.close()
+	return Response.redirect(new URL(to, self.location.origin).href, 303)
+}
 
 function page(e: FetchEvent, url: URL): Promise<Response> {
 	const began = Date.now(), asked = self.fetch(e.request)

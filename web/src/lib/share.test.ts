@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { shareIn } from './share.ts'
+import { isId, shareIn } from './share.ts'
 
 const ICE = 'https://news.example/ice?a=1&b=2'
 const share = (q: Record<string, string>, last?: string) => shareIn(new URLSearchParams(q), last)
@@ -20,4 +20,8 @@ test('an address too long to send is text', () => {
 	const long = `https://a.example/${'x'.repeat(3000)}`, wide = `https://a.example/${'冰'.repeat(400)}`
 	for (const text of [long, wide]) expect(share({ text })).toEqual({ type: 'note', text })
 	expect(share({ url: long })).toBeNull()
+})
+test('only an id is an id', () => {
+	expect(isId(crypto.randomUUID())).toBe(true)
+	for (const bad of ['', null, undefined, 'x', `${crypto.randomUUID()}&x=1`, '../login']) expect(isId(bad), String(bad)).toBe(false)
 })
