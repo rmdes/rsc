@@ -266,7 +266,17 @@ describe('what waits for the member\'s OK', () => {
 	test('only from the networks: no list for websites that says it is empty', async () => {
 		const waits = part(html(await open(all(0, 1))))
 		expect(waits).toContain('toot 1')
-		expect(waits).not.toMatch(/Nothing is waiting|Approve shows/)
+		expect(waits).not.toMatch(/Nothing is waiting|<h3/)
+		expect(waits).toContain('Approve shows only this one. Others from that person wait too, until you choose another setting under Settings, Moderation.')
+		expect(part(html(await open(all(0, 1, { there: 'show' }))))).toContain('Approve shows only this one. New ones are shown at once.')
+	})
+
+	test('both kinds: each under its heading, with what Approve does there; only websites: no heading', async () => {
+		const waits = words(part(html(await open(all(1, 1)))))
+		const order = ['From websites', 'Approve shows an interaction and everything else', 'Greg 1', 'From Mastodon and Bluesky', 'Approve shows only this one.', 'Mia 1'].map((w) => waits.indexOf(w))
+		expect(order).not.toContain(-1)
+		expect(order).toEqual([...order].sort((a, b) => a - b))
+		expect(part(html(await open(all(1, 0))))).not.toMatch(/<h3|Approve shows only/)
 	})
 
 	test('more than stand here: the way to all', async () => {

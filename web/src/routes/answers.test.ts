@@ -4,7 +4,7 @@ import { actions as home, load as homeLoad } from './+page.server.ts'
 import { actions as post, load as postLoad } from './post/[id]/+page.server.ts'
 import { actions as page } from './new/+page.server.ts'
 import { load as forYouLoad } from './for-you/+page.server.ts'
-import { actions as settings, load as settingsLoad } from './settings/networks/+page.server.ts'
+import { actions as settings, load as settingsLoad } from './settings/moderation/+page.server.ts'
 import { actions as admin, load as adminLoad } from './admin/networks/+page.server.ts'
 import { mf2 } from 'microformats-parser'
 
@@ -15,7 +15,7 @@ vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/admin/ne
 const { default: Home } = await import('./+page.svelte')
 const { default: Post } = await import('./post/[id]/+page.svelte')
 const { default: ForYou } = await import('./for-you/+page.svelte')
-const { default: Settings } = await import('./settings/networks/+page.svelte')
+const { default: Settings } = await import('./settings/moderation/+page.svelte')
 const { default: Admin } = await import('./admin/networks/+page.svelte')
 const { default: AdminMenu } = await import('./admin/+layout.svelte')
 
@@ -113,12 +113,14 @@ test('post: Hide and Block for the author as a member, for another admin for all
 
 test('Remove, Block and Show go to the member’s or the admin’s address in core, and a refusal is said in words', async () => {
 	const act = (fields: [string, string][], core?: Core, actions = post as Record<string, any>) => { const e = event({ fields, core }); return goes(actions.answer(e)).then((out) => ({ out: out as any, asked: asked(e) })) }
-	expect(await act([['key', 'a/../b'], ['do', 'remove'], ['name', 'Mia'], ['network', 'bluesky']])).toEqual({ asked: ['POST /me/networks/answers/a%2F..%2Fb {"do":"remove"}'], out: { there: { at: 'list', done: 'Hidden: the interaction from Mia on Bluesky.' } } })
+	expect(await act([['key', 'a/../b'], ['do', 'remove'], ['name', 'Mia'], ['network', 'bluesky']])).toEqual({ asked: ['POST /me/networks/answers/a%2F..%2Fb {"do":"remove"}'], out: { there: { at: 'list', done: 'Hidden: the interaction from Mia on Bluesky. Under Settings, Moderation it can be shown again.' } } })
 	const says = async (what: string, ...more: [string, string][]) => (await act([['key', 'a'], ['do', what], ...more])).out.there.done
 	expect(await says('show', ['name', 'Mia'], ['network', 'mastodon'])).toBe('Shown: the interaction from Mia on Mastodon.')
-	expect(await says('block', ['name', 'Mia'], ['network', 'mastodon'])).toBe('Blocked Mia. Their interactions are hidden.')
-	expect(await says('remove', ['name', 'Mia'], ['network', 'constructor'])).toBe('Hidden.')
-	expect(await says('remove', ['as', 'admin'], ['name', 'Mia'], ['network', 'bluesky'])).toMatch(/^Removed/)
+	expect(await says('block', ['name', 'Mia'], ['network', 'mastodon'])).toBe('Blocked Mia. Their interactions are hidden. Under Settings, Moderation the block can be lifted.')
+	expect(await says('remove', ['name', 'Mia'], ['network', 'constructor'])).toBe('Hidden. Under Settings, Moderation it can be shown again.')
+	const there = event({ url: 'http://x/settings/moderation?/answer', fields: [['key', 'a'], ['do', 'remove'], ['name', 'Mia'], ['network', 'bluesky']] })
+	expect(await settings.answer(there as never)).toEqual({ there: { at: 'list', done: 'Hidden: the interaction from Mia on Bluesky.' } })
+	expect(await says('remove', ['as', 'admin'], ['name', 'Mia'], ['network', 'bluesky'])).toBe('Removed. Under Other networks it can be shown again.')
 	expect((await act([['key', 'a'], ['do', 'block'], ['as', 'admin']])).asked).toEqual(['POST /admin/networks/answers/a {"do":"block"}'])
 	expect((await act([['key', 'a'], ['do', 'show']], undefined, settings)).asked).toEqual(['POST /me/networks/answers/a {"do":"show"}'])
 	expect((await act([['key', 'a'], ['do', 'show'], ['as', 'admin']], undefined, admin)).asked).toEqual(['POST /admin/networks/answers/a {"do":"show"}'])
@@ -175,21 +177,68 @@ test('For you: who answered where, to which post, and what they wrote', async ()
 })
 
 const listed = (key: string, over = {}) => ({ ...answer(key), parentKey: undefined, kind: 'answer', postId: 'p1', postText: 'My ferns', byAdmin: false, ...over })
-const EMPTY = { mode: 'show', waiting: [], shown: [], removed: [], blocked: [] }
-const net = (here: object | null = null) => [{ network: 'mastodon', here, elsewhere: null }, { network: 'bluesky', here: null, elsewhere: null }]
-async function mine(answers: object, here: object | null = null, form: object | null = null) {
-	const data = (await settingsLoad(event({ url: 'http://x/settings/networks', core: (path) => Response.json(path === '/me/networks' ? { available: true, networks: net(here), open: [] } : { ...EMPTY, ...answers }) }) as never)) as object
-	return html(Settings, data, form)
+const EMPTY = { mode: 'show', count: 0, waiting: [], shown: [], removed: [], blocked: [] }
+const FROM_WEB: Record<string, unknown> = { '/me/webmentions': { items: [], nextCursor: null }, '/me/webmentions/settings': { mode: 'accept', siteOn: true, rules: [], waiting: 0 } }
+// The page without its part for websites. Any other question to core is an error: one for the connections would send the key.
+async function mine(answers: object | null, networks: string[] = [], form: object | null = null, more: object = {}) {
+	const core: Core = (path) => path in FROM_WEB ? Response.json(FROM_WEB[path]) : path === '/me/networks/answers' && answers ? Response.json({ ...EMPTY, ...answers }) : Response.json({ error: 'no' }, { status: 500 })
+	const e = event({ url: 'http://x/settings/moderation', me: { ...ann, networks, ...more }, core })
+	const body = html(Settings, (await settingsLoad(e as never)) as object, form)
+	expect(asked(e).filter((a) => a.includes('/me/networks'))).toEqual(more && 'isWaiting' in more ? [] : ['GET /me/networks/answers'])
+	return body.replace(/<section[^>]*id="websites"[\s\S]*?<\/section>/, '')
 }
 const BLOCK = { id: 7, network: 'mastodon', person: 'spam@garden.example', name: '<b>Cheap</b>', createdAt: T }
 
 test('settings: nothing about answers without a connection or anything there', async () => {
-	expect(await mine({})).not.toContain('name="mode"')
-	for (const body of [await mine({}, { address: 'ann@garden.example', ticked: false }), await mine({ mode: 'off' }), await mine({ blocked: [BLOCK] }), await mine({ shown: [listed('s')] })]) expect(body).toContain('name="mode"')
+	const choice = 'action="?/modeThere&amp;state=waiting#said"'
+	for (const none of [await mine({}), await mine(null, ['mastodon'], null, { isWaiting: true })]) {
+		expect(none).not.toContain(choice)
+		expect(none).not.toMatch(/Mastodon|role="alert"/)
+	}
+	for (const body of [await mine({}, ['mastodon']), await mine({ mode: 'off' }), await mine({ blocked: [BLOCK] }), await mine({ shown: [listed('s')] })]) expect(body).toContain(choice)
 	expect(await mine({ mode: 'hold' })).toMatch(/<option value="hold" selected[^>]*>Hold until I approve/)
 	const guest = event({ me: { ...ann, isAnonymous: true } })
 	await settingsLoad(guest as never)
 	expect(guest.fetch).not.toHaveBeenCalled()
+})
+
+test('settings: if what came from the networks does not load, the rest stands and the page says so', async () => {
+	const body = await mine(null, ['mastodon'])
+	expect(words(body)).toMatch(/From Mastodon and Bluesky can't be loaded right now/i)
+	expect(body).toContain('action="?/mode&amp;state=waiting#said"')
+	expect(body).not.toContain('?/modeThere')
+})
+
+test('settings: what Approve does there, and how many wait beyond the list', async () => {
+	const many = words(await mine({ mode: 'hold', count: 250, waiting: [listed('a'), listed('b')] }))
+	expect(many).toContain('Waiting (250)')
+	expect(many).toContain('Approve shows only this one. Others from that person wait too, until you choose another setting above.')
+	expect(many).toContain('The newest 2 of 250. Decide about these, and the next ones come up.')
+	const few = words(await mine({ mode: 'hold', count: 2, waiting: [listed('a'), listed('b')] }))
+	expect(few).toContain('Waiting (2)')
+	expect(few).not.toContain('The newest')
+	// Left from a time when everything was held.
+	expect(words(await mine({ mode: 'show', count: 1, waiting: [listed('a')] }))).toContain('Approve shows only this one. New ones are shown at once.')
+	expect(words(await mine({ mode: 'hold' }))).toContain('Nothing is waiting.')
+	// Off: core counts none, as the number at the tab.
+	const off = words(await mine({ mode: 'off', count: 0, waiting: [listed('a')], shown: [listed('s')] }))
+	expect(off).toContain('This is off: nothing from there is shown.')
+	expect(off).not.toMatch(/Approve|Waiting/)
+})
+
+test('settings: what was done is said once, where it was pressed, also if nothing is left of that part', async () => {
+	const all = { mode: 'hold', count: 1, waiting: [listed('w')], blocked: [BLOCK] }
+	for (const [at, before, after] of [['mode', 'id="mode-there"', 'id="networks"'], ['list', 'id="networks"', '>Mia Fern<'], ['rules', 'id="limits"', 'Cheap']]) {
+		const body = await mine(all, ['mastodon'], { there: { at, done: 'Well done.' } })
+		expect(body.match(/id="said"/g), at).toHaveLength(1)
+		const place = body.indexOf('Well done.')
+		if (at === 'mode') expect(place).toBeLessThan(body.indexOf(before))
+		else expect(place).toBeGreaterThan(body.indexOf(before))
+		expect(place).toBeLessThan(body.indexOf(after))
+		expect((await mine({}, [], { there: { at, done: 'Well done.' } })).match(/id="said"[^>]*>Well done\./g), at).toHaveLength(1)
+		expect((await mine(null, [], { there: { at, done: 'Well done.' } })).match(/id="said"[^>]*>Well done\./g), at).toHaveLength(1)
+	}
+	expect((await mine(all, ['mastodon'], { at: 'mode', done: 'Saved.' })).match(/id="said"/g)).toHaveLength(1)
 })
 
 test('settings: what waits, what was removed, who is blocked, each with only what can be done', async () => {
@@ -205,21 +254,22 @@ test('settings: what waits, what was removed, who is blocked, each with only wha
 	expect(verbs(gone)).toEqual(['show'])
 	expect(words(gone)).toMatch(/Hidden \(2\).* Show .*Decided by an administrator/)
 	expect(words(gone + waits + shown)).not.toMatch(/Remove[d ]/)
-	const blocked = await mine({ blocked: [BLOCK] }, null, { there: { at: 'list', done: 'Lifted.' } })
+	const blocked = await mine({ blocked: [BLOCK] }, [], { there: { at: 'rules', done: 'Lifted.' } })
 	expect(blocked).toContain('&lt;b>Cheap&lt;/b>')
-	expect(blocked).toMatch(/action="\?\/lift#said"[\s\S]*name="id" value="7"[\s\S]*Lift/)
+	expect(blocked).toMatch(/action="\?\/lift&amp;state=waiting#said"[\s\S]*name="id" value="7"[\s\S]*Lift/)
 	expect(blocked).toMatch(/id="said"[^>]*>Lifted\./)
 })
 
 test('settings: the choice and the lifting go to core', async () => {
 	const mode = event({ fields: [['mode', 'hold']] })
-	expect(await settings.mode(mode as never)).toMatchObject({ there: { done: 'Saved.' } })
+	expect(await settings.modeThere(mode as never)).toEqual({ there: { at: 'mode', done: 'Saved.' } })
+	expect(await settings.modeThere(event({ fields: [['mode', 'constructor']] }) as never)).toMatchObject({ status: 400, data: { there: { at: 'mode' } } })
 	expect(asked(mode)).toEqual(['PUT /me/networks/mode {"mode":"hold"}'])
 	const lift = event({ fields: [['id', '7']] })
-	expect(await settings.lift(lift as never)).toMatchObject({ there: { done: expect.stringContaining('Lifted') } })
+	expect(await settings.lift(lift as never)).toEqual({ there: { at: 'rules', done: expect.stringContaining('Lifted') } })
 	expect(asked(lift)).toEqual(['DELETE /me/networks/blocks/7'])
 	const all = event({ fields: [['id', '7']] })
-	await admin.lift(all as never)
+	expect(await admin.lift(all as never)).toMatchObject({ there: { at: 'list' } })
 	expect(asked(all)).toEqual(['DELETE /admin/networks/blocks/7'])
 })
 

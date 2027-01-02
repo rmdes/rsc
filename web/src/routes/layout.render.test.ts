@@ -58,7 +58,7 @@ describe('"for you" in the menu', () => {
 	});
 
 	it('is the only place: no link of its own for what waits', () => {
-		expect(layout('/', { ...member, waitingResponses: 2 }).body).not.toMatch(/Interactions|href="\/settings\/interactions"/);
+		expect(layout('/', { ...member, waitingResponses: 2 }).body).not.toMatch(/Interactions|href="\/settings\/moderation"/);
 	});
 
 	it('has no number when nothing is new or counting failed', () => {

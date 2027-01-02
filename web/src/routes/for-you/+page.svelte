@@ -3,6 +3,7 @@
 	import ActsLine from '#lib/ActsLine.svelte'
 	import AnswerList from '#lib/AnswerList.svelte'
 	import Answered from '#lib/Answered.svelte'
+	import From from '#lib/From.svelte'
 	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import Post from '#lib/Post.svelte'
 	import ResponseList from '#lib/ResponseList.svelte'
@@ -10,7 +11,7 @@
 	import Said from '#lib/Said.svelte'
 	import Views from '#lib/Views.svelte'
 	import { ownPicture } from '#lib/link.ts'
-	import { NETWORK_NAMES } from '#lib/networks.ts'
+	import { NETWORK_NAMES, approveThere } from '#lib/networks.ts'
 	import type { ResponsesAnswer } from '#lib/responses.ts'
 	import { openThreads } from '#lib/threads.svelte.ts'
 	import { afterNavigate, invalidate } from '$app/navigation'
@@ -78,11 +79,17 @@
 	</div>
 
 	{#if data.waits}
-		{@const { web, there, count, reach } = data.waits}
+		{@const { web, there, thereMode, count, reach } = data.waits}
+		{@const both = web.length > 0 && there.length > 0}
 		<section class="waits" aria-labelledby="waits">
 			<h2 id="waits">Waiting for your OK ({count})</h2>
+			{#if both}<h3><From /></h3>{/if}
 			{#if web.length}<ResponseList items={web} nextCursor={null} at={{ state: 'waiting' }} answer={acted} {reach} bare />{/if}
-			{#if there.length}<AnswerList items={there} state="waiting" action="?/answer" />{/if}
+			{#if both}<h3><From there /></h3>{/if}
+			{#if there.length}
+				<p class="field-hint">{approveThere(thereMode, 'under Settings, Moderation')}</p>
+				<AnswerList items={there} state="waiting" action="?/answer" />
+			{/if}
 			{#if count > web.length + there.length}<a class="all" href="/settings/moderation?state=waiting">All {count} that wait</a>{/if}
 		</section>
 	{/if}
@@ -127,6 +134,7 @@
 	.page-head > :global(* + *) { margin-top: var(--space-md); }
 	.waits { margin-bottom: var(--space-xl); border-radius: var(--radius-lg); background: var(--color-surface); padding: var(--space-md); }
 	.waits h2 { margin-top: 0; font-size: var(--text-xl); }
-	.waits > :global(ul + ul) { border-top: 1px solid var(--color-border); }
+	.waits h3 { --ground: var(--color-surface); margin: var(--space-md) 0 0; font-size: var(--text-lg); }
+	.waits h3 ~ h3 { border-top: 1px solid var(--color-border); padding-top: var(--space-md); }
 	.all { display: inline-block; line-height: 44px; color: var(--color-accent); }
 </style>

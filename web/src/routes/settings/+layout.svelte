@@ -8,7 +8,7 @@
 		{ href: '/settings/account', label: 'Account' },
 		{ href: '/settings/website', label: 'Your website' },
 		{ href: '/settings/reading', label: 'Reading' },
-		{ href: '/settings/interactions', label: data.me?.waitingResponses ? `Interactions (${data.me.waitingResponses})` : 'Interactions' },
+		{ href: '/settings/moderation', label: data.me?.waitingResponses ? `Moderation (${data.me.waitingResponses})` : 'Moderation' },
 		{ href: '/settings/networks', label: 'Other networks' },
 		{ href: '/settings/apps', label: 'Apps' },
 		{ href: '/settings/install', label: 'Install' }

@@ -21,7 +21,7 @@ async function whatWaits(event: Parameters<typeof loadResponses>[0]) {
 	// Something may have come or gone between the questions.
 	const all = (here: unknown[], count = 0) => here.length && Math.max(here.length, count)
 	if (!web.length && !there.length) return null
-	return { web, there, count: all(web, settings?.waiting) + all(there, answers?.count), reach: settings ? reachOf(settings) : 'one' as const }
+	return { web, there, thereMode: answers?.mode ?? 'hold', count: all(web, settings?.waiting) + all(there, answers?.count), reach: settings ? reachOf(settings) : 'one' as const }
 }
 
 // Changes nothing: the browser loads this as soon as somebody points at the link. And no

@@ -78,7 +78,7 @@ The admin's own list of everybody's interactions, and new members that wait for 
 
 1. **New interactions:** two choices with their own Save. From websites: accept, hold all, off. From Mastodon and Bluesky: show at once, hold until I approve, off. The second only for members who have or had a connection, as today.
 2. **From websites:** Waiting, Shown, Hidden, as today.
-3. **From Mastodon and Bluesky:** Waiting, Shown, Removed, as today.
+3. **From Mastodon and Bluesky:** Waiting, Shown, Hidden, as today.
 4. **Blocked and allowed:** the senders (rules) and the blocked people of the networks.
 
 Nothing changes in what the choices do. The two systems stay separate in core: neither allows or blocks anything in the other. The word "Interactions" stays for what stands under a post.

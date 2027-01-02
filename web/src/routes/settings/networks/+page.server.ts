@@ -1,8 +1,8 @@
 import type { Actions, PageServerLoad } from './$types'
 import { error, fail, redirect } from '@sveltejs/kit'
-import { addDevice, chooseActs, disconnectNetwork, getMyAnswers, newDeviceCode, removeDevice, startConnecting } from '#lib/api.ts'
+import { addDevice, chooseActs, disconnectNetwork, newDeviceCode, removeDevice, startConnecting } from '#lib/api.ts'
 import { NETWORK_NAMES, accountName, connectProblem, isNetwork } from '#lib/networks.ts'
-import { PAGE, STATE, actOnCopy, connections, liftBlock, onAnswer, saveMode, statePath } from '#lib/server/networks.ts'
+import { PAGE, STATE, actOnCopy, connections, statePath } from '#lib/server/networks.ts'
 import { qr } from '#lib/server/qr.ts'
 import { fetcher, hasSession } from '#lib/server/session.ts'
 import { ensureUnlock, withUnlock } from '#lib/server/unlock.ts'
@@ -12,7 +12,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!hasSession(event.cookies) || !me) redirect(303, '/login')
 	if (me.isAnonymous) return { who: 'guest' as const }
 	if (me.isWaiting) return { who: 'waiting' as const }
-	const [found, answers] = await Promise.all([connections(event), getMyAnswers(fetcher(event))]).catch(() => error(503, "Can't load this page right now — try again shortly."))
+	const found = await connections(event).catch(() => error(503, "Can't load this page right now — try again shortly."))
 	// Anybody can write an address, so it only says what is so.
 	const asked = (name: string) => {
 		const network = event.url.searchParams.get(name)
@@ -23,8 +23,6 @@ export const load: PageServerLoad = async (event) => {
 		who: 'member' as const,
 		...found,
 		devices: found.devices ?? [],
-		// Null for a member who has nothing to do with this.
-		answers: answers.mode !== 'show' || answers.waiting.length || answers.shown.length || answers.removed.length || answers.blocked.length || found.networks.some((n) => n.here || n.elsewhere) ? answers : null,
 		done: event.url.searchParams.has('added') && found.networks.some((n) => n.here) ? 'This device is added.'
 			: connected?.now?.here ? `Connected to ${NETWORK_NAMES[connected.network]} as ${accountName(connected.now.here.address, connected.network)}.`
 			: gone?.now && !gone.now.here && !gone.now.elsewhere ? `Disconnected from ${NETWORK_NAMES[gone.network]}.`
@@ -107,8 +105,5 @@ export const actions = {
 		}
 		return { acts: true as const }
 	},
-	copy: actOnCopy,
-	answer: onAnswer,
-	mode: saveMode,
-	lift: liftBlock(false)
+	copy: actOnCopy
 } satisfies Actions

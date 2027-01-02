@@ -102,8 +102,11 @@ export interface BlockedThere { id: number; network: Network; person: string; na
 export type AnswersMode = 'show' | 'hold' | 'off'
 // count: how many wait, also beyond the list; none while it is off.
 export interface MemberAnswers { mode: AnswersMode; count: number; waiting: Listed[]; shown: Listed[]; removed: Listed[]; blocked: BlockedThere[] }
-// What came of a button there; the shape Said.svelte shows.
-export interface ThereSaid { at: 'list'; done?: string; error?: string }
+// Unlike for a website, it is never more than the one. Who was held before the setting changed still waits.
+export const approveThere = (mode: AnswersMode, where: string): string =>
+	`Approve shows only this one. ${mode === 'hold' ? `Others from that person wait too, until you choose another setting ${where}.` : 'New ones are shown at once.'}`
+// What came of a button there; the shape Said.svelte shows. `at`: the part of the page, as in ResponsesAnswer.
+export interface ThereSaid { at: 'list' | 'rules' | 'mode'; done?: string; error?: string }
 
 export type Verb = 'show' | 'remove' | 'block'
 // Only what can work: whoever removed something is the one who can show it again.

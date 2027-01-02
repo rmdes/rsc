@@ -7,6 +7,7 @@ import { unlockOf, withUnlock } from './unlock.ts'
 type Event = Pick<RequestEvent, 'fetch' | 'url' | 'cookies'> & { request?: Request }
 
 export const PAGE = '/settings/networks'
+const MODERATION = '/settings/moderation'
 // The mark of a login that is on its way, one for each network: only the browser that began may finish.
 export const STATE = 'rsc.connect'
 export const statePath = (network: Network): string => `/connect/${network}`
@@ -84,28 +85,29 @@ export async function actOnCopy(event: RequestEvent) {
 }
 
 const which = (who: string, there: string) => (there ? `: the interaction from ${who} on ${there}` : '')
-// For the member, as of an interaction from a website (response-actions.ts).
+// For the member, as of an interaction from a website (response-actions.ts), and where it can be undone.
 const ANSWER_DONE: Record<string, (who: string, there: string) => string> = {
 	show: (who, there) => `Shown${which(who, there)}.`,
 	remove: (who, there) => `Hidden${which(who, there)}.`,
 	block: (who, there) => (there ? `Blocked ${who}. Their interactions are hidden.` : 'Blocked.')
 }
+const UNDO: Record<string, string> = { remove: ' Under Settings, Moderation it can be shown again.', block: ' Under Settings, Moderation the block can be lifted.' }
 const ADMIN_DONE: Record<string, string> = {
 	show: 'Shown below the post.',
 	remove: 'Removed. Under Other networks it can be shown again.',
 	block: 'Blocked. Under Other networks the block can be lifted.'
 }
-const nothing = () => fail(400, { there: { at: 'list', error: 'Nothing was done. Press one of the buttons.' } as ThereSaid })
+const nothing = (at: ThereSaid['at'] = 'list') => fail(400, { there: { at, error: 'Nothing was done. Press one of the buttons.' } as ThereSaid })
 
-async function say(work: Promise<unknown>, done: string) {
+async function say(work: Promise<unknown>, done: string, at: ThereSaid['at'] = 'list') {
 	try {
 		await work
 	} catch (err) {
 		const { status, message } = err as Error & { status?: number }
 		if (status === 401) redirect(303, '/login')
-		return fail(status ?? 503, { there: { at: 'list', error: answerRefused(message) } as ThereSaid })
+		return fail(status ?? 503, { there: { at, error: answerRefused(message) } as ThereSaid })
 	}
-	return { there: { at: 'list', done } as ThereSaid }
+	return { there: { at, done } as ThereSaid }
 }
 
 // The answer to AnswerActions.svelte: below a post, in the settings and in the admin's list. `as`
@@ -115,11 +117,12 @@ export async function onAnswer(event: RequestEvent) {
 	const what = String(form.get('do') ?? '')
 	if (!Object.hasOwn(ANSWER_DONE, what)) return nothing()
 	const admin = form.get('as') === 'admin', who = String(form.get('name') ?? ''), network = form.get('network')
-	return say(actOnAnswer(fetcher(event), admin, String(form.get('key') ?? ''), what), admin ? ADMIN_DONE[what] : ANSWER_DONE[what](who, who && isNetwork(network) ? NETWORK_NAMES[network] : ''))
+	const done = admin ? ADMIN_DONE[what] : ANSWER_DONE[what](who, who && isNetwork(network) ? NETWORK_NAMES[network] : '') + (event.url.pathname === MODERATION ? '' : (UNDO[what] ?? ''))
+	return say(actOnAnswer(fetcher(event), admin, String(form.get('key') ?? ''), what), done)
 }
 export const liftBlock = (admin: boolean) => async (event: RequestEvent) =>
-	say(liftAnswerBlock(fetcher(event), admin, String((await event.request.formData()).get('id') ?? '')), 'Lifted. What was removed stays removed until it is shown again.')
+	say(liftAnswerBlock(fetcher(event), admin, String((await event.request.formData()).get('id') ?? '')), admin ? 'Lifted. What was removed stays removed until it is shown again.' : 'Lifted. What was hidden stays hidden until you show it again.', admin ? 'list' : 'rules')
 export async function saveMode(event: RequestEvent) {
 	const mode = String((await event.request.formData()).get('mode') ?? '')
-	return ['show', 'hold', 'off'].includes(mode) ? say(setAnswersMode(fetcher(event), mode as AnswersMode), 'Saved.') : nothing()
+	return ['show', 'hold', 'off'].includes(mode) ? say(setAnswersMode(fetcher(event), mode as AnswersMode), 'Saved.', 'mode') : nothing('mode')
 }

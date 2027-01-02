@@ -95,7 +95,7 @@ The footer has the site's own feed and the connected sites.
 - Whoever is no member has a sign of 18px at the lower right of the picture (`SourceIcon.svelte`): a globe, or the logo of Mastodon or Bluesky. It is never the only sign: the name or the line beside it says it in words.
 - Replies from anywhere stand in the one conversation by time, below what they answer.
 - **A reply says whom it answers, the same everywhere** (`Answered.svelte`): "In the conversation of Jane: …" in the secondary colour if it began with another post, then a small card with a picture of 28px, name, place and at most two
-  lines of text, then the reply. In For you and under Interactions the card is the reader's own post, as "You". In a conversation the order says it; only the post that was opened has a line below its name, "replied to Jane on jane.example",
+  lines of text, then the reply. In For you and under Moderation the card is the reader's own post, as "You". In a conversation the order says it; only the post that was opened has a line below its name, "replied to Jane on jane.example",
   and above the conversation stands "You opened a reply by …", which leads down to it. Never an address alone, and never "@" without a name.
 - The calendar icon with a check is an answer (RSVP), the one with days an event.
 - **New has ten types**, on a phone in two rows of five (nine in three rows of three, if pictures are off). An event has its name, start, end and place above the words, and says whose clock it goes by.

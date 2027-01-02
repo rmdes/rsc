@@ -15,8 +15,8 @@
 	// everything is plain text, never HTML or markdown, and only of what is shown there are links and the picture: that of a stranger would
 	// tell them who looks at what waits.
 	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own. `bare`: only the
-	// list, for For you, which has the rest itself.
-	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false, bare = false }: {
+	// list, for For you, which has the rest itself. `hash`: where on the page the links between the lists come back to.
+	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false, bare = false, hash = '' }: {
 		items: ListedResponse[]
 		nextCursor: string | null
 		at: Place
@@ -25,6 +25,7 @@
 		waiting?: number
 		admin?: boolean
 		bare?: boolean
+		hash?: string
 	} = $props()
 
 	const LABEL = { waiting: 'Waiting', shown: 'Shown', hidden: 'Hidden' }
@@ -50,7 +51,7 @@
 {#if !bare}
 <nav class="admin-nav" aria-label="Interactions">
 	{#each STATES as state (state)}
-		<a href="?{place({ state, q: at.q })}" aria-current={state === at.state ? 'page' : undefined}>{LABEL[state]}{state === 'waiting' && waiting ? ` (${waiting})` : ''}</a>
+		<a href="?{place({ state, q: at.q })}{hash}" aria-current={state === at.state ? 'page' : undefined}>{LABEL[state]}{state === 'waiting' && waiting ? ` (${waiting})` : ''}</a>
 	{/each}
 </nav>
 
@@ -153,8 +154,8 @@
 {/if}
 {#if !bare && (at.cursor || nextCursor)}
 	<p class="subnav">
-		{#if at.cursor}<a href="?{place({ ...at, cursor: undefined })}">Newest</a>{/if}
-		{#if nextCursor}<a href="?{place({ ...at, cursor: nextCursor })}">Older</a>{/if}
+		{#if at.cursor}<a href="?{place({ ...at, cursor: undefined })}{hash}">Newest</a>{/if}
+		{#if nextCursor}<a href="?{place({ ...at, cursor: nextCursor })}{hash}">Older</a>{/if}
 	</p>
 {/if}
 

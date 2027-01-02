@@ -22,6 +22,12 @@ test('nothing connected: a labelled field for each, and what RSC may do there', 
 	expect(words(html)).not.toMatch(/token|oauth|\bkeys?\b/i)
 })
 
+test('what came back from there is under Moderation: one line leads to it', () => {
+	const html = page({ ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true })] })
+	expect(html.match(/href="\/settings\/moderation"/g)).toHaveLength(1)
+	expect(html).not.toMatch(/name="mode"|\?\/(answer|lift|mode)/)
+})
+
 test('connected: the address and Disconnect behind a second step; on another device: the same account offered', () => {
 	const html = page({ ...member, networks: [net('mastodon', { address: 'ann@garden.example', ticked: true }), net('bluesky', null, 'ann.example')] })
 	expect(words(html)).toContain('Connected on this device as @ann@garden.example.')

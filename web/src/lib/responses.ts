@@ -1,7 +1,7 @@
 import type { Rsvp } from './events.ts'
 import type { Start } from './types.ts'
 
-// What the two screens for interactions from other sites share (/settings/interactions, /admin/webmentions).
+// What the two screens for interactions from other sites share (/settings/moderation, /admin/webmentions).
 export const STATES = ['waiting', 'shown', 'hidden'] as const
 export type State = (typeof STATES)[number]
 export type Mode = 'accept' | 'hold' | 'off'

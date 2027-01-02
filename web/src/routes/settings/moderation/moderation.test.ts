@@ -14,11 +14,12 @@ const item = {
 	postText: 'What do you **bake**?', ownerHandle: 'ann'
 }
 const settings = { mode: 'accept', siteOn: true, rules: [] as object[], waiting: 1 }
+const NOTHING = { mode: 'show', count: 0, waiting: [], shown: [], removed: [], blocked: [] }
 const cookies = (value = 's') => ({ getAll: () => (value ? [{ name: 'rsc.session_token', value }] : []) })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-const visit = (query = '', o: { items?: object[]; me?: object | null; cookie?: string; settings?: object; nextCursor?: string } = {}) => {
-	const fetch = vi.fn(async (url: string) => json(url.includes('/settings') ? { ...settings, ...o.settings } : { items: o.items ?? [item], nextCursor: o.nextCursor ?? null }))
+const visit = (query = '', o: { items?: object[]; me?: object | null; cookie?: string; settings?: object; nextCursor?: string; there?: [unknown, number?] } = {}) => {
+	const fetch = vi.fn(async (url: string) => url.includes('/me/networks') ? json(...(o.there ?? [NOTHING])) : json(url.includes('/settings') ? { ...settings, ...o.settings } : { items: o.items ?? [item], nextCursor: o.nextCursor ?? null }))
 	const me = o.me === undefined ? { isAnonymous: false } : o.me
 	return { fetch, data: load({ fetch, url: new URL(`http://x/responses${query}`), cookies: cookies(o.cookie), parent: async () => ({ me, registrationOpen: true }) } as never) as Promise<object> }
 }
@@ -45,9 +46,9 @@ test('without a session to the login page; a guest reads a sentence and nothing 
 
 test('the tab, the place in the list and nothing else goes to core', async () => {
 	const asked = async (query: string) => { const v = visit(query); await v.data; return v.fetch.mock.calls.map(([u]) => u.slice(u.indexOf('/me/'))).sort() }
-	expect(await asked('')).toEqual(['/me/webmentions/settings', '/me/webmentions?state=waiting'])
-	expect(await asked('?state=hidden&cursor=c%261&owner=u2&q=bob')).toEqual(['/me/webmentions/settings', '/me/webmentions?state=hidden&cursor=c%261'])
-	expect(await asked('?state=gone')).toEqual(['/me/webmentions/settings', '/me/webmentions?state=waiting'])
+	expect(await asked('')).toEqual(['/me/networks/answers', '/me/webmentions/settings', '/me/webmentions?state=waiting'])
+	expect(await asked('?state=hidden&cursor=c%261&owner=u2&q=bob')).toEqual(['/me/networks/answers', '/me/webmentions/settings', '/me/webmentions?state=hidden&cursor=c%261'])
+	expect(await asked('?state=gone')).toEqual(['/me/networks/answers', '/me/webmentions/settings', '/me/webmentions?state=waiting'])
 })
 
 test.each(['waiting', 'hidden'])('%s: the text is plain, without links, and the address is written out', async (state) => {
@@ -82,7 +83,7 @@ test('hostile names, texts and addresses are escaped everywhere', async () => {
 	expect(await show('', {}, { at: 'list', done: evil })).not.toContain('<img')
 })
 
-const verbs = (html: string) => [...html.slice(html.indexOf('class="responses'), html.indexOf('Senders')).matchAll(/<button[^>]*value="([^"]+)"/g)].map((m) => m[1])
+const verbs = (html: string) => [...html.slice(html.indexOf('class="responses'), html.indexOf('Blocked and allowed')).matchAll(/<button[^>]*value="([^"]+)"/g)].map((m) => m[1])
 test('what each list offers', async () => {
 	expect(verbs(await show())).toEqual(['approve', 'hide', 'block-person', 'block-site'])
 	expect(verbs(await show('?state=shown'))).toEqual(['hide', 'block-person', 'block-site'])
@@ -180,7 +181,7 @@ test('the answer can take the focus, and every form without JavaScript leads to 
 	expect(await show('', {}, { at: 'list', done: 'Hidden.' })).toMatch(/<p id="said" tabindex="-1"[^>]*role="status"[^>]*>Hidden\.</)
 	expect(await show('', {}, { at: 'rules', error: 'No.' })).toMatch(/<p id="said" tabindex="-1"[^>]*role="alert"[^>]*>No\.</)
 	const actions = [...(await show('', { settings: { rules: [{ id: 1, action: 'allow', covers: 'site', site: 'a.example', authorUrl: '', createdAt: T }] } })).matchAll(/action="([^"]*)"/g)].map((m) => m[1])
-	expect(actions.map((a) => a.split('&')[0])).toEqual(['?/act', '?/removeRule', '?/addRule', '?/mode'])
+	expect(actions.map((a) => a.split('&')[0])).toEqual(['?/mode', '?/act', '?/removeRule', '?/addRule'])
 	for (const a of actions) expect(a).toMatch(/#said$/)
 })
 
@@ -189,9 +190,9 @@ test('empty lists say so; older ones by link; the tabs are links with the number
 	expect(await show('?state=shown', { items: [] })).toContain('Nothing is shown yet.')
 	expect(await show('?state=hidden', { items: [] })).toContain('Nothing is hidden.')
 	const html = await show('?state=shown', { nextCursor: 'c&2' })
-	expect(html).toContain('href="?state=shown&amp;cursor=c%262"')
-	expect(html).toMatch(/href="\?state=waiting"[^>]*>Waiting \(1\)</)
-	expect(html).toMatch(/href="\?state=shown" aria-current="page"/)
+	expect(html).toContain('href="?state=shown&amp;cursor=c%262#websites"')
+	expect(html).toMatch(/href="\?state=waiting#websites"[^>]*>Waiting \(1\)</)
+	expect(html).toMatch(/href="\?state=shown#websites" aria-current="page"/)
 })
 
 test('a form keeps the tab and the place, so that it works without JavaScript', async () => {
@@ -320,4 +321,11 @@ test('taking a text apart writes nothing to the log', async () => {
 	await visit().data
 	expect(warn).not.toHaveBeenCalled()
 	warn.mockRestore()
+})
+
+test('the four parts in their order, and each choice says for what it is', async () => {
+	const html = (await show('', { me: { isAnonymous: false, networks: ['mastodon'] }, settings: { waiting: 1 } })).replace(/<!--.*?-->/g, '')
+	expect([...html.matchAll(/<h3[^>]*>([\s\S]*?)<\/h3>/g)].map((m) => m[1].replace(/<[^>]*>/g, '').trim())).toEqual(['New interactions', 'From websites', 'From Mastodon and Bluesky', 'Blocked and allowed'])
+	expect([...html.matchAll(/<label for="(mode[^"]*)"[^>]*>([\s\S]*?)<\/label>/g)].map((m) => [m[1], m[2].replace(/<[^>]*>/g, '').trim()])).toEqual([['mode', 'From websites'], ['mode-there', 'From Mastodon and Bluesky']])
+	expect([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]).sort()).toEqual([...new Set([...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))].sort())
 })
