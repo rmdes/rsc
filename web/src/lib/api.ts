@@ -216,6 +216,18 @@ export async function updateProfile(f: typeof fetch, patch: { handle?: string; d
 	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, 'updateProfile failed')), { status: res.status })
 }
 
+// Answers that connected sites tell of their own posts, hidden here by an admin. Every word is a stranger's.
+export interface HiddenFar { id: string; name: string; address: string; text: string; post: string | null }
+export async function listHiddenFar(f: typeof fetch): Promise<HiddenFar[]> {
+	const res = await f(`${base()}/admin/conversations/hidden`)
+	if (!res.ok) throw new Error(await errorMessage(res, `hidden answers ${res.status}`))
+	return (await res.json()).answers ?? []
+}
+export async function hideFarAnswer(f: typeof fetch, id: string, hidden: boolean): Promise<void> {
+	const res = await f(`${base()}/admin/conversations/answers/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden }) })
+	if (!res.ok) throw Object.assign(new Error(await errorMessage(res, `hide ${res.status}`)), { status: res.status })
+}
+
 // Everything on "For you" up to this arrival has been seen.
 export async function markForYouSeen(f: typeof fetch, asOf: string): Promise<void> {
 	const res = await f(`${base()}/me/for-you/seen`, {

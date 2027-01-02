@@ -25,8 +25,9 @@ import { claimReconciliation, reconcileClaim, recordReconciliationFailure, defer
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
 import { answering } from './answered.ts'
+import { farBelow, type FarReply } from '../conversations/store.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
-import { projectItem, projectTimeline, projectHistory, aboutOf, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
+import { projectItem, projectTimeline, projectHistory, aboutOf, projectLocalActivity, projectForYou, countForYou, repliesByFeed, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
 import type { EvidenceLevel, ForYou } from './projector.ts'
 import type { AnsweredDto, Does, StartDto, ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
@@ -67,6 +68,9 @@ export type ReadSeam = {
   // Whom a post answers, and what began the conversation of one: answered.ts.
   answeredOf(item: LogicalItemDto): AnsweredDto | null
   startOf(postId: string): StartDto | null
+  // What connected sites tell of the answers in a conversation: conversations/store.ts.
+  farBelow(items: LogicalItemDto[]): FarReply[]
+  repliesByFeed(postIds: string[]): Map<string, string[]>
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
@@ -100,6 +104,8 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     },
     answeredOf: (item) => answered.of(item),
     startOf: (postId) => answered.startOf(postId),
+    farBelow: (items) => farBelow(tx, items, publicUrl),
+    repliesByFeed: (postIds) => repliesByFeed(tx, postIds),
     countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),

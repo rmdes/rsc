@@ -486,6 +486,11 @@ export class NetworkStore {
     }))
   }
 
+  // Which of these posts may have any: answersIn says which are shown.
+  withAnswers(postIds: string[]): string[] {
+    return this.raw.prepare(`SELECT DISTINCT post_id FROM network_answers WHERE post_id IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND state = 'shown' AND by_admin = 0`).pluck().all(JSON.stringify(postIds)) as string[]
+  }
+
   // Which of these posts reply to an answer from there, while it is shown.
   answersThere(postIds: string[]): Map<string, { network: Network; name: string; url: string }> {
     const rows = this.raw.prepare(

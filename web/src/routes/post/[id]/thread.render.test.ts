@@ -11,7 +11,8 @@ import { mf2 } from 'microformats-parser'
 vi.mock('$app/env', () => ({ browser: false }))
 vi.mock('$app/forms', () => ({ enhance: () => ({}) }))
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: () => {} }))
-vi.mock('$app/state', () => ({ page: { data: {}, url: new URL('http://x/') } }))
+const at_ = vi.hoisted(() => ({ page: { data: {} as Record<string, unknown>, url: new URL('http://x/') } }))
+vi.mock('$app/state', () => at_)
 
 const { default: Page } = await import('./+page.svelte')
 
@@ -381,4 +382,21 @@ test('above another post the card is shown, but the page answers nothing by it',
 	expect(rest).toEqual([])
 	expect(entry.properties['in-reply-to']).toEqual(['https://rsc.test/post/p1'])
 	expect(body.slice(0, body.indexOf('<ul class="replies'))).not.toMatch(/u-|p-name|p-author|h-c/)
+})
+
+test('what a connected site tells of the conversation: below what it answers, without Reply, and only an admin can hide it', () => {
+	const far = [response({ id: 'f1', postId: 'mine', authorName: 'Paul', network: 'bluesky', handle: '@paul.example', far: true }), response({ id: 'f2', postId: 'f1', authorName: 'Pia', contentHtml: '<p>deeper</p>', far: true })]
+	const { body } = show('mine', { replies: far })
+	expect(words(body)).toContain('Paul @paul.example on Bluesky')
+	expect(body.indexOf('deeper')).toBeGreaterThan(body.indexOf('Jane text'))
+	expect(body).not.toContain('?to=f1')
+	expect(body).not.toContain('Hide for everybody')
+	at_.page.data = { me: { user: { id: 'boss' }, isAdmin: true } }
+	try {
+		const seen = show('mine', { replies: [...far, response({ id: 'w1' })] }).body
+		expect(seen.match(/action="\?\/far"/g)).toHaveLength(2) // not for what came here itself
+		expect(seen).toContain('aria-label="Hide Paul for everybody"')
+	} finally {
+		at_.page.data = {}
+	}
 })

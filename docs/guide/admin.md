@@ -36,6 +36,17 @@ the feeds of the page.
 Its posts then appear for everyone, in the *federated* and *explore* tabs. If the other site adds
 yours too, members of both can mention each other.
 
+## One conversation on connected sites
+
+The site where a post was written knows all its answers, also those from websites, Mastodon and Bluesky. Connected RSC sites read them, so the page of a post shows the same conversation everywhere.
+Changes arrive within about ten minutes.
+
+- Each site tells only what its own page of the post shows: nothing that waits, is hidden, removed or blocked. What is removed there goes here too.
+- These answers stand only in the conversation, not in timelines or **For you**. To answer one, press its time: it leads to the original.
+- Whoever you blocked under **Webmentions**, **Other networks** or **Feeds** does not come in this way. To hide a single answer, press **Hide for everybody** below it. You find it again under
+  **Admin > Webmentions**, *Hidden in conversations*.
+- A site that you block or revoke is asked no more, and what it told goes.
+
 ## Feeds and instances
 
 **Admin > Feeds** lists what members subscribed to. Each feed and instance has these actions:

@@ -115,6 +115,8 @@ export interface ThreadReply {
 	network: 'mastodon' | 'bluesky' | null // where it is from, if a bridge sent it
 	answer?: Rsvp // it also says whether they go
 	answers: string[] // ids of the members' posts that answer it; empty in For you
+	handle?: string | null // on that network, where core says it
+	far?: true // a connected site tells it of its own post: whoever answers does so where it stands
 }
 export interface ThreadResponses {
 	replies: ThreadReply[]

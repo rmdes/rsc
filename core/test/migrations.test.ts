@@ -16,7 +16,7 @@ test('a fresh database migrates to the current version and works', async () => {
   expect(repo.raw.prepare(`SELECT COUNT(*) AS n FROM posts`).get()).toEqual({ n: 0 })
   expect(u.handle).toBe('alice')
   const raw = new Database(file, { readonly: true })
-  expect(raw.pragma('user_version', { simple: true })).toBe(57)
+  expect(raw.pragma('user_version', { simple: true })).toBe(58)
   raw.close()
 })
 

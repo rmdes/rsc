@@ -16,6 +16,8 @@ import { mountReviewRoutes } from './review-routes.ts'
 import { mountCardRoutes } from './card-routes.ts'
 import { mountLinkCardRoutes } from '../link-cards/routes.ts'
 import { mountModerationRoutes, mountWebmentionRoutes, type WebmentionRouteDeps } from '../webmentions/routes.ts'
+import { mountConversationRoutes } from '../conversations/routes.ts'
+import type { ConversationStore } from '../conversations/store.ts'
 import { createPostCopies, mountNetworkRoutes, type NetworkRouteDeps } from '../networks/routes.ts'
 import { mountPeopleRoutes } from './people-routes.ts'
 import { mountChannelRoutes } from './channel-routes.ts'
@@ -246,7 +248,7 @@ export interface AppDeps { apps: Apps; readApp: AppReader }
 // One line, as long as a picture's description may be. Null: not usable.
 export const titleOf = (v: unknown): string | null => (isString(v, 1, 1000) && v.replace(/\s+/g, ' ').trim()) || null
 
-export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps; apps?: AppDeps }): Hono {
+export function createApp(deps: { service: Service; token: string; auth: Auth; users: UserDirectory; feeds?: FeedContext; pushApi?: PushApi; pushInApi?: PushInApi; mailEnabled?: boolean; adminEmails?: ReadonlySet<string>; websub?: string; pushIn?: boolean; pollSeconds?: number; sources: { service: SourceService; repo: SourceRepository }; logical: LogicalRouteDeps; cards?: Cards; profiles?: ProfileTools; webmentions?: WebmentionRouteDeps; networks?: NetworkRouteDeps; conversations?: ConversationStore; apps?: AppDeps }): Hono {
   const { service, token, sources } = deps
   const feeds: FeedContext = deps.feeds ?? { publicUrl: null, hubUrl: null, rssCloud: false }
   const mailEnabled = deps.mailEnabled ?? true
@@ -891,6 +893,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ peers })
   })
 
+  if (deps.conversations) mountConversationRoutes(app, deps.conversations) // after the /admin/* gate
   // What began the conversations of these posts, which a list of answers names.
   const startsOf = (postIds: string[]) => deps.logical.store.snapshot((tx) => new Map([...new Set(postIds)].map((id) => [id, tx.startOf(id)])))
   if (deps.webmentions) {

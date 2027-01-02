@@ -434,6 +434,13 @@ export class WebmentionStore {
     return { replies: replies.map(({ answer, ...r }) => ({ ...r, ...(answer && { answer }), answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })) }
   }
 
+  // Which of these posts have any that forThread shows.
+  withReplies(postIds: string[]): string[] {
+    return this.raw.prepare(
+      `SELECT DISTINCT w.post_id FROM webmentions w WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${STANDS_ELSEWHERE}`,
+    ).pluck().all(JSON.stringify(postIds)) as string[]
+  }
+
   // The response a member's post answers, only while it is shown.
   answeredBy(postId: string): AnsweredResponse | null {
     const found = this.raw.prepare(

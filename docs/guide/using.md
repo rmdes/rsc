@@ -268,7 +268,7 @@ The page of a post shows below it who liked, reposted, quoted, bookmarked or men
 person, or **Show names** for a list. A small sign at a picture says where somebody is: a globe for a website, and the signs of Mastodon and
 Bluesky. Members here have none.
 
-The replies follow, all in one conversation by time, wherever they were written. What reaches RSC twice, for example through Bridgy and from Bluesky itself, stands and counts once.
+The replies follow, all in one conversation by time, wherever they were written. A post from a connected RSC site shows the answers that its own site knows, too. What reaches RSC twice, for example through Bridgy and from Bluesky itself, stands and counts once.
 
 Your browser loads the pictures of people from Mastodon, Bluesky or their own website; RSC keeps only the address. Somebody without a picture has a letter. Who bookmarked a post here is told to nobody.
 

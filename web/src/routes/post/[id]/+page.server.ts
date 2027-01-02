@@ -4,6 +4,7 @@ import { createPost, removeLinkCard } from '#lib/api.ts'
 import { getLogicalThread } from '#lib/logical-api.ts'
 import { missedChange } from '#lib/networks.ts'
 import { actOnCopy, missedOf, onAnswer, ownCopies, readCopies, tellMissed } from '#lib/server/networks.ts'
+import { onFar } from '#lib/server/far.ts'
 import { sendPictures } from '#lib/server/pictures.ts'
 import { removePost } from '#lib/server/remove-post.ts'
 import { postMeta } from '#lib/server/meta.ts'
@@ -65,6 +66,7 @@ export const actions = {
 	deletePost: removePost,
 	copy: actOnCopy,
 	answer: onAnswer,
+	far: onFar,
 	removeCard: async (event) => {
 		const id = String((await event.request.formData()).get('id') ?? '').trim()
 		if (!id) return fail(400, { error: 'id required' })

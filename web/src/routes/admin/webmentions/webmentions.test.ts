@@ -15,8 +15,8 @@ const settings = { on: true, defaultMode: 'accept', rules: [], audit: [] as obje
 const cookies = { getAll: () => [{ name: 'rsc.session_token', value: 's' }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-const visit = (query = '', o: { items?: object[]; settings?: object } = {}) => {
-	const fetch = vi.fn(async (url: string) => json(url.includes('/settings') ? { ...settings, ...o.settings } : { items: o.items ?? [item], nextCursor: 'c2' }))
+const visit = (query = '', o: { items?: object[]; settings?: object; hidden?: object[] } = {}) => {
+	const fetch = vi.fn(async (url: string) => json(url.includes('/conversations/') ? { answers: o.hidden ?? [] } : url.includes('/settings') ? { ...settings, ...o.settings } : { items: o.items ?? [item], nextCursor: 'c2' }))
 	return { fetch, data: load({ fetch, url: new URL(`http://x/admin/webmentions${query}`), cookies } as never) as Promise<object> }
 }
 const show = async (query = '', o: Parameters<typeof visit>[1] = {}, form: unknown = null) => render(Page, { props: { data: await visit(query, o).data, form } } as never).body
@@ -29,7 +29,7 @@ const post = (fields: Record<string, string>) => {
 test('the search goes to core and stays in every link and form', async () => {
 	const v = visit('?state=shown&q=a%26b&cursor=c1')
 	await v.data
-	expect(v.fetch.mock.calls.map(([u]) => u.slice(u.indexOf('/admin/'))).sort()).toEqual(['/admin/webmentions/settings', '/admin/webmentions?state=shown&q=a%26b&cursor=c1'])
+	expect(v.fetch.mock.calls.map(([u]) => u.slice(u.indexOf('/admin/'))).sort()).toEqual(['/admin/conversations/hidden', '/admin/webmentions/settings', '/admin/webmentions?state=shown&q=a%26b&cursor=c1'])
 	const html = await show('?state=shown&q=a%26b&cursor=c1')
 	expect(html).toContain('name="q" type="search" maxlength="256" value="a&amp;b"')
 	expect(html).toContain('<input type="hidden" name="state" value="shown"')
@@ -99,4 +99,14 @@ test('approving and blocking name the other members', async () => {
 	expect(html).toContain('what it sends later, for members who accept them.')
 	const act = post({ response: JSON.stringify({ id: 'w1', changedAt: T, name: 'Jane', site: 'jane.example', named: true, reach: 'members' }), verb: 'approve' })
 	expect(await actions.act(act.event)).toMatchObject({ done: 'Shown. Other interactions from Jane on jane.example appear directly for members who accept them.' })
+})
+
+test('what an admin hid of the answers that connected sites tell stands at the end, as text, and can be shown again', async () => {
+	expect(await show()).not.toContain('Hidden in conversations')
+	const html = await show('', { hidden: [{ id: 'f1', name: '<b>Paul</b>', address: 'https://x.example/1', text: '<i>hi</i>', post: 'p9' }] })
+	for (const part of ['Hidden in conversations', '&lt;b>Paul', '&lt;i>hi', 'href="/post/p9"', 'action="?/far"', 'value="show"']) expect(html).toContain(part)
+	const p = post({ id: 'f 1', do: 'show' })
+	expect(await actions.far(p.event)).toBeUndefined()
+	expect(p.sent()).toEqual([['POST', '/admin/conversations/answers/f%201', { hidden: false }]])
+	expect(await actions.far(post({ id: 'f1' }).event)).toMatchObject({ status: 400 })
 })

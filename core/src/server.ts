@@ -27,7 +27,10 @@ import { onlyOne, sweepHousekeeping } from './housekeeping.ts'
 import { mailReview } from './review-mail.ts'
 import { createAppReader } from './apps/client.ts'
 import { Apps } from './apps/store.ts'
-import { APP_PAGE, createPageFetcher, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
+import { createTold } from './conversations/told.ts'
+import { ConversationStore } from './conversations/store.ts'
+import { createConversationWorker } from './conversations/worker.ts'
+import { APP_PAGE, createPageFetcher, FEED_ANSWER, HTML_BEGINNING, JSON_ANSWER } from './domain/fetch-page.ts'
 import { readPageApp, readPageCard, readPageEndpoint, readPageLogin, readPageResponse } from './domain/read-page.ts'
 import { createCards } from './cards/cards.ts'
 import { createPhotoLoader } from './cards/photo.ts'
@@ -73,7 +76,15 @@ await runtime.ready
 const service = createService(repo, bus, config.publicUrl, logicalStore)
 const mailer = createMailer(config.smtpUrl, config.mailFrom)
 const auth = createAuth({ sqlite: repo.raw, users: repo, secret: config.authSecret, webOrigin: config.webOrigin, anonTtlDays: config.anonTtlDays, mailer, authOpenApi: config.authOpenApi, adminEmails: config.adminEmails })
-const push = createPush({ repo, config, store: logicalStore })
+const webmentions = new WebmentionStore(repo.raw)
+const networkStore = new NetworkStore(repo.raw)
+const told = createTold({
+  webmentions: config.publicUrl ? webmentions : null,
+  networks: networkStore,
+  permalinkOf: (id) => (repo.raw.prepare(`SELECT url FROM posts WHERE id = ?`).pluck().get(id) as string | null | undefined) ?? null,
+  repliesByFeed: (ids) => logicalStore.snapshot((tx) => tx.repliesByFeed(ids)),
+})
+const push = createPush({ repo, config, store: logicalStore, told })
 if (config.pushIn && !config.publicUrl) console.log('push-in inactive: no public URL')
 const peerReader = createPeerReader({ db, publicUrl: config.publicUrl, isTombstoned: (url) => logicalStore.isTombstoned(url) })
 const readPeers = (): void => void peerReader.readAll().catch((err) => console.error('people of connected sites failed:', err instanceof Error ? err.message : err))
@@ -82,9 +93,8 @@ const readPeers = (): void => void peerReader.readAll().catch((err) => console.e
 // be silently dropped from subscribe/OPML/establishFederation again.
 const checker = createFeedChecker({ isRefused: (url) => logicalStore.isTombstoned(url) || repo.sources.sourceAt(url)?.subscribable === false })
 const sources = createSourcePlane(repo, config.publicUrl, logicalStore, readPeers, { check: checker, gate: createCheckGate() })
-const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud }
+const feeds = { publicUrl: config.publicUrl, hubUrl: hubLinkUrl(config.websub, config.publicUrl), rssCloud: config.rssCloud, told }
 const profiles = createProfileTools({ profiles: repo.profiles, isTombstoned: (url) => logicalStore.isTombstoned(url), publicUrl: config.publicUrl })
-const webmentions = new WebmentionStore(repo.raw)
 const webmentionWorker = config.publicUrl
   ? createWebmentionWorker({
       store: webmentions,
@@ -106,10 +116,11 @@ const linkPages = {
   readCard: readPageCard,
 }
 const linkCardWorker = createLinkCardWorker({ store: repo.linkCards, itemOf, ...linkPages })
+const conversations = new ConversationStore(repo.raw)
+const conversationWorker = createConversationWorker({ store: conversations, fetchFeed: createPageFetcher(outside, FEED_ANSWER) })
 const cards = createCards({ loadPhoto: ownPictures(service, config.publicUrl, createPhotoLoader({ isTombstoned: (url) => logicalStore.isTombstoned(url) })) })
 
 // Copies on other networks. They need an address the networks and the members can come back to.
-const networkStore = new NetworkStore(repo.raw)
 networkStore.restart()
 async function startNetworks(publicUrl: string) {
   let clientKey = await repo.getSetting('bluesky_client_key')
@@ -133,6 +144,7 @@ const app = createApp({
   profiles,
   webmentions: { store: webmentions, publicUrl: config.publicUrl, wake: () => void webmentionWorker?.runDue() },
   networks: { store: networkStore, on: networks && config.publicUrl ? { publicUrl: config.publicUrl, ...networks } : null },
+  conversations,
   apps: { apps: new Apps(repo.raw, networkStore.devices), readApp: createAppReader({ fetchPage: createPageFetcher(outside, APP_PAGE), readPage: readPageApp }) },
   token: config.token,
   adminEmails: config.adminEmails,
@@ -213,6 +225,7 @@ const linkTimer = setInterval(onlyOne('link sweep', () => profiles.checker.sweep
 
 webmentionWorker?.start()
 linkCardWorker.start()
+conversationWorker.start()
 networks?.worker.start()
 
 const server = serve({ fetch: app.fetch, port: config.port })
@@ -220,6 +233,6 @@ console.log(`rsc core listening on :${config.port}`)
 readPeers()
 const peerTimer = setInterval(readPeers, 3660_000)
 
-const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void networks?.worker.stop(); void runtime.stop() } })
+const handler = createShutdown({ server, repo, stopLoops: () => { clearTimeout(sweepTimer); clearInterval(linkTimer); clearInterval(peerTimer); void webmentionWorker?.stop(); void linkCardWorker.stop(); void conversationWorker.stop(); void networks?.worker.stop(); void runtime.stop() } })
 process.once('SIGTERM', () => handler('SIGTERM'))
 process.once('SIGINT', () => handler('SIGINT'))

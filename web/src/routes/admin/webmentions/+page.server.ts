@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit'
-import { getAdminResponseSettings } from '#lib/api.ts'
+import { getAdminResponseSettings, listHiddenFar } from '#lib/api.ts'
+import { onFar } from '#lib/server/far.ts'
 import { fetcher } from '#lib/server/session.ts'
 import { loadResponses, makeResponseActions, placeOf, saveSettings } from '#lib/server/response-actions.ts'
 import type { ResponsesAnswer } from '#lib/responses.ts'
@@ -9,12 +10,13 @@ const BASE = '/admin/webmentions'
 
 export const load: PageServerLoad = async (event) => {
 	const at = placeOf(event.url)
-	const [list, settings] = await Promise.all([loadResponses(event, BASE, at), getAdminResponseSettings(fetcher(event))])
-	return { at, list, settings }
+	const [list, settings, far] = await Promise.all([loadResponses(event, BASE, at), getAdminResponseSettings(fetcher(event)), listHiddenFar(fetcher(event)).catch(() => [])])
+	return { at, list, settings, far }
 }
 
 export const actions = {
 	...makeResponseActions(BASE),
+	far: onFar,
 	settings: async (event) => {
 		const form = await event.request.formData()
 		const defaultMode = form.get('defaultMode')

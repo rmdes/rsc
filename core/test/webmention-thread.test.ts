@@ -488,7 +488,7 @@ test('the conversation is shown without responses when they cannot be read', asy
   log.mockRestore()
 })
 
-test('a response enters no timeline, feed, firehose, journal or count', async () => {
+test('a response enters no timeline, feed of posts, firehose, journal or count; feeds only say that the comments feed has one more', async () => {
   const s = await setup()
   await s.reply(s.ann.cookie, {})
   const firehose = new Hono()
@@ -503,13 +503,13 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
     await reader.cancel()
     return out.split('\n').filter((l) => !l.startsWith(':')).join('\n').trim()
   }
-  const paths = ['/timeline', `/timeline?author=${s.ann.handle}`, '/timeline?origin=local', `/timeline?followed_by=${s.ann.handle}`, '/timeline?federated=true', `/post/${s.root}`, '/users/rss.xml', `/users/${s.ann.handle}/feed.xml`, `/users/${s.ann.handle}/feed.json`, `/post/${s.root}/comments.xml`]
+  const paths = ['/timeline', `/timeline?author=${s.ann.handle}`, '/timeline?origin=local', `/timeline?followed_by=${s.ann.handle}`, '/timeline?federated=true', `/post/${s.root}`, '/users/rss.xml', `/users/${s.ann.handle}/feed.xml`, `/users/${s.ann.handle}/feed.json`]
   const outputs = async () => [
     ...await Promise.all(paths.map(async (p) => {
       const res = await s.app.request(p)
       expect([p, res.status]).toEqual([p, 200])
       // The channel's own time of writing is not an answer to anything.
-      return (await res.text()).replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, '')
+      return (await res.text()).replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, '').replace(/<source:comments [^<>]*>/g, '').replace(/ xmlns:rsc="[^"]*"/, '')
     })),
     await stream(),
     JSON.stringify(s.raw.prepare(`SELECT * FROM logical_journal_v2`).all()),
@@ -528,8 +528,8 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
   expect((await s.reply(s.ann.cookie, { content: 'to the response', answers: answered })).status).toBe(201)
   const after = await outputs()
   const wire = [...paths.flatMap((p, i) => (/xml|feed\.json/.test(p) ? [after[i]] : [])), after[paths.length], after[paths.length + 1]]
-  expect(wire).toHaveLength(6)
-  for (const out of wire.slice(0, 5)) expect(out).toContain('to the response')
+  expect(wire).toHaveLength(5)
+  for (const out of wire.slice(0, 4)) expect(out).toContain('to the response')
   for (const out of wire) expect(out).not.toContain(P(1))
 })
 

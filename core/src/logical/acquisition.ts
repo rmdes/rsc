@@ -3,6 +3,8 @@ import { MAX_TAGS, tagOf } from '@rsc/render/src/hashtags.ts'
 import type { EventDto } from '../domain/event.ts'
 import { picturesIn } from '../domain/html-pictures.ts'
 import { short } from '../domain/profile.ts'
+import { noteConversations } from '../conversations/store.ts'
+import { withoutTexts } from '../conversations/texts.ts'
 import { decodeEntities } from '@rsc/render/src/plaintext.ts'
 import { randomUUID, createHash } from 'node:crypto'
 import { parseFeed } from 'feedsmith'
@@ -205,20 +207,6 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
     categories: e.categories,
     identitySeed: e.guid,
   }))
-}
-
-// Without CDATA and comments. From one to the next: a search for an end that is missing would begin anew at each opening.
-function withoutTexts(doc: string): string {
-  let out = '', from = 0
-  for (const [open] of doc.matchAll(/<!\[CDATA\[|<!--/g)) {
-    const at = doc.indexOf(open, from)
-    if (at === -1) continue // inside the one before
-    const close = open === '<!--' ? '-->' : ']]>', end = doc.indexOf(close, at + open.length)
-    if (end === -1) break
-    out += doc.slice(from, at)
-    from = end + close.length
-  }
-  return out + doc.slice(from)
 }
 
 // The feedTitle of each item's source:inReplyTo, in the order of the items: feedsmith 3.1.0 reads no attributes of it.
@@ -1003,7 +991,11 @@ export function createAcquisition(deps: AcquisitionDeps): AcquisitionEngine {
 
     // A pushed document may hold only the new entries, and a cut one has lost its end.
     const about = res && !(cut && !parsed.about.logo && !parsed.about.severalAuthors) ? parsed.about : undefined
-    return db.write((tx) => commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, about, maxAgeDays }))
+    return db.write((tx) => {
+      const run = commitAcquisition(tx, { runId, sourceId, committedAt, validators, redirects, aliases, observations, findings: parsed.findings, counters, outcome, pushCapabilityJson, about, maxAgeDays })
+      safely(tx, `noting the conversations of ${sourceId}`, undefined, () => noteConversations(tx, tx.prepare(`SELECT canonical_url FROM remote_sources_v2 WHERE id = ?`).pluck().get(sourceId) as string, body, committedAt))
+      return run
+    })
   }
 
   async function acquireSource(sourceId: string, reason: AcquisitionReason, signal?: AbortSignal): Promise<AcquisitionRun | { kind: 'unavailable'; reason: string }> {

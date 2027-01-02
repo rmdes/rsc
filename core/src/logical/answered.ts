@@ -1,5 +1,6 @@
 // Whom a post answers, and which post began the conversation: the same for a member, a feed, a website, Mastodon and Bluesky.
 // Asked only for what is shown in a list, or for the post a page is of: a conversation shows it by its order.
+import { farAnswered } from '../conversations/store.ts'
 import { handleThere } from '@rsc/render/src/handle-there.ts'
 import { shownSql } from '../networks/shown.ts'
 import { siteOf, webUrl } from '../webmentions/rules.ts'
@@ -45,7 +46,7 @@ export function answering(tx: ReadTx, publicUrl: string | null) {
       const page = item.origin === 'remote' ? pageOf(item.replyContext, item.linkCard) : null
       return page && { ...NOBODY, name: page.name, from: 'web', site: siteOf(page.url), person: false, text: page.text, url: page.url, address: page.url, gone: false, start: null }
     }
-    const there = item.origin === 'local' ? responseOf(tx, item.id) ?? elsewhereOf(tx, item.id) : null
+    const there = item.origin === 'local' ? responseOf(tx, item.id) ?? elsewhereOf(tx, item.id) : farOf(tx, item, publicUrl)
     const answered = there ? null : post(parent), start = startOf(parent, there ? null : parent)
     if (there) return { ...there, gone: false, start }
     return answered ? { ...whoOf(answered.by), text: answered.text, url: `/post/${parent}`, address: answered.address, gone: false, start } : { ...NOBODY, gone: true, start }
@@ -60,6 +61,12 @@ function responseOf(tx: ReadTx, id: string): Elsewhere | null {
      WHERE p.id = ? AND p.source = 'local' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${HIDDEN_BY_ADMIN}`,
   ).get(id) as { name: string; authorUrl: string; site: string; page: string; content: string; picture: string | null; network: 'mastodon' | 'bluesky' | null } | undefined
   return w ? { name: w.name, from: w.network ?? 'web', handle: w.network && handleThere(w.authorUrl), site: w.network ? null : w.site, picture: w.picture, person: true, text: sketch.words(w.content), url: w.page, address: w.page } : null
+}
+
+// Of a post from a connected site: what that site says it answers, when that is no post.
+function farOf(tx: ReadTx, item: LogicalItemDto, publicUrl: string | null): Elsewhere | null {
+  const a = farAnswered(tx, item, publicUrl)
+  return a && { name: a.name, from: a.network ?? 'web', handle: a.network && a.handle, site: a.network ? null : siteOf(a.address), picture: a.picture, person: true, text: sketch.words(a.content), url: a.address, address: null }
 }
 
 // And to one on Mastodon or Bluesky. Its address there is not what our page or webmention names.

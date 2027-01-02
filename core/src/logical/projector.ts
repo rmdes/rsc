@@ -827,6 +827,15 @@ export function pageOf(said: Pick<ReplyContextDto, 'url' | 'authorLabel' | 'snip
 
 // A post as a small card names it, if everybody may see it. page: what it answers, when that is none of RSC's posts. Much cheaper than
 // projectItem, which counts the replies.
+// The direct replies to these posts that came by feed and may be seen.
+export function repliesByFeed(tx: ReadTx, postIds: string[]): Map<string, string[]> {
+  const found = new Map<string, string[]>()
+  for (const r of keptQuery(tx, `SELECT id, parent_logical_item_id AS parent FROM logical_items_v2 WHERE parent_logical_item_id IN (SELECT value FROM json_each(?)) AND parent_state = 'resolved' AND origin = 'remote' ORDER BY id`).all(JSON.stringify(postIds)) as { id: string; parent: string }[]) {
+    if (itemOrdinaryVisible(tx, r.id)) found.set(r.parent, [...(found.get(r.parent) ?? []), r.id])
+  }
+  return found
+}
+
 export interface Gist { by: SelectedAuthor; text: string; page: StartDto | null; address: string | null }
 export function gist(tx: ReadTx, id: string, publicUrl: string | null): Gist | null {
   const found = itemOrdinaryVisible(tx, id) ? sketched(tx, id, publicUrl) : null
