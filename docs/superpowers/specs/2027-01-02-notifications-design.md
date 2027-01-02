@@ -6,7 +6,7 @@ A phone or computer says that somebody replied, also while RSC is closed.
 
 **Decided by rmdes:** each person chooses what they are told about · name and first words are shown · bundled by conversation · everything in For you can be told, likes, reposts, bookmarks and event answers only if switched on.
 **Not here:** a number on the app's icon; hours of silence (phones have them); notifications by mail; new posts of people one follows; a text in other languages.
-Migration **58**. No new package: `node:crypto` has what is needed.
+Migration: the next free one when it is built. No new package: `node:crypto` has what is needed.
 
 ## 1. Settings > Notifications
 
@@ -24,7 +24,7 @@ A new tab after "Interactions", for members. Two parts:
 
 **What to tell you about**, for all devices, a tick each and a Save button: Replies · Mentions · An event I answered changes · Answers to my events · Likes · Reposts · Bookmarks · Something waits for my OK. The first three and the last are ticked at first. What has words (a quote, a like with a few words) belongs to "Mentions", which is called "Mentions and quotes".
 
-## 2. Storage (migration 58)
+## 2. Storage (one migration)
 
 ```sql
 CREATE TABLE push_devices (
