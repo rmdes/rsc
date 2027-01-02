@@ -4,7 +4,7 @@
 import { cameBack } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
-import { ALSO_THERE, CAME_BEFORE, HIDDEN_BY_ADMIN, ONLY_ANSWER, OWN_WEBSITE, STANDS_ELSEWHERE, TOLD_AT, TOLD_BY_BRIDGE_AT } from '../webmentions/seen-by-feed.ts'
+import { ALSO_THERE, ANSWER_CHANGED_AT, CAME_BEFORE, HIDDEN_BY_ADMIN, ONLY_ANSWER, OWN_WEBSITE, STANDS_ELSEWHERE, TOLD_AT, TOLD_BY_BRIDGE_AT, WORDS_TOLD_AT } from '../webmentions/seen-by-feed.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
 
 // Without words it is no post to like.
@@ -15,7 +15,7 @@ const ABOUT = `a.does IN ('like', 'repost', 'quote', 'bookmark', 'rsvp') AND (a.
 const ACTS_ON_MINE = `posts mine CROSS JOIN item_acts a INDEXED BY item_acts_about_idx ON a.about_key = about_key(mine.url)`
 // A quote is an entry also when its feed has no words of it.
 const BARE = `a.words = 0 AND a.does <> 'quote'`
-const since = (arrived: string, told: string): string => `min(${arrived}, ifnull(${told}, ${arrived}))`
+export const since = (arrived: string, told: string): string => `min(${arrived}, ifnull(${told}, ${arrived}))`
 // That is an entry of its own.
 const NAMES_ME = (id: string): string => `EXISTS (SELECT 1 FROM mentions m WHERE m.logical_item_id = ${id} AND m.user_id = @me AND m.gone = 0)`
 const naked = (url: string): string => `replace(replace(replace(${url}, 'https://', ''), 'http://', ''), 'www.', '')`
@@ -29,7 +29,7 @@ export const ACTS_SQL = `
     FROM ${ACTS_ON_MINE} CROSS JOIN posts p ON p.id = a.logical_item_id AND p.source = 'local' JOIN users u ON u.id = p.author_id
     WHERE ${MINE} AND ${ABOUT} AND ${BARE} AND p.author_id <> @me AND ${personVisibleSql('u')} AND NOT ${NAMES_ME('p.id')}
   UNION ALL
-  SELECT mine.id, a.does, 'feed', li.id, ${since('li.created_at', TOLD_AT('mine.id'))},
+  SELECT mine.id, a.does, 'feed', li.id, ifnull(CASE a.does WHEN 'rsvp' THEN ${ANSWER_CHANGED_AT('mine.id')} END, ${since('li.created_at', TOLD_AT('mine.id'))}),
       about_key(ifnull((SELECT k.key FROM logical_identity_keys_v2 k WHERE k.logical_item_id = li.id AND k.kind LIKE 'permalink%' LIMIT 1), li.id))
     FROM ${ACTS_ON_MINE} CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
     WHERE ${MINE} AND ${ABOUT} AND ${BARE} AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE} AND li.parent_logical_item_id IS NOT mine.id
@@ -60,6 +60,6 @@ export const WORDED_SQL = `
       FROM worded CROSS JOIN posts p ON p.id = worded.id AND p.source = 'local' JOIN users u ON u.id = p.author_id
       WHERE p.author_id <> @me AND ${personVisibleSql('u')}
     UNION ALL
-    SELECT li.id, 5, ${since('li.created_at', TOLD_AT('worded.post'))}, li.timeline_sort_at
+    SELECT li.id, 5, ${since('li.created_at', WORDS_TOLD_AT('worded.post'))}, li.timeline_sort_at
       FROM worded CROSS JOIN logical_items_v2 li ON li.id = worded.id
       WHERE li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE} AND NOT ${FROM_OWN_SITE} AND li.id NOT IN (${cameBack('1')}))`

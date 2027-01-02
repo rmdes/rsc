@@ -67,9 +67,16 @@ export const ELSEWHERE_OR_BEFORE = `(${STANDS_ELSEWHERE} OR ${ACT_BY_FEED})`
 export const WAITS_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND ${SAME_THERE(`a.state = 'waiting' AND ${takesAnswers('o.author_id')}`)})`
 // What waits for its member's OK: each thing once.
 export const WAITS_ELSEWHERE = `(${ELSEWHERE_OR_BEFORE} OR ${WAITS_THERE})`
+// Of the shown webmentions of the item `li`'s own page to `post`.
+const OF_ITS_PAGE = (what: string, post: string, cond: string): string => `(SELECT ${what} FROM logical_identity_keys_v2 k CROSS JOIN webmentions w ON w.post_id = ${post} AND w.page IN (${spellings('k.key')}) AND w.state = 'shown'
+  WHERE k.logical_item_id = li.id AND k.kind = 'permalink' AND ${cond})`
 // When the webmention came that told the same before the item `li` or the network's `a` did, or null: what came first is the news.
-export const TOLD_AT = (post: string): string => `(SELECT min(w.changed_at) FROM logical_identity_keys_v2 k CROSS JOIN webmentions w ON w.post_id = ${post} AND w.page IN (${spellings('k.key')}) AND w.state = 'shown'
-  WHERE k.logical_item_id = li.id AND k.kind = 'permalink')`
+export const TOLD_AT = (post: string): string => OF_ITS_PAGE('min(w.changed_at)', post, '1')
+// The same for an entry: a webmention that only made a line has told no words.
+export const WORDS_TOLD_AT = (post: string): string => OF_ITS_PAGE('min(w.changed_at)', post, `w.kind IN ('reply', 'mention') AND NOT ${ONLY_ANSWER}`)
+// When it gave another answer: saveAnswer (store.ts) then notes the time of the change, at first the page's date.
+export const ANSWER_CHANGED_AT = (post: string): string =>
+  OF_ITS_PAGE('max(w.changed_at)', post, `EXISTS (SELECT 1 FROM webmention_answers n WHERE n.webmention_id = w.id AND n.said_at = w.changed_at AND n.said_at <> w.published_at)`)
 export const TOLD_BY_BRIDGE_AT = `(SELECT min(w.changed_at) FROM webmentions w JOIN webmention_bridged b ON b.webmention_id = w.id WHERE ${IS_THAT} AND w.state = 'shown')`
 // @me's own website: its front page carries the verified mark, as in ownSites (store.ts).
 export const OWN_WEBSITE = `EXISTS (SELECT 1 FROM profile_links l WHERE l.user_id = @me AND l.verified_at IS NOT NULL

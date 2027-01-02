@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import { mountForYouRoutes } from '../src/api/for-you-routes.ts'
 import { NetworkStore } from '../src/networks/store.ts'
 import { PUB } from './approval-helper.ts'
-import { at, naming, person, receive, seen, site, write } from './for-you-helper.ts'
+import { at, itemId, naming, person, receive, seen, site, write } from './for-you-helper.ts'
 
 type Does = 'like' | 'repost' | 'bookmark' | 'quote' | 'rsvp'
 const DOES = ['like', 'repost', 'bookmark', 'rsvp'] as const
@@ -406,4 +406,48 @@ test('a line whose newest cannot be read is left out, and the page stays', async
   s.raw.prepare(`UPDATE observation_versions_v2 SET normalized_json = '{'`).run()
   expect(await s.news()).toEqual([`reply ${reply}`])
   expect(log).toHaveBeenCalledTimes(1)
+})
+
+test('words that only the feed has are new, though a webmention told the rest before', async () => {
+  const s = await setup(), post = s.event(await write(s, 'paul', 'mine', 1))
+  s.web(post, 'https://fern.example/post/a', 'like', 5)
+  s.web(post, 'https://moss.example/post/a', 'reply', 5, { answer: 'yes' })
+  expect((await s.news()).sort()).toEqual(['like Greg 1', 'rsvp Greg 1'])
+  seen(s, 6)
+  await s.feed('fern.example', 'like', post, 35, '<p>Lovely</p>')
+  await s.feed('moss.example', 'rsvp', post, 36, '<p>I bring cake</p>')
+  expect([(await s.get()).entries.map((e) => [e.why, e.arrivedAt]), s.number()]).toEqual([[['act', at(36)], ['act', at(35)]], 2])
+})
+
+test('a reply by webmention first and by feed later is new once', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1)
+  s.web(post, 'https://peer.test/post/r', 'reply', 5, { content: '<p>Hi</p>' })
+  seen(s, 6)
+  await receive(s, 35, [{ id: 'r', text: 'Hi', replyTo: post }])
+  expect([(await s.get()).entries.map((e) => [e.why, e.item?.id, e.arrivedAt]), s.number()]).toEqual([[['reply', itemId(s, 'r'), at(5)]], 0])
+})
+
+test('an answer by a bridge first and read on the network later is new once', async () => {
+  const s = await setup(), post = await write(s, 'paul', 'mine', 1), page = 'https://brid.gy/comment/mastodon/@paul@m.test/7/117'
+  s.web(post, page, 'reply', 6, { content: '<p>Hi</p>' })
+  s.raw.prepare(`INSERT INTO webmention_bridged (webmention_id, network, there_id) VALUES (?, 'mastodon', '117')`).run(`w:${page}`)
+  seen(s, 7)
+  s.raw.prepare(`INSERT INTO network_answers (id, post_id, network, kind, remote_id, person, name, handle, profile, text, url, published_at, state, changed_at)
+    VALUES ('a', ?, 'mastodon', 'answer', '117', 'mia', 'Mia', 'mia@m.test', 'https://m.test/@mia', 'Hi', 'https://m.test/1', @t, 'shown', @t)`).run(post, { t: at(40) })
+  expect([(await s.get()).entries.map((e) => [e.there?.key, e.arrivedAt]), s.number()]).toEqual([[['a', at(6)]], 0])
+})
+
+test('an answer by both ways that changes brings the line up again, and only then', async () => {
+  const s = await setup(), post = s.event(await write(s, 'paul', 'mine', 1)), page = 'https://fern.example/post/a'
+  s.webmentions.setMode('paul', 'accept')
+  s.raw.prepare(`INSERT INTO webmention_rules (owner_id, action, covers, site, author_url, created_at) VALUES ('paul', 'allow', 'site', 'fern.example', '', ?)`).run(at(1))
+  const sent = (answer: 'yes' | 'no', minute: number) => s.webmentions.apply({ postId: post, source: page, now: at(minute), read: { kind: 'reply', page, site: 'fern.example', authorName: 'Rosa', authorUrl: '', content: '', publishedAt: at(2), answer, wordless: true } })
+  const when = async () => (await s.get()).entries.map((e) => [e.arrivedAt, e.acts.said])
+  await s.feed('fern.example', 'rsvp', post, 5)
+  sent('yes', 20)
+  expect(await when()).toEqual([[at(5), { yes: 1, maybe: 0, no: 0 }]])
+  sent('no', 50)
+  expect((await when())[0][0]).toBe(at(50))
+  sent('no', 60)
+  expect((await when())[0][0]).toBe(at(50))
 })

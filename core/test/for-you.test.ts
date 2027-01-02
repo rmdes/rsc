@@ -257,7 +257,7 @@ test('an account from before the upgrade starts with nothing new', async () => {
   const { raw: db } = await createSqliteRepository(file)
   expect(projectForYou(db, { userId: 'paul', before: null, limit: 30 }).entries.map((e) => [e.why, e.item!.id, e.arrivedAt])).toEqual([['reply', 'answer', AT]])
   expect(countForYou(db, 'paul')).toBe(0)
-})
+}, 30_000) // it writes all versions of a database to disk
 
 test('replies and mentions from other websites, once shown; not likes, not what waits, not one\'s own site', async () => {
   const t = await site()

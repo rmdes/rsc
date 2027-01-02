@@ -16,7 +16,7 @@ import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
-import { ELSEWHERE_OR_BEFORE, ITS_PICTURE, ONLY_ANSWER, OWN_WEBSITE } from '../webmentions/seen-by-feed.ts'
+import { ELSEWHERE_OR_BEFORE, ITS_PICTURE, ONLY_ANSWER, OWN_WEBSITE, TOLD_BY_BRIDGE_AT, WORDS_TOLD_AT } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { cameBack, childIsNew, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
@@ -32,7 +32,7 @@ import { siteOf, webUrl } from '../webmentions/rules.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { eventInText } from './event-text.ts'
 import { tagsOfItem } from './tags.ts'
-import { ACT_LINES_SQL, WORDED_SQL } from './acts-for-you.ts'
+import { ACT_LINES_SQL, since, WORDED_SQL } from './acts-for-you.ts'
 import { isBare, postKindOf, storedAct, titleRepeats, withoutAct, type StoredAct } from './acts.ts'
 
 // Pure effective-selection and presentation-chain comparators (spec §3.2, §3.3,
@@ -826,8 +826,6 @@ export function pageOf(said: Pick<ReplyContextDto, 'url' | 'authorLabel' | 'snip
   return { name: said.authorLabel ?? siteOf(said.url), text: said.snippet ?? card?.title ?? card?.summary ?? '', url: said.url }
 }
 
-// A post as a small card names it, if everybody may see it. page: what it answers, when that is none of RSC's posts. Much cheaper than
-// projectItem, which counts the replies.
 // The direct replies to these posts that came by feed and may be seen.
 export function repliesByFeed(tx: ReadTx, postIds: string[]): Map<string, string[]> {
   const found = new Map<string, string[]>()
@@ -837,6 +835,8 @@ export function repliesByFeed(tx: ReadTx, postIds: string[]): Map<string, string
   return found
 }
 
+// A post as a small card names it, if everybody may see it. page: what it answers, when that is none of RSC's posts. Much cheaper than
+// projectItem, which counts the replies.
 export interface Gist { by: SelectedAuthor; text: string; page: StartDto | null; address: string | null }
 export function gist(tx: ReadTx, id: string, publicUrl: string | null): Gist | null {
   const found = itemOrdinaryVisible(tx, id) ? sketched(tx, id, publicUrl) : null
@@ -1225,7 +1225,7 @@ export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asO
 // visible. With a lone MIN(), SQLite takes the other columns from the row that has it: an
 // item that answers and mentions is a reply, with the reply's arrival. Kinds 2 and 3 are
 // webmentions, by when they were last changed or approved: the only time that is stored. Kind 4 is
-// an answer from Mastodon or Bluesky, by when it was shown. Kind 5: a quote, or a like with words.
+// an answer from Mastodon or Bluesky, by when it was shown. What a webmention told before keeps its time. Kind 5: a quote, or a like with words.
 // CROSS JOIN keeps the order: from the member's own posts, never a scan of everybody's.
 // -1: an event the member answered has another date or place, or is cancelled. Before all else, for it is the latest news of that post.
 const WRITTEN = `
@@ -1240,7 +1240,7 @@ const WRITTEN = `
       FROM posts mine CROSS JOIN posts p INDEXED BY posts_parent_idx ON p.in_reply_to_post_id = mine.id JOIN users u ON u.id = p.author_id LEFT JOIN logical_items_v2 li ON li.id = p.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND p.source = 'local' AND p.author_id <> @me AND ${personVisibleSql('u')}
     UNION ALL
-    SELECT li.id, 0, li.created_at, li.timeline_sort_at
+    SELECT li.id, 0, ${since('li.created_at', WORDS_TOLD_AT('mine.id'))}, li.timeline_sort_at
       FROM posts mine CROSS JOIN logical_items_v2 li ON li.parent_logical_item_id = mine.id AND li.parent_state = 'resolved'
       WHERE mine.author_id = @me AND mine.source = 'local' AND li.origin = 'remote' AND li.id NOT IN (${cameBack('1')}) AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
     UNION ALL
@@ -1257,7 +1257,7 @@ const WRITTEN = `
       WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
         AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${ELSEWHERE_OR_BEFORE}
     UNION ALL
-    SELECT a.id, 4, a.changed_at, a.published_at
+    SELECT a.id, 4, ${since('a.changed_at', TOLD_BY_BRIDGE_AT)}, a.published_at
       FROM posts mine CROSS JOIN network_answers a ON a.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND a.kind = 'answer' AND ${shownSql('a', '@me')}
     UNION ALL ${WORDED_SQL}
