@@ -1,6 +1,6 @@
 # Likes, reposts, bookmarks and answers in For you
 
-Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 1.
+Step 3a of the full PWA; [notifications](2027-01-02-notifications-design.md) (3b) read from it. Decided by rmdes on 2027-01-02. Rev 2, after a review against the code.
 
 For you shows who replied to you and who mentioned you. From now on it also shows who liked, reposted, quoted or bookmarked a post of yours, and who answered your event: members, people whose feeds RSC reads, other websites, Mastodon and Bluesky.
 
@@ -10,39 +10,45 @@ Built after the other session's "who answers whom" is live, since both change `p
 
 ## 1. What is read
 
-`FOR_YOU_SQL` (`core/src/logical/projector.ts`) stays the one source for the page and the number. It gets further parts for the member's own posts:
+Two lists of parts in `core/src/logical/projector.ts` in place of the one: **`WRITTEN`**, as `FOR_YOU_SQL` is today (grouped by id, with `MIN(kind)`), and **`ACTS`**, grouped by post and kind with `MAX(arrived)`. The page reads both by `UNION ALL`; `countForYou`, which runs with every
+page, reads `WRITTEN` only and so gets no slower. `ACTS`, for the member's own posts:
 
 | From | Rows | Arrived |
 |---|---|---|
 | Members | `item_acts` about the address of the post, `like`, `repost`, `quote`, `bookmark`, `rsvp`, of other members who may be seen | `posts.created_at`; of an answer to an event `ifnull(edited_at, created_at)` |
-| Feeds | the same acts of items from elsewhere that may be seen | `logical_items_v2.created_at` |
-| Websites | `webmentions` of the kinds `like`, `repost`, `bookmark`, and answers to an event (`webmention_answers`) | `changed_at` |
+| Feeds | the same acts of items from elsewhere that may be seen, bookmarks too, which `BY_FEED` in `numbers.ts` leaves out today | `logical_items_v2.created_at` |
+| Websites | `webmentions` of the kinds `like`, `repost`, `bookmark`, and answers to an event without words (`webmention_answers`) | `changed_at` |
 | Mastodon, Bluesky | `network_answers` of the kinds `like` and `share` that are shown | `changed_at` |
 
 - **What may be seen** is decided by the conditions that `numbers.ts`, `going.ts` and `networks/shown.ts` have (`personVisibleSql`, `ORDINARY_ITEM_VISIBLE_SQL` with `REMOTE_VISIBLE`, `HIDDEN_BY_ADMIN`, `ALSO_THERE`, `STANDS_ELSEWHERE`, `shownSql`). They are used, not written again.
-- **Never one's own:** not by the same member, not from the member's own website (`OWN_WEBSITE`), not what came back of it (`cameBack`).
+- **Never one's own:** not by the same member, no webmention from the member's own website (`OWN_WEBSITE`), no feed item whose permalink is on that website, not what came back (`cameBack`).
+- **Answers to an event** count only for a post that is one (`post_events`). One by webmention that has words is a reply, as today, and not told a second time in the line.
+- **Replies and mentions by members** get `personVisibleSql`, which they lack today.
 - **Likes that a network only counts** have no name and no time. They bring no line; where there is one, its number includes them, as under the post.
 - **Quotes and mentions:** a quote that also names the member is a mention, as today, and not told a second time as a quote. A page that is a `mention` by webmention stays what it is today.
 - A post that only likes, reposts or bookmarks without words is no post of one's own here: a like of it is not told.
 
 **One line:** rows are put together by post and kind. Its id is `<post>:<kind>`, `arrived` is that of the newest one, so a new like brings the line up again. Kind numbers from 5 on.
-**The number** (`countForYou`) counts kinds below 5 only. `asOf` and the mark "new" go by all rows, as they stand on the page.
+`asOf` and the mark "new" go by all rows, as they stand on the page.
+**Apps** (`core/src/apps/microsub.ts`, channel Notifications) read `WRITTEN` only: their pages, cursor and number stay as they are, and they would fail on a line that is no entry.
 
 ## 2. What core answers
 
-`GET /me/for-you`: a new `why: 'acts'` with `acts: { kind: 'like' | 'repost' | 'quote' | 'bookmark' | 'rsvp', row: Row }` and `yours`, the post it is about. `row` is the one that stands under the post (`rowsOf`, with what the networks add in `rowsBelow`, which moves into a function of its own
-so that both use it), newest person first instead of members first. For `rsvp` the people come from `goersOf`, and `said` tells how many go, perhaps, or not. The member is left out.
+`GET /me/for-you`: a new `why: 'acts'` with `acts: { kind: 'like' | 'repost' | 'quote' | 'bookmark' | 'rsvp', row: Row }` and `yours`, the post it is about. `row` is the one that stands under the post, in its order: `rowsOf`, with what
+the networks add in `rowsBelow`, which becomes a function of its own that `/thread` and `for-you-routes.ts` share. `newest` is the name of who came last, for the sentence. `rsvp` is a type of its own beside `RowKind`: its people come from `goersOf`, and `said` tells how many go, perhaps, or not.
+`gather` and `goersOf` are told whom to leave out (the member, and their website) before they count and cut.
 If nothing is left of a line by then, it is skipped, as an item that cannot be shown is today.
 
-`Row.people` under a post gets members' bookmarks: `gather` leaves them out today. `numbersOf` still says nothing of their number.
+`Row.people` under a post gets bookmarks by members and by feeds: `gather` leaves them out today. `numbersOf` still says nothing of their number. This holds for earlier bookmarks too: they were always public on their owner's page, and on both live sites
+no member had bookmarked a post of another one when this was decided (looked up on 2027-01-02).
 
 ## 3. What one sees
 
-A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, the words of one's own post as a link, and the time. New ones are marked as other entries are. The same in all five views; it is no post card.
+A line with the kind's icon, the pictures of the people (`Responders.svelte`, as under a post), the sentence, one's own post, and the time. New ones are marked as other entries are. The same in all five views; it is no post card.
 
-- "**Jane** liked", "**Jane and Marc** liked", "**Jane, Marc and 3 others** liked"; reposted, quoted, bookmarked. Then, as today, "You wrote: …".
+- "**Jane** liked", "**Jane and 1 other** liked", "**Jane and 4 others** liked", Jane being the newest; reposted, quoted, bookmarked. Then the own post as in the other entries (`Answered.svelte`).
 - An event: "**Jane and 2 others** answered", then "2 go, 1 perhaps".
-- The pictures lead to the people, "You wrote" to the post, where everybody stands.
+- The pictures lead to the people, the words of the post to its page, where everybody stands.
 - Empty: "Nothing here yet. When somebody mentions you, or answers or likes one of your posts, you find it here."
 
 Without JavaScript it is the same. Names come from strangers: plain text.
@@ -54,4 +60,4 @@ Without JavaScript it is the same. Names come from strangers: plain text.
 ## 5. Tests
 
 For each source: shown, waiting, hidden by an admin, blocked, taken back, one's own, by two ways at once (counted once). One line for many; it comes up again with a new one; the number in the menu stays; `asOf` includes them, so what was seen is no longer new; older pages by cursor.
-A like of a bare like. A quote that mentions. Members' bookmarks under the post, and no number for them. The page in every view. The time of the query for a member with 2,000 posts and 20,000 acts, measured: `countForYou` runs with every page and must not get slower, as it reads only the kinds below 5.
+A like of a bare like. A quote that mentions. An `rsvp` to what is no event. A feed from the member's own website. An app's Notifications for a member with likes. Members' bookmarks under the post, and no number for them. The page in every view. The time of the query for a member with 2,000 posts and 20,000 acts, measured, and that of `countForYou` before and after.
