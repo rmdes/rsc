@@ -6,7 +6,7 @@
 	import { isWeb, linkText } from './link'
 
 	// The top of /u/:handle, and the h-card other sites read it by. `picture` stands in for
-	// the public one on your own page; `following` null means no button. `short`: on phones only who it is.
+	// the public one on your own page; `following` null means no button. `short`: on phones only who it is, the bio and Follow.
 	let {
 		handle,
 		displayName,
@@ -170,6 +170,12 @@
 	}
 	/* Hidden, not left out: the h-card is the same on every tab. */
 	@media (max-width: 767px) {
+		.short {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			align-items: center;
+			column-gap: var(--space-3);
+		}
 		.short .who {
 			--picture: 48px;
 			align-items: center;
@@ -183,7 +189,15 @@
 			padding-block: 0;
 			font-weight: 400;
 		}
-		.short :is(.facts, .bio, .links, .act) {
+		.short .bio {
+			grid-area: 2 / 1 / auto / -1;
+			margin-top: var(--space-3);
+		}
+		.short .act {
+			grid-area: 1 / 2;
+			margin: 0;
+		}
+		.short :is(.facts, .links, .act:not(:has(form)), .act > :not(form)) {
 			display: none;
 		}
 	}
