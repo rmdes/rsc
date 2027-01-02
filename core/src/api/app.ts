@@ -27,6 +27,7 @@ import { readPageCard } from '../domain/read-page.ts'
 import type { AppReader } from '../apps/client.ts'
 import { mountAppLogin } from '../apps/login-routes.ts'
 import { mountMicropub } from '../apps/micropub.ts'
+import { mountMicrosub } from '../apps/microsub.ts'
 import type { Apps } from '../apps/store.ts'
 import type { Act } from '../logical/local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -591,6 +592,7 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
   if (deps.apps && feeds.publicUrl) {
     mountAppLogin(app, { service, authed, publicUrl: feeds.publicUrl, sharedKey: copies.sharedKey, loggedIn: (session) => deps.apps!.apps.loggedIn(session), ...deps.apps })
     mountMicropub(app, { service, publicUrl: feeds.publicUrl, apps: deps.apps.apps, limit: limits.posts, copies, pictures, lookUp, fetchPicture, store: deps.logical.store })
+    mountMicrosub(app, { service, sources: deps.sources.service, publicUrl: feeds.publicUrl, apps: deps.apps.apps, limit: limits.follows, store: deps.logical.store })
   }
 
   // One gate for the whole admin surface — every /admin/* route is admin-only by

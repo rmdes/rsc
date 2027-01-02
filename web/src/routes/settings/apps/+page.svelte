@@ -14,7 +14,7 @@
 {#if data.me?.isWaiting}
 	<p>You can allow apps as soon as an admin has approved your account.</p>
 {:else}
-	<p>Post to RSC from another app. Give it the address <strong class="address">{data.address}</strong>.</p>
+	<p>Post to RSC from another app, or read your channels there. Give it the address <strong class="address">{data.address}</strong>.</p>
 {/if}
 
 {#if form && 'appError' in form}<p class="error" role="alert">{form.appError}</p>{/if}

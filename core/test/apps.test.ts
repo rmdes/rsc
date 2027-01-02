@@ -113,7 +113,7 @@ test('an address nobody vouched for gets nothing, not even an error', async () =
   expect((await no({ client_id: 'https://gone.example/', redirect_uri: 'https://gone.example/back' })).url).toContain('code=')
   expect(await no({ client_id: 'https://inside.example/', redirect_uri: 'https://other.example/' })).toEqual({ error: 'back' })
   // From here on the app is told.
-  for (const [over, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'], [{ scope: 'read' }, 'invalid_scope'], [{ scope: 'profile read' }, 'invalid_scope']] as const) {
+  for (const [over, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'], [{ scope: 'mute' }, 'invalid_scope'], [{ scope: 'profile mute' }, 'invalid_scope']] as const) {
     const { error: kind, back } = await no(over)
     expect([kind, new URL(back).searchParams.get('error'), new URL(back).searchParams.get('state')], JSON.stringify(over)).toEqual(['request', error, 'st'])
   }
@@ -485,7 +485,7 @@ test('what RSC cannot do is said, not passed over', async () => {
   for (const body of [{ replace: { 'post-status': ['published'] } }, { replace: { content: ['two'], published: ['2020-01-01'] } }]) expect((await change(body)).status).toBe(204)
   expect(s.item(id)!.content).toBe('two')
   // The member sees all that was asked for.
-  expect((await s.web('POST', '/me/apps/ask', s.ask({ scope: 'create profile draft read email' }))).body).toMatchObject({ rights: ['create'], other: ['draft', 'read', 'email'] })
+  expect((await s.web('POST', '/me/apps/ask', s.ask({ scope: 'create profile draft read email' }))).body).toMatchObject({ rights: ['create', 'read'], other: ['draft', 'email'] })
 })
 
 test('an app reads back the tags, the addresses of the copies, and all posts', async () => {

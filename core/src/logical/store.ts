@@ -14,7 +14,7 @@ import type { PictureRef } from '../storage/pictures-sqlite.ts'
 import type { EventDto } from '../domain/event.ts'
 import { followedTags, followTag, tagsOfMember, unfollowTag, type FollowInput, type TagFollow } from './tags.ts'
 import { addChannel, channelsOf, contentsOf, deleteChannel, forgetLinks, newAddress, orderChannels, placeNew, renameChannel, setLinks, setPublic, sortFeeds, tagRef, type Channel, type Followed, type FollowKind } from './channels.ts'
-import { countUnread, markAllRead, markRead, newestArrival, unreadAmong } from './unread.ts'
+import { countUnread, markAllRead, markRead, markReadFrom, markUnread, newestArrival, placeOf, unreadAmong, unreadIn } from './unread.ts'
 import { goersOf, type Goer } from './going.ts'
 import { cancelEvent, createAct, createLocalPost, editLocalPost, deleteLocalPost, deleteLocalAccount } from './local.ts'
 import type { ReplyPage } from '../storage/page-cards-sqlite.ts'
@@ -67,6 +67,9 @@ export type ReadSeam = {
   journalCursor(): string
   // Which of these posts a member has not read, and up to when a page read now is complete.
   unreadOf(userId: string, ids: string[]): { unread: Set<string>; asOf: string }
+  // All unread posts of one channel, and where a post stands in timelines.
+  unreadIn(userId: string, channel: string): { id: string; at: string }[]
+  placeOf(id: string): { id: string; at: string } | null
   peoplePublic(): ListedPerson[]
   mutualPeople(publicUrl: string | null, now: string): PeerPerson[]
   editableText(input: Parameters<typeof editableText>[1]): string | undefined
@@ -89,6 +92,8 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),
     journalCursor: () => snapshotJournalCursor(tx),
     unreadOf: (userId, ids) => ({ unread: unreadAmong(tx, userId, contentsOf(tx, userId), ids), asOf: newestArrival(tx) }),
+    unreadIn: (userId, channel) => unreadIn(tx, userId, contentsOf(tx, userId), channel),
+    placeOf: (id) => placeOf(tx, id),
     peoplePublic: () => peoplePublic(tx),
     mutualPeople: (publicUrl, now) => mutualPeople(tx, publicUrl, now),
     editableText: (input) => editableText(tx, input),
@@ -468,6 +473,8 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
     placeNew: (userId: string, kind: FollowKind, ref: string, channels: string[]): void => db.write((tx) => placeNew(tx, userId, kind, ref, channels)),
     setLinks: (userId: string, kind: FollowKind, ref: string, channels: string[]): boolean => db.write((tx) => setLinks(tx, userId, kind, ref, channels)),
     markRead: (userId: string, ids: string[]): void => db.write((tx) => markRead(tx, userId, ids)),
+    markReadFrom: (userId: string, channel: string, id: string): void => db.write((tx) => markReadFrom(tx, userId, contentsOf(tx, userId), channel, id)),
+    markUnread: (userId: string, ids: string[]): number => db.write((tx) => markUnread(tx, userId, ids)),
     markAllRead: (userId: string, channel: string, asOf: string): void => db.write((tx) => markAllRead(tx, userId, contentsOf(tx, userId), channel, asOf)),
     tagsOfMember(userId: string): string[] {
       return db.read((tx) => tagsOfMember(tx, userId))

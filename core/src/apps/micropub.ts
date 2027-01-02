@@ -3,7 +3,6 @@
 // (Caddyfile, cloudron/nginx.conf): there is no cookie, only the app's key.
 import type { Context, Hono, MiddlewareHandler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import type { StatusCode } from 'hono/utils/http-status'
 import { splitTags, tagKey, tagOf } from '@rsc/render/src/hashtags.ts'
 import { picturesIn } from '@rsc/render/src/render.ts'
 import { titleOf } from '../api/app.ts'
@@ -12,7 +11,7 @@ import type { PhotoAnswer } from '../cards/photo.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import { decodeCursor } from '../domain/cursor.ts'
 import { eventInput, rsvpOf, type EventDto } from '../domain/event.ts'
-import { DomainError, type Post, type User } from '../domain/types.ts'
+import type { Post, User } from '../domain/types.ts'
 import type { Found } from '../domain/page-lookup.ts'
 import type { Entry, Service } from '../domain/service.ts'
 import type { Act } from '../logical/local.ts'
@@ -23,28 +22,17 @@ import type { createPostCopies } from '../networks/routes.ts'
 import type { Network } from '../networks/types.ts'
 import { readPictureLimits, type PictureRef } from '../storage/pictures-sqlite.ts'
 import { webUrl } from '../webmentions/rules.ts'
+import { answers, createDoor, fieldsOf, limited, need, OPEN, refusal, Refused, say, wrong } from './door.ts'
 import { markdownOf } from './markdown.ts'
-import { deviceKey, sessionOf, type App, type Apps, type Right } from './store.ts'
+import type { App, Apps } from './store.ts'
 
 const MAX_TEXT = 100_000
 const MAX_JSON = 1024 * 1024
 const LISTED = 20
-const MAX_FIELDS = 1000 // far more than a post has; Node reads a form of many empty fields for seconds
 const CLOCKS_MS = 5 * 60_000 // two clocks may differ
 
 // Every value as a list, as in microformats.
 type Props = Record<string, unknown[]>
-class Refused extends Error {
-  status: 400 | 401 | 403 | 404 | 409 | 413 | 429
-  code: string
-  constructor(status: Refused['status'], code: string, why: string) {
-    super(why)
-    this.status = status
-    this.code = code
-  }
-}
-const wrong = (why: string): Refused => new Refused(400, 'invalid_request', why)
-
 const NETWORK_NAMES: Record<Network, string> = { site: '', mastodon: 'Mastodon', bluesky: 'Bluesky' }
 const DOES: [string, Act['does']][] = [['like-of', 'like'], ['repost-of', 'repost'], ['bookmark-of', 'bookmark'], ['quotation-of', 'quote']]
 // What RSC knows, for apps that ask. The names are those of its own window (web/src/lib/post-types.ts).
@@ -106,41 +94,10 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
   fetchPicture: (url: string) => Promise<PhotoAnswer>
   store: Pick<LogicalReader, 'snapshot'> & { tagsOfMember(userId: string): string[] }
 }): void {
+  const enter = createDoor({ apps, service })
   const fetches = fixedWindow(60 * 60_000, 40) // photos from elsewhere, for each member; as uploads (picture-routes.ts)
-  const OPEN = { 'cache-control': 'no-store' }
-  const say = (c: Context, status: StatusCode, code: string, why: string) => {
-    c.status(status)
-    if (status === 401) c.header('www-authenticate', 'Bearer')
-    return c.json({ error: code, error_description: why }, undefined, OPEN)
-  }
-  const refusal = (c: Context, err: unknown): Response => {
-    if (err instanceof Refused) return say(c, err.status, err.code, err.message)
-    if (err instanceof DomainError) return say(c, 400, 'invalid_request', err.message)
-    throw err
-  }
-  const answers = (work: (c: Context) => Promise<Response>) => (c: Context): Promise<Response> => work(c).catch((err) => refusal(c, err))
-
-  // Whose app it is. The key stands in the header or, in a form, in the body, never in the address.
-  async function enter(c: Context, inBody?: string): Promise<{ app: App; me: User }> {
-    const header = /^Bearer +(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1]
-    if (header && inBody) throw wrong('Send the key once: in the header or in the form.')
-    const key = header ?? inBody
-    if (!key) throw new Refused(401, 'unauthorized', 'An access token is needed.')
-    const found = apps.byKey(key), me = found ? await service.getUser(found.memberId) : undefined
-    if (!found || !me) throw new Refused(401, 'invalid_token', 'RSC does not know this access token. The app may have been removed there.')
-    if (!service.people.isVisible(me.id)) throw new Refused(403, 'forbidden', 'This account may not post.')
-    c.set('coreUser', me)
-    c.set('sessionIsAnonymous', false)
-    c.set('sessionId', sessionOf(found.id))
-    if (found.networks) c.set('appDevice', deviceKey(key))
-    return { app: found, me }
-  }
   // Much is read only from those whose key was good. A key inside the form is known too late for that.
   const formOf = (c: Context): Promise<FormData> => c.req.formData().catch(() => { throw wrong('That form cannot be read.') })
-  const fieldsOf = (text: string): URLSearchParams => {
-    if (text.split('&', MAX_FIELDS + 1).length > MAX_FIELDS) throw wrong('That form has too many fields.')
-    return new URLSearchParams(text)
-  }
   const small = bodyLimit({ maxSize: MAX_JSON, onError: (c) => say(c, 413, 'invalid_request', 'That is too much. Pictures need the key in the header.') })
   const door: MiddlewareHandler = async (c, next) => {
     const keyed = c.req.header('authorization') !== undefined
@@ -153,11 +110,6 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     let res: Response | void = undefined
     return (await pictures.oneOfFew(c, async () => { res = await pictures.upTo(c, next) })) ?? res
   }
-  const need = (a: App, right: Right): void => {
-    if (!a.rights.includes(right)) throw new Refused(401, 'insufficient_scope', // not 403, says the standard: the app can ask for more
-      `You did not allow this app to ${{ create: 'post', update: 'change posts', delete: 'delete posts', media: 'add pictures' }[right]}.`)
-  }
-
   const ownId = (url: unknown): string | null => {
     const u = webUrl(url)
     return u && u.origin === new URL(publicUrl).origin ? /^\/post\/([\w-]{1,64})\/?$/.exec(u.pathname)?.[1] ?? null : null
@@ -416,11 +368,6 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
     return act(c, a, me, rest, () => ({ type: `h-${rest.h ?? 'entry'}`, props, files }))
   }))
 
-  // The limit for posts holds for whoever posts: known only now.
-  const limited = async (c: Context, work: () => Promise<Response>): Promise<Response> => {
-    const res = await limit(c, async () => { c.res = await answers(work)(c) }) // an answer, not a throw: what is refused gives its place back
-    return res ?? c.res
-  }
   async function act(c: Context, a: App, me: User, body: Record<string, unknown>, read: () => { type: unknown; props: Props; files: File[] }): Promise<Response> {
     switch (body.action ?? 'create') {
       case 'create': {
@@ -428,9 +375,9 @@ export function mountMicropub(app: Hono, { service, publicUrl, apps, limit, copi
         const { type, props, files } = read()
         deceives(type, props)
         if (files.length) need(a, 'media')
-        return limited(c, () => create(c, me, type, props, files))
+        return limited(c, limit, () => create(c, me, type, props, files))
       }
-      case 'update': need(a, 'update'); return limited(c, () => update(c, me, body))
+      case 'update': need(a, 'update'); return limited(c, limit, () => update(c, me, body))
       case 'delete': need(a, 'delete'); return remove(c, me, body.url)
       case 'undelete': throw wrong('RSC keeps nothing of a deleted post.')
       default: throw wrong('RSC does not know that action.')

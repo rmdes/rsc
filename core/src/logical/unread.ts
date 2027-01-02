@@ -64,6 +64,17 @@ export function countUnread(tx: ReadTx, userId: string, contents: Followed[]): R
   return Object.fromEntries([...found].map(([id, posts]) => [id, posts.size]))
 }
 
+// Of one channel, newest first, in the order of its timeline.
+export const unreadIn = (tx: ReadTx, userId: string, contents: Followed[], channel: string): { id: string; at: string }[] => {
+  const posts = new Map(unread(tx, userId, contents).filter((r) => r.channels.includes(channel)).map((r) => [r.id, { id: r.id, at: r.at }]))
+  return [...posts.values()].sort((a, b) => (a.at < b.at || (a.at === b.at && a.id < b.id) ? 1 : -1))
+}
+// Where a post stands in timelines.
+export const placeOf = (tx: ReadTx, id: string): { id: string; at: string } | null =>
+  (keptQuery(tx, `SELECT li.id, ifnull((SELECT p.published_at FROM posts p WHERE p.id = li.id AND p.source = 'local'), li.timeline_sort_at) AS at FROM logical_items_v2 li WHERE li.id = ?`).get(id) as { id: string; at: string } | undefined) ?? null
+// Whether a place is above another one.
+export const isNewer = (a: { at: string; id: string }, b: { at: string; id: string }): boolean => a.at > b.at || (a.at === b.at && a.id > b.id)
+
 export const unreadAmong = (tx: ReadTx, userId: string, contents: Followed[], ids: string[]): Set<string> =>
   new Set(ids.length ? unread(tx, userId, contents, ids).map((r) => r.id) : [])
 
@@ -74,6 +85,14 @@ const keep = (tx: WriteTx, userId: string, ids: string[]): void => {
   tx.prepare(`INSERT OR IGNORE INTO item_reads (user_id, logical_item_id) SELECT ?, li.id FROM json_each(?) j JOIN logical_items_v2 li ON li.id = j.value`).run(userId, JSON.stringify(ids))
 }
 export const markRead = keep
+// This post of a channel, and all below it.
+export function markReadFrom(tx: WriteTx, userId: string, contents: Followed[], channel: string, id: string): void {
+  const from = placeOf(tx, id)
+  if (from) keep(tx, userId, unreadIn(tx, userId, contents, channel).filter((r) => !isNewer(r, from)).map((r) => r.id))
+}
+// Only what was read by itself: "Mark all as read" in All is one point in time. Answers how many.
+export const markUnread = (tx: WriteTx, userId: string, ids: string[]): number =>
+  tx.prepare(`DELETE FROM item_reads WHERE user_id = ? AND logical_item_id IN (SELECT value FROM json_each(?))`).run(userId, JSON.stringify(ids)).changes
 
 // asOf: as the page said it. What came since stays unread.
 export function markAllRead(tx: WriteTx, userId: string, contents: Followed[], channel: string, asOf: string): void {

@@ -133,6 +133,19 @@ export function createSourceService(repo: SourceStore, publicUrl: string | null,
       return settle(await repo.sources.resolveAndSubscribeSource({ command, ownerId: owner.id, canonicalUrl: target, cap, now }))
     },
 
+    // The feeds at an address, for somebody who has not chosen yet. What RSC does not take looks like nothing.
+    async look(ownerId: string, typed: string): Promise<FeedChoice[] | Extract<Refusal, { kind: 'limited' }>> {
+      const address = typedAddress(typed)
+      if (!tools || !address || !/^https?:$/.test(URL.parse(address)?.protocol ?? '')) return []
+      const canonicalUrl = normalizeSourceUrl(address)
+      if (!(await checkCallbackUrl(canonicalUrl, lookupFn)).ok || isTombstoned?.(canonicalUrl) || repo.sources.sourceAt(canonicalUrl)?.subscribable === false) return []
+      const r = await tools.gate(ownerId, () => tools.check(canonicalUrl))
+      if (r.kind === 'limited') return r
+      if (r.kind === 'feed') return [asOwner(r.choice)]
+      const { check } = refusal(r) as Extract<Refusal, { kind: 'checked' }>
+      return check.kind === 'choices' ? check.choices.filter((c) => !c.reason) : []
+    },
+
     // Null: go on and connect. An address RSC already knows gets the answer connecting gives.
     async checkInstance(userId: string, url: string): Promise<Refusal | null> {
       if (!tools) return null

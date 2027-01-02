@@ -77,7 +77,7 @@ export function mountAppLogin(app: Hono, { service, authed, publicUrl, apps, rea
     if (state.length > 2048) return refuse('invalid_request', 'state is too long.')
     // `post` is what old apps call it.
     const wanted = new Set(text(q.scope).split(/\s+/).filter(Boolean).map((s) => (s === 'post' ? 'create' : s))), rights = RIGHTS.filter((r) => wanted.has(r))
-    if (!rights.length && [...wanted].some((s) => s !== 'profile' && s !== 'email')) return refuse('invalid_scope', 'Ask for profile, create, update, delete or media.')
+    if (!rights.length && [...wanted].some((s) => s !== 'profile' && s !== 'email')) return refuse('invalid_scope', `Ask for profile, ${RIGHTS.slice(0, -1).join(', ')} or ${RIGHTS.at(-1)}.`)
     return { clientId: client.href, name: page.name ?? client.hostname, back, state, challenge, rights, other: [...wanted].filter((s) => s !== 'profile' && !(RIGHTS as readonly string[]).includes(s)) }
   }
 

@@ -1,4 +1,4 @@
-// The apps a member allowed to post (plan 2026-12-31-apps). An app holds a random key, of which only a hash is
+// The apps a member allowed to post or to read (plans 2026-12-31-apps, 2027-01-02-microsub). An app holds a random key, of which only a hash is
 // stored. If it may post on to the member's networks, it is one of their devices (networks/devices.ts): the key
 // they share is sealed with the app's own, so only the app can open it.
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -6,7 +6,8 @@ import type Database from 'better-sqlite3'
 import type { Devices } from '../networks/devices.ts'
 import { browserOf } from '../networks/keys.ts'
 
-export const RIGHTS = ['create', 'update', 'delete', 'media'] as const
+// The names of the standards: of Micropub, then of Microsub.
+export const RIGHTS = ['create', 'update', 'delete', 'media', 'read', 'follow', 'channels'] as const
 export type Right = (typeof RIGHTS)[number]
 export interface App { id: string; memberId: string; clientId: string; name: string; rights: Right[]; networks: boolean; addedAt: string; usedAt: string }
 

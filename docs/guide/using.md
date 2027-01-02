@@ -368,6 +368,21 @@ Everything is also a feed, for any feed reader:
 Some sites ask for the address of your website to log you in, such as [events.indieweb.org](https://events.indieweb.org/) and [indieweb.org](https://indieweb.org/). Enter the address of your RSC profile there, `https://rsc.example.org/u/<your name>`.
 RSC asks whether you want to log in to that site; press **Log in**, and you are back there. The site learns your name and the address of your profile. It cannot post.
 
+## Reading in other apps
+
+Reader apps that know [Microsub](https://indieweb.org/Microsub), such as [Monocle](https://monocle.p3k.app/), can show your channels:
+
+1. In the app, enter the address of your profile, `rsc.example.org/u/<your name>`. You find it under **Settings > Apps**.
+2. RSC asks what the app may do. **Read your channels** lets it see your channels, whom and what you follow, For you, and what you have read. **Change what you follow** lets it follow, subscribe, and change your channels.
+3. Press **Allow**.
+
+- The app shows For you as "Notifications", then People, Feeds and your own channels.
+- What you read there is read here, and the other way round.
+- If you take a feed out of its last channel in an app, you are no longer subscribed. Here it would go to Feeds.
+- Likes, replies and reposts from the app need the tick **Post**; see below.
+
+An app that you allowed earlier cannot read. Log in again there, and RSC asks you anew.
+
 ## Posting from other apps
 
 Apps that post by [Micropub](https://indieweb.org/Micropub/Clients), such as the browser extension

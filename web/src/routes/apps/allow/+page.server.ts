@@ -9,7 +9,7 @@ import { withUnlock } from '#lib/server/unlock.ts'
 // Where an app sends its user to be allowed (https://indieauth.spec.indieweb.org/#authorization-request).
 const ASKED = ['response_type', 'client_id', 'redirect_uri', 'state', 'scope', 'code_challenge', 'code_challenge_method', 'me']
 const askedOf = (url: URL): URLSearchParams => new URLSearchParams(ASKED.flatMap((k) => (url.searchParams.has(k) ? [[k, url.searchParams.get(k)!]] : [])))
-const TICKS = { post: ['create'], change: ['update', 'delete'], pictures: ['media'] }
+const TICKS = { read: ['read'], following: ['follow', 'channels'], post: ['create'], change: ['update', 'delete'], pictures: ['media'] }
 
 export const load: PageServerLoad = async (event) => {
 	const { me } = await event.parent()

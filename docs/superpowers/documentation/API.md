@@ -647,12 +647,12 @@ For apps that post for a member ([W3C Micropub](https://www.w3.org/TR/micropub/)
 key to copy. These addresses are not under `/api/v1`, and an API key does not work on them.
 
 **Being allowed** is [IndieAuth](https://indieauth.spec.indieweb.org/). `/u/<name>` and the front page name
-`indieauth-metadata` and `micropub` in `<link rel>`.
+`indieauth-metadata`, `micropub` and `microsub` in `<link rel>`, and for older apps `authorization_endpoint` and `token_endpoint`.
 
 - `client_id` is an `https` page of the app. RSC reads its name from there (JSON metadata, `h-app`, or the page's title).
 - A `redirect_uri` on another host than that page must be named there, as `<link rel="redirect_uri">` in its `<head>` or in the JSON.
 - **To log somebody in on your own site,** ask for `scope=profile`, or none. The code then gives `{me, profile: {name, url}}` at the authorization or the token address, without a key.
-- PKCE with `S256` is needed. Scopes for posting: `create` (also `post`), `update`, `delete`, `media`. The answer carries `iss`.
+- PKCE with `S256` is needed. Scopes for posting: `create` (also `post`), `update`, `delete`, `media`; for reading see [Microsub](#microsub-an-apps-own-key). The answer carries `iss`.
 - The code works once, for ten minutes. `POST /indieauth/token` answers with the key, `scope` (what was ticked) and `me`, which is always `/u/<name>`.
 - The key does not run out. The member removes it under Settings → Apps; the app gives it back with `POST /indieauth/revoke`.
 
@@ -677,6 +677,27 @@ Errors have `error` and `error_description`. The [limits for posts](#posts) hold
 `source` takes `limit` (at most 50) and gives `paging.after` while there are older posts; send it back as `after`. `syndication` has the addresses of the copies.
 
 **Pictures:** `POST /micropub/media` with the picture as `file`, `201` with its address. `GET /micropub/media?q=source` lists those in the member's posts.
+
+---
+
+## Microsub (an app's own key)
+
+For apps that read for a member ([Microsub](https://indieweb.org/Microsub-spec)): their channels, as in RSC. Being allowed works as for [Micropub](#micropub-an-apps-own-key).
+Scopes: `read`, `follow` (what the member follows) and `channels` (the channels themselves). A missing one is `403` with `insufficient_scope`.
+
+`GET /microsub?action=…`, or `POST /microsub` as a form, with `Authorization: Bearer …`.
+
+| `action` | |
+|---|---|
+| `channels` | `uid`, `name` and `unread` of each. First `notifications`, which is For you (`unread` is at most 100 there), then `people`, `feeds` and the member's own. `POST` with `name` adds one, with `channel` and `name` renames it; `method=delete`, `method=order` with `channels[]`. `people` and `feeds` always stay |
+| `timeline` | The posts of a `channel` as JF2, 20 or `limit` (at most 100). `paging.after` while there are older ones. `before` gives only newer ones. `is_read=false` gives only unread ones |
+| `timeline`, `method=mark_read` | `entry` or `entry[]`, or `last_read_entry` for that one and all below it. In `notifications` everything up to the newest named entry is read then |
+| `timeline`, `method=mark_unread` | `entry` or `entry[]`. Not for what was read by "Mark all as read" in All: `updated` says how many became unread |
+| `follow` | `GET`: what is in a `channel`, without tags. `POST` with `url`: a feed, a page that names one, or a member's profile here. What is followed already is put into this channel too; with `method=update` it is moved there |
+| `unfollow` | Takes `url` out of the `channel`. Out of its last one it is no longer followed. Out of `people` it is no longer followed anywhere |
+| `search` | The feeds at the address in `query`. Needs `follow` |
+
+Refused, each with the reason: `mute`, `block`, `preview`, `method=remove`, a `source`, and a search in posts. Following and searching count towards the limit for follows.
 
 ---
 

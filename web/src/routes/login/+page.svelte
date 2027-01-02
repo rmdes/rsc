@@ -14,7 +14,7 @@
 <div class="lens">
 	<h1>Log in</h1>
 
-	{#if data.waits === 'app'}<p class="notice">An app wants to post as you. Log in first; you then see what it asks.</p>
+	{#if data.waits === 'app'}<p class="notice">An app wants to use RSC as you. Log in first; you then see what it asks.</p>
 	{:else if data.waits === 'share'}<p class="notice">Log in first. The page you shared then opens in New.</p>{/if}
 	{#if waiting}<p class="notice">{waiting === 1 ? '1 draft waits' : `${waiting} drafts wait`} until you log in again.</p>{/if}
 	{#if data.resetDone}<p class="notice">Password reset — log in with your new password.</p>{/if}

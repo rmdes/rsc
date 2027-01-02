@@ -111,8 +111,8 @@ any VPS owner can run behind Caddy with automatic HTTPS (below).
 
 ## Roadmap
 
-Not built yet, in rough order: "also posted on" links; reading and posting from other apps (Microsub and
-Micropub); OPML-category filtering of sources. Trackable in [`docs/superpowers/specs/`](docs/superpowers/specs/).
+Not built yet, in rough order: "also posted on" links; OPML-category
+filtering of sources. Trackable in [`docs/superpowers/specs/`](docs/superpowers/specs/).
 
 ## Develop
 

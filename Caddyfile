@@ -29,10 +29,10 @@
 		path /rsscloud/notify /rsscloud/pleaseNotify
 		path /hub
 		path /webmention
-		# Apps that post for a member (core/src/apps): they send a key, never a cookie.
+		# Apps that post or read for a member (core/src/apps): they send a key, never a cookie.
 		path /.well-known/oauth-authorization-server
 		path /indieauth/auth /indieauth/token /indieauth/revoke
-		path /micropub /micropub/media
+		path /micropub /micropub/media /microsub
 	}
 	handle @core {
 		reverse_proxy core:8787
