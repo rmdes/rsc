@@ -21,6 +21,7 @@
 			<input type="hidden" name="token" value={data.token} />
 			<label class="visually-hidden" for="reset-password">New password</label>
 			<input id="reset-password" name="newPassword" type="password" placeholder="new password (min. 8 characters)" autocomplete="new-password" minlength="8" required />
+			<p class="auth-note">This logs you out on all your devices. Then log in with the new password.</p>
 			<button>Reset password</button>
 		</form>
 	{/if}

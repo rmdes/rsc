@@ -16,6 +16,9 @@ To register:
 
 You can also log in without a password: *Email me a login link*.
 
+If you forgot your password, or think somebody else knows it, choose **Forgot your password?** A new password logs you out on all your devices. Apps you allowed keep their key: remove
+them under **Settings > Apps**.
+
 On most sites an admin approves new people once. Until then only you see your posts, and you
 cannot add feeds.
 

@@ -279,6 +279,7 @@ export function createAuth(deps: AuthDeps) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true, // hard verification (spec decision)
+      revokeSessionsOnPasswordReset: true, // whoever got in with the old one is out
       sendResetPassword: async ({ user, url }) => {
         if (!deps.mailer) throw new Error('email is not configured on this instance')
         await deps.mailer.send(user.email, 'Reset your RSC password', `Reset your password: ${url}`)

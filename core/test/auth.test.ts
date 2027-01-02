@@ -314,6 +314,27 @@ test('password reset: request emails a link, reset changes the password', async 
   expect(newPw.status).toBe(200)
 })
 
+test('a new password ends every login of that member, and nobody else\'s', async () => {
+  const { app, mail } = await makeApp()
+  const post = (path: string, body: object) => app.request(`/api/auth${path}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://web.test', 'x-forwarded-for': uniqueIp() }, body: JSON.stringify(body) })
+  const join = async (email: string) => {
+    await post('/sign-up/email', { email, password: 'password123', name: 'a' })
+    await app.request(/(https?:\/\/\S+)/.exec(mail.sent.filter((m) => /verify/i.test(m.subject)).at(-1)!.text)![1]!, { headers: { origin: 'http://web.test' } })
+  }
+  const logIn = async (email: string) => (await post('/sign-in/email', { email, password: 'password123' })).headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  const isIn = async (cookie: string) => (await app.request('/me', { headers: { cookie } })).status
+  await join('a@b.test')
+  await join('other@b.test')
+  const phone = await logIn('a@b.test'), laptop = await logIn('a@b.test'), other = await logIn('other@b.test')
+  const all = async () => [await isIn(phone), await isIn(laptop), await isIn(other)]
+  await post('/request-password-reset', { email: 'a@b.test', redirectTo: 'http://web.test/reset' })
+  const token = /\/reset-password\/([^/?\s]+)/.exec(mail.sent.filter((m) => /reset/i.test(m.subject)).at(-1)!.text)![1]
+  expect((await post('/reset-password', { newPassword: 'newpassword456', token: 'wrong' })).status).toBe(400)
+  expect(await all()).toEqual([200, 200, 200])
+  expect((await post('/reset-password', { newPassword: 'newpassword456', token })).status).toBe(200)
+  expect(await all()).toEqual([401, 401, 200])
+})
+
 test('mailer null gates email routes with 503 and creates NO account row', async () => {
   const { app, repo } = await makeApp({ mailEnabled: false, mailer: null })
   const before = repo.raw.prepare('SELECT COUNT(*) n FROM user').get() as { n: number }
