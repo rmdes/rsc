@@ -8,6 +8,8 @@
 	import Icon from './Icon.svelte'
 	import KindLine from './KindLine.svelte'
 	import { ANSWERS } from './events'
+	import { handleThere } from '@rsc/render/src/handle-there.ts'
+	import { NETWORK_NAMES } from './networks.ts'
 	import PostBody from './PostBody.svelte'
 	import PostFrame from './PostFrame.svelte'
 	import RelativeTime from './RelativeTime.svelte'
@@ -16,8 +18,9 @@
 	// `mf`: inside the page's main entry, so in its microformats. `children`: its answers.
 	// `answerable`: a mention has no Reply.
 	let { response, mf = false, answerable = true, view = 'full', why = null, written, children }: { response: ThreadReply; mf?: boolean; answerable?: boolean; view?: View; why?: { text: string; isNew: boolean } | null; written?: Snippet; children?: Snippet } = $props()
-	// The letter, never a picture from the sender's site.
-	const person = $derived({ name: response.authorName, handle: null, site: response.site, picture: null, profile: response.authorUrl })
+	// A bridge only carries it: then it is from that network.
+	const place = $derived(response.network ? [handleThere(response.authorUrl), `on ${NETWORK_NAMES[response.network]}`].filter(Boolean).join(' ') : undefined)
+	const person = $derived({ name: response.authorName, handle: null, site: response.site, picture: response.picture, profile: response.authorUrl })
 	const author = $derived({ id: '', handle: '', displayName: response.authorName, kind: 'remote' as const, person })
 	const goes = $derived(ANSWERS.find((a) => a.is === response.answer))
 	const original = $derived(isWeb(response.page) ? response.page : null)
@@ -31,7 +34,7 @@
 
 {#snippet did()}{#if goes}<KindLine said={{ icon: 'rsvp', words: goes.said }} />{/if}{/snippet}
 {#snippet byline()}
-	<Byline {author} {mf} did={goes ? did : undefined}>
+	<Byline {author} {mf} {place} source={response.network ?? 'web'} did={goes ? did : undefined}>
 		{#if original}
 			<a class={['permalink', mf && 'u-url']} href={original} rel="nofollow noopener"><RelativeTime datetime={response.publishedAt} published={mf} /></a>
 		{:else}

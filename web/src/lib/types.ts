@@ -107,20 +107,18 @@ export interface ThreadReply {
 	content: string
 	contentHtml?: string
 	publishedAt: string
+	picture: string | null
+	network: 'mastodon' | 'bluesky' | null // where it is from, if a bridge sent it
 	answer?: Rsvp // it also says whether they go
 	answers: string[] // ids of the members' posts that answer it; empty in For you
 }
-export const LINE_KINDS = ['like', 'repost', 'bookmark', 'mention'] as const
-export interface ResponseLine {
-	postId: string
-	kind: (typeof LINE_KINDS)[number]
-	count: number
-	senders: { name: string; url: string; site?: string }[] // the newest; site: only if url is on another host
-}
 export interface ThreadResponses {
 	replies: ThreadReply[]
-	lines: ResponseLine[]
 }
+// Who did what with a post (core/src/logical/numbers.ts). from: where somebody is; null: a member here. url: their page, or what they wrote.
+export const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
+export interface Somebody { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; url: string | null; picture: string | null }
+export interface Row { kind: (typeof ROW_KINDS)[number]; count: number; people: Somebody[] }
 // The response that the viewed post answers.
 export interface AnsweredResponse {
 	authorName: string

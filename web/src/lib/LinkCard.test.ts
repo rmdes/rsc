@@ -116,8 +116,8 @@ const surfaces: [string, (p: TimelineEntry) => { body: string }][] = [
 	['profile', (p) => render(Profile, { props: { data: { handle: 'ann', displayName: 'Ann', stats, site, timeline: [p] }, form: null } } as never)],
 	['for you', (p) => render(ForYou, { props: { data: { site, entries: [{ why: 'mention', arrivedAt: '', yours: null, post: p }] }, form: null } } as never)],
 	['publisher', (p) => render(Publisher, { props: { data: { publisher: { id: 'pub', displayName: 'P', canonicalFeedUrl: 'https://p.example/f' }, timeline: [p] } } } as never)],
-	['post page', (p) => render(Thread, { props: { data: { postId: 'p1', rootId: 'p1', thread: [p] }, form: null } } as never)],
-	['a reply on its page', (p) => render(Thread, { props: { data: { postId: 'p1', rootId: 'top', thread: [top, { ...p, inReplyToPostId: 'top' }] }, form: null } } as never)],
+	['post page', (p) => render(Thread, { props: { data: { postId: 'p1', rootId: 'p1', rows: [], responses: { replies: [] }, thread: [p] }, form: null } } as never)],
+	['a reply on its page', (p) => render(Thread, { props: { data: { rows: [], responses: { replies: [] }, postId: 'p1', rootId: 'top', thread: [top, { ...p, inReplyToPostId: 'top' }] }, form: null } } as never)],
 	['opened thread', (p) => render(ReplyTree, { props: { thread: [{ ...p, inReplyToPostId: 'top' }], parentId: 'top' } })]
 ]
 

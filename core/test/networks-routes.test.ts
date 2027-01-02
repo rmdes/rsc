@@ -464,18 +464,16 @@ async function withAnswers() {
 const OK = { status: 200, body: { ok: true } }
 const no = (error: string, status = 409) => ({ status, body: { error } })
 
-test('below the post: likes and shares in lines, and answers, for everybody; in no feed, timeline or number', async () => {
+test('below the post: likes and shares in rows, and answers, for everybody; in no feed, timeline or number', async () => {
   const s = await withAnswers()
   expect(await s.below()).toBeNull()
   const people = Array.from({ length: 7 }, (_, i) => ({ ...tom, person: `p${i}@x`, name: `P${i}` }))
   s.save({ answers: [answer('1')], likes: { count: 9, people }, shares: { count: 1, people: [tom] } })
   const key = s.key('1')
+  const row = (name: string) => ({ name, from: 'mastodon', handle: '@tom@m.example', site: null, url: tom.profile, picture: null })
+  expect((await s.thread()).rows).toEqual([{ kind: 'like', count: 9, people: people.map((p) => row(p.name)) }, { kind: 'repost', count: 1, people: [row('Tom')] }])
   expect(await s.below()).toEqual({
-    lines: [
-      { network: 'mastodon', kind: 'like', count: 9, people: people.slice(0, 5).map((p) => ({ key: s.key(p.person, 'like'), name: p.name, profile: tom.profile })) },
-      { network: 'mastodon', kind: 'share', count: 1, people: [{ key: s.key(tom.person, 'share'), name: 'Tom', profile: tom.profile }] },
-    ],
-    answers: [{ key, network: 'mastodon', parentKey: null, name: 'Mia', handle: mia.handle, profile: mia.profile, text: 'text 1', url: 'https://fern.example/@Mia/1', publishedAt: '2026-12-30T00:00:00.000Z' }],
+    answers: [{ key, network: 'mastodon', parentKey: null, name: 'Mia', handle: mia.handle, profile: mia.profile, text: 'text 1', url: 'https://fern.example/@Mia/1', publishedAt: '2026-12-30T00:00:00.000Z', picture: null }],
   })
   const reply = (await s.call('POST', '/posts', s.ann, { content: 'x', inReplyTo: s.id })).body.post.id
   expect(await s.below(reply)).toBeNull() // of the post that was asked for only
@@ -525,7 +523,7 @@ test('a member removes, shows again and blocks on own posts only', async () => {
   // Also likes. The number goes down with them.
   expect(await s.act('block', '1')).toMatchObject(OK)
   expect(await s.texts()).toEqual(['text 2'])
-  expect((await s.below())!.lines).toMatchObject([{ count: 2, people: [{ name: 'Tom' }] }])
+  expect((await s.thread()).rows).toMatchObject([{ count: 2, people: [{ name: 'Tom' }] }])
   const lists = await s.lists()
   expect(lists.removed.map((a: { kind: string; text: string | null; url: string | null }) => [a.kind, a.text, a.url]).sort()).toEqual([['answer', 'text 1', 'https://fern.example/@Mia/1'], ['like', null, null]])
   expect(lists.blocked).toMatchObject([{ network: 'mastodon', person: mia.person, name: 'Mia' }])
@@ -545,7 +543,7 @@ test('the member\'s lists: what is shown, waits and was removed, newest first, a
   expect(await kinds()).toEqual([['share', 'like', 'answer'], [], []])
   expect((await s.lists()).shown[0]).toEqual({
     key: s.key(tom.person, 'share'), network: 'mastodon', kind: 'share', name: 'Tom', handle: tom.handle, profile: tom.profile, text: null, url: null,
-    publishedAt: expect.any(String), postId: s.id, postText: 'Hello there', byAdmin: false,
+    picture: null, publishedAt: expect.any(String), postId: s.id, postText: 'Hello there', byAdmin: false,
   })
   await s.act('remove', mia.person, s.boss, 'like') // the member's side still says shown
   expect(await kinds()).toEqual([['share', 'answer'], [], ['like']])
@@ -563,7 +561,8 @@ test('on hold nothing is seen before the member shows it, not even the number', 
   expect([await s.below(), (await s.lists()).waiting.length]).toEqual([null, 3])
   expect(await s.act('show', '1', s.boss)).toMatchObject(no('by-member'))
   await s.act('show', '1'); await s.act('show', tom.person, s.ann, 'like')
-  expect(await s.below()).toMatchObject({ lines: [{ count: 1, people: [{ name: 'Tom' }] }], answers: [{ text: 'text 1' }] })
+  expect(await s.below()).toMatchObject({ answers: [{ text: 'text 1' }] })
+  expect((await s.thread()).rows).toMatchObject([{ count: 1, people: [{ name: 'Tom' }] }])
   // An admin's removal and its end leave the member's choice as it was.
   await s.act('remove', mia.person, s.boss, 'like')
   expect((await s.lists()).waiting).toHaveLength(0)

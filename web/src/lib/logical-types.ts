@@ -5,8 +5,8 @@
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
 import type { EventInfo, Goer } from './events'
-import { isNetwork, type FromThere, type ThereAnswer, type ThereLine } from './networks.ts'
-import { LINE_KINDS, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ResponseLine, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
+import { isNetwork, type FromThere, type ThereAnswer } from './networks.ts'
+import { ROW_KINDS, type Row, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -93,6 +93,7 @@ export type LogicalThreadEnvelope = {
 	responses?: unknown
 	webmentionEndpoint?: unknown
 	answering?: unknown
+	rows?: unknown
 	fromNetworks?: unknown
 	goes?: unknown
 }
@@ -214,12 +215,9 @@ const listOf = <T>(x: unknown, ok: (v: T) => boolean): T[] => (Array.isArray(x) 
 const isResponse = (r: unknown): boolean => strings(r, 'id', 'postId', 'page', 'site', 'authorName', 'content', 'publishedAt') && !Number.isNaN(Date.parse((r as ThreadReply).publishedAt)) && Array.isArray((r as ThreadReply).answers)
 
 export function threadResponses(x: unknown): ThreadResponses {
-	const { replies, lines } = isObj(x) ? x : {}
-	return {
-		replies: listOf<ThreadReply>(replies, isResponse),
-		lines: listOf<ResponseLine>(lines, (l) => strings(l, 'postId') && LINE_KINDS.includes(l.kind) && typeof l.count === 'number' && Array.isArray(l.senders) && l.senders.every((s) => strings(s, 'name', 'url')))
-	}
+	return { replies: listOf<ThreadReply>(isObj(x) ? x.replies : null, isResponse) }
 }
+export const rowsOf = (x: unknown): Row[] => listOf<Row>(x, (r) => isObj(r) && ROW_KINDS.includes(r.kind) && typeof r.count === 'number' && Array.isArray(r.people) && r.people.every((p) => strings(p, 'name')))
 
 // Null: the post is no event.
 export const goersOf = (x: unknown): Goer[] | null => (Array.isArray(x) ? listOf<Goer>(x, (g) => strings(g, 'answer', 'name', 'url')) : null)
@@ -231,8 +229,7 @@ const isThere = (a: unknown): boolean => strings(a, 'key', 'name', 'handle', 'pr
 export function fromThere(x: unknown): FromThere | null {
 	if (!isObj(x)) return null
 	const answers = listOf<ThereAnswer>(x.answers, isThere)
-	const lines = listOf<ThereLine>(x.lines, (l) => isObj(l) && isNetwork(l.network) && (l.kind === 'like' || l.kind === 'share') && typeof l.count === 'number' && Array.isArray(l.people) && l.people.every((p) => strings(p, 'name', 'profile')))
-	return answers.length || lines.length ? { lines, answers } : null
+	return answers.length ? { answers } : null
 }
 
 export function asLogicalHistory(x: unknown): LogicalHistoryEnvelope {

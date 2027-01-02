@@ -23,6 +23,7 @@ never the layout. Each is six values in `app.css`; the rest is mixed from them.
 | `--color-accent`, `--color-on-accent` | links, the main button, numbers of new things |
 | `--color-accent-hover`, `--color-wash`, `--color-muted`, `--color-border`, `--color-field` | mixed |
 | `--color-destructive`, `--color-code-*` | the same in all palettes |
+| `--color-web`, `--color-mastodon`, `--color-bluesky`, `--color-on-source` | behind and in the small sign at a picture that says where somebody is; the same in all palettes |
 
 - Text on ground and surface is at least 4.5:1 in all ten. On `--color-wash` only `--color-foreground` is.
 - The edge of a field (`--color-field`) is 3:1. `--color-border` only separates and may be fainter.
@@ -89,6 +90,10 @@ The footer has the site's own feed and the connected sites.
   folded. Cancelled: a line in the wash colour above the card, date and place crossed out, no buttons, and who had answered folded.
 - A hashtag is a link in the accent colour. A press opens a small menu at it (`TagMenu.svelte`): all posts, or only those of the post's author. Tags that a feed sends apart from its text are a small row in the secondary colour below the post. A post that stands in
   Following only for a followed tag says so above its author.
+- On its own page a post has below it a card with one row for each kind of interaction (`Responders.svelte`): icon, number and word, then pictures of 36px, at most 20, members first, and "and 31 more". "Show names" folds out the same people as a
+  list. Small screens put the pictures below the words if they do not fit. Lists of posts have only the numbers at the buttons.
+- Whoever is no member has a sign of 18px at the lower right of the picture (`SourceIcon.svelte`): a globe, or the logo of Mastodon or Bluesky. It is never the only sign: the name or the line beside it says it in words.
+- Replies from anywhere stand in the one conversation by time, below what they answer.
 - The calendar icon with a check is an answer (RSVP), the one with days an event.
 - **New has ten types**, on a phone in two rows of five (nine in three rows of three, if pictures are off). An event has its name, start, end and place above the words, and says whose clock it goes by.
 - Below stands the same row everywhere (`ActionBar.svelte`): Reply, Repost, Quote, Like, Bookmark, and "…" at the right. Marks without words, each with a name for

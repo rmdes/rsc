@@ -232,8 +232,8 @@ RSC can write, change and delete posts there and add pictures, and on Mastodon a
 
 ### What comes back
 
-Likes, shares and answers to your copies appear below your post, under **From Mastodon and Bluesky**. Answers are
-also in **For you**. You do not have to do anything. The first look is after five minutes, later ones less and less
+Likes, shares and answers to your copies appear below your post: see [Who did what with a post](#who-did-what-with-a-post). Answers
+stand in the conversation with all others, and in **For you**. You do not have to do anything. The first look is after five minutes, later ones less and less
 often, for 30 days.
 
 - **Reply** answers from here. Tick the box of that network, and it becomes a real reply there.
@@ -253,6 +253,16 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
 - Each of these is a post of your own. It is public, also a bookmark: it stands on your page, and in **Following** for the people who follow you. Reposts and quotes also stand in **Local** and
   **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
 - The numbers count members here, other websites, connected sites, and what came back from Mastodon and Bluesky. One like counts once.
+
+### Who did what with a post
+
+The page of a post shows below it who liked, reposted, quoted, bookmarked or mentioned it, one row for each. Press a picture to go to the
+person, or **Show names** for a list. A small sign at a picture says where somebody is: a globe for a website, and the signs of Mastodon and
+Bluesky. Members here have none.
+
+The replies follow, all in one conversation by time, wherever they were written. What reaches RSC twice, for example through Bridgy and from Bluesky itself, stands and counts once.
+
+Your browser loads the pictures of people from Mastodon, Bluesky or their own website; RSC keeps only the address. Somebody without a picture has a letter. Who bookmarked a post here is told to nobody.
 
 ## Tags
 

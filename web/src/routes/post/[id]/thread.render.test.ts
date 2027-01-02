@@ -1,6 +1,6 @@
 import { test, expect, vi } from 'vitest'
 import { render } from 'svelte/server'
-import type { ThreadReply, TimelineEntry } from '#lib/types.ts'
+import type { Row, Somebody, ThreadReply, TimelineEntry } from '#lib/types.ts'
 import { underResponses } from '#lib/wedge.ts'
 import { readEndpoint, readResponse } from '../../../../../core/src/webmentions/read.ts'
 import { postPage } from '../../../../../core/test/post-page.ts'
@@ -36,7 +36,7 @@ const placeholder = (over: Partial<TimelineEntry> = {}): TimelineEntry => ({
 	title: null,
 	content: '',
 	url: null,
-	publishedAt: '2026-07-19T00:00:00.000Z',
+	publishedAt: '2026-07-20T12:00:00.000Z',
 	source: 'remote',
 	author: { id: '', handle: '', displayName: '', kind: 'remote' },
 	inReplyToPostId: null,
@@ -45,7 +45,7 @@ const placeholder = (over: Partial<TimelineEntry> = {}): TimelineEntry => ({
 })
 
 test('a placeholder ROOT renders the marker + live replies', () => {
-	const data = { postId: 'gap', thread: [placeholder(), card()], rootId: 'gap' }
+	const data = { rows: [], responses: { replies: [] }, postId: 'gap', thread: [placeholder(), card()], rootId: 'gap' }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).toContain('Post unavailable') // the root marker
 	expect(body).toContain('reply text') // the live reply under it
@@ -54,21 +54,21 @@ test('a placeholder ROOT renders the marker + live replies', () => {
 // The server refuses a reply to a deleted post, which shows as a placeholder
 // while replies hang below it, so the composer must not be offered.
 test('the reply composer is absent when the viewed post is a placeholder', () => {
-	const data = { postId: 'gap', thread: [placeholder(), card()], rootId: 'gap' }
+	const data = { rows: [], responses: { replies: [] }, postId: 'gap', thread: [placeholder(), card()], rootId: 'gap' }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).not.toContain('write a reply')
 })
 
 test('the reply composer is present for an ordinary (not removed) post', () => {
 	const root = card({ id: 'p1', inReplyToPostId: undefined })
-	const data = { postId: 'p1', thread: [root], rootId: 'p1' }
+	const data = { rows: [], responses: { replies: [] }, postId: 'p1', thread: [root], rootId: 'p1' }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).toContain('write a reply')
 })
 
 test('Edit is present for an ordinary (not removed) post owned by the viewer', () => {
 	const root = card({ id: 'p1', inReplyToPostId: undefined })
-	const data = { postId: 'p1', thread: [root], rootId: 'p1', me: { user: root.author, isAnonymous: false } }
+	const data = { rows: [], responses: { replies: [] }, postId: 'p1', thread: [root], rootId: 'p1', me: { user: root.author, isAnonymous: false } }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).toContain('/post/p1/edit')
 })
@@ -79,7 +79,7 @@ test('Edit is present for an ordinary (not removed) post owned by the viewer', (
 // {category, note?}), the same class of bug this branch's Critical fixed.
 test('an admin removing someone else\'s post gets a category select', () => {
 	const root = card({ id: 'p1', inReplyToPostId: undefined, author: { id: 'u2', handle: 'bob', displayName: 'Bob', kind: 'local' } })
-	const data = { postId: 'p1', thread: [root], rootId: 'p1', me: { user: { id: 'u1', handle: 'alice', displayName: 'Alice', kind: 'local' }, isAnonymous: false, isAdmin: true } }
+	const data = { rows: [], responses: { replies: [] }, postId: 'p1', thread: [root], rootId: 'p1', me: { user: { id: 'u1', handle: 'alice', displayName: 'Alice', kind: 'local' }, isAnonymous: false, isAdmin: true } }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).toContain('name="category"')
 	expect(body).toContain('remove-cat-p1')
@@ -87,13 +87,13 @@ test('an admin removing someone else\'s post gets a category select', () => {
 
 test('the author\'s own plain Remove has no category select', () => {
 	const root = card({ id: 'p1', inReplyToPostId: undefined })
-	const data = { postId: 'p1', thread: [root], rootId: 'p1', me: { user: root.author, isAnonymous: false } }
+	const data = { rows: [], responses: { replies: [] }, postId: 'p1', thread: [root], rootId: 'p1', me: { user: root.author, isAnonymous: false } }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).not.toContain('name="category"')
 })
 
 test('guest posting off: the composer gives way to a login link', () => {
-	const data = { postId: 'p1', thread: [card({ id: 'p1', inReplyToPostId: undefined })], rootId: 'p1', mustLogInToPost: true }
+	const data = { rows: [], responses: { replies: [] }, postId: 'p1', thread: [card({ id: 'p1', inReplyToPostId: undefined })], rootId: 'p1', mustLogInToPost: true }
 	const { body } = render(Page, { props: { data, form: null } } as never)
 	expect(body).not.toContain('write a reply')
 	expect(body).toContain('to reply.')
@@ -111,7 +111,7 @@ const thread = [
 ]
 type Item = { type: string[]; properties: Record<string, unknown[]>; children?: unknown[] }
 const read = (postId: string): Item[] => {
-	const { body } = render(Page, { props: { data: { postId, thread, rootId: 'root' }, form: null } } as never)
+	const { body } = render(Page, { props: { data: { rows: [], responses: { replies: [] }, postId, thread, rootId: 'root' }, form: null } } as never)
 	return mf2(`<html><body>${body}</body></html>`, { baseUrl: `https://rsc.test/post/${postId}` }).items as Item[]
 }
 const at = (path: string) => `https://rsc.test${path}`
@@ -151,20 +151,20 @@ test('microformats: a root holds its whole conversation; a comment without comme
 
 const response = (over: Partial<ThreadReply> = {}): ThreadReply => ({
 	id: 'w1', postId: 'mine', page: 'https://jane.example/1', site: 'jane.example', authorName: 'Jane', authorUrl: 'https://jane.example/',
-	content: '', contentHtml: '<p>Jane text</p>', publishedAt: '2026-07-22T00:00:00.000Z', answers: [], ...over
+	content: '', contentHtml: '<p>Jane text</p>', publishedAt: '2026-07-22T00:00:00.000Z', picture: null, network: null, answers: [], ...over
 })
-const senders = (...names: string[]) => names.map((name) => ({ name, url: `https://${name.toLowerCase()}.example/` }))
+const people = (...names: string[]): Somebody[] => names.map((name) => ({ name, from: 'web', handle: null, site: `${name.toLowerCase()}.example`, url: `https://${name.toLowerCase()}.example/`, picture: null }))
 // The page as load gives it. entries: the thread as core lists it.
-const show = (postId: string, over: Record<string, unknown> & { replies?: ThreadReply[]; lines?: unknown[] } = {}, entries = thread, rootId = 'root') => {
-	const { replies = [], lines = [], ...rest } = over
-	const data = { postId, rootId, thread: underResponses(entries, replies), responses: { replies, lines }, ...rest }
+const show = (postId: string, over: Record<string, unknown> & { replies?: ThreadReply[]; rows?: Row[] } = {}, entries = thread, rootId = 'root') => {
+	const { replies = [], rows = [], ...rest } = over
+	const data = { postId, rootId, thread: underResponses(entries, replies), responses: { replies }, rows, ...rest }
 	const { head, body } = render(Page, { props: { data, form: null } } as never)
 	return { head, body, html: `<!doctype html><html><head>${head}</head><body>${body}</body></html>` }
 }
 // Its words, without markup.
 const words = (html: string) => html.replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
 
-test('a response stands after the members\' replies, its answer under it; gone, the answer is under the post', () => {
+test('responses and members\' replies stand in order of time, each answer under its own; gone, the answer is under the post', () => {
 	const entries = [...thread, card({ id: 'answer', inReplyToPostId: 'mine', contentHtml: '<p>answer text</p>' })]
 	const shown = show('mine', { replies: [response({ answers: ['answer'] }), response({ id: 'w2', postId: 'below', contentHtml: '<p>deep text</p>' })] }, entries).body
 	const order = ['my text', 'below text', 'deep text', 'under text', 'Jane text', 'answer text', 'side text'].map((t) => shown.indexOf(t))
@@ -184,7 +184,7 @@ test('a response stands after the members\' replies, its answer under it; gone, 
 		}
 	})
 	const gone = under(show('mine', {}, entries).html)
-	expect(gone.map((c) => c.properties.url[0])).toEqual([at('/post/below'), at('/post/under'), at('/post/answer')])
+	expect(gone.map((c) => c.properties.url[0])).toEqual([at('/post/below'), at('/post/answer'), at('/post/under')])
 })
 
 test('a response says who, from where and when, and leads to its page and to the reply form', () => {
@@ -197,6 +197,13 @@ test('a response says who, from where and when, and leads to its page and to the
 	expect(one).toContain('href="/post/root?to=w1#reply"')
 	expect(body).toContain('id="reply"')
 	expect(one).not.toContain('<img')
+	expect(one).toContain('class="source web')
+	// With a picture, and from a network that a bridge speaks for.
+	const bridged = show('root', { replies: [response({ postId: 'root', site: 'brid.gy', network: 'bluesky', authorUrl: 'https://bsky.app/profile/jane.example', picture: 'https://cdn.example/jane.jpg' })] }).body
+	const two = bridged.slice(bridged.lastIndexOf('<li', bridged.indexOf('Jane text')))
+	expect(words(two)).toContain('Jane @jane.example on Bluesky')
+	expect(two).toMatch(/<img src="https:\/\/cdn\.example\/jane\.jpg"[^>]*referrerpolicy="no-referrer"/)
+	expect(two).toContain('class="source bluesky')
 })
 
 test('a deleted post: responses below it are plain, like members\' replies', () => {
@@ -209,7 +216,7 @@ test('a stranger\'s name and addresses stay text', () => {
 	const evil = '<img src=x onerror=alert(1)>"\'</strong>{@html}'
 	const { body } = show('root', {
 		replies: [response({ postId: 'root', authorName: evil, authorUrl: 'javascript:alert(1)', page: 'javascript:alert(2)', site: 'bücher.example' })],
-		lines: [{ postId: 'root', kind: 'like', count: 2, senders: [{ name: evil, url: 'javascript:alert(3)' }, { name: 'Bo', url: 'data:text/html,x' }] }],
+		rows: [{ kind: 'like', count: 2, people: [{ ...people('x')[0], name: evil, site: evil, url: 'javascript:alert(3)', picture: 'javascript:alert(5)' }, { ...people('Bo')[0], url: 'data:text/html,x', picture: 'data:image/png,x' }] }],
 		answering: { authorName: evil, site: 'x.example', page: 'javascript:alert(4)' },
 		answerTo: response({ authorName: evil })
 	})
@@ -219,22 +226,30 @@ test('a stranger\'s name and addresses stay text', () => {
 	expect(words(body)).toContain('Bo')
 })
 
-test('likes, reposts, bookmarks and mentions: one line each under their post, in this order, five names at most', () => {
-	const { body, html } = show('mine', { lines: [
-		{ postId: 'below', kind: 'mention', count: 1, senders: senders('Flo') },
-		{ postId: 'mine', kind: 'mention', count: 5, senders: senders('Ab', 'Ac', 'Ad', 'Ae', 'Af') },
-		{ postId: 'mine', kind: 'bookmark', count: 23, senders: senders('Ba', 'Bc', 'Bd', 'Be', 'Bf', 'Unnamed') },
-		{ postId: 'mine', kind: 'repost', count: 1, senders: senders('Cy') },
-		{ postId: 'mine', kind: 'like', count: 3, senders: senders('Jane', 'Bob') }
-	] })
-	const text = words(body).replace(/ ,/g, ',')
-	const at5 = ['3 likes · Jane, Bob and 1 more', '1 repost · Cy', '23 bookmarks · Ba, Bc, Bd, Be, Bf and 18 more', '5 mentions · Ab, Ac, Ad, Ae, Af ', 'below text', '1 mention · Flo'].map((line) => text.indexOf(line))
-	expect(at5).not.toContain(-1)
-	expect(at5).toEqual([...at5].sort((a, b) => a - b))
-	expect(body).not.toContain('Unnamed')
-	expect(body).toMatch(/<a href="https:\/\/jane\.example\/" rel="nofollow noopener">Jane<\/a>/)
+test('a row for each kind, below the post of the page only: twenty pictures, and the names behind a fold', () => {
+	const many = people(...Array.from({ length: 25 }, (_, i) => `P${i}`))
+	const rows: Row[] = [
+		{ kind: 'like', count: 31, people: [{ ...people('Ann')[0], from: null, handle: '@ann', site: null, url: '/u/ann', picture: '/u/ann/avatar.jpg?v=1' }, ...many.slice(0, 23), { name: 'Sol', from: 'mastodon', handle: '@sol@m.example', site: null, url: 'https://m.example/@sol', picture: 'https://m.example/sol.png' }] },
+		{ kind: 'repost', count: 2, people: [] }, { kind: 'quote', count: 1, people: [{ ...people('Cy')[0], url: '/post/q' }] }
+	]
+	const { body, html } = show('mine', { rows })
+	const part = /<section class="responders[\s\S]*?<\/section>/.exec(body)![0], [faces, names] = part.split('<details')
+	expect(body.match(/class="responders/g)).toHaveLength(1)
+	expect(body.indexOf('my text')).toBeLessThan(body.indexOf('class="responders'))
+	expect(body.indexOf('class="responders')).toBeLessThan(body.indexOf('below text'))
+	expect(words(faces)).toMatch(/31 likes .*and 11 more .*2 reposts .*1 quote/)
+	expect(faces.match(/<li class="[^"]*more/g)).toHaveLength(1)
+	expect(faces.match(/<li/g)).toHaveLength(20 + 1 + 1)
+	expect(faces).toMatch(/<a href="\/u\/ann" title="Ann, @ann" aria-label="Ann, @ann"[^>]*>/)
+	expect(faces).toContain('href="/post/q"')
+	expect(words(names)).toMatch(/Show names 31 likes .*Ann @ann .*P0 p0\.example .*Sol @sol@m\.example on Mastodon and 6 more 1 quote/)
+	expect(names).toMatch(/<a href="https:\/\/m\.example\/@sol" rel="nofollow noopener"/)
+	expect(names.match(/class="source (\w+)/g)?.slice(-2)).toEqual(['class="source mastodon', 'class="source web'])
+	expect(names.slice(0, names.indexOf('@ann<'))).not.toContain('class="source') // a member here
+	// Nothing for another site to read, and nothing at all without anybody.
+	expect(part).not.toMatch(/class="[^"]*\b(h|p|u|dt|e)-[a-z]/)
 	expect(mf2(html, { baseUrl: at('/post/mine') }).items).toHaveLength(1)
-	expect(show('root', { lines: [{ postId: 'root', kind: 'like', count: 1, senders: senders('Jane') }] }).body).toContain('1 like ·')
+	expect(show('mine').body).not.toContain('responders')
 })
 
 test('the fold control counts the responses it hides, also when there are only those', () => {
@@ -246,7 +261,7 @@ test('the fold control counts the responses it hides, also when there are only t
 })
 
 test('the typed text is still there after a refusal, also without JavaScript', () => {
-	const data = { postId: 'root', rootId: 'root', thread }
+	const data = { postId: 'root', rootId: 'root', thread, responses: { replies: [] }, rows: [] }
 	const { body } = render(Page, { props: { data, form: { error: 'no', content: 'my <long> text' } } } as never)
 	expect(body).toMatch(/<textarea[^>]*>my &lt;long(>|&gt;) text<\/textarea>/)
 	expect(show('root', { answerTo: response({ postId: 'root' }) }).body).toMatch(/<details[^>]*id="reply"[^>]*\bopen\b/)
@@ -296,7 +311,7 @@ test('an answer to a response names it with a link while it is shown, else the p
 })
 
 test('the receiver reads a reply\'s page as that reply, whatever hangs around it', () => {
-	const { html } = show('mine', { replies: [response()], lines: [{ postId: 'mine', kind: 'like', count: 1, senders: senders('Bob') }], webmentionEndpoint: 'https://rsc.test/webmention' })
+	const { html } = show('mine', { replies: [response()], rows: [{ kind: 'like', count: 1, people: people('Bob') }], webmentionEndpoint: 'https://rsc.test/webmention' })
 	expect(readResponse(html, at('/post/mine'), 'https://far.example/1')).toMatchObject({
 		kind: 'reply', authorName: 'Alice', authorUrl: at('/u/alice'), content: expect.stringContaining('my text'), publishedAt: '2026-07-20T00:00:00.000Z'
 	})
@@ -324,16 +339,17 @@ test('core\'s copy of this page reads the same to another site', () => {
 	}
 })
 
-test('a line names the site when the author\'s address is on another one', () => {
-	const { body } = show('root', { lines: [{ postId: 'root', kind: 'like', count: 3, senders: [{ name: 'Jane', url: 'https://bank.example/jane', site: 'shop.example' }, { name: 'Bo', url: 'https://bo.example/' }, { name: 'Cy', url: 'data:x', site: 'b\u00fccher.example' }] }] })
-	expect(words(body).replace(/ ([,)])/g, '$1')).toContain('3 likes · Jane (from shop.example), Bo, Cy (from xn--bcher-kva.example)')
+test('the number of replies stands above them, also of those from elsewhere', () => {
+	expect(words(show('root', {}).body)).toMatch(/\d+ replies/)
+	expect(words(show('root', { replies: [response({ postId: 'root' })] }, thread.filter((e) => e.id === 'root')).body)).toContain('1 reply')
+	expect(words(show('root', {}, thread.filter((e) => e.id === 'root')).body)).not.toMatch(/\d+ repl/)
 })
 
 const answered = 'https://jane.example/moving'
 const pageCard = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: 'Boxes everywhere.', author: { name: 'Jane Doe', url: 'https://jane.example/' }, authorPhoto: true, picture: true }
 const answering = (over: Partial<TimelineEntry> = {}) => card({ id: 'p1', inReplyToPostId: undefined, contentHtml: '<p>I agree</p>', replyAddress: answered, pageCard, ...over })
 const pageOf = (postId: string, entries: TimelineEntry[]) => {
-	const { head, body } = render(Page, { props: { data: { postId, rootId: 'p1', thread: entries }, form: null } } as never)
+	const { head, body } = render(Page, { props: { data: { postId, rootId: 'p1', thread: entries, responses: { replies: [] }, rows: [] }, form: null } } as never)
 	return { body, html: `<!doctype html><html><head>${head}</head><body>${body}</body></html>` }
 }
 

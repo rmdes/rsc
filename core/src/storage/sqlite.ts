@@ -17,6 +17,7 @@ import { bannableDomain } from '../domain/bans.ts'
 import { SqlitePictures } from './pictures-sqlite.ts'
 import { linkKey, sameHost } from '../domain/same-page.ts'
 import { aboutKey, storedWords } from '../logical/acts.ts'
+import { bridged } from '../webmentions/bridged.ts'
 import { storedTags } from '../logical/tags.ts'
 import { bareLike } from '../logical/item-visible.ts'
 import { sortAt } from '../logical/reconcile.ts'
@@ -1389,6 +1390,25 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (user_id, channel_id)
     ) WITHOUT ROWID`,
   ],
+  // Migration 56 (2027-01-02): who interacted, with their picture, and what a bridge sent of Mastodon and Bluesky.
+  // Tables, not columns: ADD COLUMN fails when run a second time. picture: an https address. there_id: what network_answers calls remote_id.
+  [
+    `CREATE TABLE IF NOT EXISTS network_pictures (
+      answer_id TEXT PRIMARY KEY REFERENCES network_answers(id) ON DELETE CASCADE,
+      picture TEXT NOT NULL
+    ) WITHOUT ROWID`,
+    `CREATE TABLE IF NOT EXISTS webmention_pictures (
+      webmention_id TEXT PRIMARY KEY REFERENCES webmentions(id) ON DELETE CASCADE,
+      picture TEXT NOT NULL
+    ) WITHOUT ROWID`,
+    `CREATE TABLE IF NOT EXISTS webmention_bridged (
+      webmention_id TEXT PRIMARY KEY REFERENCES webmentions(id) ON DELETE CASCADE,
+      network TEXT NOT NULL,
+      there_id TEXT NOT NULL
+    ) WITHOUT ROWID`,
+    `INSERT OR IGNORE INTO webmention_bridged SELECT id, bridged(page, 'network'), bridged(page, 'id') FROM webmentions WHERE site = 'brid.gy' AND bridged(page, 'id') IS NOT NULL`,
+    `CREATE INDEX IF NOT EXISTS post_copies_remote_idx ON post_copies(network, remote_id)`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.
@@ -1407,6 +1427,7 @@ function migrate(sqlite: InstanceType<typeof Database>): void {
   sqlite.function('same_host', { deterministic: true }, (a, b) => Number(sameHost(String(a), String(b))))
   sqlite.function('act_words', { deterministic: true }, (material, normalized, about) => storedWords(String(material), String(normalized), String(about))) // for migration 45
   sqlite.function('about_key', { deterministic: true }, (url) => aboutKey(String(url))) // for migration 45
+  sqlite.function('bridged', { deterministic: true }, (page, what) => bridged(String(page))?.[what === 'id' ? 'id' : 'network'] ?? null) // for migration 56
   sqlite.function('tags_of', { deterministic: true }, (content, source) => JSON.stringify(storedTags(String(content ?? ''), source === 'local' ? 'local' : 'remote'))) // for migration 52
   const version = sqlite.pragma('user_version', { simple: true }) as number
   if (version > MIGRATIONS.length) {

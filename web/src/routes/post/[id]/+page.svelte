@@ -2,7 +2,8 @@
 	import type { PageData, ActionData } from './$types'
 	import Post from '#lib/Post.svelte'
 	import ReplyTree from '#lib/ReplyTree.svelte'
-	import ResponseLines from '#lib/ResponseLines.svelte'
+	import Responders from '#lib/Responders.svelte'
+	import Said from '#lib/Said.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
 	import AnswerForm from '#lib/AnswerForm.svelte'
 	import ReplyContext from '#lib/ReplyContext.svelte'
@@ -10,7 +11,6 @@
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
 	import Going from '#lib/Going.svelte'
-	import FromNetworks from '#lib/FromNetworks.svelte'
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { isWordless } from '#lib/kinds.ts'
 	import { getWho } from '#lib/who.ts'
@@ -63,7 +63,9 @@
 		viewed?.inReplyToPostId ? posts.find((p) => p.id === viewed.inReplyToPostId) : undefined
 	)
 	// The author decides as a member, also when that is an administrator: the admin's own page is for everybody.
-	const moderates = $derived(!data.me || data.me.isAnonymous || !viewed ? null : viewed.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null)
+	const moderates = $derived<'member' | 'admin' | null>(!data.me || data.me.isAnonymous || !viewed ? null : viewed.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null)
+	const there = $derived(data.there ? { answers: data.there.answers, postId: data.postId, moderates } : undefined)
+	const count = $derived(posts.filter((p) => !p.placeholder).length - 1 + data.responses.replies.length + (data.there?.answers.length ?? 0))
 	const words = $derived(data.answerTo ? aboutWords('reply', data.answerTo.authorName, excerpt(data.answerTo)) : data.answerThere ? aboutWords('reply', data.answerThere.name, data.answerThere.text) : viewed && aboutWords('reply', viewed.author.displayName, viewed.title ?? excerpt(viewed)))
 	const replyAction = $derived(data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : data.answerThere ? `?answer=${encodeURIComponent(data.answerThere.key)}&/reply` : '?/reply')
 	// "Jane (jane.example)": anybody can claim a name, so the site stands beside it.
@@ -80,6 +82,8 @@
 	{#each data.missed ?? [] as text (text)}<p class="field-hint">{text}</p>{/each}
 	{#each data.troubles ?? [] as copy (copy.network)}<CopyTrouble {copy} action="?/copy" />{/each}
 {/snippet}
+
+{#snippet rows()}<Responders rows={data.rows} />{/snippet}
 
 {#snippet below()}
 	{#if data.goes && viewed?.event}<Going goes={data.goes} cancelled={viewed.event.cancelled} />{/if}
@@ -104,6 +108,7 @@
 	{#if form && 'cardRemoved' in form}<p class="notice confirm" role="status">Card removed.</p>{/if}
 	{#if form && 'copy' in form}<p class="notice confirm" role="status">{form.copy}</p>{/if}
 	{#if form && 'left' in form}<LeftCopies left={form.left} />{/if}
+	<Said answer={(form && 'there' in form && form.there) || null} at="list" />
 
 	<ul class="timeline">
 		{#if root?.placeholder}
@@ -111,19 +116,17 @@
 			     neutral marker and its live replies. -->
 			<li class="post placeholder">
 				<ThreadPlaceholder />
-				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} {own} />
+				<ReplyTree thread={posts} responses={data.responses} {there} parentId={root.id} openAll={true} highlightId={data.postId} {own} {rows} />
 			</li>
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
 			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} context={false} notes={isRoot ? below : undefined}>
-				<ResponseLines responses={data.responses} postId={root.id} />
-				<ReplyTree thread={posts} responses={data.responses} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} />
+				{#if isRoot}{@render rows()}{#if count}<h2 class="count">{count} {count === 1 ? 'reply' : 'replies'}</h2>{/if}{/if}
+				<ReplyTree thread={posts} responses={data.responses} {there} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} {rows} />
 			</Post>
 		{/if}
 	</ul>
-
-	<FromNetworks from={data.there} postId={data.postId} {moderates} said={form && 'there' in form ? form.there : null} />
 
 	{#if posts.length > 0 && !viewed?.placeholder && !(viewed && isWordless(viewed))}
 		<!-- Nothing to reply to once a post is deleted: its thread is empty, or it is
@@ -166,6 +169,7 @@
 </div>
 
 <style>
+	.count { margin: var(--space-lg) 0 0; font-size: var(--text-lg); }
 	.cancel {
 		display: inline-flex;
 		align-items: center;

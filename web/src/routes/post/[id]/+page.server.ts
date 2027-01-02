@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 		locals.gone = true // hooks.server.ts sets the status
 	}
 	const replies = enrichReplies(t.responses.replies)
-	const thread = underResponses(await withNumbers({ fetch, url, cookies }, enrichEntries(t.entries)), replies)
+	const thread = underResponses(await withNumbers({ fetch, url, cookies }, enrichEntries(t.entries)), replies, t.there?.answers)
 	// The response to answer. One that is unknown or not shown leaves the ordinary form.
 	const to = url.searchParams.get('to')
 	const answerTo = replies.find((r) => r.id === to && r.postId === params.id) ?? null
@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 	const troubles = own.filter((c) => c.state === 'refused' || c.state === 'unclear').map((c) => ({ ...c, postId: params.id, postGone: false }))
 	return {
 		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles, missed: own.flatMap((c) => missedChange(c) ?? []),
-		responses: { replies, lines: t.responses.lines }, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint,
+		responses: { replies }, rows: t.rows, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint,
 		there: t.there, goes: t.goes, answerThere, missedCopies: me && !me.isAnonymous ? missedOf(url) : undefined
 	}
 }

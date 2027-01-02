@@ -527,7 +527,7 @@ test('an RSVP is told from here if the page on the own website never comes', asy
 test('migration 48 keeps connections, copies and what is read of them, also when it runs again', () => {
   const raw = new Database(':memory:')
   raw.pragma('foreign_keys = ON')
-  for (const f of ['link_key', 'sort_at', 'part_of_page', 'same_host', 'act_words', 'about_key', 'tags_of']) raw.function(f, { varargs: true }, () => null)
+  for (const f of ['link_key', 'sort_at', 'part_of_page', 'same_host', 'act_words', 'about_key', 'tags_of', 'bridged']) raw.function(f, { varargs: true }, () => null)
   for (const [i, m] of MIGRATIONS.entries()) {
     if (i === 47) {
       raw.exec(`INSERT INTO users (id, kind, handle, display_name, created_at) VALUES ('u', 'local', 'u', 'u', '2026');

@@ -64,6 +64,11 @@
 	--color-destructive: light-dark(#a51616, #ffa39c);
 	--color-code-string: light-dark(#125c27, #7ddf9a);
 	--color-code-value: light-dark(#1e46b0, #93c5fd);
+	/* where somebody is: behind the small icons at their pictures */
+	--color-web: #5f5868;
+	--color-mastodon: #5b4bdb;
+	--color-bluesky: #0a6fe8;
+	--color-on-source: #ffffff;
 
 	--space-xs: 0.25rem;
 	--space-sm: 0.5rem;

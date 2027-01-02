@@ -3,7 +3,7 @@
 import { setImmediate as breathe } from 'node:timers/promises'
 import { plaintext } from '@rsc/render/src/plaintext.ts'
 import { MAX_NAME, seen, short } from '../domain/profile.ts'
-import { webUrl } from '../webmentions/rules.ts'
+import { pictureAddress, webUrl } from '../webmentions/rules.ts'
 import { POSTS, PUBLIC } from './bluesky.ts'
 import { domainOf, fields, idOf } from './mastodon.ts'
 import { createAsk, type RequestDeps } from './request.ts'
@@ -17,7 +17,8 @@ const MAX_TEXT = 20_000
 
 export interface CopyThere { network: Network; server: string; accountId: string; remoteId: string }
 // person: the DID on Bluesky, "name@server" in lower case on Mastodon.
-export interface Person { person: string; name: string; handle: string; profile: string }
+// picture: an https address there.
+export interface Person { person: string; name: string; handle: string; profile: string; picture?: string | null }
 // parentId: the id there of what it answers, which may be the copy.
 export interface NetworkAnswer extends Person { id: string; parentId: string | null; text: string; url: string; publishedAt: string }
 // notTaken: ids of what is there but not for us to show.
@@ -48,6 +49,9 @@ async function sort(copy: CopyThere, posts: Iterable<unknown>, read: (copy: Copy
   }
   return { answers, notTaken }
 }
+
+// Bluesky has each picture in two sizes: 1000 and 128 pixels.
+const LARGE = 'https://cdn.bsky.app/img/avatar/', SMALL = 'https://cdn.bsky.app/img/avatar_thumbnail/'
 
 const NONE: Thread = { likes: 0, shares: 0, answers: [], notTaken: [] }
 
@@ -85,11 +89,11 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
   }
 
   function onMastodon(copy: CopyThere, domain: string, account: unknown): Person | null {
-    const { id, acct, display_name, url, uri } = fields(account)
+    const { id, acct, display_name, url, uri, avatar_static, avatar } = fields(account)
     const profile = webUrl(url) ?? webUrl(uri)
     if (id === copy.accountId || !profile || typeof acct !== 'string' || acct.length > 500 || !/^[\p{L}\p{N}_.-]+(@[\p{L}\p{N}_.:-]+)?$/u.test(acct)) return null
     const handle = acct.includes('@') ? acct : `${acct}@${domain}`
-    return { person: handle.toLowerCase(), name: short(words(display_name), MAX_NAME) ?? acct, handle, profile: profile.href }
+    return { person: handle.toLowerCase(), name: short(words(display_name), MAX_NAME) ?? acct, handle, profile: profile.href, picture: pictureAddress(avatar_static) ?? pictureAddress(avatar) } // the one that does not move
   }
 
   const statusOf = (domain: string) => (copy: CopyThere, post: unknown): { id: string; answer: NetworkAnswer | null } | null => {
@@ -132,11 +136,11 @@ export function createAnswers({ now = Date.now, ...deps }: RequestDeps & { now?:
     get(`${PUBLIC}/xrpc/app.bsky.feed.${method}?${new URLSearchParams(params)}`, (code, error) => code === 400 && error === 'NotFound')
 
   function onBluesky(copy: CopyThere, actor: unknown): Person | null {
-    const { did, handle, displayName, labels } = fields(actor)
+    const { did, handle, displayName, labels, avatar } = fields(actor)
     if (did === copy.accountId || typeof did !== 'string' || !/^did:[a-z]+:[\w.:%-]{1,200}$/.test(did)) return null
     if (list(labels).some((l) => fields(l).val === '!no-unauthenticated')) return null
     const known = typeof handle === 'string' && handle.length <= 253 && /^[a-z0-9.-]+$/i.test(handle) && handle !== 'handle.invalid' ? handle : did
-    return { person: did, name: short(words(displayName), MAX_NAME) ?? known, handle: known, profile: `https://bsky.app/profile/${did}` }
+    return { person: did, name: short(words(displayName), MAX_NAME) ?? known, handle: known, profile: `https://bsky.app/profile/${did}`, picture: pictureAddress(avatar)?.replace(LARGE, SMALL) ?? null }
   }
 
   const keyIn = (uri: unknown): string[] => (typeof uri === 'string' && new RegExp(`^at://([^/]{1,250})/${POSTS}/([\\w.~:-]{1,512})$`).exec(uri)) || []

@@ -45,7 +45,7 @@ test('a stranger\'s @ann shows nobody\'s card, and their site is not asked', asy
 
 	const hosts = ['evil.example', 'rsc.example@evil.example', 'rsc.example.evil.example', 'www.rsc.example', 'rsc.example:8443']
 	const content = hosts.map((host) => `<a href="https://${host}/u/ann" class="person-card">@ann</a>`).join(' ')
-	const [{ contentHtml }] = enrichReplies([{ id: 'w1', postId: 'p', page: 'https://evil.example/1', site: 'evil.example', authorName: 'Ann', authorUrl: null, content, publishedAt: '', answers: [] }])
+	const [{ contentHtml }] = enrichReplies([{ id: 'w1', postId: 'p', page: 'https://evil.example/1', site: 'evil.example', authorName: 'Ann', authorUrl: null, content, publishedAt: '', picture: null, network: null, answers: [] }])
 	const links = [...contentHtml.matchAll(/<a href="([^"]*)" rel="noreferrer">([^<]*)<\/a>/g)]
 	expect(links).toHaveLength(hosts.length)
 	for (const [, href, text] of links) expect([href, await personCard(of(text, href)!)]).toEqual([href, null])

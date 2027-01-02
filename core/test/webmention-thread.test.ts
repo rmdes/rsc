@@ -4,7 +4,8 @@ import { drainReconciliation } from '../src/logical/reconcile.ts'
 import { createStreamSource } from '../src/logical/runtime.ts'
 import { mountPublicFirehoseRoute } from '../src/api/logical-routes.ts'
 import type { LogicalThreadEnvelope } from '../src/logical/types.ts'
-import type { PublicResponse, ReadResponse, ResponseLine } from '../src/webmentions/store.ts'
+import type { Row } from '../src/logical/numbers.ts'
+import type { PublicResponse, ReadResponse } from '../src/webmentions/store.ts'
 import { asLogicalThread } from '../../web/src/lib/logical-types.ts'
 import { siteOf, webUrl } from '../src/webmentions/rules.ts'
 import { Hono } from 'hono'
@@ -14,8 +15,8 @@ const T = '2026-12-29T00:00:00.000Z'
 const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString()
 const P = (n: number | string) => `https://a.example/${n}`
 const OWN = 'https://a.example/feed' // the feed of the site all P() are on
-const NONE = { replies: [], lines: [] }
-type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[]; lines: ResponseLine[] }; webmentionEndpoint: string | null; answering: { authorName: string; site: string; page: string } | null }
+const NONE = { replies: [] }
+type Thread = LogicalThreadEnvelope & { responses: { replies: PublicResponse[] }; rows: Row[]; webmentionEndpoint: string | null; answering: { authorName: string; site: string; page: string } | null }
 
 // `lands`: the address that answers, when `url` only sends on to it.
 async function readFeed(t: Awaited<ReturnType<typeof makeTestApp>>, name: string, url: string, body: string, lands?: string): Promise<void> {
@@ -87,10 +88,9 @@ test('the thread carries shown replies, oldest first, and nothing of waiting, hi
   expect(body.deleted).toBe(false)
   expect(body.responses).toEqual({
     replies: [
-      { id: three, postId: s.root, page: P(3), site: 'a.example', authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: at(-2), answers: [] },
-      { id: two, postId: s.root, page: P(2), site: 'a.example', authorName: 'Al', authorUrl: null, content: '<p>one</p>', publishedAt: at(-1), answers: [] },
+      { id: three, postId: s.root, page: P(3), site: 'a.example', authorName: 'Al', authorUrl: 'https://a.example/al', content: '<p>one</p>', publishedAt: at(-2), picture: null, network: null, answers: [] },
+      { id: two, postId: s.root, page: P(2), site: 'a.example', authorName: 'Al', authorUrl: null, content: '<p>one</p>', publishedAt: at(-1), picture: null, network: null, answers: [] },
     ],
-    lines: [],
   })
   for (const word of ['waits', 'hides', 'gone']) expect(JSON.stringify(body)).not.toContain(P(word))
 })
@@ -103,27 +103,25 @@ test('at most 200 replies, the oldest', async () => {
   expect([replies[0].page, replies[199].page]).toEqual([P(202), P(3)])
 })
 
-test('the other kinds are lines: all counted, the newest 20 named, by the author or else the page', async () => {
+test('the other kinds are rows: all counted, at most 100 named, the newest first, by the author or else the page', async () => {
   const s = await setup()
   const other = s.post('other')
-  for (let i = 0; i < 23; i++) s.response(P(`l${i}`), 'shown', { kind: 'like', authorName: `n${i}`, authorUrl: i === 22 ? '' : `https://a.example/n${i}`, publishedAt: at(i - 30) })
+  for (let i = 0; i < 103; i++) s.response(P(`l${i}`), 'shown', { kind: 'like', authorName: `n${i}`, authorUrl: i === 102 ? '' : `https://a.example/n${i}`, publishedAt: at(i - 130) })
   s.response(P('r'), 'shown', { kind: 'repost' })
   s.response(P('o'), 'shown', { kind: 'like' }, other)
-  const { replies, lines } = s.wm.forThread([s.root, other])
-  expect(replies).toEqual([])
-  const of = (postId: string, kind: string) => lines.find((l) => l.postId === postId && l.kind === kind)!
-  expect(lines).toHaveLength(3)
-  expect(of(s.root, 'like').count).toBe(23)
-  expect(of(s.root, 'like').senders).toHaveLength(20)
-  expect(of(s.root, 'like').senders.slice(0, 2)).toEqual([{ name: 'n22', url: P('l22') }, { name: 'n21', url: 'https://a.example/n21' }])
-  expect(of(s.root, 'repost')).toMatchObject({ count: 1 })
-  // Whose address is on another host than the page: that host is named too.
-  s.response(P('b'), 'shown', { kind: 'bookmark', authorUrl: 'https://bank.example/al' })
+  for (const state of ['waiting', 'hidden'] as const) s.response(P(state), state, { kind: 'like' })
+  const rows = async (id: string) => (await s.get(id)).body.rows
+  const [likes, reposts, ...more] = await rows(s.root)
+  expect([likes.kind, likes.count, likes.people.length, reposts.kind, reposts.count, more]).toEqual(['like', 103, 100, 'repost', 1, []])
+  expect(likes.people.slice(0, 2)).toEqual([
+    { name: 'n102', from: 'web', handle: null, site: 'a.example', url: P('l102'), picture: null }, { name: 'n101', from: 'web', handle: null, site: 'a.example', url: 'https://a.example/n101', picture: null }])
+  // The site is that of the page: what somebody says of their own address is no proof. A mention leads to what was written.
+  s.response(P('b'), 'shown', { kind: 'bookmark', authorUrl: 'https://bank.example/al', picture: 'https://bank.example/al.jpg' })
   s.response(P('m'), 'shown', { kind: 'mention', authorUrl: 'https://A.example./al' })
-  expect(s.wm.forThread([s.root]).lines.filter((l) => /bookmark|mention/.test(l.kind)).flatMap((l) => l.senders)).toEqual(expect.arrayContaining([
-    { name: 'Al', url: 'https://bank.example/al', site: 'a.example' }, { name: 'Al', url: 'https://A.example./al' }]))
-  expect(of(other, 'like').count).toBe(1)
-  expect(s.wm.forThread([other]).lines).toHaveLength(1)
+  expect((await rows(s.root)).slice(2)).toEqual([
+    { kind: 'bookmark', count: 1, people: [{ name: 'Al', from: 'web', handle: null, site: 'a.example', url: 'https://bank.example/al', picture: 'https://bank.example/al.jpg' }] },
+    { kind: 'mention', count: 1, people: [{ name: 'Al', from: 'web', handle: null, site: 'a.example', url: P('m'), picture: null }] }])
+  expect(await rows(other)).toMatchObject([{ kind: 'like', count: 1 }])
 })
 
 test('left out when the feed copy is in this conversation or hidden by an admin; kept when it is elsewhere', async () => {
@@ -140,13 +138,6 @@ test('left out when the feed copy is in this conversation or hidden by an admin;
   s.raw.prepare(`UPDATE logical_items_v2 SET hidden_at = ? WHERE id IN (?, ?)`).run(T, s.itemAt(P('here')), s.itemAt(P('elsewhere')))
   expect(await pages()).toEqual([])
   expect((await s.reply(s.ann.cookie, { answers: kept })).status).toBe(404)
-})
-
-test('a line does not name the site for a www. alone', async () => {
-  const s = await setup()
-  s.response('https://jane.example/1', 'shown', { kind: 'like', authorUrl: 'https://www.jane.example/' })
-  s.response('https://www.jane.example/2', 'shown', { kind: 'like', authorUrl: 'https://jane.example/' })
-  expect((await s.get(s.root)).body.responses.lines[0].senders.map((x) => x.site)).toEqual([undefined, undefined])
 })
 
 const SPELLINGS = ['https://a.example/x?q=1', 'http://a.example/x?q=1', 'https://www.a.example/x?q=1', 'http://www.a.example/x?q=1']
@@ -421,23 +412,23 @@ test('responses are listed for the viewed post and those below it, not for those
   const gap = s.post('gap', reply)
   const below = s.post('below', gap)
   s.response(P('root'))
-  s.response(P('root-like'), 'shown', { kind: 'like' })
+  s.response(P('root-like'), 'shown', { kind: 'like', authorUrl: '' })
   s.response(P('reply'), 'shown', {}, reply)
   s.response(P('gap'), 'shown', {}, gap)
   s.response(P('below'), 'shown', {}, below)
-  s.response(P('below-like'), 'shown', { kind: 'like' }, below)
+  s.response(P('below-like'), 'shown', { kind: 'like', authorUrl: '' }, below)
   const listed = async (id: string) => {
-    const { replies, lines } = (await s.get(id)).body.responses
-    return [replies.map((r) => r.page).sort(), lines.map((l) => l.postId).sort()]
+    const { responses, rows } = (await s.get(id)).body
+    return [responses.replies.map((r) => r.page).sort(), rows.map((r) => r.people[0].url)]
   }
-  expect(await listed(s.root)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], [s.root, below].sort()])
-  expect(await listed(reply)).toEqual([[P('below'), P('gap'), P('reply')], [below]])
-  expect(await listed(below)).toEqual([[P('below')], [below]])
+  expect(await listed(s.root)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], [P('root-like')]])
+  expect(await listed(reply)).toEqual([[P('below'), P('gap'), P('reply')], []]) // rows only of the post itself
+  expect(await listed(below)).toEqual([[P('below')], [P('below-like')]])
 
   // Deleted: its own are gone; those below it still belong to it, and to what is above.
   await s.send('DELETE', `/posts/${gap}`, s.ann.cookie)
-  expect(await listed(gap)).toEqual([[P('below')], [below]])
-  expect(await listed(reply)).toEqual([[P('below'), P('reply')], [below]])
+  expect(await listed(gap)).toEqual([[P('below')], []])
+  expect(await listed(reply)).toEqual([[P('below'), P('reply')], []])
 })
 
 test('a feed copy above the viewed post still leaves the response out', async () => {
@@ -491,7 +482,8 @@ test('the conversation is shown without responses when they cannot be read', asy
   s.raw.exec(`DROP TABLE webmentions`)
   const { status, body } = await s.get(s.root)
   expect([status, body.nodes.length, body.responses, body.answering]).toEqual([200, 1, NONE, null])
-  expect(log).toHaveBeenCalledOnce()
+  expect(body.rows).toEqual([])
+  expect(log).toHaveBeenCalledTimes(2) // the answers, and the rows
   log.mockRestore()
 })
 
@@ -528,7 +520,7 @@ test('a response enters no timeline, feed, firehose, journal or count', async ()
   const answered = s.response(P(1))
   s.response(P(2), 'shown', { kind: 'like' })
   s.response(P(3), 'waiting')
-  expect((await s.get(s.root)).body.responses).toMatchObject({ replies: [{ page: P(1) }], lines: [{ kind: 'like' }] })
+  expect((await s.get(s.root)).body).toMatchObject({ responses: { replies: [{ page: P(1) }] }, rows: [{ kind: 'like' }] })
   expect(await outputs()).toEqual(before)
 
   // An answer is a post like any other; what it answers is named on the page alone.

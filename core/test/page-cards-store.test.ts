@@ -213,7 +213,7 @@ test('back to version 32 and forward again keeps the cards', async () => {
   first.raw.pragma('user_version = 32')
   first.raw.close()
   const again = await createSqliteRepository(file)
-  expect(again.raw.pragma('user_version', { simple: true })).toBe(55)
+  expect(again.raw.pragma('user_version', { simple: true })).toBe(56)
   expect(again.pageCards.ofReader(id, 'ann')).toEqual({ url: PAGE })
   again.raw.close()
 })

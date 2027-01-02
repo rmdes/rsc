@@ -4,7 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { baseOf, isElement, itemsIn, RAW, text, webAddress, type Item } from '../domain/hcard.ts'
 import { cut } from '../domain/profile.ts'
 import { rsvpOf } from '../domain/event.ts'
-import { KINDS, siteOf } from './rules.ts'
+import { pictureAddress, KINDS, siteOf } from './rules.ts'
 import type { ReadResponse } from './store.ts'
 
 const MAX_NAME = 100
@@ -88,14 +88,15 @@ const plain = (u: URL): string => `${u.protocol}//${u.host}${u.pathname}`
 
 const props = (v: unknown): Item['properties'] => (typeof v === 'object' && v !== null ? (v as Item).properties : undefined)
 
-export function authorOf(v: unknown): { name: string | null; url: string } {
+// picture: https only; the reader's browser loads it from there.
+export function authorOf(v: unknown): { name: string | null; url: string; picture: string | null } {
   const card = props(v)
   if (card) {
-    return { name: text(card.name?.[0]), url: (card.url ?? []).map((u) => webAddress(text(u))).find(Boolean) ?? '' }
+    return { name: text(card.name?.[0]), url: (card.url ?? []).map((u) => webAddress(text(u))).find(Boolean) ?? '', picture: pictureAddress(text(card.photo?.[0])) }
   }
   const s = text(v)
   // A string is a name or, from u-author, an address. about:blank stands for an unusable one.
-  return s && /^(?:https?|javascript|data|mailto|about):/i.test(s) ? { name: null, url: webAddress(s) ?? '' } : { name: s, url: '' }
+  return s && /^(?:https?|javascript|data|mailto|about):/i.test(s) ? { name: null, url: webAddress(s) ?? '', picture: null } : { name: s, url: '', picture: null }
 }
 
 const asText = (s: string): string => s.replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'))
@@ -167,6 +168,7 @@ export function readResponse(html: string, page: string, post: string, answers: 
     page,
     authorName: cut(author.name, MAX_NAME) || siteOf(page),
     authorUrl: author.url,
+    picture: author.picture,
     content: contentOf(said),
     publishedAt: new Date(published <= now ? published : now).toISOString(),
   }

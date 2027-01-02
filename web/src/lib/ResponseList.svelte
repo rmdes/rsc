@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import Avatar from './Avatar.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import Said from './Said.svelte'
 	import { ANSWERS } from './events.ts'
 	import { isWeb } from './link.ts'
+	import { NETWORK_NAMES } from './networks.ts'
 	import { reloadAfter } from './confirm.ts'
 	import { place, STATES, type ListedResponse, type Place, type Reach, type ResponsesAnswer, type SeenResponse } from './responses.ts'
 
 	// The responses of one tab. Strangers write them and nobody may have looked yet, so
-	// everything is plain text, never HTML or markdown, and only a shown page and its author are links.
+	// everything is plain text, never HTML or markdown, and only of what is shown there are links and the picture: that of a stranger would
+	// tell them who looks at what waits.
 	// `reach`: what else an approval shows. `admin`: all members' posts, not one's own.
 	let { items, nextCursor, at, answer, reach, waiting = 0, admin = false }: {
 		items: ListedResponse[]
@@ -73,7 +76,7 @@
 			{@const start = startOf(r.text)}
 			{@const who = `${r.authorName}, ${r.site}`}
 			<li>
-				<p class="who"><strong>{r.authorName}</strong> <span>{r.site}</span></p>
+				<p class="who"><Avatar author={{ id: '', handle: '', displayName: r.authorName, kind: 'remote', person: { name: r.authorName, handle: null, site: r.site, picture: at.state === 'shown' ? r.picture : null, profile: null } }} source={r.network ?? 'web'} /><strong>{r.authorName}</strong> <span>{r.network ? `on ${NETWORK_NAMES[r.network]}, by ${r.site}` : r.site}</span></p>
 				<p class="field-hint">
 					{r.answer ? `RSVP: ${ANSWERS.find((a) => a.is === r.answer)?.label}` : r.kind} · <RelativeTime datetime={r.publishedAt} /> · to{#if admin}&nbsp;<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>:{/if} <a href="/post/{r.postId}">{r.postText}</a>
 				</p>
@@ -155,7 +158,13 @@
 		margin: 0;
 		min-width: 0;
 	}
-	.who span,
+	.who {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--space-3);
+	}
+	.who > span:last-child,
 	.address {
 		color: var(--color-secondary);
 		font-size: var(--text-xs);

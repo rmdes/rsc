@@ -34,6 +34,9 @@ export function webUrl(v: unknown): URL | null {
   return (u.protocol === 'http:' || u.protocol === 'https:') && !u.username && !u.password && u.href.length <= 2048 && u.hostname.length <= 253 ? u : null
 }
 
+// A stranger's picture, which the reader's browser loads from there. https only.
+export const pictureAddress = (v: unknown): string | null => { const u = webUrl(v); return u?.protocol === 'https:' ? u.href : null }
+
 // Who a limit counts. One IPv6 connection has a whole /64 of addresses. What is no address
 // shares one allowance.
 export function clientKey(v: string): string {

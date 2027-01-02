@@ -1,3 +1,4 @@
+import type { ThereAnswer } from './networks.ts'
 import type { ThreadReply, TimelineEntry } from './types'
 import { isWeb } from './link'
 
@@ -19,10 +20,13 @@ export function answeredPage(entry: TimelineEntry): string | null {
 }
 
 // Hangs members' answers under the responses they answer. In core they hang from the post,
-// so they are back there once the response is no longer shown.
-export function underResponses<T extends TimelineEntry>(thread: T[], replies: ThreadReply[]): T[] {
+// so they are back there once the response is no longer shown. `there`: answers on other networks.
+export function underResponses<T extends TimelineEntry>(thread: T[], replies: ThreadReply[], there: ThereAnswer[] = []): T[] {
 	const response = new Map(replies.flatMap((r) => r.answers.map((id) => [id, r.id])))
-	return thread.map((e) => (response.has(e.id) ? { ...e, inReplyToPostId: response.get(e.id) } : e))
+	return thread.map((e) => {
+		const answer = there.find((a) => a.url === e.answersThere?.url && a.network === e.answersThere.network)
+		return response.has(e.id) ? { ...e, inReplyToPostId: response.get(e.id) } : answer ? { ...e, inReplyToPostId: answer.key } : e
+	})
 }
 
 export async function fetchThread(id: string): Promise<TimelineEntry[]> {

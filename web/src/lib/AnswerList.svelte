@@ -1,5 +1,6 @@
 <script lang="ts">
 	import AnswerActions from './AnswerActions.svelte'
+	import Avatar from './Avatar.svelte'
 	import AnswerText from './AnswerText.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import { isWeb } from './link'
@@ -22,7 +23,8 @@
 		{@const said = note(a.state, a.byAdmin)}
 		{@const verbs = verbsFor(a.state, a.byAdmin, admin)}
 		<li>
-			<p class="who"><strong>{@render link(a.profile, a.name)}</strong> <span class="handle">{accountName(a.handle)}</span></p>
+			<!-- The picture only of what is shown: it comes from the person's server, which learns who looks. -->
+			<p class="who"><Avatar author={{ id: '', handle: '', displayName: a.name, kind: 'remote', person: { name: a.name, handle: null, site: '', picture: a.state === 'shown' ? a.picture : null, profile: null } }} source={a.network === 'site' ? undefined : a.network} /><strong>{@render link(a.profile, a.name)}</strong> <span class="handle">{accountName(a.handle)}</span></p>
 			<p class="about">
 				{@render link(a.url, DID[a.kind])} on {NETWORK_NAMES[a.network]} · <RelativeTime datetime={a.publishedAt} /> · to {#if a.owner}<a href="/u/{encodeURIComponent(a.owner)}">@{a.owner}</a>:{' '}{/if}<a href="/post/{encodeURIComponent(a.postId)}">{a.postText || 'a post without text'}</a>
 			</p>
@@ -39,7 +41,7 @@
 	li + li { border-top: 1px solid var(--color-border); }
 	p { margin: 0; }
 	.handle, .about { color: var(--color-secondary); font-size: var(--text-xs); }
-	.who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-sm); }
+	.who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
 	.who a { display: inline-block; line-height: 44px; }
 	li :global(form) { margin-top: var(--space-sm); }
 	.label { margin-top: var(--space-sm); }

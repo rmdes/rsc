@@ -142,7 +142,7 @@ test('the edit page says for each copy what the change will do', async () => {
 test('the ticks stand in the reply form and at /new', () => {
 	const site = { name: 'RSC' }
 	const e = { id: 'p1', title: null, content: 'x', url: null, publishedAt: '2026-12-29T00:00:00.000Z', source: 'local', author: me.user }
-	expect(render(Post, { props: { data: { postId: 'p1', rootId: 'p1', thread: [e], me, site }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
+	expect(render(Post, { props: { data: { postId: 'p1', rootId: 'p1', responses: { replies: [] }, rows: [], thread: [e], me, site }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
 	const looked = { kind: 'bare', url: 'https://jane.example/', why: 'x' }
 	expect(render(Reply, { props: { data: { type: 'reply', site, origin: 'http://x', who: 'member', to: '', looked, me }, form: null } } as never).body).toMatch(/name="copy" value="bluesky"/)
 })

@@ -222,11 +222,15 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
   [Link cards](#link-cards).
 - `postKind`, `titleIsText` and `act`, on every item: see [Kinds of posts](#kinds-of-posts).
 - `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
-  `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt` and `answers`,
-  the ids of the members' posts that answer it.
-- `responses.lines`: for each post and kind (`like`, `repost`, `bookmark`, `mention`) the
-  `count` and the newest 20 `senders` (`name`, `url`, and `site`, the host of the page, if `url` is
-  on another one).
+  `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt`, `picture` (an https address on
+  the person's own site, or `null`), `network` (`mastodon` or `bluesky` if a bridge such as Bridgy sent it from there, else `null`)
+  and `answers`, the ids of the members' posts that answer it.
+- `rows`: who liked, reposted, quoted, bookmarked or mentioned the post that was asked for, from here and elsewhere together, each
+  once. One row for each `kind` (`like`, `repost`, `quote`, `bookmark`, `mention`) that has any: `count`, the same number as at the buttons,
+  and `people`, at most 100, members first: `name`, `from` (`null` for a member, `web`, `mastodon` or `bluesky`), `handle`, `site`, `url` (their
+  page, a path for a member; for a quote or a mention what they wrote) and `picture`. Bookmarks of members are not in it.
+- `fromNetworks.answers`: what people answered to the copies on Mastodon and Bluesky, oldest first. `null` for a post
+  without copies. Text, names and addresses are strangers', as plain text.
 - `webmentionEndpoint`: where to send a response to this post, or `null` if it takes none.
 - `answering`: the response this post answers, or `null`.
 

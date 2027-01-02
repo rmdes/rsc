@@ -326,7 +326,7 @@ test('a version-40 database gets the tables; going back to it and forward again 
   first.raw.pragma('user_version = 40')
   first.raw.close()
   const second = await createSqliteRepository(file)
-  expect(second.raw.pragma('user_version', { simple: true })).toBe(55)
+  expect(second.raw.pragma('user_version', { simple: true })).toBe(56)
   expect(tables(second.raw)).toEqual(['network_links', 'post_copies'])
   expect(second.raw.prepare(`SELECT id FROM users`).pluck().all()).toEqual(['ann'])
   second.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state) VALUES ('p', 'mastodon', 'ann', 'f', 'a', 's', 'sent')`).run()
@@ -341,8 +341,8 @@ test('a version-40 database gets the tables; going back to it and forward again 
 
 const MIN = 60_000, DAY = 24 * 60 * MIN
 const later = (ms: number) => new Date(Date.parse(T) + ms)
-const mia = { person: 'mia@fern.example', name: 'Mia', handle: 'Mia@fern.example', profile: 'https://fern.example/@Mia' }
-const tom = { person: 'tom@m.example', name: 'Tom', handle: 'tom@m.example', profile: 'https://m.example/@tom' }
+const mia = { person: 'mia@fern.example', name: 'Mia', handle: 'Mia@fern.example', profile: 'https://fern.example/@Mia', picture: 'https://fern.example/mia.png' }
+const tom = { person: 'tom@m.example', name: 'Tom', handle: 'tom@m.example', profile: 'https://m.example/@tom', picture: null }
 const answer = (id: string, over: Partial<NetworkAnswer> = {}): NetworkAnswer =>
   ({ id, parentId: '7', ...mia, text: `text ${id}`, url: `https://fern.example/@Mia/${id}`, publishedAt: T, ...over })
 
@@ -405,6 +405,9 @@ test('answers, likes and shares are stored with their numbers, and shown at once
     { network: 'mastodon', kind: 'share', id: tom.person, parentId: null, ...tom, text: null, url: null, publishedAt: T, state: 'shown', changedAt: T },
   ])
   expect(s.net.takeDue(later(DAY))).toMatchObject({ likes: 9, shares: 1 })
+  // Another picture, and none any more.
+  s.save({ answers: [answer('1', { picture: null }), answer('2', { ...tom, picture: 'https://m.example/tom.png' })] })
+  expect(s.net.cameBack(s.post).items.slice(0, 2).map((a) => a.picture)).toEqual([null, 'https://m.example/tom.png'])
 })
 
 test('the text follows; an answer goes only when it is said to be gone; a like that is taken back goes', async () => {
@@ -560,7 +563,7 @@ test('a version-41 database gets the tables for answers; going back to it and fo
   first.raw.pragma('user_version = 41')
   first.raw.close()
   const second = await createSqliteRepository(file)
-  expect(second.raw.pragma('user_version', { simple: true })).toBe(55)
+  expect(second.raw.pragma('user_version', { simple: true })).toBe(56)
   expect(second.raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?)) ORDER BY 1`).pluck().all(JSON.stringify(names))).toEqual(names)
   second.raw.exec(`INSERT INTO network_modes VALUES ('ann', 'hold'); INSERT INTO network_reads VALUES ('p', 'mastodon', 3, 1, '${T}')`)
   second.raw.pragma('user_version = 41')

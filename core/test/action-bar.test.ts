@@ -503,8 +503,8 @@ test('what came back from Mastodon and Bluesky is added as it stands below the p
   const mia = { person: 'mia', name: 'Mia', handle: 'mia@m.example', profile: 'https://m.example/@mia' }
   s.net.saveRead({ postId: post, network: 'mastodon', accountId: '1', server: 'https://m.example', remoteId: '7', likes: 0, shares: 0 }, { answers: [], gone: [], likes: { count: 4, people: [mia] }, shares: { count: 2, people: [] } }, '2026')
   expect(await s.numbers([post])).toEqual({ [post]: { likes: 5, reposts: 2, mine: null } })
-  const { fromNetworks } = await (await s.app.request(`/post/${post}/thread`)).json() as { fromNetworks: { lines: { count: number }[] } }
-  expect(fromNetworks.lines.map((l) => l.count)).toEqual([4, 2])
+  const { rows } = await (await s.app.request(`/post/${post}/thread`)).json() as { rows: { count: number }[] }
+  expect(rows.map((r) => r.count)).toEqual([5, 2]) // the numbers at the buttons
   s.net.setMode(s.ann.id, 'off')
   expect(await s.numbers([post])).toEqual({ [post]: { likes: 1, reposts: 0, mine: null } })
 })

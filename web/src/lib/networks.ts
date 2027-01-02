@@ -88,9 +88,8 @@ export function editNote({ network, state, edit }: OwnCopy): string {
 }
 
 // What came back to the copies. Every word and address is a stranger's: text only, links through isWeb.
-export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string }
-export interface ThereLine { network: Network; kind: 'like' | 'share'; count: number; people: { key: string; name: string; profile: string }[] }
-export interface FromThere { lines: ThereLine[]; answers: ThereAnswer[] }
+export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string; picture: string | null }
+export interface FromThere { answers: ThereAnswer[] }
 // The answer from there that a post of ours replies to.
 export interface AnsweredThere { network: Network; name: string; url: string }
 
@@ -109,20 +108,6 @@ export type Verb = 'show' | 'remove' | 'block'
 export function verbsFor(state: ListedState, byAdmin: boolean, admin: boolean): Verb[] {
 	if (state === 'removed') return [...(byAdmin === admin ? ['show' as const] : []), ...(admin ? ['block' as const] : [])]
 	return [...(state === 'waiting' && !admin ? ['show' as const] : []), 'remove', 'block']
-}
-
-// In reading order, each with how deep it stands. An answer whose parent is not here stands at the top.
-export function inOrder(answers: ThereAnswer[]): { answer: ThereAnswer; level: number; parent: ThereAnswer | null }[] {
-	const byKey = new Map(answers.map((a) => [a.key, a]))
-	const out: ReturnType<typeof inOrder> = []
-	const add = (list: ThereAnswer[], level: number, parent: ThereAnswer | null) => {
-		for (const answer of list) {
-			out.push({ answer, level, parent })
-			add(answers.filter((a) => a.parentKey === answer.key), level + 1, answer)
-		}
-	}
-	add(answers.filter((a) => a.parentKey === null || !byKey.has(a.parentKey)), 0, null)
-	return out
 }
 
 export function answerRefused(code: string): string {

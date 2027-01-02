@@ -1,6 +1,7 @@
 // Imports nothing that builds queries itself: store.ts and logical/projector.ts both use this
 // while the modules are still loading.
 import { madeHere } from '../networks/own-site.ts'
+import { takesAnswers } from '../networks/shown.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from '../logical/item-visible.ts'
 
 // SQL about the response `w`: its page is the address of an item `li` of which `cond` holds.
@@ -31,3 +32,15 @@ export const ONLY_ANSWER = `(w.content = '' AND EXISTS (SELECT 1 FROM webmention
 export const SEEN_BY_FEED = `(${madeHere('w.page')} IS NOT NULL OR ${copyWhere(
   `li.hidden_at IS NOT NULL OR (li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
      AND (${under('li.id', 'w.post_id')} OR ${under('w.post_id', 'li.id')}))`)})`
+
+// What a bridge sent of Mastodon or Bluesky (bridged.ts) and RSC read there itself, or the copy there of a post made here,
+// which is no news. What was removed or blocked there stays away here as well; what only waits there leaves this one.
+export const ALSO_THERE = `EXISTS (SELECT 1 FROM webmention_bridged b WHERE b.webmention_id = w.id AND (
+  EXISTS (SELECT 1 FROM network_answers a JOIN posts o ON o.id = a.post_id WHERE a.post_id = w.post_id AND a.network = b.network
+     AND a.kind = CASE w.kind WHEN 'like' THEN 'like' WHEN 'repost' THEN 'share' ELSE 'answer' END
+     AND (a.remote_id = b.there_id OR (a.kind <> 'answer' AND a.profile = w.author_url)) AND (a.state <> 'waiting' OR a.by_admin = 1) AND ${takesAnswers('o.author_id')})
+  OR (w.kind NOT IN ('like', 'repost') AND EXISTS (SELECT 1 FROM post_copies c JOIN posts q ON q.id = c.post_id WHERE c.network = b.network AND c.remote_id = b.there_id))))`
+// Of a webmention `w`: its picture, and the network that a bridge sent it from.
+export const ITS_PICTURE = `(SELECT picture FROM webmention_pictures WHERE webmention_id = w.id) AS picture, (SELECT network FROM webmention_bridged WHERE webmention_id = w.id) AS network`
+// For every list and number of webmentions.
+export const STANDS_ELSEWHERE = `(${SEEN_BY_FEED} OR ${ALSO_THERE})`

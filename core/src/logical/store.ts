@@ -36,7 +36,7 @@ import { encodeCursor } from '../domain/cursor.ts'
 import { clampLimit } from '../domain/source-repository.ts'
 import { itemsAt } from '../webmentions/store.ts'
 import { isBare, storedAct } from './acts.ts'
-import { numbersOf, type Numbers } from './numbers.ts'
+import { numbersOf, rowsOf, type Numbers, type Row } from './numbers.ts'
 import { approvedInstancePrefixes, prefixUpperBound } from './membership.ts'
 import { rowToItemAuditEvent, hideItem, restoreItem } from './moderation.ts'
 import type { ItemAuditRow } from './moderation.ts'
@@ -397,6 +397,8 @@ export function createLogicalStore(db: DatabaseContext, { publicUrl = null }: { 
         return act && isBare(act) ? act.does : null
       })
     },
+    // Who liked, reposted, quoted, bookmarked or mentioned it.
+    rowsOf: (id: string): Row[] => db.read((tx) => rowsOf(tx, id, publicUrl)),
     numbersOf(ids: string[], viewerId: string | null): Map<string, Numbers> {
       return db.read((tx) => numbersOf(tx, ids, viewerId, publicUrl))
     },

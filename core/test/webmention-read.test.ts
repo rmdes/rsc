@@ -28,7 +28,7 @@ test('a whole reply', () => {
     <div class="e-content"><p>Hello <em>there</em></p></div>`))
   expect(r).toEqual({
     kind: 'reply', page: PAGE, authorName: 'Jane Doe', authorUrl: 'https://jane.example/',
-    content: '<p>Hello <em>there</em></p>', publishedAt: '2026-01-02T03:04:05.000Z',
+    content: '<p>Hello <em>there</em></p>', publishedAt: '2026-01-02T03:04:05.000Z', picture: null,
   })
 })
 

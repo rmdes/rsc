@@ -6,7 +6,7 @@ import type { Rsvp } from '../domain/event.ts'
 import { short } from '../domain/profile.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, siteOf } from '../webmentions/rules.ts'
-import { HIDDEN_BY_ADMIN } from '../webmentions/seen-by-feed.ts'
+import { HIDDEN_BY_ADMIN, ITS_PICTURE } from '../webmentions/seen-by-feed.ts'
 import { aboutKey } from './acts.ts'
 import type { ReadTx } from './database.ts'
 import { ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
@@ -26,7 +26,7 @@ const HERE = `SELECT p.id, ifnull(p.url, p.id) AS address, p.content, a.words, n
 const BY_FEED = `SELECT li.id FROM item_acts a CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
   WHERE a.about_key = ? AND a.does = 'rsvp' AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
   ORDER BY li.timeline_sort_at DESC LIMIT 200` // each is read whole, on every visit; as many as replies (webmentions/store.ts)
-const BY_WEBMENTION = `SELECT w.page, w.site, w.author_name AS name, w.author_url AS authorUrl, n.answer, n.said_at AS at FROM webmentions w JOIN webmention_answers n ON n.webmention_id = w.id
+const BY_WEBMENTION = `SELECT w.page, w.site, w.author_name AS name, w.author_url AS authorUrl, n.answer, n.said_at AS at, ${ITS_PICTURE} FROM webmentions w JOIN webmention_answers n ON n.webmention_id = w.id
   WHERE w.post_id = ? AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${HIDDEN_BY_ADMIN}`
 
 const wordsOf = (id: string, content: string | null, source: 'local' | 'remote'): Goer['words'] => {
@@ -64,8 +64,8 @@ export function goersOf(tx: ReadTx, id: string, publicUrl: string | null): Goer[
     })
   }
   if (about.post) {
-    for (const w of tx.prepare(BY_WEBMENTION).all(about.post) as { page: string; site: string; name: string; authorUrl: string; answer: Rsvp; at: string }[]) {
-      said.push({ answer: w.answer, name: w.name, site: w.site, url: w.page, picture: null, member: null, words: null, at: w.at, keys: [aboutKey(w.page), ...personKeys(w.name, w.authorUrl, w.site)] })
+    for (const w of tx.prepare(BY_WEBMENTION).all(about.post) as { page: string; site: string; name: string; authorUrl: string; answer: Rsvp; at: string; picture: string | null }[]) {
+      said.push({ answer: w.answer, name: w.name, site: w.site, url: w.page, picture: w.picture, member: null, words: null, at: w.at, keys: [aboutKey(w.page), ...personKeys(w.name, w.authorUrl, w.site)] })
     }
   }
   const seen = new Set<string>(), latest: Said[] = []

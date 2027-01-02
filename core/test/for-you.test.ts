@@ -172,7 +172,7 @@ test('answers from other networks to one\'s own posts, once they are shown; no l
   expect(ids()).toEqual(['b', reply, 'a'])
   expect(page(t).entries[0]).toEqual({
     why: 'reply', arrivedAt: at(5), item: null, response: null, yours: { id: mine, text: 'my post' },
-    there: { key: 'b', network: 'mastodon', parentKey: 'a', name: 'Mia', handle: 'mia@m.test', profile: 'https://m.test/@mia', text: 'hm', url: 'https://m.test/1', publishedAt: at(5), postId: mine },
+    there: { key: 'b', network: 'mastodon', parentKey: 'a', name: 'Mia', handle: 'mia@m.test', profile: 'https://m.test/@mia', text: 'hm', url: 'https://m.test/1', publishedAt: at(5), picture: null, postId: mine },
   })
   seen(t, 5)
   net.act('paul', 'a', 'remove', at(6))

@@ -14,9 +14,10 @@ export function postPage({ postId, rootId, thread, replies, webmentionEndpoint, 
   const parents = new Map(replies.flatMap((r) => r.answers.map((id) => [id, r.id])))
   const parentOf = (e: TimelineEntry) => parents.get(e.id) ?? e.inReplyToPostId
 
-  const under = (id: string, below: boolean): string => `<ul class="replies">
-    ${thread.filter((e) => parentOf(e) === id).map((e) => entry(e, below)).join('')}
-    ${replies.filter((r) => r.postId === id).map((r) => response(r, below)).join('')}</ul>`
+  // In order of time, as ReplyTree.svelte.
+  const under = (id: string, below: boolean): string => `<ul class="replies">${[
+    ...thread.filter((e) => parentOf(e) === id).map((e) => ({ at: e.publishedAt, html: () => entry(e, below) })), ...replies.filter((r) => r.postId === id).map((r) => ({ at: r.publishedAt, html: () => response(r, below) })),
+  ].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0)).map((k) => k.html()).join('')}</ul>`
 
   // PageCard.svelte: the web page the post answers.
   const card = (url: string, c: TimelineEntry['pageCard']): string => {

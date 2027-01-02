@@ -16,7 +16,7 @@ import { normalizePermalink } from './roots.ts'
 import { DomainError } from '../domain/types.ts'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { bareLike, ORDINARY_ITEM_VISIBLE_SQL, REMOTE_VISIBLE } from './item-visible.ts'
-import { ONLY_ANSWER, SEEN_BY_FEED } from '../webmentions/seen-by-feed.ts'
+import { ITS_PICTURE, ONLY_ANSWER, STANDS_ELSEWHERE } from '../webmentions/seen-by-feed.ts'
 import type { PublicResponse } from '../webmentions/store.ts'
 import { cameBack, childIsNew, madeHere } from '../networks/own-site.ts'
 import { shownSql } from '../networks/shown.ts'
@@ -651,7 +651,7 @@ export function parentReplyRef(tx: ReadTx, parentId: string): string | null {
 
 // The permalink an item is shown with; without a presentation (its source was blocked) the
 // one it had, so that the address of a reply to it stays the same.
-function permalinkOf(tx: ReadTx, id: string): string | null {
+export function permalinkOf(tx: ReadTx, id: string): string | null {
   const local = tx.prepare(`SELECT url FROM posts WHERE id = ? AND source = 'local'`).get(id) as { url: string | null } | undefined
   if (local) return safeUrl(local.url)
   const row = tx.prepare(`SELECT id, selected_delivery_id FROM logical_items_v2 WHERE id = ? AND origin = 'remote'`).get(id) as Pick<ItemRow, 'id' | 'selected_delivery_id'> | undefined
@@ -1200,7 +1200,7 @@ const FOR_YOU_SQL = `
     SELECT w.id, CASE w.kind WHEN 'reply' THEN 2 ELSE 3 END, w.changed_at, w.published_at
       FROM posts mine CROSS JOIN webmentions w ON w.post_id = mine.id
       WHERE mine.author_id = @me AND mine.source = 'local' AND w.kind IN ('reply', 'mention')
-        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${SEEN_BY_FEED}
+        AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${OWN_WEBSITE} AND NOT ${STANDS_ELSEWHERE}
     UNION ALL
     SELECT a.id, 4, a.changed_at, a.published_at
       FROM posts mine CROSS JOIN network_answers a ON a.post_id = mine.id
@@ -1226,7 +1226,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
   for (const r of page) {
     if (r.kind === 4) {
       const there = tx.prepare(
-        `SELECT a.id AS key, a.network, a.name, a.handle, a.profile, a.text, a.url, a.published_at AS publishedAt, a.post_id AS postId,
+        `SELECT a.id AS key, a.network, a.name, a.handle, a.profile, (SELECT picture FROM network_pictures WHERE answer_id = a.id) AS picture, a.text, a.url, a.published_at AS publishedAt, a.post_id AS postId,
            (SELECT b.id FROM network_answers b WHERE b.post_id = a.post_id AND b.network = a.network AND b.kind = 'answer' AND b.remote_id = a.parent_id AND b.state = 'shown' AND b.by_admin = 0) AS parentKey
          FROM network_answers a WHERE a.id = ?`,
       ).get(r.id) as NonNullable<ForYouEntry['there']>
@@ -1235,7 +1235,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
     }
     if (r.kind > 1) {
       const response = tx.prepare(
-        `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt FROM webmentions WHERE id = ?`,
+        `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt, ${ITS_PICTURE} FROM webmentions w WHERE id = ?`,
       ).get(r.id) as Omit<PublicResponse, 'answers'>
       entries.push({ why: r.kind === 2 ? 'reply' : 'mention', arrivedAt: r.arrived, item: null, response: { ...response, answers: [] }, there: null, yours: startOf(tx, response.postId) })
       continue

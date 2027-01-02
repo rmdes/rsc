@@ -25,7 +25,7 @@ function setup(says: Record<string, () => Said>) {
   return { asked, ...createAnswers({ fetchFn, lookupFn: async () => [{ address: '93.184.216.34' }], deadlineMs: 60, now: () => NOW }) }
 }
 
-const mia = { id: '2', acct: 'Mia@Fern.example', display_name: 'Mia\u202E Fern', url: 'https://fern.example/@Mia' }
+const mia = { id: '2', acct: 'Mia@Fern.example', display_name: 'Mia\u202E Fern', url: 'https://fern.example/@Mia', avatar: 'https://fern.example/moves.gif', avatar_static: 'https://fern.example/mia.png' }
 const status = (id: string, over: object = {}) => ({
   id, in_reply_to_id: '900', visibility: 'public', created_at: T, content: `<p>${id}</p>`, spoiler_text: '', url: `https://fern.example/@Mia/${id}`, account: mia, ...over,
 })
@@ -33,7 +33,7 @@ const onMastodon = (descendants: unknown[], copy: object = {}, more: Record<stri
   900: () => json({ id: '900', favourites_count: 0, reblogs_count: 0, ...copy }), '900/context': () => json({ ancestors: [status('1')], descendants }), ...more,
 })
 
-const author = (did: string, handle: string, over: object = {}) => ({ did, handle, displayName: handle.split('.')[0], ...over })
+const author = (did: string, handle: string, over: object = {}) => ({ did, handle, displayName: handle.split('.')[0], avatar: `https://cdn.bsky.app/img/avatar/plain/${did}/x`, ...over })
 const hides = { labels: [{ src: MIA, val: '!no-unauthenticated' }] }
 const view = (did: string, key: string, over: { parent?: string; record?: object; author?: object; replies?: unknown[]; post?: object } = {}) => ({
   post: {
@@ -47,12 +47,12 @@ const onBluesky = (replies: unknown[], more: Record<string, () => Said> = {}, co
 })
 
 test('Mastodon: the copy and what stands below it, asked at the member\'s server without a key', async () => {
-  const s = onMastodon([status('901'), status('902', { in_reply_to_id: '901', account: { ...mia, id: '3', acct: 'tom', display_name: '', url: `${M}/@tom` }, url: null, uri: `${M}/users/tom/902#x` })], { favourites_count: 3, reblogs_count: 2 })
+  const s = onMastodon([status('901'), status('902', { in_reply_to_id: '901', account: { ...mia, id: '3', acct: 'tom', display_name: '', url: `${M}/@tom`, avatar: 'http://fern.example/tom.gif', avatar_static: undefined }, url: null, uri: `${M}/users/tom/902#x` })], { favourites_count: 3, reblogs_count: 2 })
   expect(await s.mastodon.thread(masto)).toEqual({
     likes: 3, shares: 2, notTaken: [],
     answers: [
-      { id: '901', parentId: '900', person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia', text: '901', url: 'https://fern.example/@Mia/901', publishedAt: T },
-      { id: '902', parentId: '901', person: 'tom@social.example', name: 'tom', handle: 'tom@social.example', profile: `${M}/@tom`, text: '902', url: `${M}/users/tom/902`, publishedAt: T },
+      { id: '901', parentId: '900', person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia', picture: 'https://fern.example/mia.png', text: '901', url: 'https://fern.example/@Mia/901', publishedAt: T },
+      { id: '902', parentId: '901', person: 'tom@social.example', name: 'tom', handle: 'tom@social.example', profile: `${M}/@tom`, picture: null, text: '902', url: `${M}/users/tom/902`, publishedAt: T },
     ],
   })
   expect(s.asked.map((u) => u.href)).toEqual([`${M}/api/v1/statuses/900`, `${M}/api/v1/statuses/900/context`, `${M}/api/v2/instance`])
@@ -75,7 +75,7 @@ test('Bluesky: the thread at any depth, asked in public', async () => {
   expect([got.likes, got.shares]).toEqual([5, 1])
   expect(got.answers.map((a) => [a.id, a.parentId])).toEqual([[uri(MIA, 'a'), uri(ANN, 'copy')], [uri(TOM, 'b'), uri(ANN, 'copy')], [uri(TOM, 'c'), uri(MIA, 'a')]])
   expect(got.answers[0]).toEqual({
-    id: uri(MIA, 'a'), parentId: uri(ANN, 'copy'), person: MIA, name: 'mia', handle: 'mia.example', profile: `https://bsky.app/profile/${MIA}`,
+    id: uri(MIA, 'a'), parentId: uri(ANN, 'copy'), person: MIA, name: 'mia', handle: 'mia.example', profile: `https://bsky.app/profile/${MIA}`, picture: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${MIA}/x`,
     text: 'a', url: `https://bsky.app/profile/${MIA}/post/a`, publishedAt: T,
   })
   expect(s.asked).toHaveLength(1)
@@ -132,10 +132,10 @@ test('the names of likes and shares, at most 100', async () => {
   const accounts = Array.from({ length: 130 }, (_, i) => ({ ...mia, id: `${i + 2}`, acct: `p${i}` }))
   const m = setup({ '900/favourited_by': () => json([{ ...mia, id: '1' }, ...accounts]), '900/reblogged_by': () => json([mia, null, { acct: 'no address' }]) })
   expect(await m.mastodon.people(masto, 'like')).toHaveLength(100)
-  expect(await m.mastodon.people(masto, 'share')).toEqual([{ person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia' }])
+  expect(await m.mastodon.people(masto, 'share')).toEqual([{ person: 'mia@fern.example', name: 'Mia Fern', handle: 'Mia@Fern.example', profile: 'https://fern.example/@Mia', picture: 'https://fern.example/mia.png' }])
   expect(m.asked.map((u) => u.search).filter(Boolean)).toEqual(['?limit=80', '?limit=80'])
   const b = setup({ [`getRepostedBy ${bsky.remoteId}`]: () => json({ repostedBy: [author(MIA, 'handle.invalid', { displayName: '\u200B ' })] }) })
-  expect(await b.bluesky.people(bsky, 'share')).toEqual([{ person: MIA, name: MIA, handle: MIA, profile: `https://bsky.app/profile/${MIA}` }])
+  expect(await b.bluesky.people(bsky, 'share')).toEqual([{ person: MIA, name: MIA, handle: MIA, profile: `https://bsky.app/profile/${MIA}`, picture: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${MIA}/x` }])
   expect(b.asked[0].searchParams.get('limit')).toBe('100')
   expect(await b.bluesky.people(bsky, 'like')).toBeNull()
 })

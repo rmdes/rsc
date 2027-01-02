@@ -161,7 +161,7 @@
 			<span class="when">{@render when()}</span>
 		</div>
 	{:else}
-		<Byline author={post.author} publisherId={post.publisherId} mf={mf !== null} {id} did={said ? did : undefined}>{@render when()}</Byline>
+		<Byline author={post.author} publisherId={post.publisherId} source={at === 'reply' && remote && post.author.person?.profile?.startsWith('/') !== true ? 'web' : undefined} mf={mf !== null} {id} did={said ? did : undefined}>{@render when()}</Byline>
 	{/if}
 {/snippet}
 {#snippet did()}{#if said}<KindLine {said} />{/if}{/snippet}

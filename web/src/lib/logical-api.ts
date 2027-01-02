@@ -6,8 +6,8 @@ import { base } from '#lib/server/session.ts'
 import type { Goer } from './events.ts'
 import { isWeb } from './link.ts'
 import type { FromThere } from './networks.ts'
-import type { AnsweredResponse, ThreadReply, ThreadResponses, TimelineEntry } from './types.ts'
-import { asLogicalTimeline, asLogicalThread, asLogicalHistory, asForYou, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, fromThere, goersOf, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type ForYouEntryDto, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
+import type { AnsweredResponse, Row, ThreadReply, ThreadResponses, TimelineEntry } from './types.ts'
+import { asLogicalTimeline, asLogicalThread, asLogicalHistory, asForYou, logicalToEntry, placeholderToEntry, threadResponses, answeredResponse, fromThere, rowsOf, goersOf, LogicalContractError, type TimelineLens, type LogicalHistoryEnvelope, type ForYouEntryDto, type AdminItemDetail, type AdminSourceItemRow, type ItemAuditEvent, type TombstoneView } from './logical-types.ts'
 
 // Exactly one lens selector (spec §3.5). Built with encodeURIComponent, never
 // URLSearchParams (the cursor wire format `<ts>~<id>` mangles under form-encoding).
@@ -79,6 +79,7 @@ export interface V2Thread {
 	responses: ThreadResponses
 	webmentionEndpoint: string | null
 	answering: AnsweredResponse | null
+	rows: Row[]
 	there: FromThere | null
 	goes: Goer[] | null // to the event that was asked for
 }
@@ -103,6 +104,7 @@ export async function getLogicalThread(f: typeof fetch, id: string): Promise<V2T
 		responses: threadResponses(env.responses),
 		webmentionEndpoint: typeof endpoint === 'string' && isWeb(endpoint) ? endpoint : null,
 		answering: answeredResponse(env.answering),
+		rows: rowsOf(env.rows),
 		there: fromThere(env.fromNetworks),
 		goes: goersOf(env.goes)
 	}

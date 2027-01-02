@@ -55,7 +55,7 @@ const HAS_WORDS = `(a.kind <> 'answer' OR a.text IS NOT NULL)`
 const MAX_LISTED = 100
 const ADMIN_PAGE = 50
 // The start of the post is enough for one line of text.
-const LISTED = `a.id AS key, a.network, a.kind, a.name, a.handle, a.profile, a.text, a.url, a.published_at AS publishedAt, a.by_admin AS byAdmin,
+const LISTED = `a.id AS key, a.network, a.kind, a.name, a.handle, a.profile, (SELECT picture FROM network_pictures WHERE answer_id = a.id) AS picture, a.text, a.url, a.published_at AS publishedAt, a.by_admin AS byAdmin,
   p.id AS postId, substr(p.content, 1, 1000) AS content, substr(p.content_markdown, 1, 1000) AS contentMarkdown`
 const toListed = <T extends Listed>(r: unknown): T => ({ ...(r as T), byAdmin: (r as { byAdmin: number }).byAdmin === 1 })
 const toLink = (r: unknown): Link => ({ ...(r as Link), ticked: (r as { ticked: number }).ticked === 1 })
@@ -372,8 +372,14 @@ export class NetworkStore {
            state = CASE excluded.state WHEN 'removed' THEN 'removed' ELSE state END, by_admin = max(by_admin, excluded.by_admin),
            changed_at = CASE WHEN (excluded.state = 'removed' AND state <> 'removed') OR excluded.by_admin > by_admin THEN excluded.changed_at ELSE changed_at END`,
       )
+      const ITS = `SELECT id FROM network_answers WHERE post_id = @postId AND network = @network AND kind = @kind AND remote_id = @id`
+      const picture = this.raw.prepare(`INSERT INTO network_pictures (answer_id, picture) SELECT id, @picture FROM (${ITS}) WHERE true ON CONFLICT DO UPDATE SET picture = excluded.picture`)
+      const noPicture = this.raw.prepare(`DELETE FROM network_pictures WHERE answer_id = (${ITS})`)
       const store = (kind: CameBack['kind'], a: Omit<CameBack, 'key' | 'network' | 'kind' | 'state' | 'changedAt'>): void => {
         put.run({ ...a, key: randomUUID(), postId, network, kind, now, byAdmin: byAdmin.has(a.person) ? 1 : 0, state: byMember.has(a.person) ? 'removed' : owner.mode === 'hold' ? 'waiting' : 'shown' })
+        const row = { postId, network, kind, id: a.id }
+        if (a.picture) picture.run({ ...row, picture: a.picture })
+        else noPicture.run(row)
       }
 
       // What is removed or blocked takes nobody's place, but there is an end to it too.
@@ -407,7 +413,7 @@ export class NetworkStore {
   cameBack(postId: string): { items: CameBack[]; counts: { network: Network; likes: number; shares: number }[] } {
     return {
       items: this.raw.prepare(
-        `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, text, url, published_at AS publishedAt, ${STATE} AS state, changed_at AS changedAt
+        `SELECT id AS key, network, kind, remote_id AS id, parent_id AS parentId, person, name, handle, profile, (SELECT picture FROM network_pictures WHERE answer_id = network_answers.id) AS picture, text, url, published_at AS publishedAt, ${STATE} AS state, changed_at AS changedAt
          FROM network_answers WHERE post_id = ? ORDER BY kind, published_at, rowid`,
       ).all(postId) as CameBack[],
       counts: this.raw.prepare(`SELECT network, likes, shares FROM network_reads WHERE post_id = ? ORDER BY network DESC`).all(postId) as { network: Network; likes: number; shares: number }[],
@@ -428,7 +434,7 @@ export class NetworkStore {
         const shown = known.filter((a) => a.state === 'shown')
         // The network may know of more than it names. On hold those wait too.
         const count = mode === 'hold' ? shown.length : Math.max(shown.length, told - (known.length - shown.length))
-        if (count) lines.push({ network, kind, count, people: shown.slice(0, 5).map(({ key, name, profile }) => ({ key, name, profile })) })
+        if (count) lines.push({ network, kind, count, people: shown.map(({ name, handle, profile, picture }) => ({ name, handle, profile, picture: picture ?? null })) })
       }
     }
     const answers = inOrder(items.filter((a) => a.kind === 'answer' && a.state === 'shown'))
@@ -537,8 +543,8 @@ function inOrder(shown: CameBack[]): ThereAnswer[] {
     begun.add(a)
     const parent = byId.get(idOf(a.network, a.parentId))
     if (parent) add(parent)
-    const { key, network, name, handle, profile, text, url, publishedAt } = a
-    list.push({ key, network, parentKey: parent && done.has(parent) ? parent.key : null, name, handle, profile, text: text!, url: url!, publishedAt })
+    const { key, network, name, handle, profile, picture, text, url, publishedAt } = a
+    list.push({ key, network, parentKey: parent && done.has(parent) ? parent.key : null, name, handle, profile, picture: picture ?? null, text: text!, url: url!, publishedAt })
     done.add(a)
   }
   shown.forEach(add)

@@ -8,9 +8,10 @@ import type { Service } from '../../domain/service.ts'
 import type { FeedContext } from '../../domain/feed.ts'
 import type { TimelineLens, ProjectionViewer, LogicalItemDto, LogicalThreadEnvelope } from '../../logical/types.ts'
 import type { NetworkStore } from '../../networks/store.ts'
+import type { FromNetworks } from '../../networks/types.ts'
 import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
 import { jsonWrite } from '../app.ts'
-import type { Numbers } from '../../logical/numbers.ts'
+import type { Numbers, Row } from '../../logical/numbers.ts'
 import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared.ts'
 
 // =============================================================================
@@ -21,7 +22,7 @@ import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared
 // /post/:id/comments.xml) plus GET /post/:id (the v2-only single-item route).
 
 export interface LogicalReadDeps {
-  store: LogicalReader & Pick<LogicalStore, 'numbersOf' | 'goersOf' | 'hasChannel'>
+  store: LogicalReader & Pick<LogicalStore, 'numbersOf' | 'rowsOf' | 'goersOf' | 'hasChannel'>
   auth: Auth
   users: UserDirectory
   service: Service
@@ -30,6 +31,8 @@ export interface LogicalReadDeps {
   networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'fromNetworks' | 'totals'>
 }
 
+const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
+const PLACES: Row['people'][number]['from'][] = [null, 'web', 'mastodon', 'bluesky']
 const XML = { 'content-type': 'application/rss+xml; charset=utf-8' }
 
 // The six lens selectors (spec §3.5), parsed strictly from the query BEFORE any DB
@@ -186,7 +189,24 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     } catch (err) {
       console.error(err)
     }
-    return { responses: { replies: [], lines: [] }, webmentionEndpoint: null, answering: null }
+    return { responses: { replies: [] }, webmentionEndpoint: null, answering: null }
+  }
+
+  // Who liked, reposted, quoted, bookmarked or mentioned the post: here and by feed or webmention, then on other networks. The same
+  // that is counted in /numbers.
+  function rowsBelow(id: string, there: FromNetworks | null): Row[] {
+    try {
+      const rows = new Map(store.rowsOf(id).map((r) => [r.kind, r]))
+      for (const { network, kind, count, people } of there?.lines ?? []) {
+        if (network === 'site') continue
+        const as = kind === 'like' ? 'like' : 'repost', row = rows.get(as) ?? { kind: as, count: 0, people: [] }
+        rows.set(as, { kind: as, count: row.count + count, people: [...row.people, ...people.map((p) => ({ name: p.name, from: network, handle: p.handle.startsWith('did:') ? null : `@${p.handle}`, site: null, url: p.profile, picture: p.picture }))] })
+      }
+      return ROW_KINDS.flatMap((kind) => rows.get(kind) ?? []).map((r) => ({ ...r, people: r.people.sort((a, b) => PLACES.indexOf(a.from) - PLACES.indexOf(b.from)).slice(0, 100) }))
+    } catch (err) {
+      console.error(err)
+      return []
+    }
   }
 
   // --- GET /post/:id/thread (spec §4.3) ------------------------------------
@@ -198,7 +218,8 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
     const asked = env.nodes.find((n) => n.kind === 'item' && n.item.id === env.requestedLogicalItemId)
     const goes = asked?.kind === 'item' && asked.item.event ? store.goersOf(env.requestedLogicalItemId) : undefined
-    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), fromNetworks: fromNetworks(env) }, env.deleted ? 410 : 200)
+    const there = fromNetworks(env), rows = asked?.kind === 'item' ? rowsBelow(env.requestedLogicalItemId, there) : []
+    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), rows, fromNetworks: there && { answers: there.answers } }, env.deleted ? 410 : 200)
   })
 
   // --- POST /numbers: likes and reposts, for a page of posts ------------------

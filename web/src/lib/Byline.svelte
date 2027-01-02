@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte'
+	import type { Source } from './SourceIcon.svelte'
 	import type { TimelineEntry } from './types'
 	import { feedSite, isWeb, linkText } from './link'
 	import Avatar from './Avatar.svelte'
@@ -8,8 +9,8 @@
 
 	// Who a post is from, and when. A person has a name and an @handle or a site, a feed its name, the sign of a feed and the site it comes from:
 	// what a feed says of its own website nobody has checked.
-	// `did`: what the post does. `place`: what to say instead of the site. `mf`: as the author in the page's microformats. `id` names the author's link.
-	let { author, publisherId, place, mf = false, id, did, children }: { author: TimelineEntry['author']; publisherId?: string; place?: string; mf?: boolean; id?: string; did?: Snippet; children: Snippet } = $props()
+	// `did`: what the post does. `place`: what to say instead of the site. `mf`: as the author in the page's microformats. `id` names the author's link. `source`: see Avatar.
+	let { author, publisherId, place, source, mf = false, id, did, children }: { author: TimelineEntry['author']; publisherId?: string; place?: string; source?: Source; mf?: boolean; id?: string; did?: Snippet; children: Snippet } = $props()
 	const person = $derived(author.person)
 	// A feed or another site's member has a page here; the writer of a webmention has only their own.
 	const page = $derived(publisherId ? `/p/${encodeURIComponent(publisherId)}` : isWeb(person?.profile) ? person.profile : null)
@@ -18,7 +19,7 @@
 
 <div class="byline">
 	<span class={['who', mf && 'p-author h-card']}>
-		<Avatar {author} {mf} />
+		<Avatar {author} {mf} {source} />
 		<span class="names">
 			{#if page}
 				<a class={mf ? 'p-name u-url' : undefined} {id} href={page} rel={publisherId ? undefined : 'nofollow noopener'}><strong>{author.displayName}</strong></a>

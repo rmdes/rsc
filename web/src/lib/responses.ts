@@ -19,6 +19,8 @@ export interface ListedResponse {
 	links: string[]
 	pictures: string[]
 	publishedAt: string
+	picture: string | null
+	network: 'mastodon' | 'bluesky' | null // if a bridge sent it from there
 	changedAt: string
 	decidedByAdmin: boolean
 	postText: string

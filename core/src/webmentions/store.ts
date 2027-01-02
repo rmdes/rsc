@@ -4,7 +4,8 @@ import type Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { personVisibleSql } from '../storage/person-visible.ts'
 import { authorKey, countingHost, decide, siteOf, webUrl, type Kind, type Mode, type Rule } from './rules.ts'
-import { HIDDEN_BY_ADMIN, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS } from './seen-by-feed.ts'
+import { bridged } from './bridged.ts'
+import { HIDDEN_BY_ADMIN, ITS_PICTURE, ONLY_ANSWER, SEEN_BY_FEED, SPELLINGS, STANDS_ELSEWHERE } from './seen-by-feed.ts'
 import type { Cursor } from '../domain/source-repository.ts'
 import { clampLimit, splitPage } from '../domain/source-repository.ts'
 import type { Page } from '../domain/types.ts'
@@ -15,8 +16,8 @@ import { aboutKey, storedAct } from '../logical/acts.ts'
 import type { WriteTx } from '../logical/database.ts'
 import { projectItem } from '../logical/projector.ts'
 
-export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; content: string; publishedAt: string; answer?: Rsvp; wordless?: boolean } // answer: of an RSVP; wordless: the page says nothing else
-export interface StoredResponse extends ReadResponse { id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
+export interface ReadResponse { kind: Kind; page: string; site: string; authorName: string; authorUrl: string; picture?: string | null; content: string; publishedAt: string; answer?: Rsvp; wordless?: boolean } // answer: of an RSVP; wordless: the page says nothing else
+export interface StoredResponse extends ReadResponse { network: PublicResponse['network']; id: string; postId: string; state: 'waiting' | 'shown' | 'hidden'; decidedByAdmin: boolean; changedAt: string }
 // claim: next_attempt_at when claimed. A re-queue changes it, and then the job stays.
 // told: 1 once a notice left for this target.
 export interface Job { id: number; kind: 'read' | 'expand' | 'send'; postId: string; url: string; attempts: number; claim: string; told: number }
@@ -24,9 +25,8 @@ export type Owner = string | null // a member's id, or null for the admin
 export type Action = 'approve' | 'hide' | 'show' | 'block-person' | 'block-site'
 export type Acted = 'ok' | 'unknown' | 'changed' | 'admin' | 'no-author' | 'blocked-by-you' | 'blocked-by-admin' | 'blocked-by-member' | 'full'
 export type ListedResponse = StoredResponse & { postText: string; ownerHandle: string }
-export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; answer?: Rsvp; answers: string[] } // ids of members' answers
+export interface PublicResponse { id: string; postId: string; page: string; site: string; authorName: string; authorUrl: string | null; content: string; publishedAt: string; picture: string | null; network: 'mastodon' | 'bluesky' | null; answer?: Rsvp; answers: string[] } // network: where it is from, if a bridge sent it. answers: ids of members' answers
 export interface AnsweredResponse { authorName: string; site: string; page: string }
-export interface ResponseLine { postId: string; kind: Exclude<Kind, 'reply'>; count: number; senders: { name: string; url: string; site?: string }[] } // site: only if the address is on another host
 type StoredRule = Rule & { id: number; createdAt: string }
 interface Sender { site: string; authorUrl: string }
 type NewRule = Omit<Rule, 'byAdmin'>
@@ -39,7 +39,6 @@ const MAX_READS = 1000
 const MAX_WAITING = 200
 const MAX_WAITING_PER_SITE = 10
 const MAX_REPLIES = 200
-const MAX_SENDERS = 20
 const KEEP_WAITING_MS = 30 * 24 * HOUR
 const EXPAND_AFTER = 30_000
 const MAX_RULES = 1000
@@ -112,7 +111,7 @@ export class WebmentionStore {
       const rules = this.rulesFor(userId)
       const waiting = this.raw.prepare(
         `SELECT w.id, w.site, w.author_url AS authorUrl FROM webmentions w JOIN posts p ON p.id = w.post_id
-         WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${SEEN_BY_FEED}`,
+         WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE}`,
       ).all(userId) as (Sender & { id: string })[]
       for (const w of waiting) {
         // modeFor, not `mode`: while the site is off nothing new is shown.
@@ -312,14 +311,18 @@ export class WebmentionStore {
         // What a feed already brought takes no place, so it needs none.
         const seen = this.raw.prepare(`SELECT ${SEEN_BY_FEED} FROM (SELECT ? AS post_id, ? AS page) w`).pluck().get(postId, read.page)
         if (decision === 'waiting' && !seen && !this.roomToWait(post.ownerId, read.site)) return
-        const id = randomUUID()
+        const id = randomUUID(), there = bridged(read.page)
         this.raw.prepare(
           `INSERT INTO webmentions (id, post_id, source, page, site, kind, author_name, author_url, content, published_at, changed_at, state)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(id, postId, source, read.page, read.site, read.kind, read.authorName, read.authorUrl, content, read.publishedAt, now, decision)
+        this.savePicture(id, read.picture)
+        if (there) this.raw.prepare(`INSERT INTO webmention_bridged (webmention_id, network, there_id) VALUES (?, ?, ?)`).run(id, there.network, there.id)
         this.saveAnswer(id, answer, read.publishedAt)
         return
       }
+      // Another picture is no other word: nobody has to approve it again.
+      this.savePicture(had.id, read.picture)
       // Not the date: a page without one gets the time it was read.
       const changed = had.kind !== read.kind || had.answer !== answer || had.content !== content || had.authorName !== read.authorName || had.authorUrl !== read.authorUrl
       const state = had.state === 'hidden' || decision === 'drop' ? 'hidden' : changed ? decision : had.state
@@ -334,6 +337,11 @@ export class WebmentionStore {
 
   private isEvent(postId: string): boolean {
     return this.raw.prepare(`SELECT 1 FROM post_events WHERE post_id = ?`).get(postId) !== undefined
+  }
+
+  private savePicture(id: string, picture: string | null | undefined): void {
+    this.raw.prepare(`DELETE FROM webmention_pictures WHERE webmention_id = ?`).run(id)
+    if (picture) this.raw.prepare(`INSERT INTO webmention_pictures (webmention_id, picture) VALUES (?, ?)`).run(id, picture)
   }
 
   private saveAnswer(id: string, answer: Rsvp | null, at: string): void {
@@ -372,7 +380,7 @@ export class WebmentionStore {
   private roomToWait(ownerId: string, site: string): boolean {
     const waiting = this.raw.prepare(
       `SELECT w.id, w.site FROM webmentions w JOIN posts p ON p.id = w.post_id
-       WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${SEEN_BY_FEED} ORDER BY w.changed_at, w.rowid`,
+       WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE} ORDER BY w.changed_at, w.rowid`,
     ).all(ownerId) as { id: string; site: string }[]
     const counts = new Map<string, number>()
     for (const w of waiting) counts.set(countingHost(w.site), (counts.get(countingHost(w.site)) ?? 0) + 1)
@@ -407,37 +415,23 @@ export class WebmentionStore {
 
   // --- shown on the post page ---
 
-  // Texts are read last, for the replies that are sent.
-  // ponytail: reads every shown row, without its text, to count; counts in SQL if one post
-  // ever has many thousands.
-  forThread(postIds: string[]): { replies: PublicResponse[]; lines: ResponseLine[] } {
-    const shown = this.raw.prepare(
-      `SELECT w.id, w.post_id AS postId, w.page, w.site, w.kind, w.author_name AS name, w.author_url AS authorUrl FROM webmentions w
-       WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${SEEN_BY_FEED}
-       ORDER BY w.published_at, w.rowid`,
-    ).all(JSON.stringify(postIds)) as { id: string; postId: string; page: string; site: string; kind: Kind; name: string; authorUrl: string }[]
-
-    const lines = new Map<string, ResponseLine>()
-    for (const { postId, kind, name, authorUrl, page, site } of [...shown].reverse()) { // newest first
-      if (kind === 'reply') continue
-      const key = `${postId} ${kind}`
-      const line = lines.get(key) ?? { postId, kind, count: 0, senders: [] }
-      lines.set(key, line)
-      const url = authorUrl || page
-      if (++line.count <= MAX_SENDERS) line.senders.push({ name, url, ...(siteOf(url) === site ? {} : { site }) })
-    }
-
-    const ids = JSON.stringify(shown.filter((r) => r.kind === 'reply').slice(0, MAX_REPLIES).map((r) => r.id))
+  // Replies, for the conversation. Who else it was is in the rows below the post (logical/numbers.ts).
+  forThread(postIds: string[]): { replies: PublicResponse[] } {
+    const ids = JSON.stringify(this.raw.prepare(
+      `SELECT w.id FROM webmentions w
+       WHERE w.post_id IN (SELECT value FROM json_each(?)) AND w.kind = 'reply' AND w.state = 'shown' AND w.published_at <> '' AND NOT ${ONLY_ANSWER} AND NOT ${STANDS_ELSEWHERE}
+       ORDER BY w.published_at, w.rowid LIMIT ${MAX_REPLIES}`,
+    ).pluck().all(JSON.stringify(postIds)))
     const replies = this.raw.prepare(
-      `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt,
-         (SELECT answer FROM webmention_answers WHERE webmention_id = webmentions.id) AS answer
-       FROM webmentions WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at, rowid`,
+      `SELECT id, post_id AS postId, page, site, author_name AS authorName, nullif(author_url, '') AS authorUrl, content, published_at AS publishedAt, ${ITS_PICTURE},
+         (SELECT answer FROM webmention_answers WHERE webmention_id = w.id) AS answer
+       FROM webmentions w WHERE id IN (SELECT value FROM json_each(?)) ORDER BY published_at, rowid`,
     ).all(ids) as (Omit<PublicResponse, 'answers' | 'answer'> & { answer: Rsvp | null })[]
     const answers = this.raw.prepare(
       `SELECT w.id, p.id AS answer FROM webmentions w JOIN posts p ON p.in_reply_to_post_id = w.post_id AND p.in_reply_to = w.page
        WHERE w.id IN (SELECT value FROM json_each(?)) AND p.source = 'local' ORDER BY p.published_at, p.id`,
     ).all(ids) as { id: string; answer: string }[]
-    return { replies: replies.map(({ answer, ...r }) => ({ ...r, ...(answer && { answer }), answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })), lines: [...lines.values()] }
+    return { replies: replies.map(({ answer, ...r }) => ({ ...r, ...(answer && { answer }), answers: answers.filter((a) => a.id === r.id).map((a) => a.answer) })) }
   }
 
   // The response a member's post answers, only while it is shown.
@@ -462,12 +456,12 @@ export class WebmentionStore {
     const lim = clampLimit(input.limit)
     const like = q ? `%${q.replace(/[\\%_]/g, '\\$&')}%` : null
     const rows = this.raw.prepare(
-      `SELECT w.id, w.post_id AS postId, w.page, w.site, w.kind, w.author_name AS authorName, w.author_url AS authorUrl,
+      `SELECT w.id, w.post_id AS postId, w.page, w.site, w.kind, w.author_name AS authorName, w.author_url AS authorUrl, ${ITS_PICTURE},
          w.content, w.published_at AS publishedAt, w.changed_at AS created_at, w.state, w.decided_by_admin AS byAdmin,
          (SELECT answer FROM webmention_answers WHERE webmention_id = w.id) AS answer,
          substr(coalesce(nullif(p.title, ''), p.content), 1, 200) AS postText, u.handle AS ownerHandle
        FROM webmentions w JOIN posts p ON p.id = w.post_id JOIN users u ON u.id = p.author_id
-       WHERE w.state = @state AND w.published_at <> '' AND NOT ${SEEN_BY_FEED}
+       WHERE w.state = @state AND w.published_at <> '' AND NOT ${STANDS_ELSEWHERE}
          AND (@owner IS NULL OR p.author_id = @owner)
          AND (@like IS NULL OR u.handle LIKE @like ESCAPE '\\' OR w.site LIKE @like ESCAPE '\\')
          ${after ? 'AND (w.changed_at, w.id) < (@at, @id)' : ''}
@@ -479,7 +473,7 @@ export class WebmentionStore {
   }
 
   countWaiting(ownerId: string): number {
-    return this.raw.prepare(`SELECT count(*) FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${SEEN_BY_FEED}`)
+    return this.raw.prepare(`SELECT count(*) FROM webmentions w JOIN posts p ON p.id = w.post_id WHERE w.state = 'waiting' AND p.author_id = ? AND NOT ${STANDS_ELSEWHERE}`)
       .pluck().get(ownerId) as number
   }
 
@@ -567,7 +561,7 @@ export class WebmentionStore {
       `SELECT w.id, w.site, w.author_url AS authorUrl, p.author_id AS ownerId
        FROM webmentions w JOIN posts p ON p.id = w.post_id
        WHERE (@owner IS NULL OR p.author_id = @owner)
-         AND ${rule.action === 'allow' ? `w.state = 'waiting' AND w.site = @site AND NOT ${SEEN_BY_FEED}` : `w.state <> 'hidden'`}`,
+         AND ${rule.action === 'allow' ? `w.state = 'waiting' AND w.site = @site AND NOT ${STANDS_ELSEWHERE}` : `w.state <> 'hidden'`}`,
     ).all({ owner, site: rule.site }) as (Sender & { id: string; ownerId: string })[]
     for (const w of rows) {
       if (!covered({ site: w.site, authorUrl: authorKey(w.authorUrl) })) continue

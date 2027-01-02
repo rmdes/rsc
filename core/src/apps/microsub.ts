@@ -141,7 +141,7 @@ export function mountMicrosub(app: Hono, { service, sources, publicUrl, apps, li
       const r = e.response, a = e.there
       return filled({
         type: 'entry', ...own, url: r?.page ?? a!.url, published: r?.publishedAt ?? a!.publishedAt, ...yours,
-        author: filled({ type: 'card', name: r ? r.authorName || r.site : a!.name || a!.handle, url: r ? r.authorUrl : a!.profile }),
+        author: filled({ type: 'card', name: r ? r.authorName || r.site : a!.name || a!.handle, url: r ? r.authorUrl : a!.profile, photo: r ? r.picture : a!.picture }),
         // What a site says is its HTML, and a stranger's. From the networks RSC keeps plain text.
         content: r ? said(renderPostHtml({ content: r.content, source: 'remote' })) : a!.text ? { text: a!.text } : null,
       })
