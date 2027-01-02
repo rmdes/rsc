@@ -10,8 +10,8 @@
 	// wants these is asked here, so that the page, live updates and opened threads all obey. The
 	// author did not write this: no microformats, and every word is a stranger's: text only.
 	// The picture loads from its own site, like those inside posts. `removable`: only where
-	// ?/removeCard exists. `brief`: one row, in cards. `bare`: its picture is shown already.
-	let { post, removable = false, brief = false, bare = false }: { post: TimelineEntry; removable?: boolean; brief?: boolean; bare?: boolean } = $props()
+	// ?/removeCard exists. `brief`: one row, in cards. `bare`: its picture is shown already. `said`: its words too, as what the post answers.
+	let { post, removable = false, brief = false, bare = false, said = false }: { post: TimelineEntry; removable?: boolean; brief?: boolean; bare?: boolean; said?: boolean } = $props()
 
 	const me = $derived(page.data?.me)
 	const card = $derived(linkCard(post, me))
@@ -22,7 +22,7 @@
 </script>
 
 {#if card && (picture || !wordless)}
-	<a class={['link-card', card.whole && 'whole', wordless && 'wordless', brief && 'brief']} href={card.url} rel="nofollow noopener" aria-label={wordless ? `Open the page at ${card.site}` : undefined}>
+	{#if !said}<a class={['link-card', card.whole && 'whole', wordless && 'wordless', brief && 'brief']} href={card.url} rel="nofollow noopener" aria-label={wordless ? `Open the page at ${card.site}` : undefined}>
 		{#if picture}<img src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" {@attach broken(() => (failed = picture))} />{/if}
 		{#if !wordless}
 			<span class="said">
@@ -31,7 +31,7 @@
 				{#if card.summary}<span class={['summary', !card.title && 'alone']}>{card.summary}</span>{/if}
 			</span>
 		{/if}
-	</a>
+	</a>{/if}
 	{#if removable && post.source === 'local' && me?.user.id === post.author.id}
 		<form method="POST" action="?/removeCard" use:enhance={confirmSubmit('Remove the card from this post? It stays away, also after an edit.', reloadAfter)}>
 			<input type="hidden" name="id" value={post.id} />

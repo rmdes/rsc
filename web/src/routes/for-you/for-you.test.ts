@@ -33,6 +33,12 @@ const site = { name: 'RSC', description: '', imageUrl: null }
 const html = (data: unknown, form: unknown = null) => render(Page, { props: { data: { site, ...(data as object) }, form } } as never).body
 const marks = (body: string) => body.match(/>new</g)?.length ?? 0
 
+test('a mention in a reply to somebody else says whom that answers', async () => {
+	const answers = { name: 'Jane', from: 'web', handle: null, site: 'jane.example', picture: null, person: true, text: 'Moving day', url: 'https://jane.example/1', address: 'https://jane.example/1', gone: false, start: null }
+	const body = html(await loaded(answer({ entries: [{ ...mention, item: item('m1', { answers }) }, reply] })))
+	expect(body).toMatch(/Jane<\/strong>[\s\S]*on jane\.example[\s\S]*Moving day/)
+})
+
 test('a mention in a post that answers a web page shows the card, unmarked', () => {
 	const pageCard = { id: 'c1', url: 'https://jane.example/moving', site: 'jane.example', title: 'Moving day', summary: null, author: null, authorPhoto: false, picture: false }
 	const post = { id: 'a1', title: null, content: 'hi', contentHtml: '<p>I agree</p>', url: null, publishedAt: T(0), source: 'local', author: { id: 'u2', handle: 'mira', displayName: 'Mira', kind: 'local' }, replyAddress: pageCard.url, pageCard }

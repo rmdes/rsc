@@ -257,7 +257,7 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
 ### Whom a reply answers
 
 A reply on somebody's page, in a list or in **For you** has a small card above it: the post it answers, with the name of its author and where that is. If the conversation began with another post, a line above the card says with which one.
-Press either to go there. On the page of a reply, the whole conversation stands in order, and **You opened a reply by …** at the top leads down to it.
+Press either to go there. On the page of a reply stands what came before it, from the first post on, and what came after it. **You opened a reply by …** at the top leads down to it.
 
 ### Who did what with a post
 

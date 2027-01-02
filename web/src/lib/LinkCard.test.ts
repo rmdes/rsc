@@ -88,6 +88,13 @@ test('an admin gets a link to the admin page of the post, not the form', () => {
 	expect(card()).not.toContain('Remove card')
 })
 
+test('where the words stand as what the post answers, only its removal is left', () => {
+	at.page.data = { me: { user: { ...ann, id: 'admin' }, isAnonymous: false, linkCards: true, isAdmin: true } }
+	const html = card({ source: 'remote' }, { removable: true, said: true })
+	expect(html).not.toContain('How ferns uncurl')
+	expect(html).toMatch(/>Remove card<\/a>/)
+})
+
 test('"Remove card" is offered only where asked for, to the author, as a plain form', () => {
 	at.page.data = { me: { user: ann, isAnonymous: false, linkCards: true } }
 	const html = card({}, { removable: true })

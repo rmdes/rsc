@@ -482,6 +482,15 @@ test('below the post: likes and shares in rows, and answers, for everybody; in n
   expect((await s.call('GET', `/post/${await feedItem(s, 'https://feed.test/rss', 'https://feed.test/1')}/thread`, NOBODY)).body.fromNetworks).toBeNull()
 })
 
+test('an answer to a reply stands on the pages that have that reply, not on that of the one beside it', async () => {
+  const s = await withAnswers(), reply = async (content: string) => (await s.call('POST', '/posts', s.ann, { content, inReplyTo: s.id })).body.post.id as string
+  const one = await reply('one'), two = await reply('two')
+  s.repo.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) SELECT ?, network, member_id, 'g', account_id, server, 'sent', '8', 'https://m.example/8', sent_at FROM post_copies WHERE post_id = ?`).run(one, s.id)
+  s.save({ answers: [answer('1'), answer('2', { parentId: '8' }), answer('3', { parentId: '2' })] })
+  const on = async (id: string) => (await s.below(id))!.answers.map((a) => a.text).sort()
+  expect([await on(s.id), await on(one), await on(two)]).toEqual([['text 1', 'text 2', 'text 3'], ['text 1', 'text 2', 'text 3'], ['text 1']])
+})
+
 test('if it cannot be read, the page is shown without it', async () => {
   const s = await withAnswers()
   s.save({ answers: [answer('1')] })

@@ -221,9 +221,9 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
 - `linkCard`, on every item: what RSC read of the page the post points to, or `null`. See
   [Link cards](#link-cards).
 - `postKind`, `titleIsText` and `act`, on every item: see [Kinds of posts](#kinds-of-posts).
-- `answers`, only on the item asked for, and in timelines on every reply: whom it answers, or `null`. `name`, `from` (`null` for a member here, `web`,
+- `answers`, only on the item asked for and the first one, and in timelines and For you on every reply: whom it answers, or `null`. `name`, `from` (`null` for a member here, `web`,
   `mastodon` or `bluesky`), `handle`, `site`, `picture`, `person` (`false` for a feed or a page), `text` (the title or the first words), `url` (a path
-  here or an address), `gone` (`true`: nobody may see it, and the rest is empty) and `start`: what began the conversation, if that is something else (`name`, `text`, `url`).
+  here or an address), `gone` (`true`: nobody may see it, and the rest is empty), `address` (where the original stands, `null` for Mastodon and Bluesky) and `start`: what began the conversation, if that is something else (`name`, `text`, `url`).
 - `parentFeed`, on a reply to a post RSC has: the feed of that post, `title` and either the `handle` of a member here or `url`.
 - `responses.replies`: the shown replies to all posts of the conversation, those below the item asked for last. At most 200 below it and 200 elsewhere. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt`, `picture` (an https address on

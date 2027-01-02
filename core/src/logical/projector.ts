@@ -3,7 +3,7 @@ import { readEvent, type EventDto } from '../domain/event.ts'
 import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
-import type { LinkCardDto,
+import type { LinkCardDto, ReplyContextDto,
   ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, StartDto, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
@@ -388,7 +388,7 @@ interface PostRow {
 // deliveries of an item: each holds memory until the event loop turns, which a drain does
 // not allow, and a podcast can bring hundreds of deliveries under one link.
 function earliestEligibleVersion(tx: ReadTx, currentVersionId?: string): (deliveryId: string) => FirstArrival | null {
-  const versions = tx.prepare(
+  const versions = keptQuery(tx,
     `SELECT r.acquisition_committed_at AS committed_at, v.run_id, v.wire_ordinal, v.id AS vid, j.status
      FROM observation_versions_v2 v
      JOIN acquisition_runs_v2 r ON r.id = v.run_id
@@ -410,10 +410,9 @@ interface EligibleDelivery extends DeliveryCandidate { sourceId: string }
 // Ordinary-eligible deliveries of a remote item: identity keys kind='delivery'
 // whose source is currently allowed and has a reconciled/conflicted version.
 export function eligibleDeliveries(tx: ReadTx, itemId: string, currentVersionId?: string): EligibleDelivery[] {
-  const keys = tx.prepare(`SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
+  const keys = keptQuery(tx, `SELECT key FROM logical_identity_keys_v2 WHERE kind = 'delivery' AND logical_item_id = ?`).all(itemId) as { key: string }[]
   const out: EligibleDelivery[] = []
-  // Prepared once, not per delivery: see earliestEligibleVersion.
-  const metaOf = tx.prepare(`SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
+  const metaOf = keptQuery(tx, `SELECT d.source_id, s.attribution_mode, s.governance FROM deliveries_v2 d JOIN remote_sources_v2 s ON s.id = d.source_id WHERE d.id = ?`)
   const earliestOf = earliestEligibleVersion(tx, currentVersionId)
   for (const { key: deliveryId } of keys) {
     const meta = metaOf.get(deliveryId) as { source_id: string; attribution_mode: string; governance: string } | undefined
@@ -474,9 +473,9 @@ function remoteVisible(tx: ReadTx, itemId: string): boolean {
 // placeholders never count). Two uses, one answer: what replyCounts counts, and
 // what a LOCAL reply may target (exported as the reply-target gate).
 export function itemOrdinaryVisible(tx: ReadTx, id: string): boolean {
-  const post = tx.prepare(`SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)
+  const post = keptQuery(tx, `SELECT 1 FROM posts WHERE id = ? AND source = 'local'`).get(id)
   if (post) return true
-  const li = tx.prepare(`SELECT origin, hidden_at, structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { origin: string; hidden_at: string | null; structural_tombstone: number } | undefined
+  const li = keptQuery(tx, `SELECT origin, hidden_at, structural_tombstone FROM logical_items_v2 WHERE id = ?`).get(id) as { origin: string; hidden_at: string | null; structural_tombstone: number } | undefined
   if (!li || li.origin !== 'remote' || !ordinaryItemVisible(li)) return false
   return remoteVisible(tx, id)
 }
@@ -520,7 +519,7 @@ function replyCounts(tx: ReadTx, id: string): { direct: number; conversation: nu
 }
 
 export function remoteThreadRoot(tx: ReadTx, parentId: string): string {
-  const q = tx.prepare(`SELECT parent_state, parent_logical_item_id FROM logical_items_v2 WHERE id = ?`)
+  const q = keptQuery(tx, `SELECT parent_state, parent_logical_item_id FROM logical_items_v2 WHERE id = ?`)
   let root = parentId
   let cur: string | null = parentId
   for (let i = 0; i < 1000 && cur; i++) {
@@ -778,17 +777,28 @@ export function aboutOf(tx: ReadTx, id: string, publicUrl: string | null): { url
 
 // The small card of a post, inside another one. Without its own act, or this could go on for ever.
 export function sketch(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<ActDto['item']> | null {
+  const found = sketched(tx, id, publicUrl)
+  return found && found.item
+}
+
+function sketched(tx: ReadTx, id: string, publicUrl: string | null): { item: NonNullable<ActDto['item']>; by: SelectedAuthor; page: StartDto | null; address: string | null } | null {
   const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null, event: EventDto | null = null) => ({
     id, author: (author.kind === 'local' ? null : author.person?.name) ?? author.displayName, person,
     title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: sketch.short(plaintext(html)), picture, event,
   })
-  const post = tx.prepare(`SELECT p.title, p.content, p.content_markdown AS contentMarkdown, u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local'`)
-    .get(id) as { title: string | null; content: string; contentMarkdown: string | null; name: string } | undefined
+  const post = keptQuery(tx, `SELECT p.title, p.content, p.content_markdown AS contentMarkdown, p.author_id AS authorId, p.url, p.in_reply_to AS answers, p.in_reply_to_post_id AS parent, u.handle, u.display_name AS name, (SELECT f.picture_version FROM profiles f WHERE f.user_id = u.id) AS avatar
+    FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local'`)
+    .get(id) as { title: string | null; content: string; contentMarkdown: string | null; authorId: string; url: string | null; answers: string | null; parent: string | null; handle: string; name: string; avatar: string | null } | undefined
   if (post) {
     const [picture] = picturesOf(tx, id)
-    return brief({ kind: 'local', id, handle: '', displayName: post.name, avatar: null }, true, post.title, renderPostHtml({ ...post, source: 'local' }), picture ? pictureUrl(picture.id, null) : null, ownEvent(tx, id))
+    const by: SelectedAuthor = { kind: 'local', id: post.authorId, handle: post.handle, displayName: post.name, avatar: post.avatar }
+    const to = post.parent === null ? safeUrl(post.answers) : null, card = to && pageCardOf(tx, id, notGone(tx, id, publicUrl))
+    return {
+      item: brief(by, true, post.title, renderPostHtml({ ...post, source: 'local' }), picture ? pictureUrl(picture.id, null) : null, ownEvent(tx, id)), by, address: safeUrl(post.url),
+      page: to ? { name: card ? card.author?.name ?? card.site : siteOf(to), text: (card && (card.title ?? card.summary)) ?? '', url: to } : null,
+    }
   }
-  const li = tx.prepare(`SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow
+  const li = keptQuery(tx, `SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ?`).get(id) as ItemRow
   const cur = currentPresentation(tx, li), mat = cur && materialOf(tx, cur.entry.observation_version_id)
   if (!mat) return null
   const author = remoteAuthor(tx, li, cur.delivery, mat.normalized.originFeedUrl ?? null)
@@ -797,12 +807,31 @@ export function sketch(tx: ReadTx, id: string, publicUrl: string | null): NonNul
   const content = (inText?.content ?? mat.material.content ?? '').slice(0, 20_000).replace(/<img\b[^<>]*>/gi, (img) => (isSmall(img) ? '' : img))
   const html = renderPostHtml({ content: content || (inText ? '' : mat.normalized.contentMarkdown ?? '').slice(0, 1000), source: 'remote' })
   const { photo } = cardText({ title: '', author: '', siteName: '', html, enclosures: projectEnclosures(mat.normalized.enclosures) })
-  return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, inText, linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl))))
+  const card = linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl)), missing = li.parent_state === 'missing' || li.parent_state === 'ambiguous'
+  return {
+    item: brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, inText, card)), by: author, address: shownPermalink(mat),
+    page: missing ? pageOf({ url: safeUrl(mat.material.inReplyTo), authorLabel: mat.normalized.replyContextAuthor ?? null, snippet: mat.normalized.replyContextSnippet ?? null }, card) : null,
+  }
 }
 
 sketch.short = (text: string): string => short(text.slice(0, 1000), 300) ?? ''
 // Of a stranger's HTML.
 sketch.words = (html: string): string => sketch.short(plaintext(renderPostHtml({ content: html.slice(0, 20_000), source: 'remote' })))
+
+// A feed names a page that RSC does not have: what the feed says of it, then what the page does.
+export function pageOf(said: Pick<ReplyContextDto, 'url' | 'authorLabel' | 'snippet'> | null, linkCard: LinkCardDto | null): StartDto | null {
+  if (!said?.url) return null
+  const card = linkCard?.kind === 'link' ? linkCard : null
+  return { name: said.authorLabel ?? siteOf(said.url), text: said.snippet ?? card?.title ?? card?.summary ?? '', url: said.url }
+}
+
+// A post as a small card names it, if everybody may see it. page: what it answers, when that is none of RSC's posts. Much cheaper than
+// projectItem, which counts the replies.
+export interface Gist { by: SelectedAuthor; text: string; page: StartDto | null; address: string | null }
+export function gist(tx: ReadTx, id: string, publicUrl: string | null): Gist | null {
+  const found = itemOrdinaryVisible(tx, id) ? sketched(tx, id, publicUrl) : null
+  return found && { by: found.by, text: found.item.title ?? found.item.text, page: found.page, address: found.address }
+}
 
 // Of an event made here.
 export const ownEvent = (tx: ReadTx, postId: string): EventDto | null =>
@@ -823,7 +852,7 @@ const notGone = (tx: ReadTx, id: string, publicUrl: string | null) => (url: stri
 
 function feedOf(tx: ReadTx, id: string | null): LogicalItemDto['parentFeed'] {
   if (id === null) return null
-  const member = keptQuery(tx, `SELECT u.handle, u.display_name AS title FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local' AND ${personVisibleSql('u')}`).get(id) as { handle: string; title: string } | undefined
+  const member = keptQuery(tx, `SELECT u.handle, u.display_name AS title FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local' AND p.local_only = 0 AND ${personVisibleSql('u')}`).get(id) as { handle: string; title: string } | undefined
   if (member) return { ...member, url: null }
   const li = keptQuery(tx, `SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ? AND origin = 'remote'`).get(id) as ItemRow | undefined
   const cur = li && ordinaryItemVisible(li) ? currentPresentation(tx, li) : null, mat = cur && materialOf(tx, cur.entry.observation_version_id)

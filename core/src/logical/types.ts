@@ -83,6 +83,7 @@ export type ActDto = {
 export type AnsweredDto = {
   name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; picture: string | null; person: boolean
   text: string; url: string | null; gone: boolean; start: StartDto | null
+  address: string | null // where the original stands; null for an answer on another network, whose address no in-reply-to of ours names
 }
 // What began the conversation, where that is something else.
 export type StartDto = { name: string; text: string; url: string }

@@ -299,7 +299,7 @@ test('the webmention address: a link in the head and a plain form, or neither', 
 })
 
 test('the page of a reply leads down to it, and it says whom it answers, as its in-reply-to for other sites', () => {
-	const whom = { name: 'Jane', from: 'web' as const, handle: null, site: 'jane.example', picture: null, person: true, text: 'Jane text', url: 'https://jane.example/1', gone: false, start: null }
+	const whom = { name: 'Jane', from: 'web' as const, handle: null, site: 'jane.example', picture: null, person: true, text: 'Jane text', url: 'https://jane.example/1', address: 'https://rsc.test/post/root', gone: false, start: null }
 	const entries = thread.map((e) => (e.id === 'side' ? { ...e, answers: whom } : e))
 	const { body } = show('side', {}, entries)
 	expect(words(body)).toMatch(/You opened a reply by \S+ ↓/)
@@ -309,6 +309,11 @@ test('the page of a reply leads down to it, and it says whom it answers, as its 
 	expect(body).toMatch(/class="u-url[^"]*" href="https:\/\/rsc\.test\/post\/root" hidden/)
 	expect(body.match(/u-in-reply-to/g)).toHaveLength(1)
 	expect(readResponse(show('side', {}, entries).html, at('/post/side'), 'https://rsc.test/post/root')).toMatchObject({ kind: 'reply', content: expect.not.stringContaining('Jane') })
+	// Its words would be somebody else's, where the in-reply-to names another address: an answer on Mastodon, whose page is not ours.
+	const { html } = show('side', {}, thread.map((e) => (e.id === 'side' ? { ...e, answers: { ...whom, address: null } } : e)))
+	expect(words(html)).toContain('replied to Jane')
+	expect(html).toContain('class="u-in-reply-to" href="https://rsc.test/post/root" hidden')
+	expect(html).not.toContain('u-in-reply-to h-cite')
 	// Said of no other post, and of none when core does not say it: then the bare address stays.
 	expect(words(show('mine', {}, entries).body)).not.toContain('replied to')
 	expect(show('side').body).toContain('class="u-in-reply-to" href="https://rsc.test/post/root" hidden')

@@ -64,9 +64,10 @@
 						isNew: arrivedAt > since,
 						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'event' ? (post?.event?.cancelled ? 'You answered this event, and it is cancelled' : 'You answered this event, and its date or place has changed') : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
 					}}
-					{#snippet written()}
+					{#snippet said()}
 						{#if yours}<Answered answered={{ name: data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: mine, person: true, text: yours.text, url: `/post/${yours.id}`, gone: false }} start={yours.start} you />{/if}
 					{/snippet}
+					{@const written = yours ? said : undefined}
 					{#if there}
 						<NetworkAnswer answer={there} {view} {why} {written} />
 					{:else if response}

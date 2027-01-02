@@ -891,13 +891,14 @@ export function createApp(deps: { service: Service; token: string; auth: Auth; u
     return c.json({ peers })
   })
 
-  const startOf = (postId: string) => deps.logical.store.snapshot((tx) => tx.startOf(postId))
+  // What began the conversations of these posts, which a list of answers names.
+  const startsOf = (postIds: string[]) => deps.logical.store.snapshot((tx) => new Map([...new Set(postIds)].map((id) => [id, tx.startOf(id)])))
   if (deps.webmentions) {
     mountWebmentionRoutes(app, deps.webmentions)
-    mountModerationRoutes(app, deps.webmentions, authed, limits.responses, startOf) // after the /admin/* gate
+    mountModerationRoutes(app, deps.webmentions, authed, limits.responses, startsOf) // after the /admin/* gate
   }
 
-  if (deps.networks) mountNetworkRoutes(app, { service, authed, limit: limits.responses, networks: deps.networks, startOf })
+  if (deps.networks) mountNetworkRoutes(app, { service, authed, limit: limits.responses, networks: deps.networks, startsOf })
 
   mountPeopleRoutes(app, { store: deps.logical.store, publicUrl: feeds.publicUrl, authed })
   mountForYouRoutes(app, { store: deps.logical.store, authed })

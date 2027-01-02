@@ -1410,8 +1410,10 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS post_copies_remote_idx ON post_copies(network, remote_id)`,
   ],
 
-  // Migration 57 (2027-01-02): a reply by feed to a page that RSC does not have shows that page. Until now its card was of a link in its text, if of any.
+  // Migration 57 (2027-01-02): a reply by feed to a page that RSC does not have shows that page. Until now its card was of a link in its text, if of any:
+  // that one goes, also when the page cannot be read. The index: one answer can be below two copies (answersIn in networks/store.ts).
   [
+    `CREATE INDEX IF NOT EXISTS network_answers_url_idx ON network_answers(url)`,
     `INSERT INTO link_cards (logical_item_id, state, queued_at, due_at)
        SELECT id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM logical_items_v2 WHERE origin = 'remote' AND parent_state IN ('missing', 'ambiguous') AND hidden_at IS NULL AND structural_tombstone = 0
      ON CONFLICT (logical_item_id) DO UPDATE SET state = 'waiting', attempts = 0, due_at = excluded.due_at, queued_at = excluded.queued_at WHERE state <> 'removed'`,

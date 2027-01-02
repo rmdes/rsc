@@ -313,7 +313,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 const namedBy = (said: ReplyContextDto | null): TimelineEntry['answers'] => {
 	if (!said?.url) return null
 	const site = linkText(new URL(said.url).origin)
-	return { name: said.authorLabel ?? site, from: 'web', handle: null, site, picture: null, person: false, text: said.snippet ?? '', url: said.url, gone: false, start: null }
+	return { name: said.authorLabel ?? site, from: 'web', handle: null, site, picture: null, person: false, text: said.snippet ?? '', url: said.url, address: said.url, gone: false, start: null }
 }
 
 // A placeholder thread node (an unavailable/tombstoned ancestor, spec §3.6) →

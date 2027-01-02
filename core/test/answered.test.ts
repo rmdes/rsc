@@ -44,7 +44,7 @@ async function setup() {
 test('a reply says whom it answers: a member, or a feed, which has no handle', async () => {
   const s = await setup()
   const root = await s.write(s.ann, 'the **first** words'), here = await s.write(s.bob, 'yes', root)
-  expect(await s.page(here)).toEqual({ name: 'Ann', from: null, handle: `@${s.ann.handle}`, site: null, picture: null, person: true, text: 'the first words', url: `/post/${root}`, gone: false, start: null })
+  expect(await s.page(here)).toEqual({ name: 'Ann', from: null, handle: `@${s.ann.handle}`, site: null, picture: null, person: true, text: 'the first words', url: `/post/${root}`, address: `${PUB}/post/${root}`, gone: false, start: null })
   await s.read(feed(entry(1, 'Long ago')))
   const far = s.idOf('https://f.example/1'), toFar = await s.write(s.ann, 'nice', far)
   expect(await s.page(toFar)).toMatchObject({ name: 'Fern Blog', from: 'web', handle: null, site: 'f.example', person: false, text: 'Long ago', url: `/post/${far}`, start: null })
@@ -126,4 +126,75 @@ test('our feeds say whose post is answered, and a text begins on its own line', 
     const { candidates } = await parseCandidates(xml)
     expect(candidates.map((c) => JSON.parse(c.normalizedJson).replyContextAuthor)).toEqual(['Ann', 'Fern "&" Co'])
   }
+})
+
+// What the review of this found.
+test('many replies in one conversation: each answered post is read once, and its replies are not counted for it', async () => {
+  const s = await setup()
+  await s.read(feed(entry(1, 'Long ago')))
+  const far = s.idOf('https://f.example/1')
+  await s.read(feed(Array.from({ length: 150 }, (_, i) => `<item><guid>https://r.example/${i}</guid><link>https://r.example/${i}</link><description>re ${i}</description>${answers('https://f.example/1')}</item>`).join(''), 'R'), 'r', 'https://r.example/feed')
+  for (let i = 0; i < 30; i++) await s.write(s.ann, `mine ${i}`, far)
+  const prepare = s.raw.prepare.bind(s.raw)
+  let n = 0
+  s.raw.prepare = ((sql: string) => (n++, prepare(sql))) as never
+  const { timeline } = await s.get(`/timeline?author=${s.ann.handle}&limit=100`)
+  s.raw.prepare = prepare
+  expect([timeline.length, timeline[0].answers.name]).toEqual([30, 'Fern Blog'])
+  expect(n).toBeLessThan(2000) // it was 210,000 for 50 replies in a conversation of 400
+})
+
+test('a feed made to keep the reader busy is read in no time', async () => {
+  const busy = (inside: string) => `<?xml version="1.0"?><rss version="2.0" xmlns:source="https://source.scripting.com/"><channel><title>x</title>${inside}<item><guid>https://a.example/1</guid>${answers('https://b.example/', ' feedTitle="B"')}<description>d</description></item></channel></rss>`
+  for (const inside of [`<!-- feedTitle= ${'<![CDATA['.repeat(150_000)} -->`, `<description><![CDATA[${'<!-- '.repeat(200_000)}]]></description>`]) {
+    const t = performance.now(), { candidates } = await parseCandidates(busy(inside))
+    expect(performance.now() - t).toBeLessThan(1500)
+    expect(JSON.parse(candidates[0].normalizedJson).replyContextAuthor).toBe('B')
+  }
+})
+
+test('two entries with one guid: each says whose post it answers, and the feed stays well-formed', async () => {
+  const s = await setup(), root = await s.write(s.ann, 'root'), other = await s.write(s.bob, 'other')
+  const item = (to: string, text: string) => `<item><guid isPermaLink="false">same</guid><description>${text}</description>${answers(`${PUB}/post/${to}`)}</item>`
+  await s.read(feed(item(root, 'one')), 'f')
+  await s.read(feed(item(other, 'two')), 'g', 'https://g.example/feed')
+  const items = (s.raw.prepare(`SELECT id FROM logical_items_v2 WHERE origin = 'remote' ORDER BY rowid`).pluck().all() as string[]).map((id) => s.store.snapshot((tx) => tx.projectItem(id, ANY))!)
+  const xml = renderCommentsFeed(items[0], items, { publicUrl: PUB, hubUrl: null, rssCloud: false } as never)
+  expect([...xml.matchAll(/<source:inReplyTo([^>]*)>/g)].map((m) => m[1])).toEqual([[s.ann, 'Ann'], [s.bob, 'Bob']].map(([w, name]) => ` feedUrl="${PUB}/users/${(w as typeof s.ann).handle}/feed.xml" feedTitle="${name as string}"`))
+})
+
+test('an answer read twice: what answers it follows it, and what was removed from one page stays away on the other', async () => {
+  const s = await setup(), root = await s.write(s.ann, 'root'), r1 = await s.write(s.bob, 'r1', root), net = new NetworkStore(s.raw)
+  for (const [post, who, id] of [[root, s.ann, '1'], [r1, s.bob, '2']] as const) {
+    s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'mastodon', ?, ?, '1', 'https://m.example', 'sent', ?, ?, ?)`).run(post, who.id, id, id, `https://m.example/${id}`, T)
+    s.raw.prepare(`INSERT INTO network_reads VALUES (?, 'mastodon', 0, 0, ?)`).run(post, T)
+    for (const [n, parent, at] of [['9', '2', T], ['10', '9', '2027-01-01T01:00:00.000Z']])
+      s.raw.prepare(`INSERT INTO network_answers (id, post_id, network, kind, remote_id, parent_id, person, name, handle, profile, text, url, published_at, state, changed_at) VALUES (?, ?, 'mastodon', 'answer', ?, ?, 'p', 'Paul', 'paul@m.example', 'https://m.example/@paul', 'seen', ?, ?, 'shown', ?)`).run(`a${id}-${n}`, post, n, parent, `https://m.example/@paul/${n}`, at, T)
+  }
+  // Both copies read both: each stands once, and the second still below the first.
+  expect(net.answersIn([r1, root]).map((a) => [a.key, a.parentKey])).toEqual([['a2-9', null], ['a2-10', 'a2-9']])
+  expect(net.answersIn([root, r1]).map((a) => [a.key, a.parentKey])).toEqual([['a1-9', r1], ['a1-10', 'a1-9']])
+  s.raw.prepare(`UPDATE network_answers SET state = 'removed' WHERE id = 'a2-9'`).run()
+  expect(net.answersIn([root]).map((a) => [a.key, a.parentKey])).toEqual([['a1-10', null]])
+  s.raw.prepare(`UPDATE network_answers SET state = 'shown'`).run()
+})
+
+test('For you: a mention in a reply to somebody else says whom that answers', async () => {
+  const s = await setup()
+  await s.read(feed(entry(1, 'Long ago')))
+  await s.write(s.bob, `hey @${s.ann.handle}`, s.idOf('https://f.example/1'))
+  expect((await s.get('/me/for-you', s.ann.cookie)).entries).toMatchObject([{ why: 'mention', yours: null, item: { answers: { name: 'Fern Blog', text: 'Long ago' } } }])
+})
+
+test('the first post of a conversation says it too, when it answers a page; a guest is named in no feed', async () => {
+  const s = await setup()
+  await s.read(feed(entry(1, 'No spying', answers('https://news.example/5', ' feedTitle="News"'))))
+  const first = s.idOf('https://f.example/1'), mine = await s.write(s.ann, 'true', first)
+  const nodes = (await s.get(`/post/${mine}/thread`)).nodes
+  expect(nodes.map((n: any) => n.item.answers?.name)).toEqual(['News', 'Fern Blog'])
+  expect(nodes[1].item.answers.start).toMatchObject({ name: 'News', url: 'https://news.example/5' })
+  const post = await s.write(s.bob, 'here only'), reply = await s.write(s.ann, 'yes', post), feedOf = () => s.store.snapshot((tx) => tx.projectItem(reply, ANY))!.parentFeed
+  expect(feedOf()).toMatchObject({ handle: s.bob.handle })
+  s.raw.prepare(`UPDATE posts SET local_only = 1 WHERE id = ?`).run(post)
+  expect(feedOf()).toBeNull()
 })

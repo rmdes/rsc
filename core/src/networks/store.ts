@@ -446,7 +446,7 @@ export class NetworkStore {
     }
     // Of a reply made here: the post whose copy it answers, on the same server or in its member's account.
     const answered = keptQuery(this.raw,
-      `SELECT c.post_id AS id FROM post_copies c JOIN post_copies mine ON mine.post_id = @postId AND mine.network = c.network
+      `SELECT c.post_id AS id FROM post_copies c JOIN post_copies mine ON mine.post_id = @postId AND mine.network = c.network AND mine.remote_id <> @id
        WHERE c.network = @network AND c.remote_id = @id AND c.post_id <> @postId
          AND CASE c.network WHEN 'bluesky' THEN instr(c.remote_id, 'at://' || c.account_id || '/') = 1 ELSE c.server = mine.server END`,
     )
@@ -458,13 +458,21 @@ export class NetworkStore {
   }
 
   // The answers to copies of any of these posts, for one page. One can be read twice, below the copy of the first post and below that of the reply it
-  // answers: then it stands once, as below the first of `postIds` that has it, and not at all if it was removed from either.
+  // answers: then it stands once, as below the first of `postIds` that has it, and not at all if it was removed
+  // from either, also when the other post is not among these.
   answersIn(postIds: string[]): ThereAnswer[] {
     const copied = this.raw.prepare(`SELECT DISTINCT post_id FROM network_reads WHERE post_id IN (SELECT value FROM json_each(?))`).pluck().all(JSON.stringify(postIds)) as string[]
-    const removed = new Set(this.raw.prepare(`SELECT url FROM network_answers WHERE kind = 'answer' AND url IS NOT NULL AND (state = 'removed' OR by_admin = 1) AND post_id IN (SELECT value FROM json_each(?))`).pluck().all(JSON.stringify(copied)) as string[])
-    const all = new Map<string, ThereAnswer>()
-    for (const id of postIds.filter((i) => copied.includes(i))) for (const a of this.fromNetworks(id)?.answers ?? []) if (!removed.has(a.url) && !all.has(a.url)) all.set(a.url, a)
-    return [...all.values()].sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1))
+    const all = new Map<string, ThereAnswer>(), keyOf = new Map<string, string>() // of each, the key of the one that stands
+    for (const id of postIds.filter((i) => copied.includes(i))) for (const a of this.fromNetworks(id)?.answers ?? []) {
+      if (!all.has(a.url)) all.set(a.url, a)
+      keyOf.set(a.key, all.get(a.url)!.key)
+    }
+    const removed = this.raw.prepare(`SELECT url FROM network_answers WHERE url IN (SELECT value FROM json_each(?)) AND kind = 'answer' AND (state = 'removed' OR by_admin = 1)`).pluck().all(JSON.stringify([...all.keys()])) as string[]
+    for (const url of removed) all.delete(url)
+    const keys = new Set([...all.values()].map((a) => a.key))
+    // The answer it answers may have gone; a key that is none of an answer is a post here.
+    const parentOf = ({ parentKey: p }: ThereAnswer): string | null => (p === null || !keyOf.has(p) ? p : keys.has(keyOf.get(p)!) ? keyOf.get(p)! : null)
+    return [...all.values()].map((a) => ({ ...a, parentKey: parentOf(a) })).sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1))
   }
 
   // The numbers that fromNetworks says below these posts, added up.

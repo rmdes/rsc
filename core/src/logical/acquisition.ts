@@ -207,11 +207,24 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
   }))
 }
 
-// The feedTitle of each item's source:inReplyTo, in the order of the items: feedsmith 3.1.0 reads no attributes of it. Only after a
-// feed was parsed, so every CDATA in it has an end.
+// Without CDATA and comments. From one to the next: a search for an end that is missing would begin anew at each opening.
+function withoutTexts(doc: string): string {
+  let out = '', from = 0
+  for (const [open] of doc.matchAll(/<!\[CDATA\[|<!--/g)) {
+    const at = doc.indexOf(open, from)
+    if (at === -1) continue // inside the one before
+    const close = open === '<!--' ? '-->' : ']]>', end = doc.indexOf(close, at + open.length)
+    if (end === -1) break
+    out += doc.slice(from, at)
+    from = end + close.length
+  }
+  return out + doc.slice(from)
+}
+
+// The feedTitle of each item's source:inReplyTo, in the order of the items: feedsmith 3.1.0 reads no attributes of it.
 function answeredFeeds(doc: string, count: number): (string | null)[] {
   if (!doc.includes('feedTitle=')) return []
-  const items = doc.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').split(/<\/item\s*>/).slice(0, -1)
+  const items = withoutTexts(doc).split(/<\/item\s*>/).slice(0, -1)
   if (items.length !== count) return []
   return items.map((item) => {
     const title = /<source:inReplyTo\s[^<>]*?\bfeedTitle=(?:"([^"<]*)"|'([^'<]*)')/.exec(item)

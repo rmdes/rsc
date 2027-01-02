@@ -189,11 +189,14 @@ function tight(xml: string): string {
 }
 
 // feedUrl and feedTitle of source:inReplyTo (since 10/31/2026): whose post is answered, also for a reader that does not have it.
+// By the place of the item, not by its guid: entries of two feeds can have the same one.
 function withParentFeeds(xml: string, items: LogicalItemDto[], ctx: FeedContext): string {
-  return injectIntoItems(xml, items.flatMap((d) => {
-    const url = d.parentFeed && (d.parentFeed.handle ? ctx.publicUrl && feedUrls(ctx.publicUrl, d.parentFeed.handle).xml : d.parentFeed.url)
-    return url ? [{ guid: emittedGuid(d), fragment: ` feedUrl="${xmlAttrEscape(url)}" feedTitle="${xmlAttrEscape(d.parentFeed!.title)}"`, after: '<source:inReplyTo' }] : []
-  }))
+  const mark = '<source:inReplyTo', edits = itemsOf(xml).flatMap(({ key, from, markup }, i) => {
+    const d = items[i], feed = d?.parentFeed, guid = d && emittedGuid(d)
+    const url = feed && (feed.handle ? ctx.publicUrl && feedUrls(ctx.publicUrl, feed.handle).xml : feed.url), at = markup.indexOf(mark)
+    return url && at !== -1 && (key === guid || key === xmlAttrEscape(guid)) ? [{ at: from + at + mark.length, fragment: ` feedUrl="${xmlAttrEscape(url)}" feedTitle="${xmlAttrEscape(feed!.title)}"` }] : []
+  })
+  return withEdits(xml, edits)
 }
 
 // The single finishing step every RSS render path shares.
@@ -288,38 +291,39 @@ const xmlAttrEscape = (s: string) => xmlEscape(s).replace(/"/g, '&quot;')
 // original, and spaces can't open a tag), walk the item spans of that copy, and
 // key each item by the guid text at its OWN <guid> offsets read from the
 // original. A body can then no longer influence any item's key or boundary.
-// after: what of the item's own markup the fragment follows; else it stands at the item's end.
-function injectIntoItems(xml: string, ads: Array<{ guid: string; fragment: string; after?: string }>): string {
-  const scan = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => ' '.repeat(m.length))
-  // guid value (CDATA-form raw, or plain-form as escaped on the wire) → that item, with its texts blanked. First item wins.
-  const found = new Map<string, { from: number; markup: string }>()
-  for (const item of scan.matchAll(/<item\b[^>]*>[\s\S]*?<\/item>/g)) {
-    const guid = /<guid\b[^>]*>([\s\S]*?)<\/guid>/.exec(item[0])
-    if (!guid) continue
-    const from = item.index + guid.index + guid[0].length - guid[1].length - '</guid>'.length
-    const inner = xml.slice(from, from + guid[1].length).trim()
-    const key = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner)?.[1] ?? inner
-    if (!found.has(key)) found.set(key, { from: item.index, markup: item[0] })
-  }
+function injectItemElements(xml: string, ads: Array<{ guid: string; fragment: string }>): string {
+  const closeOf = new Map<string, number>()
+  // First item wins.
+  for (const { key, from, markup } of itemsOf(xml)) if (!closeOf.has(key)) closeOf.set(key, from + markup.length - '</item>'.length)
   const edits = ads.flatMap((ad) => {
-    const item = found.get(ad.guid) ?? found.get(xmlAttrEscape(ad.guid))
-    const at = item ? (ad.after ? item.markup.indexOf(ad.after) : item.markup.length - '</item>'.length) : -1
-    return at === -1 ? [] : [{ at: item!.from + at + (ad.after?.length ?? 0), fragment: ad.fragment }]
+    const at = closeOf.get(ad.guid) ?? closeOf.get(xmlAttrEscape(ad.guid))
+    return at === undefined ? [] : [{ at, fragment: ad.fragment }]
   })
   if (!edits.length) return xml
-  edits.sort((a, b) => a.at - b.at)
-  let out = ''
-  let cut = 0
-  for (const e of edits) { out += xml.slice(cut, e.at) + e.fragment; cut = e.at }
-  out += xml.slice(cut)
-  if (!out.slice(out.indexOf('<rss'), out.indexOf('>', out.indexOf('<rss')) + 1).includes('xmlns:source=')) {
-    out = out.replace('<rss ', '<rss xmlns:source="https://source.scripting.com/" ')
-  }
-  return out
+  const out = withEdits(xml, edits)
+  return out.slice(out.indexOf('<rss'), out.indexOf('>', out.indexOf('<rss')) + 1).includes('xmlns:source=') ? out : out.replace('<rss ', '<rss xmlns:source="https://source.scripting.com/" ')
+}
+
+// Each item of a feed made here, its texts blanked. key: its guid, CDATA-form raw or plain-form as escaped on the wire.
+function itemsOf(xml: string): { key: string; from: number; markup: string }[] {
+  const scan = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => ' '.repeat(m.length))
+  return [...scan.matchAll(/<item\b[^>]*>[\s\S]*?<\/item>/g)].flatMap((item) => {
+    const guid = /<guid\b[^>]*>([\s\S]*?)<\/guid>/.exec(item[0])
+    if (!guid) return []
+    const from = item.index + guid.index + guid[0].length - guid[1].length - '</guid>'.length
+    const inner = xml.slice(from, from + guid[1].length).trim()
+    return [{ key: /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner)?.[1] ?? inner, from: item.index, markup: item[0] }]
+  })
+}
+
+function withEdits(xml: string, edits: { at: number; fragment: string }[]): string {
+  let out = '', cut = 0
+  for (const e of edits.sort((a, b) => a.at - b.at)) { out += xml.slice(cut, e.at) + e.fragment; cut = e.at }
+  return out + xml.slice(cut)
 }
 
 export function injectSourceComments(xml: string, ads: Array<{ guid: string; count: number; feedUrl: string }>): string {
-  return injectIntoItems(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"/>` })))
+  return injectItemElements(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"/>` })))
 }
 // source:comments for every item with direct replies, keyed by the item's EMITTED
 // guid. One function for the pulled routes AND push's fat-ping bodies, so both

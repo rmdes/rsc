@@ -34,7 +34,7 @@ const FULL = 'there are 1,000 rules already, the most there can be; remove some 
 const readBody = (c: Context): Promise<Record<string, unknown> | null> => c.req.json<Record<string, unknown> | null>().catch(() => null)
 
 // Mounted after app.use('/admin/*', authed, requireAdmin()), which gates the admin's routes.
-export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler, limited: MiddlewareHandler, startOf: (postId: string) => StartDto | null): void {
+export function mountModerationRoutes(app: Hono, { store, publicUrl }: WebmentionRouteDeps, authed: MiddlewareHandler, limited: MiddlewareHandler, startsOf: (postIds: string[]) => Map<string, StartDto | null>): void {
   app.use('/me/webmentions/*', authed, registeredOnly())
 
   // The owner comes from the session, never from the request.
@@ -49,7 +49,8 @@ export function mountModerationRoutes(app: Hono, { store, publicUrl }: Webmentio
       const q = c.req.query('q')
       if (q !== undefined && q.length > 256) return c.json({ error: 'q invalid' }, 400)
       const { items, nextCursor } = store.list(ownerOf(c), { ...args, state: state as 'waiting' | 'shown' | 'hidden', q })
-      return c.json({ items: items.map((r) => ({ ...r, start: startOf(r.postId) })), nextCursor })
+      const starts = startsOf(items.map((r) => r.postId))
+      return c.json({ items: items.map((r) => ({ ...r, start: starts.get(r.postId) ?? null })), nextCursor })
     })
 
     // Before /:id, which would take "rules" for an id.

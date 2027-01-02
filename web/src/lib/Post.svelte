@@ -82,6 +82,8 @@
 	const answered = $derived(answeredPage(post))
 	// In a conversation the order says it, but for the post that was asked for; For you says it itself.
 	const whom = $derived(written || answered || (at === 'reply' && !here) ? null : (post.answers ?? null))
+	// Of another address than the in-reply-to, as an answer on Mastodon, name and words would be somebody else's.
+	const cited = $derived(!!whom && !whom.gone && whom.address === answers)
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
 	const unread = $derived(!!post.unread && !isRead(post.id))
@@ -178,8 +180,8 @@
 {#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
-	{#if whom}<Answered answered={whom} start={whom.start} line={at === 'reply'} address={answers} />{/if}
-	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers && !(whom && !whom.gone)}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+	{#if whom}<Answered answered={whom} start={whom.start} line={at === 'reply'} address={cited ? answers : null} />{/if}
+	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers && !cited}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
@@ -190,7 +192,7 @@
 				{#if here}<a class="calendar" href="{href}/event.ics" type="text/calendar" rel="nofollow" data-sveltekit-reload>Add to calendar</a>{/if}
 			{/if}
 		</EventCard>
-	{:else if !same && !(whom && !post.inReplyToPostId)}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
+	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} said={!!whom && !post.inReplyToPostId} />{/if}
 	{#if mf}{#each post.tags ?? [] as t (t.name)}<data class="p-category" value={t.name} hidden></data>{/each}{/if}
 	<!-- What a feed sends apart from its text. -->
 	{#if apart.length}<p class="tags" hidden={cards}>{#each apart as t (t.name)}<a href={tagPath(t.name)} rel="tag">#{t.name}</a>{' '}{/each}</p>{/if}

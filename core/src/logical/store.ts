@@ -24,7 +24,7 @@ import { answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
-import { answeredOf, startOf } from './answered.ts'
+import { answering } from './answered.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
 import { projectItem, projectTimeline, projectHistory, aboutOf, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
 import type { EvidenceLevel, ForYou } from './projector.ts'
@@ -84,6 +84,7 @@ export type ReadSeam = {
 }
 
 function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
+  const answered = answering(tx, publicUrl) // remembers for this one snapshot
   return {
     getJournalMetadata: () => getJournalMetadata(tx),
     projectItem: (id, viewer) => projectItem(tx, id, viewer, publicUrl),
@@ -95,10 +96,10 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts, publicUrl),
     projectForYou: (input) => {
       const found = projectForYou(tx, input, publicUrl)
-      return { ...found, entries: found.entries.map((e) => (e.yours ? { ...e, yours: { ...e.yours, start: startOf(tx, e.yours.id, e.yours.id, publicUrl) } } : e)) }
+      return { ...found, entries: found.entries.map((e) => (e.yours ? { ...e, yours: { ...e.yours, start: answered.startOf(e.yours.id) } } : e.item ? { ...e, item: { ...e.item, answers: answered.of(e.item) } } : e)) }
     },
-    answeredOf: (item) => answeredOf(tx, item, publicUrl),
-    startOf: (postId) => startOf(tx, postId, postId, publicUrl),
+    answeredOf: (item) => answered.of(item),
+    startOf: (postId) => answered.startOf(postId),
     countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),

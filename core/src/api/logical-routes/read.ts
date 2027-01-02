@@ -114,7 +114,10 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
   function answersIn({ requestedLogicalItemId: asked, nodes }: LogicalThreadEnvelope) {
     try {
       const local = nodes.flatMap((n) => (n.kind === 'item' && n.item.origin === 'local' ? [n.item.id] : []))
-      return networks?.answersIn([...new Set([...local.filter((id) => id === asked), ...local])]) ?? []
+      const all = networks?.answersIn([...new Set([...local.filter((id) => id === asked), ...local])]) ?? []
+      // What answers a reply that is not on this page would stand in the wrong place, and so would what answers that. Parents are older.
+      const here = new Set(nodes.map((n) => (n.kind === 'item' ? n.item.id : n.logicalItemId)))
+      return all.filter((a) => (a.parentKey === null || here.has(a.parentKey)) && here.add(a.key))
     } catch (err) {
       console.error(err)
       return []
@@ -229,11 +232,13 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     if (!env) return c.json(NOT_FOUND, 404)
     const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
     const asked = env.nodes.find((n) => n.kind === 'item' && n.item.id === env.requestedLogicalItemId)
+    const root = env.nodes.find((n) => n.kind === 'item' && n.item.id === env.rootId)
     const goes = asked?.kind === 'item' && asked.item.event ? store.goersOf(env.requestedLogicalItemId) : undefined
     const there = fromNetworks(env), answers = answersIn(env), item = asked?.kind === 'item' ? asked.item : null
-    const answered = item && store.snapshot((tx) => tx.answeredOf(item))
+    // Of the post that was asked for, and of the first one: what that answers stands nowhere else.
+    const said = store.snapshot((tx) => new Map([item, root?.kind === 'item' ? root.item : null].flatMap((i) => (i && isReply(i) ? [[i, tx.answeredOf(i)]] : []))))
     const rows = asked?.kind === 'item' ? rowsBelow(env.requestedLogicalItemId, there) : []
-    const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: { ...copied(n.item), ...(n.item === item && { answers: answered }) } } : n))
+    const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: { ...copied(n.item), ...(said.has(n.item) && { answers: said.get(n.item) }) } } : n))
     return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), rows, fromNetworks: answers.length ? { answers } : null }, env.deleted ? 410 : 200)
   })
 

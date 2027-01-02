@@ -54,8 +54,8 @@ export interface TimelineEntry {
 	enclosures?: EnclosureDto[]
 }
 
-// Whom a post answers (core's answered.ts). from: null for a member here. url: a path here, or an address. gone: nobody may see it.
-export interface Answered { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; picture: string | null; person: boolean; text: string; url: string | null; gone: boolean }
+// Whom a post answers (core's answered.ts). from: null for a member here. url: a path here, or an address. gone: nobody may see it. address: where the original stands.
+export interface Answered { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; picture: string | null; person: boolean; text: string; url: string | null; gone: boolean; address?: string | null }
 // What began the conversation, where that is something else.
 export interface Start { name: string; text: string; url: string }
 
