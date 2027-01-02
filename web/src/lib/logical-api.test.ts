@@ -129,7 +129,8 @@ describe('logicalToEntry maps the DTO onto the render shape (reuse the TimelineE
 			dto({ parentResolutionState: 'missing', replyContext: { kind: 'asserted_external', authorLabel: 'Bob', snippet: 'earlier', url: 'https://x/1' } })
 		)
 		expect(e.inReplyToPostId).toBeNull()
-		expect(e.replyContextAuthor).toBe('Bob')
+		expect(e.answers).toMatchObject({ name: 'Bob', site: 'x', text: 'earlier', url: 'https://x/1' })
+		expect(logicalToEntry(dto({ replyContext: null, answers: null })).answers).toBeNull()
 		expect(e.inReplyTo).toBe('https://x/1')
 	})
 	// Phase B: the remote version-history read surface (and the page it linked to)
@@ -239,17 +240,16 @@ describe('getLogicalThread', () => {
 		getLogicalThread(vi.fn(async () => new Response(JSON.stringify({ model: 'logical-v2', requestedLogicalItemId: 'i1', rootId: 'i1', nodes: [{ kind: 'item', item: dto() }], truncated: {}, journalCursor: 'c', ...over }))) as never, 'i1')
 	const reply = { id: 'w', postId: 'i1', page: 'https://jane.example/1', site: 'jane.example', authorName: 'Jane', authorUrl: null, content: 'x', publishedAt: '2026-12-29T00:00:00.000Z', picture: null, network: null, answers: [] }
 	const row = { kind: 'like', count: 1, people: [{ name: 'Bo', from: 'web', handle: null, site: 'bo.example', url: 'https://bo.example/', picture: null }] }
-	const answering = { authorName: 'Jane', site: 'jane.example', page: 'https://jane.example/1' }
 
-	test('responses, endpoint and the answered response come through', async () => {
-		const given = { responses: { replies: [reply] }, rows: [row], webmentionEndpoint: 'https://rsc.test/webmention', answering }
+	test('responses and endpoint come through', async () => {
+		const given = { responses: { replies: [reply] }, rows: [row], webmentionEndpoint: 'https://rsc.test/webmention' }
 		expect(await thread(given)).toMatchObject({ ...given, deleted: false })
 	})
 	test('missing or malformed, they are none; what is well formed beside them stays', async () => {
-		const none = { responses: { replies: [] }, rows: [], webmentionEndpoint: null, answering: null, entries: [{ id: 'i1' }] }
+		const none = { responses: { replies: [] }, rows: [], webmentionEndpoint: null, entries: [{ id: 'i1' }] }
 		expect(await thread({})).toMatchObject(none)
 		for (const bad of [null, 7, 'x', [], [null]]) {
-			expect(await thread({ responses: bad, rows: bad, webmentionEndpoint: bad, answering: bad })).toMatchObject(none)
+			expect(await thread({ responses: bad, rows: bad, webmentionEndpoint: bad })).toMatchObject(none)
 			expect(await thread({ responses: { replies: bad }, rows: [{ ...row, people: bad === null ? 5 : [null] }] })).toMatchObject(none)
 			expect(await thread({ responses: { replies: [{ ...reply, content: bad === 'x' ? null : bad }] } })).toMatchObject({ responses: { replies: [] } })
 		}

@@ -254,6 +254,11 @@ Below every post stand **Reply**, **Repost**, **Quote**, **Like** and **Bookmark
   **Explore**. If the post is from another website, RSC tells that site, and tells it again when you take it back.
 - The numbers count members here, other websites, connected sites, and what came back from Mastodon and Bluesky. One like counts once.
 
+### Whom a reply answers
+
+A reply on somebody's page, in a list or in **For you** has a small card above it: the post it answers, with the name of its author and where that is. If the conversation began with another post, a line above the card says with which one.
+Press either to go there. On the page of a reply, the whole conversation stands in order, and **You opened a reply by …** at the top leads down to it.
+
 ### Who did what with a post
 
 The page of a post shows below it who liked, reposted, quoted, bookmarked or mentioned it, one row for each. Press a picture to go to the

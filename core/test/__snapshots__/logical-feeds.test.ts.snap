@@ -43,34 +43,26 @@ exports[`parity pin: every pulled outbound format, byte for byte > alice feed.xm
     <source:self>https://rsc.test/users/alice/feed.xml</source:self>
     <item>
       <link>https://rsc.test/post/ID0</link>
-      <description>
-        <![CDATA[<p>REPLYTOREMOTE</p>]]>
-      </description>
+      <description><![CDATA[<p>REPLYTOREMOTE</p>]]></description>
       <guid>https://rsc.test/post/ID0</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:08 GMT</pubDate>
       <thr:in-reply-to ref="opaque-guid-b"/>
       <source:markdown>REPLYTOREMOTE</source:markdown>
-      <source:inReplyTo isPermaLink="false">opaque-guid-b</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://feed.test/sB" feedTitle="Feed" isPermaLink="false">opaque-guid-b</source:inReplyTo>
     </item>
     <item>
-      <description>
-        <![CDATA[<p>URLLESS nul�here</p>]]>
-      </description>
+      <description><![CDATA[<p>URLLESS nul�here</p>]]></description>
       <guid isPermaLink="false">ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:02 GMT</pubDate>
       <source:markdown>URLLESS nulhere</source:markdown>
     </item>
     <item>
       <link>https://rsc.test/post/ID2</link>
-      <description>
-        <![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]>
-      </description>
+      <description><![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]></description>
       <guid>https://rsc.test/post/ID2</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:01 GMT</pubDate>
       <atom:updated>2026-07-23T00:00:04.000Z</atom:updated>
-      <source:markdown>
-        <![CDATA[ROOT edited **md** & <b>raw</b>]]>
-      </source:markdown>
+      <source:markdown><![CDATA[ROOT edited **md** & <b>raw</b>]]></source:markdown>
     <source:comments count="3" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
   </channel>
 </rss>
@@ -88,14 +80,12 @@ exports[`parity pin: every pulled outbound format, byte for byte > bob feed.xml 
     <source:self>https://rsc.test/users/bob/feed.xml</source:self>
     <item>
       <link>https://rsc.test/post/ID0</link>
-      <description>
-        <![CDATA[<p>BOBREPLY</p>]]>
-      </description>
+      <description><![CDATA[<p>BOBREPLY</p>]]></description>
       <guid>https://rsc.test/post/ID0</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:03 GMT</pubDate>
       <thr:in-reply-to ref="https://rsc.test/post/ID1" href="https://rsc.test/post/ID1"/>
       <source:markdown>BOBREPLY</source:markdown>
-      <source:inReplyTo>https://rsc.test/post/ID1</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://rsc.test/users/alice/feed.xml" feedTitle="alice">https://rsc.test/post/ID1</source:inReplyTo>
     </item>
   </channel>
 </rss>
@@ -113,32 +103,26 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose rss.
     <source:self>https://rsc.test/users/rss.xml</source:self>
     <item>
       <link>https://rsc.test/post/ID0</link>
-      <description>
-        <![CDATA[<p>REPLYTOREMOTE</p>]]>
-      </description>
+      <description><![CDATA[<p>REPLYTOREMOTE</p>]]></description>
       <guid>https://rsc.test/post/ID0</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:08 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
       <thr:in-reply-to ref="opaque-guid-b"/>
       <source:markdown>REPLYTOREMOTE</source:markdown>
-      <source:inReplyTo isPermaLink="false">opaque-guid-b</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://feed.test/sB" feedTitle="Feed" isPermaLink="false">opaque-guid-b</source:inReplyTo>
     </item>
     <item>
       <link>https://rsc.test/post/ID1</link>
-      <description>
-        <![CDATA[<p>BOBREPLY</p>]]>
-      </description>
+      <description><![CDATA[<p>BOBREPLY</p>]]></description>
       <guid>https://rsc.test/post/ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:03 GMT</pubDate>
       <source url="https://rsc.test/users/bob/feed.xml">bob</source>
       <thr:in-reply-to ref="https://rsc.test/post/ID2" href="https://rsc.test/post/ID2"/>
       <source:markdown>BOBREPLY</source:markdown>
-      <source:inReplyTo>https://rsc.test/post/ID2</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://rsc.test/users/alice/feed.xml" feedTitle="alice">https://rsc.test/post/ID2</source:inReplyTo>
     </item>
     <item>
-      <description>
-        <![CDATA[<p>URLLESS nul�here</p>]]>
-      </description>
+      <description><![CDATA[<p>URLLESS nul�here</p>]]></description>
       <guid isPermaLink="false">ID3</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:02 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
@@ -146,16 +130,12 @@ exports[`parity pin: every pulled outbound format, byte for byte > firehose rss.
     </item>
     <item>
       <link>https://rsc.test/post/ID2</link>
-      <description>
-        <![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]>
-      </description>
+      <description><![CDATA[<p>ROOT edited <strong>md</strong> &amp; raw</p>]]></description>
       <guid>https://rsc.test/post/ID2</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:01 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
       <atom:updated>2026-07-23T00:00:04.000Z</atom:updated>
-      <source:markdown>
-        <![CDATA[ROOT edited **md** & <b>raw</b>]]>
-      </source:markdown>
+      <source:markdown><![CDATA[ROOT edited **md** & <b>raw</b>]]></source:markdown>
     <source:comments count="3" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
   </channel>
 </rss>
@@ -268,15 +248,13 @@ exports[`parity pin: every pulled outbound format, byte for byte > remote parent
     <source:self>https://rsc.test/post/ID0/comments.xml</source:self>
     <item>
       <link>https://rsc.test/post/ID1</link>
-      <description>
-        <![CDATA[<p>REPLYTOREMOTE</p>]]>
-      </description>
+      <description><![CDATA[<p>REPLYTOREMOTE</p>]]></description>
       <guid>https://rsc.test/post/ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:08 GMT</pubDate>
       <source url="https://rsc.test/users/alice/feed.xml">alice</source>
       <thr:in-reply-to ref="opaque-guid-b"/>
       <source:markdown>REPLYTOREMOTE</source:markdown>
-      <source:inReplyTo isPermaLink="false">opaque-guid-b</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://feed.test/sB" feedTitle="Feed" isPermaLink="false">opaque-guid-b</source:inReplyTo>
     </item>
   </channel>
 </rss>
@@ -287,26 +265,20 @@ exports[`parity pin: every pulled outbound format, byte for byte > root comments
 "<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:thr="http://purl.org/syndication/thread/1.0" xmlns:source="https://source.scripting.com/">
   <channel>
-    <title>
-      <![CDATA[Comments on "ROOT edited **md** & <b>raw</b>"]]>
-    </title>
+    <title><![CDATA[Comments on "ROOT edited **md** & <b>raw</b>"]]></title>
     <link>https://rsc.test/post/ID0</link>
-    <description>
-      <![CDATA[Replies to "ROOT edited **md** & <b>raw</b>"]]>
-    </description>
+    <description><![CDATA[Replies to "ROOT edited **md** & <b>raw</b>"]]></description>
     <atom:link href="https://rsc.test/post/ID0/comments.xml" rel="self" type="application/rss+xml"/>
     <source:self>https://rsc.test/post/ID0/comments.xml</source:self>
     <item>
       <link>https://rsc.test/post/ID1</link>
-      <description>
-        <![CDATA[<p>BOBREPLY</p>]]>
-      </description>
+      <description><![CDATA[<p>BOBREPLY</p>]]></description>
       <guid>https://rsc.test/post/ID1</guid>
       <pubDate>Thu, 23 Jul 2026 00:00:03 GMT</pubDate>
       <source url="https://rsc.test/users/bob/feed.xml">bob</source>
       <thr:in-reply-to ref="https://rsc.test/post/ID0" href="https://rsc.test/post/ID0"/>
       <source:markdown>BOBREPLY</source:markdown>
-      <source:inReplyTo>https://rsc.test/post/ID0</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://rsc.test/users/alice/feed.xml" feedTitle="alice">https://rsc.test/post/ID0</source:inReplyTo>
     </item>
     <item>
       <title>t</title>
@@ -315,7 +287,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > root comments
       <pubDate>Thu, 23 Jul 2026 00:00:00 GMT</pubDate>
       <source url="https://feed.test/sB">Feed</source>
       <thr:in-reply-to ref="https://rsc.test/post/ID0" href="https://rsc.test/post/ID0"/>
-      <source:inReplyTo>https://rsc.test/post/ID0</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://rsc.test/users/alice/feed.xml" feedTitle="alice">https://rsc.test/post/ID0</source:inReplyTo>
     <source:comments count="1" feedUrl="https://rsc.test/post/ID2/comments.xml"/></item>
     <item>
       <title>t</title>
@@ -325,7 +297,7 @@ exports[`parity pin: every pulled outbound format, byte for byte > root comments
       <pubDate>Thu, 23 Jul 2026 00:00:00 GMT</pubDate>
       <source url="https://feed.test/sA">Feed</source>
       <thr:in-reply-to ref="https://rsc.test/post/ID0" href="https://rsc.test/post/ID0"/>
-      <source:inReplyTo>https://rsc.test/post/ID0</source:inReplyTo>
+      <source:inReplyTo feedUrl="https://rsc.test/users/alice/feed.xml" feedTitle="alice">https://rsc.test/post/ID0</source:inReplyTo>
     </item>
   </channel>
 </rss>

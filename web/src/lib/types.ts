@@ -32,8 +32,7 @@ export interface TimelineEntry {
 	// Where a local post is too. Missing: nowhere, or not said, as in the live stream.
 	copies?: { network: Network; url: string }[]
 	answersThere?: AnsweredThere | null
-	replyContextAuthor?: string | null
-	replyContextSnippet?: string | null
+	answers?: (Answered & { start: Start | null }) | null // whom it answers: said in lists, and of the post a page is of
 	threadRootId?: string | null
 	replyCount?: number
 	editedAt?: string | null
@@ -54,6 +53,11 @@ export interface TimelineEntry {
 	// first, enclosures second"); absent on placeholder entries.
 	enclosures?: EnclosureDto[]
 }
+
+// Whom a post answers (core's answered.ts). from: null for a member here. url: a path here, or an address. gone: nobody may see it.
+export interface Answered { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; picture: string | null; person: boolean; text: string; url: string | null; gone: boolean }
+// What began the conversation, where that is something else.
+export interface Start { name: string; text: string; url: string }
 
 // Somebody of another site (core's person-of.ts). picture: an https address.
 export interface Person { name: string; handle: string | null; site: string; picture: string | null; profile: string | null }
@@ -119,12 +123,6 @@ export interface ThreadResponses {
 export const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
 export interface Somebody { name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; url: string | null; picture: string | null }
 export interface Row { kind: (typeof ROW_KINDS)[number]; count: number; people: Somebody[] }
-// The response that the viewed post answers.
-export interface AnsweredResponse {
-	authorName: string
-	site: string
-	page: string
-}
 
 // v2 source-registry DTOs, mirroring core's `core/src/domain/types.ts`.
 // Ordinary core routes never carry governance, operation, provenance or

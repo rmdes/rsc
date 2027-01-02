@@ -1409,6 +1409,13 @@ export const MIGRATIONS: string[][] = [
     `INSERT OR IGNORE INTO webmention_bridged SELECT id, bridged(page, 'network'), bridged(page, 'id') FROM webmentions WHERE site = 'brid.gy' AND bridged(page, 'id') IS NOT NULL`,
     `CREATE INDEX IF NOT EXISTS post_copies_remote_idx ON post_copies(network, remote_id)`,
   ],
+
+  // Migration 57 (2027-01-02): a reply by feed to a page that RSC does not have shows that page. Until now its card was of a link in its text, if of any.
+  [
+    `INSERT INTO link_cards (logical_item_id, state, queued_at, due_at)
+       SELECT id, 'waiting', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM logical_items_v2 WHERE origin = 'remote' AND parent_state IN ('missing', 'ambiguous') AND hidden_at IS NULL AND structural_tombstone = 0
+     ON CONFLICT (logical_item_id) DO UPDATE SET state = 'waiting', attempts = 0, due_at = excluded.due_at, queued_at = excluded.queued_at WHERE state <> 'removed'`,
+  ],
 ]
 
 // Never activated, yet with content: its posts and feeds were never converted to the v2 tables.

@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ fetch, params, url, parent, locals,
 	const troubles = own.filter((c) => c.state === 'refused' || c.state === 'unclear').map((c) => ({ ...c, postId: params.id, postGone: false }))
 	return {
 		postId: params.id, thread, rootId: t.rootId ?? params.id, heldFlash, meta: postMeta(viewed, site.name), troubles, missed: own.flatMap((c) => missedChange(c) ?? []),
-		responses: { replies }, rows: t.rows, answerTo, answering: t.answering, webmentionEndpoint: t.webmentionEndpoint,
+		responses: { replies }, rows: t.rows, answerTo, webmentionEndpoint: t.webmentionEndpoint,
 		there: t.there, goes: t.goes, answerThere, missedCopies: me && !me.isAnonymous ? missedOf(url) : undefined
 	}
 }

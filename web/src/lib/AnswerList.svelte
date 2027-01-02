@@ -1,8 +1,10 @@
 <script lang="ts">
+	import Answered from './Answered.svelte'
 	import AnswerActions from './AnswerActions.svelte'
 	import Avatar from './Avatar.svelte'
 	import AnswerText from './AnswerText.svelte'
 	import RelativeTime from './RelativeTime.svelte'
+	import { page } from '$app/state'
 	import { isWeb } from './link'
 	import { NETWORK_NAMES, accountName, verbsFor, type Listed, type ListedForAdmin, type ListedState } from './networks.ts'
 
@@ -26,8 +28,9 @@
 			<!-- The picture only of what is shown: it comes from the person's server, which learns who looks. -->
 			<p class="who"><Avatar author={{ id: '', handle: '', displayName: a.name, kind: 'remote', person: { name: a.name, handle: null, site: '', picture: a.state === 'shown' ? a.picture : null, profile: null } }} source={a.network === 'site' ? undefined : a.network} /><strong>{@render link(a.profile, a.name)}</strong> <span class="handle">{accountName(a.handle)}</span></p>
 			<p class="about">
-				{@render link(a.url, DID[a.kind])} on {NETWORK_NAMES[a.network]} · <RelativeTime datetime={a.publishedAt} /> · to {#if a.owner}<a href="/u/{encodeURIComponent(a.owner)}">@{a.owner}</a>:{' '}{/if}<a href="/post/{encodeURIComponent(a.postId)}">{a.postText || 'a post without text'}</a>
+				{@render link(a.url, DID[a.kind])} on {NETWORK_NAMES[a.network]} · <RelativeTime datetime={a.publishedAt} />{#if a.owner}{' · to '}<a href="/u/{encodeURIComponent(a.owner)}">@{a.owner}</a>{/if}
 			</p>
+			<Answered answered={{ name: a.owner ?? page.data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: null, person: true, text: a.postText, url: `/post/${encodeURIComponent(a.postId)}`, gone: false }} start={a.start} you={!a.owner} />
 			{#if a.text}<AnswerText text={a.text} name={a.name} />{/if}
 			{#if said}<p class="label">{said}</p>{/if}
 			{#if verbs.length}<AnswerActions item={a} {verbs} {action} {admin} />{/if}

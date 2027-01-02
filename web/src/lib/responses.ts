@@ -1,4 +1,5 @@
 import type { Rsvp } from './events.ts'
+import type { Start } from './types.ts'
 
 // What the two screens for interactions from other sites share (/settings/interactions, /admin/webmentions).
 export const STATES = ['waiting', 'shown', 'hidden'] as const
@@ -24,6 +25,7 @@ export interface ListedResponse {
 	changedAt: string
 	decidedByAdmin: boolean
 	postText: string
+	start: Start | null // what began the conversation of that post
 	ownerHandle: string
 }
 // As core sends it: `content` is the stranger's HTML and stays on the server.

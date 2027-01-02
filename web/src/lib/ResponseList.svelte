@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms'
+	import Answered from './Answered.svelte'
 	import Avatar from './Avatar.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import Said from './Said.svelte'
@@ -78,8 +79,9 @@
 			<li>
 				<p class="who"><Avatar author={{ id: '', handle: '', displayName: r.authorName, kind: 'remote', person: { name: r.authorName, handle: null, site: r.site, picture: at.state === 'shown' ? r.picture : null, profile: null } }} source={r.network ?? 'web'} /><strong>{r.authorName}</strong> <span>{r.network ? `on ${NETWORK_NAMES[r.network]}, by ${r.site}` : r.site}</span></p>
 				<p class="field-hint">
-					{r.answer ? `RSVP: ${ANSWERS.find((a) => a.is === r.answer)?.label}` : r.kind} · <RelativeTime datetime={r.publishedAt} /> · to{#if admin}&nbsp;<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>:{/if} <a href="/post/{r.postId}">{r.postText}</a>
+					{r.answer ? `RSVP: ${ANSWERS.find((a) => a.is === r.answer)?.label}` : r.kind} · <RelativeTime datetime={r.publishedAt} />{#if admin}{' · to '}<a href="/u/{encodeURIComponent(r.ownerHandle)}">@{r.ownerHandle}</a>{/if}
 				</p>
+				<Answered answered={{ name: r.ownerHandle, from: null, handle: null, site: null, picture: null, person: true, text: r.postText, url: `/post/${r.postId}`, gone: false }} start={r.start} you={!admin} />
 				{#if r.text}
 					<p class="text">{start}{start === r.text ? '' : '…'}</p>
 					{#if start !== r.text}

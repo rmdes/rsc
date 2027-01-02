@@ -1,3 +1,4 @@
+import { bare } from './dto-helper.ts'
 import { expect, test } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation, drainReconciliationAsync } from '../src/logical/reconcile.ts'
@@ -218,7 +219,7 @@ test('a note is shown and answered at its address with the #', async () => {
   expect(s.river().map((i) => i.permalink).filter((p) => p?.startsWith(DAY_PAGE)).sort()).toEqual(BOTH)
   expect(s.addresses()).toEqual(BOTH)
   const feed = await (await s.app.request(`/users/${s.user.handle}/feed.xml`)).text()
-  for (const address of BOTH) expect(feed).toContain(`<source:inReplyTo>${address}</source:inReplyTo>`)
+  for (const address of BOTH) expect(bare(feed)).toContain(`<source:inReplyTo>${address}</source:inReplyTo>`)
 })
 
 test('the address of a reply stays the same when the feed of the note is blocked', async () => {

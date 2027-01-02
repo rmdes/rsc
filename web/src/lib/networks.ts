@@ -1,3 +1,4 @@
+import type { Start } from './types.ts'
 // Copies of posts on other networks (core/src/networks): what web knows of them, and the words.
 // site: the member's own website.
 export type Network = 'site' | 'mastodon' | 'bluesky'
@@ -87,15 +88,15 @@ export function editNote({ network, state, edit }: OwnCopy): string {
 	return network !== 'bluesky' ? `The copy on ${name} changes too.` : `The text of the copy on ${name} changes too, once, if you save within five minutes of posting. Its pictures stay.`
 }
 
-// What came back to the copies. Every word and address is a stranger's: text only, links through isWeb.
-export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string; picture: string | null }
+// What came back to the copy of the post `postId`. Every word and address is a stranger's: text only, links through isWeb.
+export interface ThereAnswer { key: string; network: Network; parentKey: string | null; name: string; handle: string; profile: string; text: string; url: string; publishedAt: string; picture: string | null; postId: string }
 export interface FromThere { answers: ThereAnswer[] }
 // The answer from there that a post of ours replies to.
 export interface AnsweredThere { network: Network; name: string; url: string }
 
 // In the lists of the member and of the admin.
 export type ListedState = 'shown' | 'waiting' | 'removed'
-export interface Listed extends Omit<ThereAnswer, 'parentKey' | 'text' | 'url'> { text: string | null; url: string | null; kind: 'answer' | 'like' | 'share'; postId: string; postText: string; byAdmin: boolean }
+export interface Listed extends Omit<ThereAnswer, 'parentKey' | 'text' | 'url'> { text: string | null; url: string | null; kind: 'answer' | 'like' | 'share'; postText: string; start: Start | null; byAdmin: boolean }
 export type ListedForAdmin = Listed & { state: ListedState; owner: string }
 export interface BlockedThere { id: number; network: Network; person: string; name: string; createdAt: string }
 export type AnswersMode = 'show' | 'hold' | 'off'

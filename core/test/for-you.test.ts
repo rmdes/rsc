@@ -171,7 +171,7 @@ test('answers from other networks to one\'s own posts, once they are shown; no l
   const ids = () => all(t).map((e) => e.there?.key ?? e.item!.id)
   expect(ids()).toEqual(['b', reply, 'a'])
   expect(page(t).entries[0]).toEqual({
-    why: 'reply', arrivedAt: at(5), item: null, response: null, yours: { id: mine, text: 'my post' },
+    why: 'reply', arrivedAt: at(5), item: null, response: null, yours: { id: mine, text: 'my post', start: null },
     there: { key: 'b', network: 'mastodon', parentKey: 'a', name: 'Mia', handle: 'mia@m.test', profile: 'https://m.test/@mia', text: 'hm', url: 'https://m.test/1', publishedAt: at(5), picture: null, postId: mine },
   })
   seen(t, 5)
@@ -253,7 +253,7 @@ test('the routes: whose page, what is refused, and reading changes nothing', asy
 
   const before = t.repo.raw.prepare(`SELECT total_changes()`).pluck().get()
   const shown = await get(paul)
-  expect(shown.entries.map((e) => [e.why, e.item!.id, e.yours])).toEqual([['reply', reply.post.id, { id: mine.id, text: 'my post' }]])
+  expect(shown.entries.map((e) => [e.why, e.item!.id, e.yours])).toEqual([['reply', reply.post.id, { id: mine.id, text: 'my post', start: null }]])
   expect(shown.entries[0].item!.classification).toBeDefined()
   expect([await fresh(paul), await fresh(paul), await fresh(ann), await fresh(guest)]).toEqual([1, 1, 0, null])
   expect((await get(ann)).entries).toEqual([])
@@ -329,9 +329,9 @@ test('replies and mentions from other websites, once shown; not likes, not what 
   t.repo.raw.prepare(`INSERT INTO profile_links (user_id, position, url, verified_at) VALUES ('paul', 0, 'https://www.paul.test/', ?)`).run(AT)
   const { entries } = page(t)
   expect(entries.map((e) => [e.why, e.arrivedAt, (e.item ?? e.response)!.id, e.yours])).toEqual([
-    ['mention', at(4), 'w-mention', { id: mine, text: 'Soup' }],
-    ['reply', at(3), 'w-reply', { id: mine, text: 'Soup' }],
-    ['reply', at(2), anns, { id: mine, text: 'Soup' }],
+    ['mention', at(4), 'w-mention', { id: mine, text: 'Soup', start: null }],
+    ['reply', at(3), 'w-reply', { id: mine, text: 'Soup', start: null }],
+    ['reply', at(2), anns, { id: mine, text: 'Soup', start: null }],
   ])
   expect(entries[1]).toMatchObject({ item: null, response: { postId: mine, page: 'https://micro.test/w-reply', site: 'micro.test', authorName: 'Greg', authorUrl: null, content: '<p>maybe later</p>', publishedAt: at(3) } })
   expect(t.db.read((tx) => countForYou(tx, 'paul'))).toBe(3)

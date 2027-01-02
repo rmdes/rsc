@@ -44,7 +44,7 @@ const dto = (id: string, over = {}) => ({
 	sourceLink: null, replyContext: null, enclosures: [], publishedAt: T, updatedAt: null, updatedAtProvenance: null,
 	directReplyCount: 0, conversationReplyCount: 0, classification: { personal: false, federated: false }, ...over
 })
-const answer = (key: string, over = {}) => ({ key, network: 'bluesky', parentKey: null, name: 'Mia Fern', handle: 'mia.example', profile: 'https://bsky.app/profile/mia', text: 'Nice\nferns', url: `https://bsky.app/${key}`, publishedAt: T, picture: 'https://cdn.example/mia.jpg', ...over })
+const answer = (key: string, over = {}) => ({ key, postId: 'p1', network: 'bluesky', parentKey: null, name: 'Mia Fern', handle: 'mia.example', profile: 'https://bsky.app/profile/mia', text: 'Nice\nferns', url: `https://bsky.app/${key}`, publishedAt: T, picture: 'https://cdn.example/mia.jpg', ...over })
 const thread = (fromNetworks: unknown, more: object[] = []): Core => (path) =>
 	path === '/post/p1/thread' ? Response.json({ model: 'logical-v2', requestedLogicalItemId: 'p1', rootId: 'p1', nodes: [dto('p1'), ...more].map((item) => ({ kind: 'item', item })), truncated: {}, fromNetworks }) : Response.json({ copies: [] })
 async function shown(fromNetworks: unknown, o: { me?: object | null; url?: string; form?: object; more?: object[] } = {}) {
@@ -142,18 +142,24 @@ test('Reply opens the editor for the post with whom it answers, without JavaScri
 	expect(JSON.parse(String(plain.fetch.mock.calls.at(-1)![1]?.body))).not.toHaveProperty('answerThere')
 })
 
-test('the post it becomes says whom it answers there', async () => {
-	const reply = (answersThere: object) => dto('r1', { parentResolutionState: 'resolved', parentLogicalItemId: 'p1', threadRootId: 'p1', answersThere })
-	const said = (await shown(null, { more: [reply({ network: 'bluesky', name: 'Mia Fern', url: 'https://bsky.app/a' })] })).body
-	expect(said).toMatch(/Answering <a href="https:\/\/bsky\.app\/a" rel="nofollow noopener"[^>]*>Mia Fern<\/a> on Bluesky/)
-	expect((await shown(null, { more: [reply({ network: 'bluesky', name: 'Mia', url: 'javascript:x' })] })).body).not.toContain('javascript:')
+test('the page of a reply to an answer there shows that answer above it, and says whom it is to', async () => {
+	const at = (min: number) => new Date(Date.parse(T) + min * 60_000).toISOString(), root = dto('p1')
+	const mine = dto('r1', { content: 'my reply', publishedAt: at(9), parentResolutionState: 'resolved', parentLogicalItemId: 'p1', threadRootId: 'p1', answersThere: { network: 'bluesky', name: 'Mia Fern', url: 'https://bsky.app/a' }, answers: { name: 'Mia Fern', from: 'bluesky', handle: '@mia.example', site: null, picture: null, person: true, text: 'Nice', url: 'https://bsky.app/a', gone: false, start: null } })
+	const core: Core = (path) => (path === '/post/r1/thread' ? Response.json({ model: 'logical-v2', requestedLogicalItemId: 'r1', rootId: 'p1', nodes: [root, mine].map((item) => ({ kind: 'item', item })), truncated: {}, fromNetworks: { answers: [answer('a')] } }) : Response.json({ copies: [] }))
+	const e = { ...event({ core, me: ann, url: 'http://x/post/r1' }), params: { id: 'r1' } }
+	const body = html(Post, { ...((await postLoad(e as never)) as object), me: ann })
+	expect(body.indexOf('>Nice')).toBeLessThan(body.indexOf('>my reply'))
+	expect(words(body)).toContain('You opened a reply by Ann ↓')
+	expect(words(body)).toMatch(/replied to Mia Fern @mia\.example on Bluesky/)
+	// Removing is for whoever the answered post is from, also on this page.
+	expect(verbs(body)).toEqual(['remove', 'block'])
 })
 
 test('For you: who answered where, to which post, and what they wrote', async () => {
 	const there = { ...answer('a', { text: '<i>hi</i>' }), postId: 'p1' }
 	const load = async (entry: object) => (await forYouLoad(event({ core: () => Response.json({ entries: [{ why: 'reply', arrivedAt: T, item: null, response: null, yours: { id: 'p1', text: 'My ferns' }, there, ...entry }], nextCursor: null, asOf: T, seenAt: null }) }) as never)) as Record<string, any>
 	const body = html(ForYou, await load({}))
-	expect(words(body)).toMatch(/new Answered on Bluesky Mia Fern @\S+ on Bluesky .*You wrote: My ferns/)
+	expect(words(body)).toMatch(/new Answered on Bluesky Mia Fern @\S+ on Bluesky .*You My ferns/)
 	expect(body).toContain('&lt;i>hi&lt;/i>')
 	for (const href of ['/post/p1"', '/post/p1?answer=a#reply"', 'https://bsky.app/a"']) expect(body).toContain(`href="${href}`)
 	expect(body).not.toContain('value="remove"')

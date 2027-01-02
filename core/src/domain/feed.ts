@@ -175,9 +175,30 @@ export function itemContentFields(d: LogicalItemDto) {
 // whose guid was already unusable — better than the feed failing to parse.
 const XML_ILLEGAL = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu
 
+// feedsmith puts CDATA on a line of its own, so the text began with a line break: whoever shows the first line of
+// source:markdown, as Dave's threadwalker, showed nothing. Goes from one CDATA to the next, or a text with such a tag in it would be changed.
+function tight(xml: string): string {
+  let out = '', from = 0
+  for (let at = xml.indexOf('<![CDATA['); at !== -1; at = xml.indexOf('<![CDATA[', from)) {
+    const end = xml.indexOf(']]>', at) + 3
+    if (end === 2) break
+    out += (from ? xml.slice(from, at).trimStart() : xml.slice(from, at)).trimEnd() + xml.slice(at, end)
+    from = end
+  }
+  return out + (from ? xml.slice(from).trimStart() : xml)
+}
+
+// feedUrl and feedTitle of source:inReplyTo (since 10/31/2026): whose post is answered, also for a reader that does not have it.
+function withParentFeeds(xml: string, items: LogicalItemDto[], ctx: FeedContext): string {
+  return injectIntoItems(xml, items.flatMap((d) => {
+    const url = d.parentFeed && (d.parentFeed.handle ? ctx.publicUrl && feedUrls(ctx.publicUrl, d.parentFeed.handle).xml : d.parentFeed.url)
+    return url ? [{ guid: emittedGuid(d), fragment: ` feedUrl="${xmlAttrEscape(url)}" feedTitle="${xmlAttrEscape(d.parentFeed!.title)}"`, after: '<source:inReplyTo' }] : []
+  }))
+}
+
 // The single finishing step every RSS render path shares.
-function finalizeRss(xml: string): string {
-  return xml
+function finalizeRss(untidy: string, items: LogicalItemDto[], ctx: FeedContext): string {
+  return withParentFeeds(tight(untidy), items, ctx)
     .replace('xmlns:source="http://source.scripting.com/"', 'xmlns:source="https://source.scripting.com/"')
     .replace(XML_ILLEGAL, '')
 }
@@ -220,7 +241,7 @@ export function renderRssFeed(channel: FeedChannel, items: LogicalItemDto[], ctx
     // ISO date *strings* type-check; generateRfc822Date accepts string|Date at
     // runtime regardless (probed), so this has no runtime effect.
     { lenient: true },
-  ))
+  ), items, ctx)
 }
 
 // The all-users firehose (rss.chat's /users/rss.xml convention): every LOCAL
@@ -247,7 +268,7 @@ export function renderFirehoseRss(items: LogicalItemDto[], ctx: FeedContext): st
       })),
     },
     { lenient: true },
-  ))
+  ), items, ctx)
 }
 
 const xmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -267,28 +288,29 @@ const xmlAttrEscape = (s: string) => xmlEscape(s).replace(/"/g, '&quot;')
 // original, and spaces can't open a tag), walk the item spans of that copy, and
 // key each item by the guid text at its OWN <guid> offsets read from the
 // original. A body can then no longer influence any item's key or boundary.
-function injectItemElements(xml: string, ads: Array<{ guid: string; fragment: string }>): string {
+// after: what of the item's own markup the fragment follows; else it stands at the item's end.
+function injectIntoItems(xml: string, ads: Array<{ guid: string; fragment: string; after?: string }>): string {
   const scan = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => ' '.repeat(m.length))
-  // guid value (CDATA-form raw, or plain-form as escaped on the wire) → the
-  // offset of that item's </item>. First item wins, as the old first-hit did.
-  const closeOf = new Map<string, number>()
+  // guid value (CDATA-form raw, or plain-form as escaped on the wire) → that item, with its texts blanked. First item wins.
+  const found = new Map<string, { from: number; markup: string }>()
   for (const item of scan.matchAll(/<item\b[^>]*>[\s\S]*?<\/item>/g)) {
     const guid = /<guid\b[^>]*>([\s\S]*?)<\/guid>/.exec(item[0])
     if (!guid) continue
     const from = item.index + guid.index + guid[0].length - guid[1].length - '</guid>'.length
     const inner = xml.slice(from, from + guid[1].length).trim()
     const key = /^<!\[CDATA\[([\s\S]*)\]\]>$/.exec(inner)?.[1] ?? inner
-    if (!closeOf.has(key)) closeOf.set(key, item.index + item[0].length - '</item>'.length)
+    if (!found.has(key)) found.set(key, { from: item.index, markup: item[0] })
   }
   const edits = ads.flatMap((ad) => {
-    const close = closeOf.get(ad.guid) ?? closeOf.get(xmlAttrEscape(ad.guid))
-    return close === undefined ? [] : [{ close, fragment: ad.fragment }]
+    const item = found.get(ad.guid) ?? found.get(xmlAttrEscape(ad.guid))
+    const at = item ? (ad.after ? item.markup.indexOf(ad.after) : item.markup.length - '</item>'.length) : -1
+    return at === -1 ? [] : [{ at: item!.from + at + (ad.after?.length ?? 0), fragment: ad.fragment }]
   })
   if (!edits.length) return xml
-  edits.sort((a, b) => a.close - b.close)
+  edits.sort((a, b) => a.at - b.at)
   let out = ''
   let cut = 0
-  for (const e of edits) { out += xml.slice(cut, e.close) + e.fragment; cut = e.close }
+  for (const e of edits) { out += xml.slice(cut, e.at) + e.fragment; cut = e.at }
   out += xml.slice(cut)
   if (!out.slice(out.indexOf('<rss'), out.indexOf('>', out.indexOf('<rss')) + 1).includes('xmlns:source=')) {
     out = out.replace('<rss ', '<rss xmlns:source="https://source.scripting.com/" ')
@@ -297,7 +319,7 @@ function injectItemElements(xml: string, ads: Array<{ guid: string; fragment: st
 }
 
 export function injectSourceComments(xml: string, ads: Array<{ guid: string; count: number; feedUrl: string }>): string {
-  return injectItemElements(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"/>` })))
+  return injectIntoItems(xml, ads.map((ad) => ({ guid: ad.guid, fragment: `<source:comments count="${ad.count}" feedUrl="${xmlAttrEscape(ad.feedUrl)}"/>` })))
 }
 // source:comments for every item with direct replies, keyed by the item's EMITTED
 // guid. One function for the pulled routes AND push's fat-ping bodies, so both
@@ -357,7 +379,7 @@ export function renderTagFeed({ tag, author, publisher }: Extract<TimelineLens, 
       items: items.map((d) => anyItem(d, ctx)),
     },
     { lenient: true },
-  ))
+  ), items, ctx)
 }
 
 export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto[], ctx: FeedContext): string {
@@ -376,7 +398,7 @@ export function renderCommentsFeed(item: LogicalItemDto, replies: LogicalItemDto
       items: replies.map((d) => anyItem(d, ctx)),
     },
     { lenient: true },
-  ))
+  ), replies, ctx)
 }
 
 export function renderJsonFeed(channel: FeedChannel, items: LogicalItemDto[], ctx: FeedContext): string {

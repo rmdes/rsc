@@ -12,7 +12,7 @@ import { parseFeedWithMeta } from '../src/domain/ingest.ts'
 import type { FeedContext } from '../src/domain/feed.ts'
 import type { Post} from '../src/domain/types.ts'
 import { renderFirehoseRss, injectSourceComments, localGuid, renderRssFeed } from '../src/domain/feed.ts'
-import { dto } from './dto-helper.ts'
+import { bare, dto } from './dto-helper.ts'
 import { generateRssFeed } from 'feedsmith'
 import { randomUUID, createHash } from 'node:crypto'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
@@ -464,7 +464,7 @@ test('comments feed: a relayed remote reply points back at the parent guid', asy
   expect(body).toContain('divergent ref reply') // sanity: the reply really resolved onto the remote parent
   // isPermaLink="false" / no href: replyWireElements' isUrl branch, since a bare
   // opaque guid is not a URL — feedsmith's non-URL reply-ref shape.
-  expect(body).toContain(`<source:inReplyTo isPermaLink="false">origin-guid-92</source:inReplyTo>`)
+  expect(bare(body)).toContain(`<source:inReplyTo isPermaLink="false">origin-guid-92</source:inReplyTo>`)
   expect(body).toContain(`<thr:in-reply-to ref="origin-guid-92"/>`)
 })
 
@@ -786,7 +786,7 @@ test('feeds declare the source namespace as https, and we still ingest peers who
   const comments = await (await app.request(`/post/${root.id}/comments.xml`)).text()
   expect(comments).toContain('ivy body')
   expect(comments).toContain('<source:markdown>ivy **body**</source:markdown>') // http-declared input still parsed
-  expect(comments).toContain(`<source:inReplyTo>${root.url}</source:inReplyTo>`)
+  expect(bare(comments)).toContain(`<source:inReplyTo>${root.url}</source:inReplyTo>`)
 })
 
 test('a tombstoned parent cited by an OPAQUE guid still yields a reply ref, but a dangerous-scheme ref never does', async () => {
@@ -974,7 +974,7 @@ test('the WebSub fat-ping path is gated too: a hostile stored ref never reaches 
   expect(xml).not.toContain('javascript:')
   // and an inert opaque ref on the same path still survives
   const ok = renderRssFeed(user, [{ ...hostile, inReplyToRef: 'yt:video:dQw4w9WgXcQ' }], CTX)
-  expect(ok).toContain('<source:inReplyTo isPermaLink="false">yt:video:dQw4w9WgXcQ</source:inReplyTo>')
+  expect(bare(ok)).toContain('<source:inReplyTo isPermaLink="false">yt:video:dQw4w9WgXcQ</source:inReplyTo>')
   // Interior C0 controls are not valid XML 1.0 at all: emitting one makes OUR OWN
   // public feed not-well-formed for every conformant reader, permanently, from a
   // single poisoned remote guid. The URL parser trims outer C0 but keeps interior.

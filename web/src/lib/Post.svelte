@@ -16,6 +16,7 @@
 	import { tagPath } from '@rsc/render/src/hashtags.ts'
 	import { takesAnswers } from './events'
 	import AboutCard from './AboutCard.svelte'
+	import Answered from './Answered.svelte'
 	import Byline from './Byline.svelte'
 	import ActionBar from './ActionBar.svelte'
 	import CopiesLine from './CopiesLine.svelte'
@@ -31,7 +32,6 @@
 	import PostFrame from './PostFrame.svelte'
 	import RelativeTime from './RelativeTime.svelte'
 	import RemovePost from './RemovePost.svelte'
-	import ReplyContext from './ReplyContext.svelte'
 	import ReplyTree from './ReplyTree.svelte'
 
 	// One post, wherever it stands. `at`: in a list; the first of a conversation; below another
@@ -46,7 +46,6 @@
 		me = null,
 		remove = null,
 		removable = false,
-		context = true,
 		sub = false,
 		replies = null,
 		why = null,
@@ -64,7 +63,6 @@
 		me?: { user: { id: string }; isAdmin?: boolean } | null
 		remove?: string | null // the action of a page that can remove posts
 		removable?: boolean // its link card, see LinkCard.svelte
-		context?: boolean // what it answers elsewhere
 		sub?: boolean // below a heading of the page, so its title is one deeper
 		replies?: { count: number; expanded: boolean; busy: boolean; toggle: () => void; reload?: () => void; thread?: TimelineEntry[] } | null
 		why?: { text: string; isNew: boolean; tag?: string } | null
@@ -82,6 +80,8 @@
 	const id = $derived(`${at === 'reply' ? 'rt-' : ''}by-${post.id}`)
 	const answers = $derived(mf === 'entry' ? replyTarget(post) : null)
 	const answered = $derived(answeredPage(post))
+	// In a conversation the order says it, but for the post that was asked for; For you says it itself.
+	const whom = $derived(written || answered || (at === 'reply' && !here) ? null : (post.answers ?? null))
 	// In a list another site's post keeps its own address, which is the link to it below.
 	const ours = $derived(mf !== null && !(at === 'river' && remote))
 	const unread = $derived(!!post.unread && !isRead(post.id))
@@ -178,8 +178,8 @@
 {#snippet whatAbout()}<AboutCard {post} mf={mf === 'entry'} brief={cards || view === 'short'} bare={!own && picture !== null} {removable} />{/snippet}
 {#snippet body()}
 	{@render written?.()}
-	{#if context}<ReplyContext {post} />{/if}
-	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
+	{#if whom}<Answered answered={whom} start={whom.start} line={at === 'reply'} address={answers} />{/if}
+	{#if answered}<PageCard url={answered} card={post.pageCard} mf={mf === 'entry'} said={kind === 'reply'} />{:else if answers && !(whom && !whom.gone)}<a class="u-in-reply-to" href={answers} hidden>in reply to</a>{/if}
 	{#if post.act?.does === 'reply'}{@render whatAbout()}{/if}
 	{#if !post.act || post.act.words}<PostBody {post} mf={mf !== null} brief={cards} cut={view === 'short' ? href : null} first={kind === 'photo' || kind === 'video'} />{/if}
 	{#if post.act}{#if post.act.does !== 'reply'}{@render whatAbout()}{/if}
@@ -190,7 +190,7 @@
 				{#if here}<a class="calendar" href="{href}/event.ics" type="text/calendar" rel="nofollow" data-sveltekit-reload>Add to calendar</a>{/if}
 			{/if}
 		</EventCard>
-	{:else if !same}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
+	{:else if !same && !(whom && !post.inReplyToPostId)}<LinkCard {post} {removable} brief={cards || view === 'short'} bare={!own && picture !== null} />{/if}
 	{#if mf}{#each post.tags ?? [] as t (t.name)}<data class="p-category" value={t.name} hidden></data>{/each}{/if}
 	<!-- What a feed sends apart from its text. -->
 	{#if apart.length}<p class="tags" hidden={cards}>{#each apart as t (t.name)}<a href={tagPath(t.name)} rel="tag">#{t.name}</a>{' '}{/each}</p>{/if}

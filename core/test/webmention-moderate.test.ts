@@ -317,7 +317,7 @@ test('lists are newest first and page without gaps or repeats', async () => {
   expect(seen.map((i) => i.id).sort()).toEqual([...ids].sort())
   expect(seen.at(-1)).toEqual({
     id: ids[0], postId: s.ann.post, page: P(1), site: 'a.example', kind: 'reply', authorName: 'Al', authorUrl: AL,
-    content: '<p>one</p>', publishedAt: T, changedAt: later(1), state: 'waiting', decidedByAdmin: false, postText: 'hi from ann', ownerHandle: s.ann.handle, picture: null, network: null,
+    content: '<p>one</p>', publishedAt: T, changedAt: later(1), state: 'waiting', decidedByAdmin: false, postText: 'hi from ann', ownerHandle: s.ann.handle, picture: null, network: null, start: null,
   })
   for (const bad of ['state=gone', 'cursor=x', 'limit=x', `q=${'a'.repeat(257)}`]) {
     expect((await s.send('GET', `/me/webmentions?${bad}`, s.ann.cookie)).status).toBe(400)

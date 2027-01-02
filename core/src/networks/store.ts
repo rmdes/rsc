@@ -452,9 +452,19 @@ export class NetworkStore {
     )
     const answers = inOrder(items.filter((a) => a.kind === 'answer' && a.state === 'shown')).map(({ a, parentKey }): ThereAnswer => {
       const { key, network, name, handle, profile, picture, text, url, publishedAt } = a
-      return { key, network, parentKey: parentKey ?? (answered.get({ postId, network, id: a.parentId }) as { id: string } | undefined)?.id ?? null, name, handle, profile, picture: picture ?? null, text: text!, url: url!, publishedAt }
+      return { key, network, parentKey: parentKey ?? (answered.get({ postId, network, id: a.parentId }) as { id: string } | undefined)?.id ?? null, name, handle, profile, picture: picture ?? null, text: text!, url: url!, publishedAt, postId }
     })
     return lines.length || answers.length ? { lines, answers } : null
+  }
+
+  // The answers to copies of any of these posts, for one page. One can be read twice, below the copy of the first post and below that of the reply it
+  // answers: then it stands once, as below the first of `postIds` that has it, and not at all if it was removed from either.
+  answersIn(postIds: string[]): ThereAnswer[] {
+    const copied = this.raw.prepare(`SELECT DISTINCT post_id FROM network_reads WHERE post_id IN (SELECT value FROM json_each(?))`).pluck().all(JSON.stringify(postIds)) as string[]
+    const removed = new Set(this.raw.prepare(`SELECT url FROM network_answers WHERE kind = 'answer' AND url IS NOT NULL AND (state = 'removed' OR by_admin = 1) AND post_id IN (SELECT value FROM json_each(?))`).pluck().all(JSON.stringify(copied)) as string[])
+    const all = new Map<string, ThereAnswer>()
+    for (const id of postIds.filter((i) => copied.includes(i))) for (const a of this.fromNetworks(id)?.answers ?? []) if (!removed.has(a.url) && !all.has(a.url)) all.set(a.url, a)
+    return [...all.values()].sort((a, b) => (a.publishedAt < b.publishedAt ? -1 : 1))
   }
 
   // The numbers that fromNetworks says below these posts, added up.

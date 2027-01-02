@@ -9,6 +9,7 @@ import { jsonWrite, NOT_YET } from '../api/app.ts'
 import { registeredOnly } from '../api/auth.ts'
 import { isString, readJsonBody } from '../api/logical-routes/shared.ts'
 import type { Service } from '../domain/service.ts'
+import type { StartDto } from '../logical/types.ts'
 import type { Post } from '../domain/types.ts'
 import { fixedWindow } from '../fixed-window.ts'
 import { BlueskyLoginError, type Bluesky } from './bluesky.ts'
@@ -157,10 +158,11 @@ export function createPostCopies(networks?: NetworkRouteDeps) {
   }
 }
 
-export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks: { store, on } }: {
+export function mountNetworkRoutes(app: Hono, { service, authed, limit, startOf, networks: { store, on } }: {
   service: Service
   authed: MiddlewareHandler
   limit: MiddlewareHandler
+  startOf: (postId: string) => StartDto | null
   networks: NetworkRouteDeps
 }): void {
   const member = [authed, registeredOnly()] as const
@@ -224,10 +226,10 @@ export function mountNetworkRoutes(app: Hono, { service, authed, limit, networks
 
   // Many stand below the same post, whose text is made once.
   function withPostText<T extends Listed>(list: T[]) {
-    const texts = new Map<string, string>()
+    const texts = new Map<string, { postText: string; start: StartDto | null }>()
     return list.map(({ content, contentMarkdown, ...a }) => {
-      if (!texts.has(a.postId)) texts.set(a.postId, textOf({ content, contentMarkdown }))
-      return { ...a, postText: texts.get(a.postId)! }
+      if (!texts.has(a.postId)) texts.set(a.postId, { postText: textOf({ content, contentMarkdown }), start: startOf(a.postId) })
+      return { ...a, ...texts.get(a.postId)! }
     })
   }
 

@@ -142,6 +142,11 @@ Load-bearing invariants — don't break these without understanding why:
   microformats, or another site would read the wrong post. The home page is one `h-feed`. A member's page is an `h-card` with their `h-feed` beside it, not around it: a site that logs somebody in looks for a person there.
   `replyAddress` (core) is the only source of `u-in-reply-to` and of the address a webmention
   is sent to: the receiver looks for exactly the one it was sent.
+- **Who a post answers has one source** (`core/src/logical/answered.ts`, drawn by `web/src/lib/Answered.svelte`): lists, For you, both moderation lists and the page of a
+  reply. Not for every post of a conversation: there the order says it, and each costs a few queries. A page in that order must hold all it shows as answered, so the thread answers
+  for the whole conversation, not only from the opened post down.
+- **Our feeds say whose post is answered** (`feedUrl` and `feedTitle` of `source:inReplyTo`, `withParentFeeds` in `domain/feed.ts`; feedsmith knows neither), and a text in
+  them begins right after its tag: Dave's threadwalker shows only the first line.
 - **A page card's words come only from what core read; the browser sends its id**
   (`core/src/domain/page-lookup.ts`). Its reader, `page-card.ts`, runs in the page thread.
 - **A link card is what the page says of itself (OpenGraph), nothing more**

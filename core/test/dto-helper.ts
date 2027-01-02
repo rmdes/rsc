@@ -20,3 +20,6 @@ export function dto(over: Partial<LogicalItemDto> = {}): LogicalItemDto {
     ...over,
   }
 }
+
+// A feed without feedUrl and feedTitle of source:inReplyTo, which answered.test.ts is about.
+export const bare = (xml: string): string => xml.replace(/(<source:inReplyTo) feedUrl="[^"]*" feedTitle="[^"]*"/g, '$1')

@@ -23,9 +23,9 @@
 	}: {
 		thread: TimelineEntry[]
 		responses?: ThreadResponses // conversation page: what other sites answered
-		// Conversation page: what was answered on other networks to the copies of this post. Without microformats: another site would take them
+		// Conversation page: what was answered on other networks to the copies of its posts. Without microformats: another site would take them
 		// for its answers. `moderates`: who may remove things.
-		there?: { answers: ThereAnswer[]; postId: string; moderates: 'member' | 'admin' | null }
+		there?: { answers: ThereAnswer[]; moderates: (postId: string) => 'member' | 'admin' | null }
 		parentId: string
 		openAll?: boolean // conversation page: the whole tree starts unfolded
 		highlightId?: string | null
@@ -38,9 +38,9 @@
 	let open = $state<Record<string, boolean>>({})
 	const isOpen = (id: string) => open[id] ?? openAll
 	const responsesTo = (id: string) => responses?.replies.filter((r) => r.postId === id) ?? []
-	// What answers an answer that is not shown stands below the post itself.
+	// What answers an answer that is not shown stands below the post whose copy was answered.
 	const keys = $derived(new Set([...(there?.answers.map((a) => a.key) ?? []), ...thread.map((p) => p.id)]))
-	const answersTo = (id: string) => there?.answers.filter((a) => (a.parentKey !== null && keys.has(a.parentKey) ? a.parentKey === id : id === there.postId)) ?? []
+	const answersTo = (id: string) => there?.answers.filter((a) => (a.parentKey !== null && keys.has(a.parentKey) ? a.parentKey === id : a.postId === id)) ?? []
 	type Kid = { id: string; at: string } & ({ reply: TimelineEntry } | { response: ThreadReply } | { answer: ThereAnswer })
 	// What answers it, from here and from elsewhere, in order of time.
 	const kidsOf = (id: string): Kid[] => {
@@ -58,8 +58,9 @@
 		{#if 'response' in kid}
 			<ResponseReply response={kid.response} mf={below}>{@render under(kid.id)}</ResponseReply>
 		{:else if 'answer' in kid && there}
-			<NetworkAnswer answer={kid.answer} postId={there.postId}>
-				{#snippet more()}{#if there.moderates}<AnswerActions item={kid.answer} verbs={['remove', 'block']} action="?/answer" admin={there.moderates === 'admin'} />{/if}{/snippet}
+			{@const who = there.moderates(kid.answer.postId)}
+			<NetworkAnswer answer={kid.answer}>
+				{#snippet more()}{#if who}<AnswerActions item={kid.answer} verbs={['remove', 'block']} action="?/answer" admin={who === 'admin'} />{/if}{/snippet}
 				{@render under(kid.id)}
 			</NetworkAnswer>
 		{:else if 'reply' in kid}

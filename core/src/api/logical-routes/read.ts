@@ -11,6 +11,7 @@ import type { NetworkStore } from '../../networks/store.ts'
 import type { FromNetworks } from '../../networks/types.ts'
 import type { WebmentionRouteDeps } from '../../webmentions/routes.ts'
 import { jsonWrite } from '../app.ts'
+import { isReply } from '../../logical/acts.ts'
 import type { Numbers, Row } from '../../logical/numbers.ts'
 import { clampLimit, decodeBeforeCursor, isString, readJsonBody } from './shared.ts'
 
@@ -28,7 +29,7 @@ export interface LogicalReadDeps {
   service: Service
   feeds: FeedContext
   webmentions?: WebmentionRouteDeps
-  networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'fromNetworks' | 'totals'>
+  networks?: Pick<NetworkStore, 'of' | 'answersThere' | 'answersIn' | 'fromNetworks' | 'totals'>
 }
 
 const ROW_KINDS = ['like', 'repost', 'quote', 'bookmark', 'mention'] as const
@@ -110,6 +111,16 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     }
   }
 
+  function answersIn({ requestedLogicalItemId: asked, nodes }: LogicalThreadEnvelope) {
+    try {
+      const local = nodes.flatMap((n) => (n.kind === 'item' && n.item.origin === 'local' ? [n.item.id] : []))
+      return networks?.answersIn([...new Set([...local.filter((id) => id === asked), ...local])]) ?? []
+    } catch (err) {
+      console.error(err)
+      return []
+    }
+  }
+
   function tagLens(tx: ReadSeam, spec: Extract<LensSpec, { kind: 'tag' }>, viewerId: string | null): Extract<TimelineLens, { kind: 'tag' }> | null {
     const author = spec.author === undefined ? undefined : tx.resolveLocalAccount(spec.author, viewerId), publisher = spec.publisherId === undefined ? undefined : tx.resolvePublisher(spec.publisherId)
     if ((spec.author !== undefined && !author) || (spec.publisherId !== undefined && !publisher)) return null
@@ -146,7 +157,7 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       } else {
         lens = { kind: spec.kind }
       }
-      const page = tx.projectTimeline({ lens, before, limit, viewer })
+      const found = tx.projectTimeline({ lens, before, limit, viewer }), page = { ...found, timeline: found.timeline.map((i) => (isReply(i) ? { ...i, answers: tx.answeredOf(i) } : i)) }
       // What they have not read is told to the member themselves, in what they follow.
       if (me === null || !(lens.kind === 'channel' || (lens.kind === 'personal' && lens.account.id === me))) return page
       const { unread, asOf } = tx.unreadOf(me, page.timeline.map((i) => i.id))
@@ -173,15 +184,17 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
       // Without a public URL the feature is off, also for what arrived before.
       if (webmentions?.publicUrl) {
         const { store: responses, publicUrl } = webmentions
-        // The viewed post and what is below it, like members' replies. Parents come first in nodes.
-        const listed = new Set([env.requestedLogicalItemId])
+        // All of the conversation: what the viewed post answers can be one of them. What is below it has its own share, so that a long
+        // conversation above takes none away. Parents come first in nodes.
+        const below = new Set([env.requestedLogicalItemId]), others: string[] = []
         for (const n of env.nodes) {
           const [id, parent] = n.kind === 'item' ? [n.item.id, n.item.parentLogicalItemId] : [n.logicalItemId, n.parentLogicalItemId]
-          if (parent && listed.has(parent)) listed.add(id)
+          if (parent && below.has(parent)) below.add(id)
+          else if (!below.has(id)) others.push(id)
         }
         const mode = responses.acceptingPost(env.requestedLogicalItemId)?.mode ?? 'off'
         return {
-          responses: responses.forThread([...listed]),
+          responses: { replies: [...responses.forThread(others).replies, ...responses.forThread([...below]).replies] },
           webmentionEndpoint: mode !== 'off' ? `${publicUrl}/webmention` : null,
           answering: responses.answeredBy(env.requestedLogicalItemId),
         }
@@ -215,11 +228,13 @@ export function mountLogicalReadRoutes(app: Hono, deps: LogicalReadDeps): void {
     const env = store.snapshot((tx) => tx.projectThread(c.req.param('id') ?? '', viewer))
     if (!env) return c.json(NOT_FOUND, 404)
     const copied = withCopies(env.nodes.flatMap((n) => (n.kind === 'item' ? [n.item] : [])))
-    const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: copied(n.item) } : n))
     const asked = env.nodes.find((n) => n.kind === 'item' && n.item.id === env.requestedLogicalItemId)
     const goes = asked?.kind === 'item' && asked.item.event ? store.goersOf(env.requestedLogicalItemId) : undefined
-    const there = fromNetworks(env), rows = asked?.kind === 'item' ? rowsBelow(env.requestedLogicalItemId, there) : []
-    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), rows, fromNetworks: there && { answers: there.answers } }, env.deleted ? 410 : 200)
+    const there = fromNetworks(env), answers = answersIn(env), item = asked?.kind === 'item' ? asked.item : null
+    const answered = item && store.snapshot((tx) => tx.answeredOf(item))
+    const rows = asked?.kind === 'item' ? rowsBelow(env.requestedLogicalItemId, there) : []
+    const nodes = env.nodes.map((n) => (n.kind === 'item' ? { ...n, item: { ...copied(n.item), ...(n.item === item && { answers: answered }) } } : n))
+    return c.json({ ...env, nodes, ...(goes && { goes }), ...responsesTo(env), rows, fromNetworks: answers.length ? { answers } : null }, env.deleted ? 410 : 200)
   })
 
   // --- POST /numbers: likes and reposts, for a page of posts ------------------

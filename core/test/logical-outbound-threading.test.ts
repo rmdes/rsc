@@ -1,3 +1,4 @@
+import { bare } from './dto-helper.ts'
 import { test, expect } from 'vitest'
 import Database from 'better-sqlite3'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
@@ -57,7 +58,7 @@ test('v2 local reply to a LOCAL parent emits a resolvable source:inReplyTo and i
   const reply = await service.createLocalPostAs('bob', 'Bob', 'REPLYBODY', root as unknown as Post)
 
   const xml = await (await app.request('/users/bob/feed.xml')).text()
-  expect(xml).toContain(`<source:inReplyTo>${PUB}/post/${root.id}</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo>${PUB}/post/${root.id}</source:inReplyTo>`)
   expect(xml).toContain('<thr:in-reply-to')
   expect(xml).not.toContain('isPermaLink') // both refs are absolute URLs
   expect(xml).toContain(`<guid>${PUB}/post/${reply.id}</guid>`)
@@ -83,7 +84,7 @@ test('v2 local reply to a REMOTE parent emits the remote absolute URL as source:
   db.write((tx) => createLocalPost({ tx, author: bob, content: 'REPLYREMOTE', replyToId: remoteId, now: NOW, publicUrl: PUB }))
 
   const xml = await (await app.request('/users/bob/feed.xml')).text()
-  expect(xml).toContain(`<source:inReplyTo>${remoteUrl}</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo>${remoteUrl}</source:inReplyTo>`)
 })
 
 test('v2 local reply to an OPAQUE-ONLY remote parent emits the opaque guid as source:inReplyTo (v1 replyTo.guid parity)', async () => {
@@ -103,7 +104,7 @@ test('v2 local reply to an OPAQUE-ONLY remote parent emits the opaque guid as so
   const xml = await (await app.request('/users/bob/feed.xml')).text()
   // The opaque guid is a non-URL ref ⇒ isPermaLink="false"; byte-matches v1's
   // replyTo.guid fallback, so a peer can reassemble the thread on the parent's guid.
-  expect(xml).toContain(`<source:inReplyTo isPermaLink="false">${wireGuid}</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo isPermaLink="false">${wireGuid}</source:inReplyTo>`)
 })
 
 // REVERSED (interop: replyDoesntPointBack). This fixture has identity keys but no
@@ -128,7 +129,7 @@ test('fallback precedence: a delivery-less remote parent with BOTH keys emits th
 
   const xml = await (await app.request('/users/bob/feed.xml')).text()
   // non-URL ref ⇒ isPermaLink="false", the shape a peer string-matches to the guid.
-  expect(xml).toContain(`<source:inReplyTo isPermaLink="false">opaque-wins</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo isPermaLink="false">opaque-wins</source:inReplyTo>`)
   expect(xml).not.toContain(remoteUrl)
 })
 
@@ -141,7 +142,7 @@ test('O2 archive: a v1-era reply (absolute in_reply_to) still emits source:inRep
   repo.raw.prepare(`INSERT INTO posts (id, author_id, source, guid, title, content, url, published_at, created_at, in_reply_to, in_reply_to_post_id, thread_root_id, source_name, source_feed_url, content_markdown, edited_at, reply_context_author, reply_context_snippet) VALUES ('rep','u1','local','g-rep',NULL,'ARCHIVEREPLY',?,?,?,?,'root','root',NULL,NULL,NULL,NULL,NULL,NULL)`).run(`${PUB}/post/rep`, NOW, NOW, parentUrl)
 
   const xml = await (await app.request('/users/bob/feed.xml')).text()
-  expect(xml).toContain(`<source:inReplyTo>${parentUrl}</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo>${parentUrl}</source:inReplyTo>`)
 })
 
 test('no-publicUrl degradation: own guid is a UUID isPermaLink="false" with no link; the reply still threads via the parent guid (v1 parity)', async () => {
@@ -156,5 +157,5 @@ test('no-publicUrl degradation: own guid is a UUID isPermaLink="false" with no l
   expect((xml.match(/<link>/g) ?? []).length).toBe(1) // channel link only; the item has none
   // But the reply STILL threads: source:inReplyTo carries the parent's id ref, which
   // equals the parent's own advertised guid — the url-less analogue of v1's parity.
-  expect(xml).toContain(`<source:inReplyTo isPermaLink="false">${root.id}</source:inReplyTo>`)
+  expect(bare(xml)).toContain(`<source:inReplyTo isPermaLink="false">${root.id}</source:inReplyTo>`)
 })

@@ -77,6 +77,16 @@ export type ActDto = {
   item: { id: LogicalItemId; author: string; person: boolean; title: string | null; text: string; picture: string | null; event: EventDto | null } | null
 }
 
+// Whom a post answers. from: null for a member here. handle: of a member or on a network; site: of whoever has a website. person: false for
+// a feed or a page. text: the title or the first words. url: a path here, or an address. gone: nobody may see it any more.
+// Everything is a stranger's, as plain text.
+export type AnsweredDto = {
+  name: string; from: 'web' | 'mastodon' | 'bluesky' | null; handle: string | null; site: string | null; picture: string | null; person: boolean
+  text: string; url: string | null; gone: boolean; start: StartDto | null
+}
+// What began the conversation, where that is something else.
+export type StartDto = { name: string; text: string; url: string }
+
 export type LogicalItemDto = {
   kind: 'logical_item'
   id: LogicalItemId
@@ -114,6 +124,9 @@ export type LogicalItemDto = {
   act: ActDto | null // null for a reply to a post here, or with inReplyToRef
   sourceLink: string | null
   replyContext: ReplyContextDto | null
+  answers?: AnsweredDto | null // only in lists and for the post a page is of: answered.ts
+  // Of a reply to a post that RSC has: the feed that post is in. handle: of a member here, whose feed is on this site.
+  parentFeed?: { handle: string | null; url: string | null; title: string } | null
   enclosures: EnclosureDto[]
   publishedAt: string
   updatedAt: string | null

@@ -55,7 +55,7 @@ test.each(['waiting', 'hidden'])('%s: the text is plain, without links, and the 
 	expect(html).toContain('https://jane.example/answer')
 	expect([...html.matchAll(/<a[^>]*href="(?!\/|\?)([^"]*)"/g)]).toEqual([])
 	expect(html).not.toMatch(/<img|<script/)
-	expect(html).toMatch(/<a href="\/post\/p1"[^>]*>[^<]*bake/)
+	expect(html).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>[^<]*bake/)
 })
 
 test('the raw text of a stranger never reaches the browser', async () => {

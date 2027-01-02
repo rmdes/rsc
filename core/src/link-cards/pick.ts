@@ -79,6 +79,11 @@ export function pickPage(item: LogicalItemDto, publicUrl: string | null): Pick |
     return about && siteOf(about) !== us && !item.act.item && !item.act.gone ? { kind: 'link', asked: about } : null
   }
   if (local && !item.parentLogicalItemId && item.replyAddress) return null // the page it answers is its card
+  // So is that of another site's post, until RSC has the post it answers.
+  if (!local && item.replyContext?.url) {
+    const asked = webUrl(item.replyContext.url)?.href
+    return asked && siteOf(asked) !== us ? { kind: 'link', asked } : null
+  }
   const raw = (item.content ?? '').slice(0, ENOUGH)
   const markdown = (item.contentMarkdown ?? '').slice(0, ENOUGH) // shown instead of `content` when there
   if (item.title) {

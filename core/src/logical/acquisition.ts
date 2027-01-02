@@ -2,6 +2,8 @@ import { kindOf } from '@rsc/render/src/enclosure.ts'
 import { MAX_TAGS, tagOf } from '@rsc/render/src/hashtags.ts'
 import type { EventDto } from '../domain/event.ts'
 import { picturesIn } from '../domain/html-pictures.ts'
+import { short } from '../domain/profile.ts'
+import { decodeEntities } from '@rsc/render/src/plaintext.ts'
 import { randomUUID, createHash } from 'node:crypto'
 import { parseFeed } from 'feedsmith'
 import type { DatabaseContext, WriteTx, ReadTx } from './database.ts'
@@ -205,6 +207,18 @@ async function extractHfeed(html: string, pageUrl: string): Promise<RawItem[]> {
   }))
 }
 
+// The feedTitle of each item's source:inReplyTo, in the order of the items: feedsmith 3.1.0 reads no attributes of it. Only after a
+// feed was parsed, so every CDATA in it has an end.
+function answeredFeeds(doc: string, count: number): (string | null)[] {
+  if (!doc.includes('feedTitle=')) return []
+  const items = doc.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '').split(/<\/item\s*>/).slice(0, -1)
+  if (items.length !== count) return []
+  return items.map((item) => {
+    const title = /<source:inReplyTo\s[^<>]*?\bfeedTitle=(?:"([^"<]*)"|'([^'<]*)')/.exec(item)
+    return title ? short(decodeEntities(title[1] ?? title[2]), 200) : null
+  })
+}
+
 // Wire order per adapter: RSS/Atom document order, JSON Feed array order, h-feed
 // document order (spec §1.5). feedsmith yields items in document/array order, so
 // ordinals follow directly. When the body is not a feedsmith-recognized feed we
@@ -272,7 +286,8 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     return { items, logos: [parsed.feed.image?.url], authors: (parsed.feed.items ?? []).flatMap((it) => it.dc?.creators ?? []) }
   }
   // RSS (document order).
-  const items = (parsed.feed.items ?? []).map((it): RawItem => ({
+  const named = answeredFeeds(clean, parsed.feed.items?.length ?? 0)
+  const items = (parsed.feed.items ?? []).map((it, i): RawItem => ({
     opaqueId: str(it.guid?.value),
     link: str(it.link) ?? (it.guid?.value !== undefined && it.guid.isPermaLink !== false ? str(it.guid.value) : null),
     title: str(it.title),
@@ -280,6 +295,7 @@ async function extractRawItems(doc: string, pageUrl: string, readPages: boolean)
     rawDate: str(it.pubDate) ?? '',
     updatedAt: str(it.atom?.updated ?? null),
     inReplyTo: it.sourceNs?.inReplyTo?.value ?? it.thr?.inReplyTos?.[0]?.ref ?? null,
+    replyContextAuthor: named[i] ?? null,
     contentMarkdown: boundContentMarkdown(str(it.sourceNs?.markdown ?? null)),
     // <source> attribution wins (rss.chat aggregates); the CHANNEL title is the
     // fallback name evidence, matching the atom/jsonfeed/h-feed adapters. Never

@@ -4,7 +4,7 @@ import { picturesOf } from '../storage/pictures-sqlite.ts'
 import { createHash } from 'node:crypto'
 import { keptQuery, type ReadTx } from './database.ts'
 import type { LinkCardDto,
-  ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, TimelineLens, TimelineQuery,
+  ActDto, EnclosureDto, LogicalItemDto, PageCardDto, SelectedAuthor, StartDto, TimelineLens, TimelineQuery,
   LogicalTimelineEnvelope, LogicalHistoryEnvelope, ProjectionViewer,
   PublicLocalAccount, PublicPublisher,
 } from './types.ts'
@@ -519,7 +519,7 @@ function replyCounts(tx: ReadTx, id: string): { direct: number; conversation: nu
   return { direct, conversation }
 }
 
-function remoteThreadRoot(tx: ReadTx, parentId: string): string {
+export function remoteThreadRoot(tx: ReadTx, parentId: string): string {
   const q = tx.prepare(`SELECT parent_state, parent_logical_item_id FROM logical_items_v2 WHERE id = ?`)
   let root = parentId
   let cur: string | null = parentId
@@ -777,10 +777,10 @@ export function aboutOf(tx: ReadTx, id: string, publicUrl: string | null): { url
 }
 
 // The small card of a post, inside another one. Without its own act, or this could go on for ever.
-function briefly(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<ActDto['item']> | null {
+export function sketch(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<ActDto['item']> | null {
   const brief = (author: SelectedAuthor, person: boolean, title: string | null, html: string, picture: string | null, event: EventDto | null = null) => ({
     id, author: (author.kind === 'local' ? null : author.person?.name) ?? author.displayName, person,
-    title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: short(plaintext(html).slice(0, 1000), 300) ?? '', picture, event,
+    title: title && !titleRepeats(title, html) ? short(title, 200) : null, text: sketch.short(plaintext(html)), picture, event,
   })
   const post = tx.prepare(`SELECT p.title, p.content, p.content_markdown AS contentMarkdown, u.display_name AS name FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local'`)
     .get(id) as { title: string | null; content: string; contentMarkdown: string | null; name: string } | undefined
@@ -800,6 +800,10 @@ function briefly(tx: ReadTx, id: string, publicUrl: string | null): NonNullable<
   return brief(author, author.kind === 'remote_publisher' && author.person !== null, mat.material.title && decodeEntities(mat.material.title), html, photo, eventOfItem(mat, inText, linkCardOf(tx, li.id, cur.delivery.sourceId, notGone(tx, li.id, publicUrl))))
 }
 
+sketch.short = (text: string): string => short(text.slice(0, 1000), 300) ?? ''
+// Of a stranger's HTML.
+sketch.words = (html: string): string => sketch.short(plaintext(renderPostHtml({ content: html.slice(0, 20_000), source: 'remote' })))
+
 // Of an event made here.
 export const ownEvent = (tx: ReadTx, postId: string): EventDto | null =>
   readEvent((keptQuery(tx, `SELECT event FROM post_events WHERE post_id = ?`).pluck().get(postId) as string | undefined) ?? null)
@@ -809,13 +813,23 @@ const eventOfItem = (mat: { normalized: { event?: EventDto | null } }, inText: {
   mat.normalized.event ?? inText?.event ?? (card?.kind === 'own' ? card.event : null)
 
 function actOf(tx: ReadTx, id: string, act: StoredAct, publicUrl: string | null): ActDto {
-  const post = postAt(tx, act.about, id, publicUrl), item = post.id && briefly(tx, post.id, publicUrl)
+  const post = postAt(tx, act.about, id, publicUrl), item = post.id && sketch(tx, post.id, publicUrl)
   const gone = post.gone || (post.id !== null && !item)
   return { does: act.does, url: gone ? null : act.about, words: act.words, answer: act.answer ?? null, gone, item: item || null }
 }
 
 // A card holds the words of a page, and that page can be a post here that was hidden since.
 const notGone = (tx: ReadTx, id: string, publicUrl: string | null) => (url: string): boolean => !postAt(tx, url, id, publicUrl).gone
+
+function feedOf(tx: ReadTx, id: string | null): LogicalItemDto['parentFeed'] {
+  if (id === null) return null
+  const member = keptQuery(tx, `SELECT u.handle, u.display_name AS title FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ? AND p.source = 'local' AND ${personVisibleSql('u')}`).get(id) as { handle: string; title: string } | undefined
+  if (member) return { ...member, url: null }
+  const li = keptQuery(tx, `SELECT ${ITEM_COLUMNS} FROM logical_items_v2 WHERE id = ? AND origin = 'remote'`).get(id) as ItemRow | undefined
+  const cur = li && ordinaryItemVisible(li) ? currentPresentation(tx, li) : null, mat = cur && materialOf(tx, cur.entry.observation_version_id)
+  const by = mat && remoteAuthor(tx, li!, cur.delivery, mat.normalized.originFeedUrl ?? null)
+  return by?.kind === 'remote_publisher' && by.canonicalFeedUrl ? { handle: null, url: by.canonicalFeedUrl, title: by.displayName } : null
+}
 
 // What follows from the rest, for every item alike.
 function withKind(item: Omit<LogicalItemDto, 'postKind'>): LogicalItemDto {
@@ -861,6 +875,7 @@ function projectLocal(tx: ReadTx, post: PostRow, viewer: ProjectionViewer, publi
     tags: tagsOfItem(tx, post.id),
     sourceLink: null,
     replyContext: null,
+    parentFeed: feedOf(tx, post.in_reply_to_post_id),
     enclosures: picturesOf(tx, post.id).map((p) => ({ url: pictureUrl(p.id, post.url), mimeType: 'image/jpeg', title: p.alt || null, sizeBytes: p.size, durationSeconds: null })),
     publishedAt: post.published_at,
     updatedAt: post.edited_at,
@@ -898,7 +913,9 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
   // Some feeds escape titles twice (d&#x27;avoir). Decoded on read, never in storage: the stored
   // text is what an edit is told by.
   const title = mat.material.title && decodeEntities(mat.material.title)
-  const linkCard = act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, notGone(tx, item.id, publicUrl))
+  // The page it answers was read while RSC did not have that post; now the post itself says it.
+  const answered = state === 'resolved' ? webUrl(mat.material.inReplyTo)?.href : undefined, mayShow = notGone(tx, item.id, publicUrl)
+  const linkCard = act?.item || act?.gone ? null : linkCardOf(tx, item.id, display.sourceId, (url) => url !== answered && mayShow(url))
   const follows = personalRemote(tx, item.id, viewer.localAccountId), byTag = follows ? null : tagFor(tx, item.id, 'remote', viewer.localAccountId)
   return withKind({
     kind: 'logical_item',
@@ -939,6 +956,7 @@ function projectRemote(tx: ReadTx, item: ItemRow, viewer: ProjectionViewer, publ
     tags: tagsOfItem(tx, item.id),
     sourceLink: safeUrl(mat.material.link),
     replyContext,
+    parentFeed: state === 'resolved' ? feedOf(tx, item.parent_logical_item_id) : null,
     enclosures: notShownIn(contentMarkdown ?? content, projectEnclosures(mat.normalized.enclosures)),
     publishedAt: item.timeline_sort_at,
     updatedAt: pres.effective_updated_at,
@@ -1157,7 +1175,7 @@ export interface ForYouEntry {
   item: LogicalItemDto | null
   response: PublicResponse | null // `answers` stays empty
   there: (ThereAnswer & { postId: string }) | null
-  yours: { id: string; text: string } | null // the post that was answered: how it starts
+  yours: { id: string; text: string; start: StartDto | null } | null // the post that was answered: how it starts. start: added by store.ts
 }
 export interface ForYou { entries: ForYouEntry[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
@@ -1255,7 +1273,7 @@ export function projectForYou(tx: ReadTx, input: { userId: string; before: strin
 
 function startOf(tx: ReadTx, postId: string | null): ForYouEntry['yours'] {
   const post = tx.prepare(`SELECT id, content, content_markdown AS contentMarkdown FROM posts WHERE id = ?`).get(postId) as { id: string; content: string; contentMarkdown: string | null } | undefined
-  return post ? { id: post.id, text: cut(plaintext(renderPostHtml({ ...post, source: 'local' })), 140) } : null
+  return post ? { id: post.id, start: null, text: cut(plaintext(renderPostHtml({ ...post, source: 'local' })), 140) } : null
 }
 
 // How many entries are new, at most 100.

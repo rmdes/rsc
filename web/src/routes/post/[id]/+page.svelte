@@ -6,7 +6,6 @@
 	import Said from '#lib/Said.svelte'
 	import ThreadPlaceholder from '#lib/ThreadPlaceholder.svelte'
 	import AnswerForm from '#lib/AnswerForm.svelte'
-	import ReplyContext from '#lib/ReplyContext.svelte'
 	import CopyTrouble from '#lib/CopyTrouble.svelte'
 	import LeftCopies from '#lib/LeftCopies.svelte'
 	import MissedCopies from '#lib/MissedCopies.svelte'
@@ -14,7 +13,7 @@
 	import { NETWORK_NAMES } from '#lib/networks.ts'
 	import { isWordless } from '#lib/kinds.ts'
 	import { getWho } from '#lib/who.ts'
-	import { isWeb, linkText } from '#lib/link.ts'
+	import { linkText } from '#lib/link.ts'
 	import { tick } from 'svelte'
 	import { goto, invalidateAll } from '$app/navigation'
 	import { drafts, wordsOf, type Outcome } from '#lib/drafts.svelte.ts'
@@ -56,15 +55,13 @@
 	const root = $derived(posts.find((p) => p.id === data.rootId))
 	const isRoot = $derived(data.rootId === data.postId)
 
-	// "Replying to" is the way up, one step at a time (rss.chat, 7/10/26):
-	// when the viewed post is a reply, link its parent's page.
 	const viewed = $derived(posts.find((p) => p.id === data.postId))
-	const parent = $derived(
-		viewed?.inReplyToPostId ? posts.find((p) => p.id === viewed.inReplyToPostId) : undefined
-	)
 	// The author decides as a member, also when that is an administrator: the admin's own page is for everybody.
-	const moderates = $derived<'member' | 'admin' | null>(!data.me || data.me.isAnonymous || !viewed ? null : viewed.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null)
-	const there = $derived(data.there ? { answers: data.there.answers, postId: data.postId, moderates } : undefined)
+	function moderates(postId: string): 'member' | 'admin' | null {
+		const post = posts.find((p) => p.id === postId)
+		return !data.me || data.me.isAnonymous || !post ? null : post.author.id === data.me.user.id ? 'member' : data.me.isAdmin ? 'admin' : null
+	}
+	const there = $derived(data.there ? { answers: data.there.answers, moderates } : undefined)
 	const count = $derived(posts.filter((p) => !p.placeholder).length - 1 + data.responses.replies.length + (data.there?.answers.length ?? 0))
 	const words = $derived(data.answerTo ? aboutWords('reply', data.answerTo.authorName, excerpt(data.answerTo)) : data.answerThere ? aboutWords('reply', data.answerThere.name, data.answerThere.text) : viewed && aboutWords('reply', viewed.author.displayName, viewed.title ?? excerpt(viewed)))
 	const replyAction = $derived(data.answerTo ? `?to=${encodeURIComponent(data.answerTo.id)}&/reply` : data.answerThere ? `?answer=${encodeURIComponent(data.answerThere.key)}&/reply` : '?/reply')
@@ -92,14 +89,8 @@
 
 <div class="lens talk">
 	<h1>{viewed?.event && isRoot ? 'Event' : 'Conversation'}</h1>
-	{#if data.answering && isWeb(data.answering.page)}
-		<p class="subnav">Replying to <a href={data.answering.page} rel="nofollow noopener">{named(data.answering)}</a></p>
-	{:else if parent}
-		<p class="subnav">Replying to <a href="/post/{parent.id}">@{parent.author.handle}</a></p>
-	{:else if viewed && !viewed.inReplyToPostId && viewed.replyContextAuthor}
-		<p class="subnav"><ReplyContext post={viewed} /></p>
-	{:else if viewed?.inReplyTo && !viewed.inReplyToPostId && viewed.inReplyTo.startsWith('http')}
-		<p class="subnav">Replying to <a href={viewed.inReplyTo} rel="noreferrer">↗ {viewed.inReplyTo}</a></p>
+	{#if viewed && !viewed.placeholder && !isRoot}
+		<p class="subnav">You opened <a href="#rt-by-{data.postId}">a reply by {viewed.author.displayName} ↓</a></p>
 	{/if}
 
 	<MissedCopies missed={data.missedCopies} />
@@ -121,7 +112,7 @@
 		{:else if root}
 			<!-- Another site reads the first h-entry of this page as the page's post, so only
 			     the post that was asked for is one. -->
-			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} context={false} notes={isRoot ? below : undefined}>
+			<Post post={root} at="page" mf={isRoot ? 'entry' : null} here={isRoot} me={data.me} remove="?/deletePost" removable={isRoot} notes={isRoot ? below : undefined}>
 				{#if isRoot}{@render rows()}{#if count}<h2 class="count">{count} {count === 1 ? 'reply' : 'replies'}</h2>{/if}{/if}
 				<ReplyTree thread={posts} responses={data.responses} {there} parentId={root.id} openAll={true} highlightId={data.postId} below={isRoot} {own} {rows} />
 			</Post>

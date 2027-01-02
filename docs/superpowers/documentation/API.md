@@ -221,7 +221,11 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
 - `linkCard`, on every item: what RSC read of the page the post points to, or `null`. See
   [Link cards](#link-cards).
 - `postKind`, `titleIsText` and `act`, on every item: see [Kinds of posts](#kinds-of-posts).
-- `responses.replies`: the shown replies, oldest first, at most 200. Each has `id`, `postId`,
+- `answers`, only on the item asked for, and in timelines on every reply: whom it answers, or `null`. `name`, `from` (`null` for a member here, `web`,
+  `mastodon` or `bluesky`), `handle`, `site`, `picture`, `person` (`false` for a feed or a page), `text` (the title or the first words), `url` (a path
+  here or an address), `gone` (`true`: nobody may see it, and the rest is empty) and `start`: what began the conversation, if that is something else (`name`, `text`, `url`).
+- `parentFeed`, on a reply to a post RSC has: the feed of that post, `title` and either the `handle` of a member here or `url`.
+- `responses.replies`: the shown replies to all posts of the conversation, those below the item asked for last. At most 200 below it and 200 elsewhere. Each has `id`, `postId`,
   `page`, `site`, `authorName`, `authorUrl` (or `null`), `content`, `publishedAt`, `picture` (an https address on
   the person's own site, or `null`), `network` (`mastodon` or `bluesky` if a bridge such as Bridgy sent it from there, else `null`)
   and `answers`, the ids of the members' posts that answer it.
@@ -229,8 +233,8 @@ The thread also holds what other sites answered (see [Webmentions](#webmentions-
   once. One row for each `kind` (`like`, `repost`, `quote`, `bookmark`, `mention`) that has any: `count`, the same number as at the buttons,
   and `people`, at most 100, members first: `name`, `from` (`null` for a member, `web`, `mastodon` or `bluesky`), `handle`, `site`, `url` (their
   page, a path for a member; for a quote or a mention what they wrote) and `picture`. Bookmarks of members are not in it.
-- `fromNetworks.answers`: what people answered to the copies on Mastodon and Bluesky, oldest first. `null` for a post
-  without copies. Text, names and addresses are strangers', as plain text.
+- `fromNetworks.answers`: what people answered to the copies of the conversation's posts on Mastodon and Bluesky, oldest first. `postId` is the post whose copy it
+  answers, `parentKey` the answer or the post here that it answers, or `null`. `fromNetworks` is `null` if there are none. Text, names and addresses are strangers', as plain text.
 - `webmentionEndpoint`: where to send a response to this post, or `null` if it takes none.
 - `answering`: the response this post answers, or `null`.
 

@@ -1,3 +1,4 @@
+import { bare } from './dto-helper.ts'
 import { test, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createSqliteRepository } from '../src/storage/sqlite.ts'
@@ -99,7 +100,7 @@ test('MONEY TEST: a conversation federates over plain RSS, round trip, threadwal
   // the PARENT'S PERMALINK (orig.post.url) — and being a URL ref it carries no
   // isPermaLink attribute (replyWireElements omits it for URLs).
   const bobFeed = await (await B.app.request('/users/bob/feed.xml')).text()
-  expect(bobFeed).toContain(`<source:inReplyTo>${orig.post.url}</source:inReplyTo>`)
+  expect(bare(bobFeed)).toContain(`<source:inReplyTo>${orig.post.url}</source:inReplyTo>`)
   expect(bobFeed).not.toContain('isPermaLink')
   expect(bobFeed).toContain('<thr:in-reply-to')
 

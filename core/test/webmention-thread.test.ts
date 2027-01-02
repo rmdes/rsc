@@ -1,3 +1,4 @@
+import { bare } from './dto-helper.ts'
 import { test, expect, vi } from 'vitest'
 import { createAcquisition } from '../src/logical/acquisition.ts'
 import { drainReconciliation } from '../src/logical/reconcile.ts'
@@ -280,10 +281,10 @@ test('a member answers a shown response: stored under its page, listed with it w
   // To feeds it answers the RSC post, also once that is deleted.
   const feed = async () => (await s.app.request(`/users/${s.ann.handle}/feed.xml`)).text()
   const parent = `<source:inReplyTo>${PUB}/post/${s.root}</source:inReplyTo>`
-  expect((await feed()).split(parent)).toHaveLength(3)
+  expect(bare(await feed()).split(parent)).toHaveLength(3)
   expect(await feed()).not.toContain(P(1))
   await s.send('DELETE', `/posts/${s.root}`, s.ann.cookie)
-  expect((await feed()).split(parent)).toHaveLength(3)
+  expect(bare(await feed()).split(parent)).toHaveLength(3)
   expect(await feed()).not.toContain(P(1))
   expect(await s.addressOf(body.post.id)).toBe(P(1))
 })
@@ -406,7 +407,7 @@ test('a deleted post answers 410, with what hangs from it or empty; an unknown o
   expect((await s.get('no-such-post')).status).toBe(404)
 })
 
-test('responses are listed for the viewed post and those below it, not for those above', async () => {
+test('responses are listed for the whole conversation, those below the viewed post last; likes only of the post itself', async () => {
   const s = await setup()
   const reply = s.post('reply', s.root)
   const gap = s.post('gap', reply)
@@ -422,13 +423,13 @@ test('responses are listed for the viewed post and those below it, not for those
     return [responses.replies.map((r) => r.page).sort(), rows.map((r) => r.people[0].url)]
   }
   expect(await listed(s.root)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], [P('root-like')]])
-  expect(await listed(reply)).toEqual([[P('below'), P('gap'), P('reply')], []]) // rows only of the post itself
-  expect(await listed(below)).toEqual([[P('below')], [P('below-like')]])
+  expect(await listed(reply)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], []])
+  expect(await listed(below)).toEqual([[P('below'), P('gap'), P('reply'), P('root')], [P('below-like')]])
 
   // Deleted: its own are gone; those below it still belong to it, and to what is above.
   await s.send('DELETE', `/posts/${gap}`, s.ann.cookie)
-  expect(await listed(gap)).toEqual([[P('below')], []])
-  expect(await listed(reply)).toEqual([[P('below'), P('reply')], []])
+  expect(await listed(gap)).toEqual([[P('below'), P('reply'), P('root')], []])
+  expect(await listed(reply)).toEqual([[P('below'), P('reply'), P('root')], []])
 })
 
 test('a feed copy above the viewed post still leaves the response out', async () => {

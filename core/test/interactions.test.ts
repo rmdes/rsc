@@ -221,7 +221,7 @@ test('a version-55 database learns what the bridge had sent; going back and forw
   first.raw.close()
   for (let i = 0; i < 2; i++) {
     const next = await createSqliteRepository(file)
-    expect(next.raw.pragma('user_version', { simple: true })).toBe(56)
+    expect(next.raw.pragma('user_version', { simple: true })).toBe(57)
     expect(next.raw.prepare(`SELECT * FROM webmention_bridged`).all()).toEqual([{ webmention_id: 'a', network: 'bluesky', there_id: PAUL }])
     next.raw.pragma('user_version = 55')
     next.raw.close()

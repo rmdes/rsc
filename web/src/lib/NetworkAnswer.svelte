@@ -10,7 +10,7 @@
 	import { NETWORK_NAMES, accountName, type ThereAnswer } from './networks.ts'
 
 	// An answer on another network to a copy of a post. `more`: more to do with it. `children`: what answers it.
-	let { answer, postId, view = 'full', why = null, written, more, children }: { answer: ThereAnswer; postId: string; view?: View; why?: { text: string; isNew: boolean } | null; written?: Snippet; more?: Snippet; children?: Snippet } = $props()
+	let { answer, view = 'full', why = null, written, more, children }: { answer: ThereAnswer; view?: View; why?: { text: string; isNew: boolean } | null; written?: Snippet; more?: Snippet; children?: Snippet } = $props()
 	const on = $derived(`on ${NETWORK_NAMES[answer.network]}`)
 	const author = $derived({ id: '', handle: '', displayName: answer.name, kind: 'remote' as const, person: { name: answer.name, handle: null, site: '', picture: answer.picture, profile: answer.profile } })
 	const cards = $derived(view === 'cards' || view === 'rich')
@@ -31,7 +31,7 @@
 {/snippet}
 {#snippet actions()}
 	<div class="actions">
-		<a href="/post/{encodeURIComponent(postId)}?answer={encodeURIComponent(answer.key)}#reply" aria-label="Reply to {answer.name}"><Icon name="reply" />Reply</a>
+		<a href="/post/{encodeURIComponent(answer.postId)}?answer={encodeURIComponent(answer.key)}#reply" aria-label="Reply to {answer.name}"><Icon name="reply" />Reply</a>
 		{@render more?.()}
 	</div>
 {/snippet}

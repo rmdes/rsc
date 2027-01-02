@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData, ActionData } from './$types'
+	import Answered from '#lib/Answered.svelte'
 	import NetworkAnswer from '#lib/NetworkAnswer.svelte'
 	import Post from '#lib/Post.svelte'
 	import ResponseReply from '#lib/ResponseReply.svelte'
@@ -35,6 +36,7 @@
 	})
 
 	const threads = openThreads()
+	const mine = $derived(data.me?.user.avatar ? `/u/${encodeURIComponent(data.me.user.handle)}/avatar.jpg?v=${data.me.user.avatar}` : null)
 </script>
 
 <svelte:head><title>For you — {data.site.name}</title></svelte:head>
@@ -63,12 +65,10 @@
 						text: there ? `Answered on ${NETWORK_NAMES[there.network]}` : kind === 'event' ? (post?.event?.cancelled ? 'You answered this event, and it is cancelled' : 'You answered this event, and its date or place has changed') : kind === 'reply' ? 'Replied to you' : response ? 'Mentioned your post' : 'Mentioned you'
 					}}
 					{#snippet written()}
-						{#if yours}
-							<p class="yours">{#if yours.text}You wrote: <a href="/post/{yours.id}">{yours.text}</a>{:else}To <a href="/post/{yours.id}">your post without text</a>{/if}</p>
-						{/if}
+						{#if yours}<Answered answered={{ name: data.me?.user.displayName ?? '', from: null, handle: null, site: null, picture: mine, person: true, text: yours.text, url: `/post/${yours.id}`, gone: false }} start={yours.start} you />{/if}
 					{/snippet}
 					{#if there}
-						<NetworkAnswer answer={there} postId={there.postId} {view} {why} {written} />
+						<NetworkAnswer answer={there} {view} {why} {written} />
 					{:else if response}
 						<ResponseReply {response} answerable={kind === 'reply'} {view} {why} {written} />
 					{:else if post}
@@ -90,6 +90,4 @@
 
 <style>
 	.page-head > :global(* + *) { margin-top: var(--space-md); }
-	.yours { color: var(--color-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
-	.yours a { color: inherit; }
 </style>

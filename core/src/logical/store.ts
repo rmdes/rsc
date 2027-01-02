@@ -24,10 +24,11 @@ import { answeredAt } from './acquisition.ts'
 import { claimReconciliation, reconcileClaim, recordReconciliationFailure, deferVerification } from './reconcile.ts'
 import { resolveVerificationBatch } from './verification.ts'
 import type { ResolveVerificationInput } from './types.ts'
+import { answeredOf, startOf } from './answered.ts'
 import { claimOrphanWork, adoptOrphans, projectThread } from './threading.ts'
 import { projectItem, projectTimeline, projectHistory, aboutOf, projectLocalActivity, projectForYou, countForYou, resolveLocalAccount, resolvePublisher, rankAttribution, itemOrdinaryVisible } from './projector.ts'
 import type { EvidenceLevel, ForYou } from './projector.ts'
-import type { Does, ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
+import type { AnsweredDto, Does, StartDto, ProjectionViewer, TimelineQuery, LogicalTimelineEnvelope, LogicalHistoryEnvelope, LogicalThreadEnvelope, PublicLocalAccount, PublicPublisher } from './types.ts'
 import type { AdminItemDetail, AdminDeliveryRow, AdminClaimRow, AdminConflictRow, AdminSourceItemRow, TombstoneView } from './types.ts'
 import type { ReconciliationClaim, ReconcileClaimInput, ReconcileResult, RecordJobFailureInput } from './types.ts'
 import type { OrphanClaim, AdoptOrphansInput, AdoptOrphansResult } from './types.ts'
@@ -63,6 +64,9 @@ export type ReadSeam = {
   projectLocalActivity(opts: { authorId: string | null; limit: number }): LogicalItemDto[]
   projectForYou(input: Parameters<typeof projectForYou>[1]): ForYou
   countForYou(userId: string): number
+  // Whom a post answers, and what began the conversation of one: answered.ts.
+  answeredOf(item: LogicalItemDto): AnsweredDto | null
+  startOf(postId: string): StartDto | null
   resolveLocalAccount(handle: string, viewerId?: string | null): PublicLocalAccount | undefined
   resolvePublisher(publisherId: string): PublicPublisher | undefined
   journalCursor(): string
@@ -89,7 +93,12 @@ function makeReadTx(tx: ReadTx, publicUrl: string | null): ReadSeam {
     projectThread: (id, viewer) => projectThread(tx, id, (cid) => projectItem(tx, cid, viewer, publicUrl)),
     projectHistory: (id, viewer) => projectHistory(tx, id, viewer),
     projectLocalActivity: (opts) => projectLocalActivity(tx, opts, publicUrl),
-    projectForYou: (input) => projectForYou(tx, input, publicUrl),
+    projectForYou: (input) => {
+      const found = projectForYou(tx, input, publicUrl)
+      return { ...found, entries: found.entries.map((e) => (e.yours ? { ...e, yours: { ...e.yours, start: startOf(tx, e.yours.id, e.yours.id, publicUrl) } } : e)) }
+    },
+    answeredOf: (item) => answeredOf(tx, item, publicUrl),
+    startOf: (postId) => startOf(tx, postId, postId, publicUrl),
     countForYou: (userId) => countForYou(tx, userId),
     resolveLocalAccount: (handle, viewerId) => resolveLocalAccount(tx, handle, viewerId),
     resolvePublisher: (publisherId) => resolvePublisher(tx, publisherId),

@@ -5,8 +5,9 @@
 // FAILS CLOSED on a mismatch (spec §5.6 carve 2) rather than casting to v1.
 
 import type { EventInfo, Goer } from './events'
+import { linkText } from './link.ts'
 import { isNetwork, type FromThere, type ThereAnswer } from './networks.ts'
-import { ROW_KINDS, type Row, type Act, type AnsweredResponse, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ThreadReply, type ThreadResponses, type TimelineEntry } from './types.ts'
+import { ROW_KINDS, type Row, type Act, type LinkCardInfo, type PageCardInfo, type Person, type PostKind, type ThreadReply, type ThreadResponses, type Start, type TimelineEntry } from './types.ts'
 
 // --- Wire DTOs (verbatim from core/src/logical/types.ts) ---------------------
 
@@ -54,6 +55,7 @@ export type LogicalItemDto = {
 	answersThere?: TimelineEntry['answersThere']
 	sourceLink: string | null
 	replyContext: ReplyContextDto | null
+	answers?: TimelineEntry['answers']
 	enclosures: EnclosureDto[]
 	publishedAt: string
 	updatedAt: string | null
@@ -89,10 +91,9 @@ export type LogicalThreadEnvelope = {
 	nodes: ThreadNode[]
 	truncated: { depth: boolean; nodes: boolean; cycle: boolean }
 	journalCursor: string
-	// An older core sends none of these: read with threadResponses and answeredResponse.
+	// An older core sends none of these: read with threadResponses.
 	responses?: unknown
 	webmentionEndpoint?: unknown
-	answering?: unknown
 	rows?: unknown
 	fromNetworks?: unknown
 	goes?: unknown
@@ -114,7 +115,7 @@ export type LogicalHistoryEnvelope = { model: 'logical-v2'; logicalItemId: strin
 // GET /me/for-you: the one envelope without `model`. `yours` is the member's post that was
 // answered, with the start of its text ('' when it has none). `response`: from another website.
 // `there`: an answer to a copy of it.
-export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event'; arrivedAt: string; yours: { id: string; text: string } | null } & { there?: (ThereAnswer & { postId: string }) | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
+export type ForYouEntryDto = { why: 'reply' | 'mention' | 'event'; arrivedAt: string; yours: { id: string; text: string; start: Start | null } | null } & { there?: ThereAnswer | null } & ({ item: LogicalItemDto; response: null } | { item: null; response: ThreadReply | null })
 export type ForYouEnvelope = { entries: ForYouEntryDto[]; nextCursor: string | null; asOf: string | null; seenAt: string | null }
 
 export type ReplyCountOverlay = { rootLogicalItemId: string; rootConversationReplyCount: number }
@@ -222,9 +223,8 @@ export const rowsOf = (x: unknown): Row[] => listOf<Row>(x, (r) => isObj(r) && R
 // Null: the post is no event.
 export const goersOf = (x: unknown): Goer[] | null => (Array.isArray(x) ? listOf<Goer>(x, (g) => strings(g, 'answer', 'name', 'url')) : null)
 
-export const answeredResponse = (x: unknown): AnsweredResponse | null => (strings(x, 'authorName', 'site', 'page') ? (x as AnsweredResponse) : null)
 
-const isThere = (a: unknown): boolean => strings(a, 'key', 'name', 'handle', 'profile', 'text', 'url', 'publishedAt') && isNetwork((a as ThereAnswer).network) && !Number.isNaN(Date.parse((a as ThereAnswer).publishedAt))
+const isThere = (a: unknown): boolean => strings(a, 'key', 'postId', 'name', 'handle', 'profile', 'text', 'url', 'publishedAt') && isNetwork((a as ThereAnswer).network) && !Number.isNaN(Date.parse((a as ThereAnswer).publishedAt))
 
 export function fromThere(x: unknown): FromThere | null {
 	if (!isObj(x)) return null
@@ -242,7 +242,7 @@ export function asForYou(x: unknown): ForYouEnvelope {
 	const textOrNull = (v: unknown) => v === null || typeof v === 'string'
 	if (!isObj(x) || !Array.isArray(x.entries) || ![x.nextCursor, x.asOf, x.seenAt].every(textOrNull)) throw new LogicalContractError('for-you shape')
 	for (const e of x.entries) {
-		if (!isObj(e) || !['reply', 'mention', 'event'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || !(e.there ? isThere(e.there) && strings(e.there, 'postId') : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
+		if (!isObj(e) || !['reply', 'mention', 'event'].includes(e.why as string) || typeof e.arrivedAt !== 'string' || !(e.there ? isThere(e.there) : e.response ? isResponse(e.response) : isLogicalItem(e.item))) throw new LogicalContractError('for-you entry')
 		if (e.yours !== null && !(isObj(e.yours) && typeof e.yours.id === 'string' && typeof e.yours.text === 'string')) throw new LogicalContractError('for-you own post')
 	}
 	return x as unknown as ForYouEnvelope
@@ -294,8 +294,7 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		unread: dto.unread,
 		copies: dto.copies,
 		answersThere: dto.answersThere,
-		replyContextAuthor: dto.replyContext?.authorLabel ?? null,
-		replyContextSnippet: dto.replyContext?.snippet ?? null,
+		answers: dto.answers !== undefined ? dto.answers : namedBy(dto.replyContext),
 		threadRootId: dto.threadRootId,
 		replyCount: dto.conversationReplyCount,
 		// Phase B: the remote version-history read surface is gone, so the "edited"
@@ -308,6 +307,13 @@ export function logicalToEntry(dto: LogicalItemDto): TimelineEntry {
 		...(dto.sameAs && { sameAs: dto.sameAs }),
 		enclosures: dto.enclosures
 	}
+}
+
+// Where core does not say it, as in the live stream: what the feed names.
+const namedBy = (said: ReplyContextDto | null): TimelineEntry['answers'] => {
+	if (!said?.url) return null
+	const site = linkText(new URL(said.url).origin)
+	return { name: said.authorLabel ?? site, from: 'web', handle: null, site, picture: null, person: false, text: said.snippet ?? '', url: said.url, gone: false, start: null }
 }
 
 // A placeholder thread node (an unavailable/tombstoned ancestor, spec §3.6) →

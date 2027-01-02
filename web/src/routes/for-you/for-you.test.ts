@@ -47,7 +47,7 @@ test('what another website sent: who, from where, to which post; only a reply ca
 	const entry = (why: string, over = {}) => ({ why, arrivedAt: T(9), item: null, response: { ...response, ...over }, yours: { id: 'p1', text: 'How my post starts' } })
 	const show = async (e: unknown) => html(await loaded(answer({ entries: [e, reply] })))
 	const replied = await show(entry('reply'))
-	for (const words of ['Replied to you', 'Greg', 'on micro.test', '<p>maybe <b>later</b></p>', 'You wrote:', 'href="/post/p1?to=w1#reply"', 'href="https://micro.test/greg/1"']) expect(replied).toContain(words)
+	for (const words of ['Replied to you', 'Greg', 'on micro.test', '<p>maybe <b>later</b></p>', 'You', 'href="/post/p1?to=w1#reply"', 'href="https://micro.test/greg/1"']) expect(replied).toContain(words)
 	expect(replied).not.toContain('<script>x')
 	expect(marks(replied)).toBe(1)
 	const mentioned = await show(entry('mention', { content: '' }))
@@ -103,13 +103,13 @@ describe('the page', () => {
 		const page = html(await loaded(answer()))
 		expect(page).toContain('Mentioned you')
 		expect(page).toContain('Replied to you')
-		expect(page).toMatch(/You wrote: <a[^>]* href="\/post\/p1"[^>]*>How my post starts<\/a>/)
+		expect(page).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>How my post starts<\/a>/)
 		expect(page.match(/aria-label="Reply(, \d+ repl(y|ies))?"/g)).toHaveLength(2) // also under a reply
 	})
 
 	test('a post without words still has a link that can be read', async () => {
 		const page = html(await loaded(answer({ entries: [{ ...reply, yours: { id: 'p1', text: '' } }] })))
-		expect(page).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>your post without text<\/a>/)
+		expect(page).toMatch(/<a[^>]* href="\/post\/p1"[^>]*>a post without text<\/a>/)
 	})
 
 	test('marks what arrived after the last visit', async () => {

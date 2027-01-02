@@ -473,10 +473,10 @@ test('below the post: likes and shares in rows, and answers, for everybody; in n
   const row = (name: string) => ({ name, from: 'mastodon', handle: '@tom@m.example', site: null, url: tom.profile, picture: null })
   expect((await s.thread()).rows).toEqual([{ kind: 'like', count: 9, people: people.map((p) => row(p.name)) }, { kind: 'repost', count: 1, people: [row('Tom')] }])
   expect(await s.below()).toEqual({
-    answers: [{ key, network: 'mastodon', parentKey: null, name: 'Mia', handle: mia.handle, profile: mia.profile, text: 'text 1', url: 'https://fern.example/@Mia/1', publishedAt: '2026-12-30T00:00:00.000Z', picture: null }],
+    answers: [{ key, network: 'mastodon', parentKey: null, name: 'Mia', handle: mia.handle, profile: mia.profile, text: 'text 1', url: 'https://fern.example/@Mia/1', publishedAt: '2026-12-30T00:00:00.000Z', picture: null, postId: s.id }],
   })
   const reply = (await s.call('POST', '/posts', s.ann, { content: 'x', inReplyTo: s.id })).body.post.id
-  expect(await s.below(reply)).toBeNull() // of the post that was asked for only
+  expect(await s.below(reply)).toEqual(await s.below()) // the whole conversation on each page of it
   expect((await s.thread()).nodes[0].item.directReplyCount).toBe(1)
   for (const path of ['/timeline', `/post/${s.id}`, '/users/rss.xml', `/post/${s.id}/comments.xml`]) expect((await s.call('GET', path, NOBODY)).text).not.toContain('text 1')
   expect((await s.call('GET', `/post/${await feedItem(s, 'https://feed.test/rss', 'https://feed.test/1')}/thread`, NOBODY)).body.fromNetworks).toBeNull()
@@ -543,7 +543,7 @@ test('the member\'s lists: what is shown, waits and was removed, newest first, a
   expect(await kinds()).toEqual([['share', 'like', 'answer'], [], []])
   expect((await s.lists()).shown[0]).toEqual({
     key: s.key(tom.person, 'share'), network: 'mastodon', kind: 'share', name: 'Tom', handle: tom.handle, profile: tom.profile, text: null, url: null,
-    picture: null, publishedAt: expect.any(String), postId: s.id, postText: 'Hello there', byAdmin: false,
+    picture: null, publishedAt: expect.any(String), postId: s.id, postText: 'Hello there', start: null, byAdmin: false,
   })
   await s.act('remove', mia.person, s.boss, 'like') // the member's side still says shown
   expect(await kinds()).toEqual([['share', 'answer'], [], ['like']])

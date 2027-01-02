@@ -217,7 +217,6 @@ test('a stranger\'s name and addresses stay text', () => {
 	const { body } = show('root', {
 		replies: [response({ postId: 'root', authorName: evil, authorUrl: 'javascript:alert(1)', page: 'javascript:alert(2)', site: 'bücher.example' })],
 		rows: [{ kind: 'like', count: 2, people: [{ ...people('x')[0], name: evil, site: evil, url: 'javascript:alert(3)', picture: 'javascript:alert(5)' }, { ...people('Bo')[0], url: 'data:text/html,x', picture: 'data:image/png,x' }] }],
-		answering: { authorName: evil, site: 'x.example', page: 'javascript:alert(4)' },
 		answerTo: response({ authorName: evil })
 	})
 	expect(body).not.toMatch(/<img|javascript:|data:text/)
@@ -299,15 +298,21 @@ test('the webmention address: a link in the head and a plain form, or neither', 
 	expect(off.body).not.toContain('Answered on your own site?')
 })
 
-test('an answer to a response names it with a link while it is shown, else the parent', () => {
-	const answering = { authorName: 'Jane', site: 'jane.example', page: 'https://jane.example/1' }
-	const { body } = show('side', { answering })
-	expect(words(body)).toContain('Replying to Jane (jane.example)')
-	expect(body).toMatch(/<a href="https:\/\/jane\.example\/1" rel="nofollow noopener">/)
-	expect(body).not.toContain('Replying to <a href="/post/root">')
-	for (const shown of [body, show('side', { answering: null }).body]) expect(shown).toContain('class="u-in-reply-to" href="https://rsc.test/post/root" hidden')
-	expect(words(show('side', { answering: null }).body)).toContain('Replying to @rootie')
-	expect(words(show('side', { answering: { ...answering, page: 'javascript:alert(1)' } }).body)).toContain('Replying to @rootie')
+test('the page of a reply leads down to it, and it says whom it answers, as its in-reply-to for other sites', () => {
+	const whom = { name: 'Jane', from: 'web' as const, handle: null, site: 'jane.example', picture: null, person: true, text: 'Jane text', url: 'https://jane.example/1', gone: false, start: null }
+	const entries = thread.map((e) => (e.id === 'side' ? { ...e, answers: whom } : e))
+	const { body } = show('side', {}, entries)
+	expect(words(body)).toMatch(/You opened a reply by \S+ ↓/)
+	expect(body).toContain('href="#rt-by-side"')
+	expect(body).toContain('id="rt-by-side"')
+	expect(words(body)).toContain('replied to Jane on jane.example')
+	expect(body).toMatch(/class="u-url[^"]*" href="https:\/\/rsc\.test\/post\/root" hidden/)
+	expect(body.match(/u-in-reply-to/g)).toHaveLength(1)
+	expect(readResponse(show('side', {}, entries).html, at('/post/side'), 'https://rsc.test/post/root')).toMatchObject({ kind: 'reply', content: expect.not.stringContaining('Jane') })
+	// Said of no other post, and of none when core does not say it: then the bare address stays.
+	expect(words(show('mine', {}, entries).body)).not.toContain('replied to')
+	expect(show('side').body).toContain('class="u-in-reply-to" href="https://rsc.test/post/root" hidden')
+	expect(words(show('root').body)).not.toContain('You opened')
 })
 
 test('the receiver reads a reply\'s page as that reply, whatever hangs around it', () => {
