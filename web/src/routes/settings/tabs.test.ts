@@ -28,8 +28,8 @@ test('a tab for each subject, the open one marked, with the number of responses 
 
 test('the addresses from before the tabs lead to them', () => {
 	const go = (page: { load: unknown }, url: string) => (page.load as (e: unknown) => unknown)({ url: new URL(url) })
-	for (const [page, path] of [[oldResponses, '/responses'], [formerName, '/settings/responses'], [interactions, '/settings/interactions']] as const)
-		expect(() => go(page, `http://x${path}?state=hidden`)).toThrow(expect.objectContaining({ status: 308, location: '/settings/moderation?state=hidden' }))
+	for (const [page, path, status] of [[oldResponses, '/responses', 308], [formerName, '/settings/responses', 308], [interactions, '/settings/interactions', 307]] as const)
+		expect(() => go(page, `http://x${path}?state=hidden`)).toThrow(expect.objectContaining({ status, location: '/settings/moderation?state=hidden' }))
 	expect(() => go(oldAccounts, 'http://x/accounts')).toThrow(expect.objectContaining({ status: 308, location: '/settings/account' }))
 })
 

@@ -467,3 +467,15 @@ test('an answer by both ways that changes brings the line up again, and only the
   sent('no', 60)
   expect((await when())[0][0]).toBe(at(50))
 })
+
+test.each(['', 'so true'])('made here and come back by the feed of its author\'s own site: once (%s)', async (words) => {
+  const s = await setup(), mine = await write(s, 'paul', 'mine', 1), does = words ? 'quote' : 'like'
+  const here = await s.act('ann', does, mine, 2, words), copy = 'https://ann.example/post/a'
+  s.raw.prepare(`INSERT INTO post_copies (post_id, network, member_id, form, account_id, server, state, remote_id, url, sent_at) VALUES (?, 'site', 'ann', 'f', 'https://ann.example/', 's', 'sent', 'r', ?, ?)`).run(here, copy, at(2))
+  s.raw.prepare(`INSERT OR IGNORE INTO site_addresses (post_id, url) VALUES (?, ?)`).run(here, copy)
+  await s.feed('ann.example', does, mine, 30, words)
+  expect(s.fed('ann.example')).toBeTruthy()
+  const { entries } = await s.get()
+  expect(entries.map((e) => [e.why, e.arrivedAt])).toEqual([[words ? 'act' : 'acts', at(2)]])
+  expect(await s.number()).toBe(words ? 1 : 0)
+})

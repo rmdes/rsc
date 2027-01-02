@@ -32,7 +32,7 @@ export const ACTS_SQL = `
   SELECT mine.id, a.does, 'feed', li.id, ifnull(CASE a.does WHEN 'rsvp' THEN ${ANSWER_CHANGED_AT('mine.id')} END, ${since('li.created_at', TOLD_AT('mine.id'))}),
       about_key(ifnull((SELECT k.key FROM logical_identity_keys_v2 k WHERE k.logical_item_id = li.id AND k.kind LIKE 'permalink%' LIMIT 1), li.id))
     FROM ${ACTS_ON_MINE} CROSS JOIN logical_items_v2 li ON li.id = a.logical_item_id
-    WHERE ${MINE} AND ${ABOUT} AND ${BARE} AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE} AND li.parent_logical_item_id IS NOT mine.id
+    WHERE ${MINE} AND ${ABOUT} AND ${BARE} AND li.origin = 'remote' AND ${ORDINARY_ITEM_VISIBLE_SQL} AND ${REMOTE_VISIBLE}
       AND NOT ${NAMES_ME('li.id')} AND NOT ${FROM_OWN_SITE} AND li.id NOT IN (${cameBack('1')})
   UNION ALL
   SELECT mine.id, CASE w.kind WHEN 'reply' THEN 'rsvp' ELSE w.kind END, 'web', w.id, w.changed_at, about_key(w.page)

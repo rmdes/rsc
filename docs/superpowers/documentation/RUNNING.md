@@ -339,7 +339,7 @@ has to follow the other.
 Nothing received this way enters a timeline, a feed or the firehose. It is shown only on the
 page of the post it answers.
 
-**For members**: *Interactions* in Settings, and in the main menu with their number while some wait.
+**For members**: on top of For you, whose number counts what waits, and under Settings > Moderation.
 
 - An interaction from a new sender waits. **Approve** shows it, and everything else from that
   sender from then on. **Hide** hides one interaction; it stays hidden when the page is sent

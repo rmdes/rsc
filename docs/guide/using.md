@@ -259,7 +259,7 @@ The number in the menu counts what is new and has words, and what waits for your
 
 ### Approve interactions
 
-The first interaction from each website waits until you approve it. So does everything from Mastodon and Bluesky, if you chose to hold it. Nobody but you sees what waits, and the sender does not learn that you looked.
+The first interaction from each sender on another website waits until you approve it. So does everything from Mastodon and Bluesky, if you chose to hold it. Only you and the admins of the site see what waits, and the sender does not learn that you looked.
 
 - **Approve** shows it. From a website it also shows everything else from that sender, now and later, unless you hold everything. From Mastodon and Bluesky it shows only this one.
 - **Hide** takes it away. **Block** also takes away what that person or site sends later.
@@ -317,7 +317,7 @@ RSC knows an event by the marks in its page ([h-event](https://microformats.org/
 
 Press **New**, then **Event**. Only the name and the day it starts are needed. The time is that of the clock of your device; people in another time zone also see their own. You need a registered account that is approved, and events are public, like all posts.
 
-- **The page of your event shows who is going**, with their names, from RSC and from other websites. Each person counts once, with the latest answer. Answers from other websites come as replies do: at once, after your yes, or not at all, as you chose under **Settings > Interactions**.
+- **The page of your event shows who is going**, with their names, from RSC and from other websites. Each person counts once, with the latest answer. Answers from other websites come as replies do: at once, after your yes, or not at all, as you chose under **Settings > Moderation**.
 - **Another date or place:** press **…**, then **Edit**. Members who answered see it under **For you**, and the websites of the others are told.
 - **It does not take place:** press **…**, then **Cancel the event**. The page stays and says so, and members cannot answer any more. You cannot take that back. **Remove** deletes the event as any post.
 - **Mastodon and Bluesky** get the name, the date and the place as text, with the link to the event. Your own website gets an event if it takes events; if not, RSC says so.
