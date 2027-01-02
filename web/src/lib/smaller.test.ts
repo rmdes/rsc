@@ -15,6 +15,9 @@ test('a small one stays as it is, and one that cannot be read or drawn is null',
 	const close = size(800, 600), f = new File(['x'], 'a.gif', { type: 'image/gif' })
 	expect(await smaller(f, draw)).toBe(f)
 	expect(close).toHaveBeenCalledOnce()
+	draw.mockClear()
+	expect((await smaller(new File(['x'.repeat(1_000_000)], 'b.png', { type: 'image/png' }), draw))!.size).toBe(5) // small, but heavy
+	expect(draw).toHaveBeenCalledWith(800, 600, expect.any(Function))
 	size(4000, 3000)
 	expect(await smaller(f, async () => null)).toBeNull()
 	vi.stubGlobal('createImageBitmap', async () => { throw new DOMException('no', 'InvalidStateError') })

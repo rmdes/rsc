@@ -162,7 +162,9 @@
 		open({}, may)
 		if (!may) return
 		const d = await drafts.find(id)
-		if (d && d.state !== 'waiting') await bring(d)
+		if (!d || d.state === 'waiting') return
+		if (busy || working || drafts.busy) composer.ask ??= { draft: id } // begun meanwhile: it comes after that
+		else await bring(d)
 	}
 	$effect(() => {
 		const asked = composer.ask

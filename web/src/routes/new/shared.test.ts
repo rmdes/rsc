@@ -71,6 +71,9 @@ test('a draft of shared photos', async () => {
 	const out = show({ ...photo, me: null, who: 'out', back: true })
 	expect(out).toContain('then opens again')
 	expect(out).not.toContain('Register to do that')
+	const down = show({ ...photo, me: null, who: 'down' })
+	expect(down).toContain('could not be reached')
+	expect(down).not.toContain('Register to do that')
 	// A guest: as without a draft.
 	const guest = { ...photo, me: { isAnonymous: true }, who: 'guest', back: true }
 	expect(show(guest)).toContain('Register to do that')

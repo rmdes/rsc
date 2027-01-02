@@ -346,14 +346,16 @@ test('the page /new: New made another thing of its draft. It stays as it is, and
 	expect(drafts.list.map((x) => [x.type, x.content, x.about.url]).sort()).toEqual([['note', 'another', undefined], ['reply', 'my note', 'https://a.example/']])
 })
 
-async function theWindow() {
+async function theWindow(over: object = {}) {
 	vi.stubGlobal('location', new URL('http://x/'))
 	vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
 	vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} })
-	app = mount(ComposerDialog as Any, { target: body as Any, props: { link: '/new', action: '/?tab=local&/compose', me: ME } })
+	const props = $state<Any>({ link: '/new', action: '/?tab=local&/compose', me: ME, ...over })
+	app = mount(ComposerDialog as Any, { target: body as Any, props })
 	await settle()
 	composer.ask = {}
 	await settle()
+	return props
 }
 
 test('New: a reply to the address of a post here goes on below that post', async () => {
@@ -487,6 +489,40 @@ test('New, shared photos while another draft is on its way: they come after it',
 	await removing
 	await settle()
 	expect(fields().content).toBe('At the lake')
+})
+
+test('New, shared photos while a picture is still being made smaller: they come after it', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'At the lake' }, [picture])
+	await theWindow()
+	const { find } = drafts, asked = vi.spyOn(drafts, 'find').mockImplementationOnce((id) => { fields().working = 1; return find(id) }) // pasted just now
+	await askFor({ draft: d.id })
+	expect([isOpen(), fields().content, shown().includes('One moment'), asked.mock.calls.length]).toEqual([true, '', false, 1])
+	fields().working = 0
+	await settle()
+	expect([fields().content, fields().kept.pictures, composer.ask, asked.mock.calls.length]).toEqual(['At the lake', [picture], null, 2])
+	asked.mockRestore()
+})
+
+test('New, shared photos while nobody knows who it is: they come as soon as somebody does', async () => {
+	const d = newDraft('', { type: 'photo', shared: true, content: 'At the lake' })
+	await box.store.put(d, [picture])
+	await drafts.begin(null)
+	const props = await theWindow({ me: null, unknown: true })
+	await askFor({ draft: d.id })
+	expect([isOpen(), shown().includes('cannot tell who you are'), shown().includes('shared to RSC')]).toEqual([true, true, false])
+	await drafts.begin('u1')
+	Object.assign(props, { me: ME, unknown: false })
+	await settle()
+	expect([fields().content, fields().kept.pictures, composer.ask]).toEqual(['At the lake', [picture], null])
+})
+
+test('New, shared photos that were refused: with the reason, and where it leads', async () => {
+	const d = await put({ type: 'photo', shared: true, content: 'At the lake', state: 'refused', why: 'You posted that already.', link: '/post/z' }, [picture])
+	await theWindow()
+	await askFor({ draft: d.id })
+	expect(fields().content).toBe('At the lake')
+	expect(shown()).toContain('You posted that already. Look at it')
+	expect(body.find((e) => e.getAttribute('href') === '/post/z')).toBeTruthy()
 })
 
 test('New, a share that did not arrive, or not whole: it says so, until something else is opened', async () => {

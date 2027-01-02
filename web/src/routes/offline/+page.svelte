@@ -6,7 +6,7 @@
 	import { composer } from '#lib/composer.svelte.ts'
 	import { POST_TYPES, typeOf, typesFor } from '#lib/post-types.ts'
 	import { listSaved, pathOnly, reached, shortTitle } from '#lib/saved.ts'
-	import { isId } from '#lib/share.ts'
+	import { CUT, isId } from '#lib/share.ts'
 	import { getWho } from '#lib/who.ts'
 
 	// What the service worker shows for a page that was never opened. It is kept without its query.
@@ -19,7 +19,7 @@
 	const asked = $derived.by(() => {
 		const q = page.url.searchParams, draft = q.get('draft'), type = typeOf(q.get('type')), { about } = POST_TYPES[type]
 		if (isId(draft)) return { draft }
-		return q.has('type') ? { type, to: (about && q.get('to')) || undefined, text: (!about && q.get('text')) || undefined, cut: q.has('cut') || undefined, lost: q.has('lost') || undefined } : null
+		return q.has('type') ? { type, to: (about && q.get('to')) || undefined, text: (!about && q.get('text')) || undefined, cut: (!about && !!q.get('text') && q.has('cut')) || undefined, lost: q.has('lost') || undefined } : null
 	})
 	const who = getWho()
 	// While it is not known who this is, New waits by itself.
@@ -61,6 +61,7 @@
 		<p>{who().me?.isWaiting ? 'This comes with your approval.' : "Log in when you're connected to post this."}</p>
 		{#if 'draft' in asked && (!who().me || who().me?.isAnonymous)}<p>Your pictures are in Drafts when you have logged in.</p>{/if}
 		{#if words}
+			{#if 'cut' in asked && asked.cut}<p class="notice" role="status">{CUT}</p>{/if}
 			<div class="field">
 				<label for="shared">Copy it before you leave this page.</label>
 				<textarea id="shared" rows="4" readonly>{words}</textarea>

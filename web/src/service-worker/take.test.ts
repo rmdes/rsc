@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { memory, type DraftStore } from '#lib/drafts.ts'
 import { take } from './take.ts'
 
@@ -36,7 +36,8 @@ test('an address that the text has already comes once; a long text comes whole',
 	expect((await kept(store, b.id)).draft.content).toBe(long)
 })
 test('at most eleven, and what cannot be read is counted', async () => {
-	const store = memory(), many = await share({}, Array.from({ length: 15 }, (_, n) => file(`${n}.jpg`)), { store })
+	const store = memory(), smaller = vi.fn(async (f: File) => f), many = await share({}, Array.from({ length: 15 }, (_, n) => file(`${n}.jpg`)), { store, smaller })
+	expect(smaller).toHaveBeenCalledTimes(11) // the others are not even opened
 	expect((await kept(store, many.id)).pictures.map((p) => p.name)).toEqual(Array.from({ length: 11 }, (_, n) => `${n}.jpg`))
 	const why = async (...names: string[]) => (await kept(store, (await share({}, names.map((n) => file(n)), { store })).id)).draft.why
 	expect(await why('bad.heic', 'a.jpg')).toBe('1 picture could not be read.')
